@@ -1,0 +1,39 @@
+{
+    "name": "fl-framework",
+    "version": "1.2.2",
+    "description": "A GUI Editor & framework for cocos creator",
+    "main": "index.js",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/fl-framework"
+    },
+    "files": [
+        "dist/fl-framework.mjs",
+        "dist/fl-framework.min.mjs",
+        "dist/fl-framework.d.ts"
+    ],
+    "scripts": {
+        "build": "tsc",
+        "build-script": "gulp build"
+    },
+    "author": "guzhu",
+    "license": "MIT",
+    "homepage": "https://fl-framework.com/",
+    "dependencies": {
+        "@types/node": "^14.0.1",
+        "lodash": "^4.17.15",
+        "ts-node": "^10.9.2",
+        "typescript": "^5.8.2"
+    },
+    "devDependencies": {
+        "@types/lodash": "^4.14.150",
+        "@types/node": "^14.0.1",
+        "dts-bundle": "^0.7.3",
+        "gulp": "^4.0.2",
+        "gulp-inject-string": "^1.1.2",
+        "gulp-rename": "^2.0.0",
+        "gulp-typescript": "^6.0.0-alpha.1",
+        "gulp-uglify-es": "^3.0.0",
+        "rollup": "^4.40.0"
+    }
+}

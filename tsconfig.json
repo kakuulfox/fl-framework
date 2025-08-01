@@ -1,0 +1,29 @@
+{
+
+    "compilerOptions": {
+        "declaration": true,
+        "target": "es2022",
+        "module": "ES2022", //构建module用
+        // "module": "CommonJS", //调试用
+        "skipLibCheck": true,
+        "experimentalDecorators": true,
+        // "noUnusedLocals": true, // 检查只声明、未使用的局部变量(只提示不报错)
+        "noFallthroughCasesInSwitch": true, // 防止switch语句贯穿(即如果没有break语句后面不会执行)
+        "noImplicitAny": true, //（没有隐式any）
+        "noImplicitOverride": true, //确保用重写修饰符标记派生类中的重写成员。
+        // "strictFunctionTypes": true, //是否启用对函数类型的严格检查
+        "sourceMap": true,
+        "outDir": "dist", // 输出目录
+
+
+    },
+    "include": [
+        "./src/**/*",
+
+        "lib"
+    ],
+    "exclude": [
+        "./_test_/**/*",
+        "node_modules"
+    ]
+}

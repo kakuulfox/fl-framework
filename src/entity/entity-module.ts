@@ -1,0 +1,624 @@
+import { FLLoadAssetCallbacks } from "../asset/fl-load-asset-callbacks";
+import { IFLAssetModule } from "../asset/i-fl-asset-module";
+import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
+import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
+import { FLFrameworkModule } from "../base/framework/fl-framework-module";
+import { ReferencePool } from "../base/index";
+import { IObjectPoolModule } from "../object-pool/i-object-pool-module";
+import { Queue } from "../util/queue";
+import { EntityGroup } from "./entity-group";
+import { EntityInfo } from "./entity-info";
+import { EntityInstanceObject } from "./entity-instance-object";
+import { EntityStatus } from "./entity-status";
+import { HideEntityCompleteEventArgs } from "./event-args/hide-entity-complete-event-args";
+import { ShowEntityDependencyAssetEventArgs } from "./event-args/show-entity-dependency-event-args";
+import { ShowEntityFailureEventArgs } from "./event-args/show-entity-failure-event-args";
+import { ShowEntitySuccessEventArgs } from "./event-args/show-entity-success-event-args";
+import { ShowEntityUpdateEventArgs } from "./event-args/show-entity-update-event-args";
+import { IEntity } from "./interface/i-entity";
+import { IEntityGroup } from "./interface/i-entity-group";
+import { IEntityGroupHelper } from "./interface/i-entity-group-helper";
+import { IEntityHelper } from "./interface/i-entity-helper";
+import { IEntityModule } from "./interface/i-entity-module";
+import { ShowEntityInfo } from "./show-entity-info";
+
+/*
+ * @Author: Feeling
+ * @Date: 2025-03-31 10:38:20
+ * @LastEditTime: 2025-03-31 10:38:33
+ * @LastEditors: Feeling
+ * @FilePath: \fl-framework\src\entity\entity-manager.ts
+ * @Description: 实体管理器。
+*/
+export class EntityModule extends FLFrameworkModule implements IEntityModule {
+
+    private readonly _entityInfoMap: Map<number, EntityInfo>;
+    private readonly _entityGroupMap: Map<string, EntityGroup>;
+    private readonly _entityBeingLoadedMap: Map<number, number>;
+    private readonly _entityToReleaseOnLoadSet: Set<number>;
+    private readonly _recycleQueue: Queue<EntityInfo>;
+    private readonly _loadAssetCallbacks: FLLoadAssetCallbacks;
+    private _objectPoolManager: IObjectPoolModule;
+    private _assetManager: IFLAssetModule;
+    private _entityHelper: IEntityHelper;
+    private _serialId: number;
+    private _isShutdown: boolean;
+
+    private _showEntitySuccessEventHandler: FCEventHandler<ShowEntitySuccessEventArgs>;
+    private _showEntityFailureEventHandler: FCEventHandler<ShowEntityFailureEventArgs>;
+    private _showEntityUpdateEventHandler: FCEventHandler<ShowEntityUpdateEventArgs>;
+    private _showEntityDependencyAssetEventHandler: FCEventHandler<ShowEntityDependencyAssetEventArgs>;
+    private _hideEntityCompleteEventHandler: FCEventHandler<HideEntityCompleteEventArgs>;
+
+    constructor() {
+        super();
+        this._entityInfoMap = new Map();
+        this._entityGroupMap = new Map();
+        this._entityBeingLoadedMap = new Map();
+        this._entityToReleaseOnLoadSet = new Set();
+        this._recycleQueue = new Queue();
+        this._loadAssetCallbacks = new FLLoadAssetCallbacks(this.loadAssetSuccessCallback, this.loadAssetFailureCallback, this.loadAssetUpdateCallback, this.loadAssetDependencyAssetCallback);
+        this._objectPoolManager = null;
+        this._assetManager = null;
+        this._entityHelper = null;
+        this._serialId = 0;
+        this._isShutdown = false;
+        this._showEntitySuccessEventHandler = new FCEventHandler<ShowEntitySuccessEventArgs>();
+        this._showEntityFailureEventHandler = new FCEventHandler<ShowEntityFailureEventArgs>();
+        this._showEntityUpdateEventHandler = new FCEventHandler<ShowEntityUpdateEventArgs>();
+        this._showEntityDependencyAssetEventHandler = new FCEventHandler<ShowEntityDependencyAssetEventArgs>();
+        this._hideEntityCompleteEventHandler = new FCEventHandler<HideEntityCompleteEventArgs>();
+    }
+
+
+    get entityCount(): number {
+        return this._entityInfoMap.size;
+    }
+    get entityGroupCount(): number {
+        return this._entityGroupMap.size;
+    }
+    showEntitySuccess: FLEventHandlerType<ShowEntitySuccessEventArgs> = {
+        add: (value: FLEventHandler<ShowEntitySuccessEventArgs>) => {
+            this._showEntitySuccessEventHandler.subscribe(value);
+        },
+        remove: (value: FLEventHandler<ShowEntitySuccessEventArgs>) => {
+            this._showEntitySuccessEventHandler.unsubscribe(value);
+        }
+    };
+    showEntityFailure: FLEventHandlerType<ShowEntityFailureEventArgs> = {
+        add: (value: FLEventHandler<ShowEntityFailureEventArgs>) => {
+            this._showEntityFailureEventHandler.subscribe(value);
+        },
+        remove: (value: FLEventHandler<ShowEntityFailureEventArgs>) => {
+            this._showEntityFailureEventHandler.unsubscribe(value);
+        }
+    };
+    showEntityUpdate: FLEventHandlerType<ShowEntityUpdateEventArgs> = {
+        add: (value: FLEventHandler<ShowEntityUpdateEventArgs>) => {
+            this._showEntityUpdateEventHandler.subscribe(value);
+        },
+        remove: (value: FLEventHandler<ShowEntityUpdateEventArgs>) => {
+            this._showEntityUpdateEventHandler.unsubscribe(value);
+        }
+    };
+    showEntityDependencyAsset: FLEventHandlerType<ShowEntityDependencyAssetEventArgs> = {
+        add: (value: FLEventHandler<ShowEntityDependencyAssetEventArgs>) => {
+            this._showEntityDependencyAssetEventHandler.subscribe(value);
+        },
+        remove: (value: FLEventHandler<ShowEntityDependencyAssetEventArgs>) => {
+            this._showEntityDependencyAssetEventHandler.unsubscribe(value);
+        }
+    };
+    hideEntityComplete: FLEventHandlerType<HideEntityCompleteEventArgs> = {
+        add: (value: FLEventHandler<HideEntityCompleteEventArgs>) => {
+            this._hideEntityCompleteEventHandler.subscribe(value);
+        },
+        remove: (value: FLEventHandler<HideEntityCompleteEventArgs>) => {
+            this._hideEntityCompleteEventHandler.unsubscribe(value);
+        }
+    };
+
+    /**
+     * 实体管理器轮询。
+     * @param elapseSeconds 逻辑流逝时间，以秒为单位。
+     * @param realElapseSec 真实流逝时间，以秒为单位。
+    */
+    public override update(elapseSeconds: number, realElapseSec: number): void {
+        while (this._recycleQueue.size > 0) {
+            const entityInfo = this._recycleQueue.dequeue();
+            let entity = entityInfo.entity;
+            let entityGroup = <EntityGroup>entity.entityGroup;
+            if (!entityGroup) {
+                throw new FlFrameworkException(`Entity group is invalid.`);
+            }
+            entityInfo.status = EntityStatus.WillRecycle;
+            entity.onRecycle();
+            entityInfo.status = EntityStatus.Recycled;
+            entityGroup.unspawnEntity(entity);
+            ReferencePool.release(entityInfo);
+        }
+        for (const entityGroup of this._entityGroupMap.values()) {
+            entityGroup.update(elapseSeconds, realElapseSec);
+        }
+    }
+
+    /**
+     * 销毁实体管理器。
+    */
+    override destroy() {
+        super.destroy();
+        this._isShutdown = true;
+        this.hideAllLoadedEntities();
+        this._entityGroupMap.clear();
+        this._entityBeingLoadedMap.clear();
+        this._entityToReleaseOnLoadSet.clear();
+        this._recycleQueue.clear();
+    }
+
+
+    /**
+     * 设置对象池管理器。
+     * @param objectPoolManager 对象池管理器。
+    */
+    setObjectPoolManager(objectPoolManager: IObjectPoolModule): void {
+        if (!objectPoolManager) {
+            throw new FlFrameworkException("ObjectPoolManager is invalid.");
+        }
+        this._objectPoolManager = objectPoolManager;
+    }
+    setFLAssetManager(assetManager: IFLAssetModule): void {
+        if (!assetManager) {
+            throw new FlFrameworkException("FLAssetManager is invalid.");
+        }
+        this._assetManager = assetManager;
+    }
+    setEntityHelper(entityHelper: IEntityHelper): void {
+        if (!entityHelper) {
+            throw new FlFrameworkException("EntityHelper is invalid.");
+        }
+        this._entityHelper = entityHelper;
+    }
+    hasEntityGroup(entityGroupName: string): boolean {
+        if (!entityGroupName) {
+            throw new FlFrameworkException("Entity group name is invalid.");
+        }
+        return this._entityGroupMap.has(entityGroupName);
+    }
+    getEntityGroup(entityGroupName: string): IEntityGroup {
+        if (!entityGroupName) {
+            throw new FlFrameworkException("Entity group name is invalid.");
+        }
+        return this._entityGroupMap.get(entityGroupName);
+    }
+    getAllEntityGroups(outList?: IEntityGroup[]): IEntityGroup[] {
+        outList = outList || [];
+        outList.length = 0;
+        outList.push(...this._entityGroupMap.values());
+        return outList;
+    }
+    addEntityGroup(entityGroupName: string, instanceAutoReleaseInterval: number, instanceCapacity: number, instanceExpireTime: number, instancePriority: number, entityGroupHelper: IEntityGroupHelper): boolean {
+        if (!entityGroupName) {
+            throw new FlFrameworkException("Entity group name is invalid.");
+        }
+        if (!entityGroupHelper) {
+            throw new FlFrameworkException("Entity group helper is invalid.");
+        }
+        if (!this._objectPoolManager) {
+            throw new FlFrameworkException("You must set object pool manager first.");
+        }
+        if (this.hasEntityGroup(entityGroupName)) {
+            return false;
+        }
+        this._entityGroupMap.set(entityGroupName, new EntityGroup(entityGroupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, this._objectPoolManager));
+    }
+    hasEntity(entityId: number): boolean;
+    hasEntity(entityAssetName: string): boolean;
+    hasEntity(entityId: number | string): boolean {
+        if (typeof entityId === "number") {
+            return this._entityInfoMap.has(entityId);
+        } else {
+            if (!entityId) {
+                throw new FlFrameworkException("Entity asset name is invalid.");
+            }
+            for (const entityInfo of this._entityInfoMap.values()) {
+                if (entityInfo.entity.entityAssetName === entityId) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    getEntity(entityId: number): IEntity;
+    getEntity(entityAssetName: string): IEntity;
+    getEntity(entityId: number | string): IEntity {
+        if (typeof entityId === "number") {
+            let entityInfo = this._entityInfoMap.get(entityId);
+            if (!entityInfo) {
+                return null;
+            }
+            return entityInfo.entity;
+        } else {
+            if (!entityId) {
+                throw new FlFrameworkException("Entity asset name is invalid.");
+            }
+            for (const entityInfo of this._entityInfoMap.values()) {
+                if (entityInfo.entity.entityAssetName === entityId) {
+                    return entityInfo.entity;
+                }
+            }
+        }
+        return null;
+    }
+    getEntities(entityAssetName: string, outList?: IEntity[]): IEntity[] {
+        outList = outList || [];
+        outList.length = 0;
+        for (const entityInfo of this._entityInfoMap.values()) {
+            if (entityInfo.entity.entityAssetName === entityAssetName) {
+                outList.push(entityInfo.entity);
+            }
+        }
+        return outList;
+    }
+    getAllLoadedEntities(outList?: IEntity[]): IEntity[] {
+        outList = outList || [];
+        outList.length = 0;
+        for (const entityInfo of this._entityInfoMap.values()) {
+            outList.push(entityInfo.entity);
+        }
+        return outList;
+    }
+    getAllLoadingEntityIds(outList?: number[]): number[] {
+        outList = outList || [];
+        outList.length = 0;
+        outList.push(...this._entityBeingLoadedMap.keys());
+        return outList;
+    }
+    isLoadingEntity(entityId: number): boolean {
+        return this._entityBeingLoadedMap.has(entityId);
+    }
+    isValidEntity(entity: IEntity): boolean {
+        if (!entity) {
+            return false;
+        }
+        return this.hasEntity(entity.id);
+    }
+    showEntity(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): void {
+        if (!this._assetManager) {
+            throw new FlFrameworkException("You must set asset manager first.");
+        }
+        if (!this._entityHelper) {
+            throw new FlFrameworkException("You must set entity helper first.");
+        }
+        if (!entityAssetName) {
+            throw new FlFrameworkException("Entity asset name is invalid.");
+        }
+        if (!entityGroupName) {
+            throw new FlFrameworkException("Entity group name is invalid.");
+        }
+        if (this.hasEntity(entityId)) {
+            throw new FlFrameworkException(`Entity id ${entityId} is already exist.`);
+        }
+        if (this.isLoadingEntity(entityId)) {
+            throw new FlFrameworkException(`Entity id ${entityId} is loading.`);
+        }
+        const entityGroup = <EntityGroup>this.getEntityGroup(entityGroupName);
+        if (!entityGroup) {
+            throw new FlFrameworkException(`Entity group ${entityGroupName} is invalid.`);
+        }
+        const entityInstanceObject = entityGroup.spawnEntityInstanceObject(entityAssetName);
+        if (!entityInstanceObject) {
+            //池子里没有，走资源加载逻辑
+            let serialId = ++this._serialId;
+            this._entityBeingLoadedMap.set(entityId, serialId);
+            this._assetManager.loadPrefab(null, entityAssetName, (handle) => {
+                let newUserData = ShowEntityInfo.create(serialId, entityId, entityGroup, userData);
+                if (handle.isSucceed) {
+                    this.loadAssetSuccessCallback(entityAssetName, handle.asset, handle.duration, newUserData);
+                } else {
+                    //this.loadAssetFailureCallback(entityAssetName, error, newUserData);
+                }
+            });
+            return;
+        }
+        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData);
+
+    }
+    hideEntity(entityId: number, userData?: Object): void;
+    hideEntity(entity: IEntity, userData?: Object): void;
+    hideEntity(entity: number | IEntity, userData?: unknown): void {
+        let entityId = -1;
+        if (typeof entity === "number") {
+            entityId = entity;
+        } else {
+            entityId = entity.id;
+        }
+        if (this.isLoadingEntity(entityId)) {
+            this._entityToReleaseOnLoadSet.add(this._entityBeingLoadedMap.get(entityId));
+            this._entityBeingLoadedMap.delete(entityId);
+            return;
+        }
+
+        const entityInfo = this._entityInfoMap.get(entityId);
+        if (!entityInfo) {
+            throw new FlFrameworkException(`Entity id ${entityId} is invalid.`);
+        }
+        this.internalHideEntity(entityInfo, userData);
+    }
+
+    hideAllLoadedEntities(userData?: Object): void {
+        while (this._entityInfoMap.size > 0) {
+            this.internalHideEntity(this._entityInfoMap.values().next().value, userData);
+        }
+    }
+    getParentEntity(entityId: number): IEntity;
+    getParentEntity(childEntity: IEntity): IEntity;
+    getParentEntity(childEntity: number | IEntity): IEntity {
+        let childEntityId = -1;
+        if (typeof childEntity === "number") {
+            childEntityId = childEntity;
+        } else {
+            childEntityId = childEntity.id;
+        }
+        let entityInfo = this.getEntityInfo(childEntityId);
+        if (!entityInfo) {
+            throw new FlFrameworkException(`Can not find child entity id ${childEntityId}`);
+        }
+        return entityInfo.parentEntity;
+    }
+    getChildEntityCount(parentEntityId: number): number {
+        const parentEntityInfo = this.getEntityInfo(parentEntityId);
+        if (!parentEntityInfo) {
+            throw new FlFrameworkException(`Can not find parent entity id ${parentEntityId}`);
+        }
+        return parentEntityInfo.childEntityCount;
+    }
+    getChildEntity(parentEntity: number): IEntity;
+    getChildEntity(parentEntity: IEntity): IEntity;
+    getChildEntity(parentEntity: number | IEntity): IEntity {
+        let parentEntityId = -1;
+        if (typeof parentEntity === "number") {
+            parentEntityId = parentEntity;
+        } else {
+            parentEntityId = parentEntity.id;
+        }
+        let entityInfo = this.getEntityInfo(parentEntityId);
+        if (!entityInfo) {
+            throw new FlFrameworkException(`Can not find child entity id ${parentEntityId}`);
+        }
+        return entityInfo.getChildEntity();
+    }
+    getChildEntities(parentEntity: number, outList?: IEntity[]): IEntity[];
+    getChildEntities(parentEntity: IEntity, outList?: IEntity[]): IEntity[];
+    getChildEntities(parentEntity: number | IEntity, outList?: IEntity[]): IEntity[] {
+        outList = outList || [];
+        outList.length = 0;
+        let parentEntityId = -1;
+        if (typeof parentEntity === "number") {
+            parentEntityId = parentEntity;
+        } else {
+            parentEntityId = parentEntity.id;
+        }
+        let entityInfo = this.getEntityInfo(parentEntityId);
+        if (!entityInfo) {
+            throw new FlFrameworkException(`Can not find child entity id ${parentEntityId}`);
+        }
+        entityInfo.getChildEntities(outList);
+        return outList;
+    }
+    attachEntity(childEntity: number | IEntity, parentEntity: number | IEntity, userData?: Object): void {
+        let childEntityId = -1;
+        let parentEntityId = -1;
+        if (typeof childEntity === "number") {
+            childEntityId = childEntity;
+        } else {
+            childEntityId = childEntity.id;
+        }
+        if (typeof parentEntity === "number") {
+            parentEntityId = parentEntity;
+        } else {
+            parentEntityId = parentEntity.id;
+        }
+
+        if (childEntityId === parentEntityId) {
+            throw new FlFrameworkException(`Can not attach child entity id ${childEntityId} to parent entity id ${parentEntityId}`);
+        }
+        let childEntityInfo = this.getEntityInfo(childEntityId);
+        if (!childEntityInfo) {
+            throw new FlFrameworkException(`Can not find child entity id ${childEntityId}`);
+        }
+        if (childEntityInfo.status >= EntityStatus.WillHide) {
+            throw new FlFrameworkException(`Can not attach entity when child entity status is ${childEntityInfo.status}`);
+        }
+        let parentEntityInfo = this.getEntityInfo(parentEntityId);
+        if (!parentEntityInfo) {
+            throw new FlFrameworkException(`Can not find parent entity id ${parentEntityId}`);
+        }
+        if (parentEntityInfo.status >= EntityStatus.WillHide) {
+            throw new FlFrameworkException(`Can not attach entity when parent entity status is ${parentEntityInfo.status}`);
+        }
+        const _childEntity = childEntityInfo.entity;
+        const _parentEntity = parentEntityInfo.entity;
+        this.detachEntity(childEntity, userData);
+        childEntityInfo.parentEntity = _parentEntity;
+        parentEntityInfo.addChildEntity(_childEntity);
+        _parentEntity.onAttached(_childEntity, userData);
+        _childEntity.onAttachTo(_parentEntity, userData);
+    }
+    detachEntity(childEntity: number | IEntity, userData?: Object): void {
+        let childEntityId = -1;
+        if (typeof childEntity === "number") {
+            childEntityId = childEntity;
+        } else {
+            childEntityId = childEntity.id;
+        }
+        const childEntityInfo = this.getEntityInfo(childEntityId);
+        if (!childEntityInfo) {
+            throw new FlFrameworkException(`Can not find child entity  ${childEntityId}`);
+        }
+        const parentEntity = childEntityInfo.parentEntity;
+        if (!parentEntity) {
+            return;
+        }
+        const parentEntityInfo = this.getEntityInfo(parentEntity.id);
+        if (!parentEntityInfo) {
+            throw new FlFrameworkException(`Can not find parent entity  ${parentEntity.id}`);
+        }
+        const entity = childEntityInfo.entity;
+        childEntityInfo.parentEntity = null;
+        parentEntityInfo.removeChildEntity(entity);
+        parentEntity.onDetached(entity, userData);
+        entity.onDetachFrom(parentEntity, userData);
+    }
+    detachChildEntities(parentEntity: number | IEntity, userData?: Object): void {
+        let entityId = -1;
+        if (typeof parentEntity === "number") {
+            entityId = parentEntity;
+        } else {
+            entityId = parentEntity.id;
+        }
+        const parentEntityInfo = this.getEntityInfo(entityId);
+        if (!parentEntityInfo) {
+            throw new FlFrameworkException(`Can not find parent entity ${entityId}.`);
+        }
+        while (parentEntityInfo.childEntityCount > 0) {
+            let childEntity = parentEntityInfo.getChildEntity();
+            this.detachEntity(childEntity.id, userData);
+        }
+    }
+
+
+    private getEntityInfo(entityId: number): EntityInfo {
+        return this._entityInfoMap.get(entityId);
+    }
+
+    internalShowEntity(entityId: number, entityAssetName: string, entityGroup: EntityGroup, entityInstance: Object, isNewInstance: boolean, duration: number, userData: Object) {
+        try {
+            let entity = this._entityHelper.createEntity(entityInstance, entityGroup, userData);
+            if (!entity) {
+                throw new FlFrameworkException(`Create entity failure, entity id ${entityId}, entity asset name ${entityAssetName}, entity group ${entityGroup.name}.`);
+            }
+            let entityInfo = EntityInfo.create(entity);
+            this._entityInfoMap.set(entityId, entityInfo);
+            entityInfo.status = EntityStatus.WillInit;
+            entity.onInit(entityId, entityAssetName, entityGroup, isNewInstance, userData);
+            entityInfo.status = EntityStatus.Inited;
+            entityGroup.addEntity(entity);
+            entityInfo.status = EntityStatus.WillShow;
+            entity.onShow(userData);
+            entityInfo.status = EntityStatus.Showed;
+            if (!this._showEntitySuccessEventHandler.isEmpty) {
+                const showEntitySuccessEventArgs = ShowEntitySuccessEventArgs.create(entity, duration, userData);
+                this._showEntitySuccessEventHandler.fire(this, showEntitySuccessEventArgs);
+                ReferencePool.release(showEntitySuccessEventArgs);
+            }
+        } catch (error) {
+            if (!this._showEntityFailureEventHandler.isEmpty) {
+                const showEntityFailureEventArgs = ShowEntityFailureEventArgs.create(entityId, entityAssetName, entityGroup.name, error.ToString(), userData);
+                this._showEntityFailureEventHandler.fire(this, showEntityFailureEventArgs);
+                ReferencePool.release(showEntityFailureEventArgs);
+            }
+        }
+    }
+
+    internalHideEntity(entityInfo: EntityInfo, userData?: Object) {
+        while (entityInfo.childEntityCount > 0) {
+            const childEntity = entityInfo.getChildEntity();
+            this.hideEntity(childEntity.id, userData);
+        }
+        if (entityInfo.status == EntityStatus.Hidden) {
+            return;
+        }
+        const entity = entityInfo.entity;
+        this.detachEntity(entity.id, userData);
+        entityInfo.status = EntityStatus.WillHide;
+        entity.onHide(this._isShutdown, userData);
+        entityInfo.status = EntityStatus.Hidden;
+
+        const entityGroup = <EntityGroup>entity.entityGroup;
+        if (!entityGroup) {
+            throw new FlFrameworkException(`Entity group is invalid.`);
+        }
+        entityGroup.removeEntity(entity);
+        if (!this._entityInfoMap.delete(entity.id)) {
+            throw new FlFrameworkException(`Entity info is unmanaged.`);
+        }
+        if (!this._hideEntityCompleteEventHandler.isEmpty) {
+            const hideEntityCompleteEventArgs = HideEntityCompleteEventArgs.create(entity.id, entity.entityAssetName, entityGroup, userData);
+            this._hideEntityCompleteEventHandler.fire(this, hideEntityCompleteEventArgs);
+            ReferencePool.release(hideEntityCompleteEventArgs);
+        }
+        this._recycleQueue.enqueue(entityInfo);
+    }
+
+    /**
+     * 加载资源成功
+     * @param assetName 
+     * @param asset 
+     * @param duration 
+     * @param userData 
+     * @returns 
+    */
+    loadAssetSuccessCallback(assetName: string, asset: Object, duration: number, userData: Object): void {
+        let showEntityInfo = <ShowEntityInfo>userData;
+        if (!showEntityInfo) {
+            throw new FlFrameworkException(`Show entity info is invalid.`);
+        }
+        if (this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
+            this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
+            ReferencePool.release(showEntityInfo);
+            this._entityHelper.releaseEntity(asset, null);
+            return;
+        }
+        this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        const entityInstanceObject = EntityInstanceObject.create(assetName, asset, this._entityHelper.instantiateEntity(asset), this._entityHelper);
+        showEntityInfo.entityGroup.registerEntityInstanceObject(entityInstanceObject, true);
+        this.internalShowEntity(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup, entityInstanceObject.target, true, duration, showEntityInfo.userData);
+        ReferencePool.release(showEntityInfo);
+    }
+
+    loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): void {
+        let showEntityInfo = <ShowEntityInfo>userData;
+        if (!showEntityInfo) {
+            throw new FlFrameworkException(`Show entity info is invalid.`);
+        }
+        if (this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
+            this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
+            return;
+        }
+        this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        const appendErrorMessage = `Load entity failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        if (!this._showEntityFailureEventHandler.isEmpty) {
+            const openUICtrlFailureEventArgs = ShowEntityFailureEventArgs.create(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup.name, appendErrorMessage, showEntityInfo.userData);
+            this._showEntityFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
+            ReferencePool.release(openUICtrlFailureEventArgs);
+            return;
+        }
+        throw new FlFrameworkException(appendErrorMessage);
+    }
+
+    loadAssetUpdateCallback(assetName: string, progress: number, userData: Object): void {
+        let showEntityInfo = <ShowEntityInfo>userData;
+        if (!showEntityInfo) {
+            throw new FlFrameworkException(`Show entity info is invalid.`);
+        }
+        if (!this._showEntityUpdateEventHandler.isEmpty) {
+            const openUICtrlUpdateEventArgs = ShowEntityUpdateEventArgs.create(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup.name, progress, showEntityInfo.userData);
+            this._showEntityUpdateEventHandler.fire(this, openUICtrlUpdateEventArgs);
+            ReferencePool.release(openUICtrlUpdateEventArgs);
+            return;
+        }
+    }
+
+    loadAssetDependencyAssetCallback(assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object): void {
+        let showEntityInfo = <ShowEntityInfo>userData;
+        if (!showEntityInfo) {
+            throw new FlFrameworkException(`Show entity info is invalid.`);
+        }
+        if (!this._showEntityDependencyAssetEventHandler.isEmpty) {
+            const showEntityDependencyAssetEventArgs = ShowEntityDependencyAssetEventArgs.create(showEntityInfo.serialId, assetName, showEntityInfo.entityGroup.name, dependencyAssetName, loadedCount, totalCount, showEntityInfo.userData);
+            this._showEntityDependencyAssetEventHandler.fire(this, showEntityDependencyAssetEventArgs);
+            ReferencePool.release(showEntityDependencyAssetEventArgs);
+        }
+    }
+
+}

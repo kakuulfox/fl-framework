@@ -1,0 +1,418 @@
+import { Constructor } from "../base/data-struct/type";
+import { TypeNamePair } from "../base/data-struct/type-name-pair";
+import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
+import { FLFrameworkMultiMap } from "../base/framework/core/fl-framework-multi-map";
+import { ReferencePool } from "../base/reference-pool/reference-pool";
+import { FLObject } from "./fl-object";
+import { FLObjectBase } from "./fl-object-base";
+import { IObjectPool } from "./i-object-pool";
+import { FLObjectInfo } from "./fl-object-info";
+import { ObjectPoolBase } from "./object-pool-base";
+import { ReleaseObjectFilterCallback } from "./release-objectFilter-callback";
+
+/*
+ * @Author: Feeling
+ * @Date: 2025-03-21 15:10:46
+ * @LastEditTime: 2025-03-21 16:59:37
+ * @LastEditors: Feeling
+ * @FilePath: \fl-framework\src\object-pool\object-pool.ts
+ * @Description: 
+ */
+export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implements IObjectPool<T> {
+    private readonly _objectNameMap: FLFrameworkMultiMap<string, FLObject<T>>;
+    private readonly _objectMap: Map<T, FLObject<T>>;
+    private readonly _defaultReleaseObjectFilterCallback: ReleaseObjectFilterCallback<T>;
+    private readonly _cacheCanReleaseObjects: T[];
+    private readonly _cacheToReleaseObjects: T[];
+    private readonly _allowMultiSpawn: boolean;
+    private _autoReleaseInterval: number;
+    private _capacity: number;
+    private _expiredTime: number;
+    private _priority: number;
+    private _autoReleaseTime: number;
+
+    /**
+     * 创建对象池。
+     * @param name 对象池名称。
+     * @param allowMultiSpawn 对象是否允许多次获取。
+     * @param autoReleaseInterval 自动释放间隔时间。
+     * @param capacity 对象池容量。
+     * @param expireTime 对象过期时间。
+     * @param priority 对象优先级。
+    */
+    constructor(name: string, allowMultiSpawn: boolean, autoReleaseInterval: number, capacity: number, expireTime: number, priority: number) {
+        super(name);
+        this._objectNameMap = new FLFrameworkMultiMap<string, FLObject<T>>();
+        this._objectMap = new Map<T, FLObject<T>>();
+        this._defaultReleaseObjectFilterCallback = this.defaultReleaseObjectFilterCallback;
+        this._cacheCanReleaseObjects = [];
+        this._cacheToReleaseObjects = [];
+        this._allowMultiSpawn = allowMultiSpawn;
+        this._autoReleaseInterval = autoReleaseInterval;
+        this._capacity = capacity;
+        this._expiredTime = expireTime;
+        this._priority = priority;
+
+    }
+
+    /**
+     * 对象类型。
+    */
+    public override get objectType(): Constructor<T> {
+        return this.constructor as Constructor<T>;
+    }
+
+    /**
+     * 获取对象池中对象的数量。
+    */
+    public override get count(): number {
+        return this._objectMap.size;
+    }
+
+    /**
+     * 可释放对象数量。
+    */
+    public override get canReleaseCount(): number {
+        this.getCanReleaseObjects(this._cacheCanReleaseObjects);
+        return this._cacheCanReleaseObjects.length;
+    }
+
+    /**
+     * 对象是否允许多次获取。
+    */
+    public override get allowMultiSpawn(): boolean {
+        return this._allowMultiSpawn;
+    }
+
+    /**
+     * 获取或设置对象池自动释放可释放对象的间隔秒数。
+    */
+    public override get autoReleaseInterval(): number {
+        return this._autoReleaseInterval;
+    }
+
+    public override set autoReleaseInterval(value: number) {
+        this._autoReleaseInterval = value;
+        this._autoReleaseTime = value;
+    }
+
+    /**
+     * 获取或设置对象池的容量。
+    */
+    public override get capacity(): number {
+        return this._capacity;
+    }
+
+    public override set capacity(value: number) {
+        if (value < 0) {
+            throw new FlFrameworkException("Object pool capacity must be greater than or equal to 0.");
+        }
+        if (this._capacity === value) {
+            return;
+        }
+        this._capacity = value;
+        this.release();
+    }
+
+    /**
+     * 获取或设置对象池对象过期秒数。
+    */
+    public override get expiredTime(): number {
+        return this._expiredTime;
+    }
+
+    public override set expiredTime(value: number) {
+        if (value < 0) {
+            throw new FlFrameworkException("Object pool expired time must be greater than or equal to 0.");
+        }
+        if (this._expiredTime === value) {
+            return;
+        }
+        this._expiredTime = value;
+        this.release();
+    }
+
+    /**
+     * 获取或设置对象池的优先级。
+    */
+    public override get priority(): number {
+        return this._priority;
+    }
+
+    public override set priority(value: number) {
+        this._priority = value;
+    }
+
+    /**
+     * 注册对象。
+     * @param object 对象。
+     * @param spawned 对象是否已被获取。
+    */
+    register(object: T, spawned: boolean): void {
+        if (!object) {
+            throw new FlFrameworkException("Object is invalid.");
+        }
+        const internalObject = FLObject.create(object, spawned);
+        this._objectNameMap.add(object.name, internalObject);
+        this._objectMap.set(object, internalObject);
+        if (this.count > this._capacity) {
+            this.release();
+        }
+    }
+
+    /**
+     * 检查对象。
+     * @param name 对象名称。
+     * @returns 要检查的对象是否存在。
+    */
+    canSpawn(name?: string): boolean {
+        const objRange = this._objectNameMap.get(name);
+        if (objRange) {
+            for (const internalObject of objRange) {
+                if (this._allowMultiSpawn || !internalObject.isInUse) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 获取对象。
+     * @param name 对象名称。
+     * @returns 对象。
+    */
+    spawn(name?: string): T {
+        if (!name) {
+            name = "";
+        }
+        const objRange = this._objectNameMap.get(name);
+        if (objRange) {
+            for (const internalObject of objRange) {
+                if (this._allowMultiSpawn || !internalObject.isInUse) {
+                    return internalObject.spawn();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 释放对象。
+     * @param object 对象。
+    */
+    unspawn(target: Object | T): void {
+        if (!target) {
+            throw new FlFrameworkException("Object is invalid.");
+        }
+        if (target instanceof FLObjectBase) {
+            target = target.target;
+        }
+        const internalObject = this.getObject(target);
+        if (internalObject) {
+            internalObject.unspawn();
+            if (this.count > this._capacity && internalObject.spawnCount <= 0) {
+                this.release();
+            }
+        } else {
+            throw new FlFrameworkException(`Can not find target in object pool ${new TypeNamePair(<Constructor>target.constructor, this.name)}, target type is ${target.constructor.toString()}, target value is ${target.toString()}.`);
+        }
+    }
+
+    /**
+     * 设置对象锁定。
+     * @param target 对象。
+     * @param locked 是否锁定。
+    */
+    setLocked(target: T | Object, locked: boolean): void {
+        if (!target) {
+            throw new FlFrameworkException("Object is invalid.");
+        }
+        const internalObject = this.getObject(target);
+        if (internalObject) {
+            internalObject.locked = locked;
+        } else {
+            throw new FlFrameworkException(`Can not find target in object pool ${new TypeNamePair(<Constructor>target.constructor, this.name)}, target type is '{1}', target value is '{2}'.`);
+        }
+    }
+
+    /**
+     * 设置对象优先级。
+     * @param target 对象。
+     * @param priority 优先级。
+    */
+    setPriority(target: T | Object, priority: number): void {
+        if (!target) {
+            throw new FlFrameworkException("Object is invalid.");
+        }
+        const internalObject = this.getObject(target);
+        if (internalObject) {
+            internalObject.priority = priority;
+        } else {
+            throw new FlFrameworkException(`Can not find target in object pool ${new TypeNamePair(<Constructor>target.constructor, this.name)}, target type is '{1}', target value is '{2}'.`);
+        }
+    }
+
+    /**
+     * 释放对象。
+     * @param target 对象。
+     * @returns 是否释放成功。
+    */
+    releaseObject(target: T | Object): boolean {
+        if (!target) {
+            throw new FlFrameworkException("Object is invalid.");
+        }
+        const internalObject = this.getObject(target);
+        if (!internalObject) {
+            return false;
+        }
+        if (internalObject.isInUse || internalObject.locked || !internalObject.customCanReleaseFlag) {
+            return false;
+        }
+        this._objectNameMap.remove(internalObject.name, internalObject);
+        this._objectMap.delete(<T>internalObject.peek().target);
+        internalObject.release(false);
+        ReferencePool.release(internalObject);
+        return true;
+    }
+
+    /**
+     * 释放对象。
+     * @param toReleaseCount 释放对象数量。
+     * @param releaseObjectFilterCallback 释放对象筛选函数。
+    */
+    override release(toReleaseCount?: number, releaseObjectFilterCallback?: ReleaseObjectFilterCallback<T>): void {
+        if (!toReleaseCount) {
+            toReleaseCount = this.count - this._capacity;
+        }
+        if (!releaseObjectFilterCallback) {
+            releaseObjectFilterCallback = this._defaultReleaseObjectFilterCallback;
+        }
+        if (toReleaseCount < 0) {
+            toReleaseCount = 0;
+        }
+        let expiredTime = Date.now();
+        if (this._expiredTime < Number.MAX_SAFE_INTEGER) {
+            expiredTime = Date.now() - this._expiredTime;
+        }
+        this._autoReleaseTime = 0;
+        this.getCanReleaseObjects(this._cacheCanReleaseObjects);
+        let toReleaseObjects: T[] = releaseObjectFilterCallback.call(this, this._cacheCanReleaseObjects, toReleaseCount, expiredTime);
+        if (!toReleaseObjects || toReleaseObjects.length <= 0) {
+            return;
+        }
+        toReleaseObjects.forEach((object) => {
+            this.releaseObject(object);
+        });
+    }
+
+    /**
+     * 释放所有未使用的对象。
+    */
+    override releaseAllUnused(): void {
+        this._autoReleaseTime = 0;
+        this.getCanReleaseObjects(this._cacheCanReleaseObjects);
+        this._cacheCanReleaseObjects.forEach((object) => {
+            this.releaseObject(object);
+        });
+    }
+
+    /**
+     * 获取所有对象信息。
+     * @param outList 输出列表。
+     * @returns 所有对象信息。
+    */
+    override getAllObjectInfos(outList?: FLObjectInfo[]): FLObjectInfo[] {
+        outList = outList || [];
+        for (const objectRanges of this._objectNameMap) {
+            for (const internalObject of objectRanges.value) {
+                const internalObjectInfo = new FLObjectInfo(internalObject.name, internalObject.locked, internalObject.customCanReleaseFlag, internalObject.priority, internalObject.lastUseTime, internalObject.spawnCount);
+                outList.push(internalObjectInfo);
+            }
+        }
+        return outList;
+    }
+
+    /**
+     * 
+     * @param elapseSeconds 
+     * @param realElapseSeconds 
+     */
+    override update(elapseSeconds: number, realElapseSeconds: number): void {
+        this._autoReleaseTime += realElapseSeconds;
+        if (this._autoReleaseTime < this._autoReleaseInterval) {
+            return;
+        }
+        this.release();
+    }
+
+    /**
+     * 关闭对象池。
+    */
+    override shutdown(): void {
+        for (const [_, objectInMap] of this._objectMap) {
+            objectInMap.release(true);
+            ReferencePool.release(objectInMap);
+        }
+        this._objectMap.clear();
+        this._objectNameMap.clear();
+        this._cacheCanReleaseObjects.length = 0;
+        this._cacheToReleaseObjects.length = 0;
+    }
+
+    getObject(object: Object | T) {
+
+        if (!object) {
+            throw new FlFrameworkException("Object is invalid.");
+        }
+        return this._objectMap.get(<T>object);
+    }
+
+    getCanReleaseObjects(results: T[]) {
+        if (!results) {
+            throw new FlFrameworkException("Results is invalid.");
+        }
+        results.length = 0;
+        for (const objectRanges of this._objectNameMap) {
+            for (const internalObject of objectRanges.value) {
+                if (internalObject.isInUse || internalObject.locked || !internalObject.customCanReleaseFlag) {
+                    continue;
+                }
+                results.push(internalObject.peek());
+            }
+        }
+
+    }
+
+    defaultReleaseObjectFilterCallback(candidateObjects: T[], toReleaseCount: number, expiredTime: number): T[] {
+        this._cacheToReleaseObjects.length = 0;
+        if (expiredTime > 0) {
+            for (let index = candidateObjects.length - 1; index >= 0; index--) {
+                const obj = candidateObjects[index];
+                if (obj.lastUseTime < expiredTime) {
+                    this._cacheToReleaseObjects.push(obj);
+                    candidateObjects.splice(index, 1);
+                }
+
+            }
+            toReleaseCount -= this._cacheToReleaseObjects.length;
+        }
+        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
+            for (let j = index + 1; j < candidateObjects.length; j++) {
+                if (candidateObjects[index].priority > candidateObjects[j].priority || (
+                    candidateObjects[index].priority === candidateObjects[j].priority &&
+                    candidateObjects[index].lastUseTime > candidateObjects[j].lastUseTime
+                )) {
+                    const temp = candidateObjects[index];
+                    candidateObjects[index] = candidateObjects[j];
+                    candidateObjects[j] = temp;
+                }
+
+            }
+            this._cacheToReleaseObjects.push(candidateObjects[index]);
+            toReleaseCount--;
+        }
+        return this._cacheToReleaseObjects;
+    }
+
+}
