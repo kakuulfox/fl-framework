@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-07-31 10:31:29
- * @LastEditTime: 2025-07-31 11:54:07
+ * @LastEditTime: 2025-08-04 17:25:22
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\network\impl\handler\base-message-receive-header-handler.ts
  * @Description: 
@@ -21,6 +21,7 @@ export class BaseMessageReceiveHeaderHandler implements IMessageReceiveHeaderHan
     constructor() {
         this.clear();
     }
+    errorCode: number;
 
 
     clear(): void {

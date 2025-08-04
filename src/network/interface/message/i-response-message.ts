@@ -7,18 +7,10 @@
  * @Description: 客户端响应消息接口
  */
 
-import { IReference } from "../../../base/reference-pool/i-reference";
-
-export abstract class IResponseMessage implements IReference {
-
+export interface IResponseMessage {
     /**
      * 错误码 非 0 表示错误
     */
-    errorCode: number;
+    errorCode: number
 
-    data: any;
-
-    clear(): void {
-        throw new Error("Method not implemented.");
-    }
 }

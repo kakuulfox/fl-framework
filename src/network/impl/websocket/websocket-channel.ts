@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-06-27 16:15:23
- * @LastEditTime: 2025-07-31 16:27:53
+ * @LastEditTime: 2025-08-04 16:34:59
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\network\impl\websocket\websocket-channel.ts
  * @Description: 
@@ -106,13 +106,16 @@ export class WebSocketChannel extends NetChannelBase {
                 // let bodyLength = dateArray[2] + dateArray[3] * 256;
                 if (this.messageReceiveHeaderHandler) {
                     data = this.messageReceiveHeaderHandler.bodyData;
-                    let isCompressed = this.messageReceiveHeaderHandler.isCompressed;
-                    if (isCompressed) {
-                        //是否需要解压
-                        if (this.messageDecompressHandler) {
-                            data = this.messageDecompressHandler.handler(data);
+                    if (!this.messageReceiveHeaderHandler.errorCode) {
+                        let isCompressed = this.messageReceiveHeaderHandler.isCompressed;
+                        if (isCompressed) {
+                            //是否需要解压
+                            if (this.messageDecompressHandler) {
+                                data = this.messageDecompressHandler.handler(data);
+                            }
                         }
                     }
+
 
                 }
                 //反序列化数据
@@ -121,18 +124,19 @@ export class WebSocketChannel extends NetChannelBase {
                 if (this.messageReceiveHeaderHandler) {
                     cmd = this.messageReceiveHeaderHandler.id;
                     messageObject.setRpcCallId(this.messageReceiveHeaderHandler.rpcCallId);
+                    messageObject.setErrorCode(this.messageReceiveHeaderHandler.errorCode);
+
                 }
                 messageObject.messageId = cmd;
-                processSuccess = this._networkChannelHelper.deserializeMessageBody(data, messageObject);
-
-
-                if (!messageObject) {
-                    if (this.onNetChannelError) {
-                        this.onNetChannelError(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
-                        return;
+                if (!messageObject.getErrorCode()) {
+                    processSuccess = this._networkChannelHelper.deserializeMessageBody(data, messageObject);
+                    if (!messageObject) {
+                        if (this.onNetChannelError) {
+                            this.onNetChannelError(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
+                            return;
+                        }
                     }
                 }
-
                 // 将收到的消息加入到链表最后
                 this._executionMessageLinkedList.addLast(messageObject);
 

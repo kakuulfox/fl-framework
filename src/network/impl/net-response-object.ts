@@ -28,12 +28,25 @@ export class NetResponseObject implements IReference {
     */
     public rpcCallId: number = 0;
 
+    /**
+     * 错误码。
+    */
+    public errorCode: number = 0;
+
     setRpcCallId(rpcCallId: number): void {
         this.rpcCallId = rpcCallId;
     }
 
     getRpcCallId(): number {
         return this.rpcCallId;
+    }
+
+    setErrorCode(errorCode: number): void {
+        this.errorCode = errorCode;
+    }
+
+    getErrorCode(): number {
+        return this.errorCode;
     }
 
     clear(): void {

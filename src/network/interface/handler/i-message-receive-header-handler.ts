@@ -32,6 +32,14 @@ export interface IMessageReceiveHeaderHandler {
     */
     rpcCallId: number;
 
+    /**
+     *错误码 
+    */
+    errorCode: number;
+
+    /**
+     * 消息体数据。
+    */
     bodyData: NetDataType;
 
     handler(data: Object): boolean;
