@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-06-17 15:30:22
- * @LastEditTime: 2025-06-19 14:15:24
+ * @LastEditTime: 2025-08-04 14:10:31
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\http\http-module.ts
  * @Description: 
@@ -202,18 +202,25 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
                 response.status = HttpCodeEnum.TimeOutError;
                 resolve(response);
             };
-
-            if (params) {
-                if (typeof params === 'object' && !(params instanceof FormData) &&
-                    !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
-                    xhr.setRequestHeader('Content-Type', 'application/json');
-                    xhr.send(JSON.stringify(params));
-                } else {
-                    xhr.send(params);
-                }
+            let args = params;
+            if (responseType === "arraybuffer") {
+                xhr.setRequestHeader('Content-Type', 'application/octet-stream');
             } else {
-                xhr.send();
+                if (params) {
+                    if (typeof params === 'object' && !(params instanceof FormData) &&
+                        !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
+                        xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
+                        args = JSON.stringify(params);
+                    } else if (typeof params === 'string') {
+                        if (xhr.getResponseHeader("Content-Type") != "application/x-www-form-urlencoded;charset=UTF-8") {
+                            xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+                        }
+
+                    }
+                }
             }
+            xhr.send(args);
+
         }).finally(() => {
             this._pendingRequestMap.delete(requestKey);
             this._processingList.splice(this._processingList.indexOf(requestPromise), 1)
