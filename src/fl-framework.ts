@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2024-08-03 20:51:57
- * @LastEditTime: 2025-07-03 11:11:31
+ * @LastEditTime: 2025-08-11 22:57:33
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\fl-framework.ts
  * @Description: 
@@ -19,3 +19,7 @@ export * as http from "./http/index";
 export * as net from "./network/index";
 
 export * as helper from "./helper/index";
+
+export * as mvvm from "./mvvm/index";
+
+

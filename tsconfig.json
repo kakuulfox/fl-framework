@@ -14,6 +14,9 @@
         // "strictFunctionTypes": true, //是否启用对函数类型的严格检查
         "sourceMap": true,
         "outDir": "dist", // 输出目录
+        /*JavaScript支持*/
+        /*允许JavaScript文件成为程序的一部分。使用“checkJS”选项从这些文件中获取错误——允许编译JS*/
+        "allowJs": true,
 
 
     },
