@@ -1,12 +1,13 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-12 14:00:28
+ * @LastEditTime: 2025-08-12 23:39:39
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
 */
 
+import { filter } from "lodash";
 import { MVVM, MVVMConfig, TrackedProperties } from "./mvvm";
 
 export abstract class MVVMDataBase {
@@ -14,11 +15,10 @@ export abstract class MVVMDataBase {
 
     private unsubscribeCallbacks: (() => void)[] = [];
     constructor() {
-        const mvvm = createMVVM(this, this.createMVVMConfig());
-        this._mvvm = mvvm;
+        // const mvvm = createMVVM(this, this.createMVVMConfig());
+        // this._mvvm = mvvm;
     }
 
-    abstract createMVVMConfig(): MVVMConfig<this>;
 
     get mvvm() {
         return this._mvvm;
@@ -60,23 +60,41 @@ export class testData extends MVVMDataBase {
         name: 'test',
         age: '18'
     }
-    declare protected _mvvm: MVVM<this, TrackedProperties<this, MVVMConfig<this>>>;
+    protected _mvvm1: MVVM<testData, TrackedProperties<testData, MVVMConfig<testData>>>;
 
     constructor() {
         super();
-        this._mvvm = 
-    }
-
-    override createMVVMConfig(): MVVMConfig<this> {
-        return {
+        const mvvm = createMVVM(this as testData, {
             optimizePropertyTracking: true,
-            pickProperties: (model) => {
+            pickProperties: (model: testData) => {
                 return {
                     name: model.name,
                     age: model.age,
-                } as Partial<this>;
+                    list: model.list,
+                    obj: model.obj,
+                }
             },
-            filterProperty: (key, value) => {
+            filterProperty: (key: keyof testData, value: this[keyof testData]) => {
+                return key !== 'list' && key !== 'obj';
+            }
+        });
+        this._mvvm1 = mvvm;
+
+
+    }
+
+    createMVVMConfig(): MVVMConfig<testData> {
+        return {
+            optimizePropertyTracking: true,
+            pickProperties: (model: testData) => {
+                return {
+                    name: model.name,
+                    age: model.age,
+                    list: model.list,
+                    obj: model.obj,
+                }
+            },
+            filterProperty: (key: keyof testData, value: this[keyof testData]) => {
                 return key !== 'list' && key !== 'obj';
             }
         }
@@ -84,6 +102,31 @@ export class testData extends MVVMDataBase {
 
     test() {
         // this._mvvm.subscribe('')
+    }
+
+}
+
+export class testModel {
+    public user: testData = new testData();
+    constructor() {
+        const mvvm = createMVVM(this.user, {
+            optimizePropertyTracking: true,
+            pickProperties: (model: testData) => {
+                return {
+                    name: model.name,
+                    age: model.age,
+                    list: model.list,
+                    obj: model.obj,
+
+                };
+            },
+            filterProperty: (key: keyof testData, value: testData[keyof testData]) => {
+                return key !== 'obj' && key !== 'obj';
+            }
+
+        });
+
+
     }
 
 }
@@ -139,7 +182,8 @@ let a = {
         };
     },
     batchUpdates: true,
-    observeArrayElements: true
+    observeArrayElements: true,
+
 }
 
 // 创建 MVVM 实例，只追踪部分属性
