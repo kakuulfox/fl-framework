@@ -4,7 +4,7 @@ import { MVVMDataBase, testData, testData, testData, testData } from "./mvvm-dat
 /*
  * @Author: Feeling
  * @Date: 2025-08-12 23:49:30
- * @LastEditTime: 2025-08-13 00:28:31
+ * @LastEditTime: 2025-08-13 00:35:52
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-service-base.ts
  * @Description: 
@@ -97,24 +97,32 @@ class testService<M extends testData, T extends keyof M> extends MVVMServiceBase
         // this.safeSubscribe("name", (newValue, oldValue) => {
         //     console.log("age changed", newValue, oldValue)
         // })
-
+        // this.subscribe("")
     }
 
-    /**
-     * 安全订阅属性（修复类型问题）
-     * @param property 属性名
-     * @param callback 变化回调
-     */
-    protected override safeSubscribe<K extends T>(
+    public subscribe<K extends T>(
         property: K,
         callback: (newValue: M[K], oldValue: M[K]) => void
-    ): void {
-        // 调用基类方法获取取消订阅函数
-        const unsubscribe = super.safeSubscribe(property, callback);
+    ): () => void {
+        const unsubscribe = this.safeSubscribe(property, callback);
 
         if (unsubscribe) {
             // this.unsubscribeCallbacks.push(unsubscribe);
+            return unsubscribe;
         }
+
+        return () => { };
+    }
+
+    /**
+     * 内部订阅名字变化 - 正确的类型提示
+     */
+    private subscribeToFirstName(): void {
+        // 这里会提示所有可订阅的属性
+        // const unsubscribe = this.safeSubscribe('name', this.handleFirstNameChange);
+        // if (unsubscribe) {
+        //     this.unsubscribeCallbacks.push(unsubscribe);
+        // }
     }
 
 }
@@ -134,6 +142,10 @@ export class testModel1 {
 
         const service = new testService<testData, TrackedUserProperties>(mvvm)
         // service
+        service.subscribe("name", (newValue, oldValue) => {
+            console.log("name changed", newValue, oldValue)
+        })
+
 
     }
 }
