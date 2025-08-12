@@ -20,7 +20,23 @@ import {
 // 类型定义
 export type ModelType<T> = T extends object ? T : never;
 
-export interface MVVMConfig {
+/**
+ * 类型工具：获取被追踪的属性集合
+ */
+export type TrackedProperties<M extends object, C extends MVVMConfig<M>> =
+    C extends { pickProperties: (model: M) => infer P } ? keyof P :
+    C extends { filterProperty: any } ? {
+        [K in keyof M]: C["filterProperty"] extends (key: K, value: M[K]) => boolean
+        ? (C["filterProperty"] extends (key: K, value: M[K]) => true ? K : never)
+        : K
+    }[keyof M] :
+    keyof M;
+
+/**
+ * MVVM 配置接口
+ * @template M 模型类型
+ */
+export interface MVVMConfig<M extends object> {
     /**
      * 是否使用浅观察模式（优化大型数组/集合性能）
      * @default false
@@ -38,14 +54,37 @@ export interface MVVMConfig {
      * @default false
      */
     observeArrayElements?: boolean;
+
+    /**
+     * 选择需要追踪的属性
+     * @param model 原始模型（完整类型）
+     * @returns 需要追踪的属性子集
+     */
+    pickProperties?: (model: M) => Partial<M>;
+
+    /**
+     * 过滤不需要追踪的属性
+     * @param key 属性名
+     * @param value 属性值
+     * @returns 是否追踪该属性
+     */
+    filterProperty?: (key: keyof M, value: M[keyof M]) => boolean;
+
+    /**
+     * 是否启用属性追踪优化
+     * @default true
+     */
+    optimizePropertyTracking?: boolean;
 }
 
 /**
  * MVVM 核心类
  * @template M 模型类型
+ * @template T 被追踪的属性集合
  */
-export class MVVM<M extends object> {
-    private _model: M;
+export class MVVM<M extends object, T extends keyof M = keyof M> {
+    private _fullModel: M;
+    private _trackedModel: Partial<M>;
     private _disposers: (IReactionDisposer | Lambda)[] = [];
     private _batchQueue: (() => void)[] = [];
     private _batchTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -58,30 +97,71 @@ export class MVVM<M extends object> {
      */
     constructor(
         model: M,
-        private config: MVVMConfig = {}
+        private config: MVVMConfig<M> = {}
     ) {
         // 应用默认配置
         this.config = {
             shallow: false,
             batchUpdates: true,
             observeArrayElements: false,
+            optimizePropertyTracking: true,
             ...config
         };
 
-        // 初始化模型
-        this._model = this._makeObservable(model);
+        // 保存完整模型
+        this._fullModel = model;
 
-        // 如果需要，自动观察数组元素
-        if (this.config.observeArrayElements) {
-            this._autoObserveArrayElements();
-        }
+        // 创建追踪模型
+        this._trackedModel = this._createTrackedModel(model);
+
+        // 自动观察数组元素
+        this._autoObserveArrayElements();
     }
 
     /**
-     * 获取模型实例
+     * 获取完整模型实例
      */
-    get model(): M {
-        return this._model;
+    get fullModel(): M {
+        return this._fullModel;
+    }
+
+    /**
+     * 获取追踪模型实例（仅包含被追踪的属性）
+     */
+    get trackedModel(): Partial<M> {
+        return this._trackedModel;
+    }
+
+    /**
+     * 创建追踪模型
+     * @private
+     */
+    private _createTrackedModel(model: M): Partial<M> {
+        // 如果没有启用属性追踪优化，返回完整模型
+        if (!this.config.optimizePropertyTracking) {
+            return this._makeObservable(model);
+        }
+
+        // 使用 pickProperties 选择属性
+        if (this.config.pickProperties) {
+            // 确保 model 参数保持完整类型
+            const picked = this.config.pickProperties(model);
+            return this._makeObservable(picked);
+        }
+
+        // 使用 filterProperty 过滤属性
+        if (this.config.filterProperty) {
+            const filtered: Partial<M> = {};
+            for (const key in model) {
+                if (this.config.filterProperty(key, model[key])) {
+                    filtered[key] = model[key];
+                }
+            }
+            return this._makeObservable(filtered);
+        }
+
+        // 默认返回完整模型
+        return this._makeObservable(model);
     }
 
     /**
@@ -100,9 +180,11 @@ export class MVVM<M extends object> {
      * @private
      */
     private _autoObserveArrayElements(): void {
-        // 遍历模型的所有属性
-        for (const key in this._model) {
-            const value = (this._model as any)[key];
+        if (!this.config.observeArrayElements) return;
+
+        // 遍历追踪模型的所有属性
+        for (const key in this._trackedModel) {
+            const value = (this._trackedModel as any)[key];
 
             // 如果是数组，观察其元素
             if (Array.isArray(value) && isObservable(value)) {
@@ -150,7 +232,7 @@ export class MVVM<M extends object> {
     private _observeArrayElement(arrayKey: string, index: number, item: any): void {
         if (!isObservable(item) && typeof item === 'object' && item !== null) {
             // 如果元素不是可观察的，但它是对象，则使其可观察
-            (this._model as any)[arrayKey][index] = observable(item);
+            (this._trackedModel as any)[arrayKey][index] = observable(item);
         }
     }
 
@@ -195,12 +277,25 @@ export class MVVM<M extends object> {
      * @param updates 要更新的属性
      */
     updateModel(updates: Partial<M>): void {
-        if (this.config.batchUpdates) {
-            this._batchUpdate(() => {
-                Object.assign(this._model, updates);
-            });
-        } else {
-            Object.assign(this._model, updates);
+        // 更新完整模型
+        Object.assign(this._fullModel, updates);
+
+        // 更新追踪模型（仅更新被追踪的属性）
+        const trackedUpdates: Partial<M> = {};
+        for (const key in updates) {
+            if (this._trackedModel.hasOwnProperty(key)) {
+                trackedUpdates[key] = updates[key];
+            }
+        }
+
+        if (Object.keys(trackedUpdates).length > 0) {
+            if (this.config.batchUpdates) {
+                this._batchUpdate(() => {
+                    Object.assign(this._trackedModel, trackedUpdates);
+                });
+            } else {
+                Object.assign(this._trackedModel, trackedUpdates);
+            }
         }
     }
 
@@ -209,7 +304,12 @@ export class MVVM<M extends object> {
      * @private
      */
     private _isSubscribableProperty(property: keyof M): boolean {
-        const value = this._model[property];
+        // 如果属性不在追踪模型中，不可订阅
+        if (!this._trackedModel.hasOwnProperty(property)) {
+            return false;
+        }
+
+        const value = this._trackedModel[property];
 
         // 排除方法
         if (isAction(value)) {
@@ -217,7 +317,7 @@ export class MVVM<M extends object> {
         }
 
         // 排除计算属性
-        if (isComputed(this._model, property as string)) {
+        if (isComputed(value)) {
             return false;
         }
 
@@ -236,7 +336,7 @@ export class MVVM<M extends object> {
      * @param options 订阅选项
      * @returns 取消订阅函数
      */
-    subscribe<K extends keyof M>(
+    subscribe<K extends T>(
         property: K,
         callback: (newValue: M[K], oldValue: M[K]) => void,
         options?: {
@@ -245,6 +345,11 @@ export class MVVM<M extends object> {
             compare?: (newValue: M[K], oldValue: M[K]) => boolean;
         }
     ): () => void {
+        // 检查属性是否在追踪模型中
+        if (!this._trackedModel.hasOwnProperty(property)) {
+            throw new Error(`Cannot subscribe to non-tracked property: ${String(property)}`);
+        }
+
         // 检查属性是否为可订阅的数据属性
         if (!this._isSubscribableProperty(property)) {
             throw new Error(`Cannot subscribe to non-data property: ${String(property)}`);
@@ -253,7 +358,7 @@ export class MVVM<M extends object> {
         const { fireImmediately = true, throttle, compare } = options || {};
 
         const disposer = reaction(
-            () => this._model[property],
+            () => this._trackedModel[property],
             (value, prevValue) => {
                 if (compare && compare(value, prevValue)) {
                     return;
@@ -278,25 +383,28 @@ export class MVVM<M extends object> {
 
     /**
      * 订阅数组元素变化
-     * @template K 数组属性名类型
-     * @template T 数组元素类型
      * @param arrayKey 数组属性名
      * @param index 元素索引
      * @param callback 变化回调
      * @param options 订阅选项
      * @returns 取消订阅函数
      */
-    subscribeArrayElement<K extends keyof M, T extends ArrayElementType<M[K]>>(
+    subscribeArrayElement<K extends T, V extends ArrayElementType<M[K]>>(
         arrayKey: K,
         index: number,
-        callback: (newValue: T, oldValue: T) => void,
+        callback: (newValue: V, oldValue: V) => void,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
-            compare?: (newValue: T, oldValue: T) => boolean;
+            compare?: (newValue: V, oldValue: V) => boolean;
         }
     ): () => void {
-        const array = this._model[arrayKey];
+        // 检查数组属性是否在追踪模型中
+        if (!this._trackedModel.hasOwnProperty(arrayKey)) {
+            throw new Error(`Array property ${String(arrayKey)} is not being tracked`);
+        }
+
+        const array = this._trackedModel[arrayKey];
         if (!Array.isArray(array)) {
             throw new Error(`Property ${String(arrayKey)} is not an array`);
         }
@@ -304,7 +412,7 @@ export class MVVM<M extends object> {
         const { fireImmediately = true, throttle, compare } = options || {};
 
         const disposer = reaction(
-            () => array[index] as T,
+            () => array[index] as V,
             (value, prevValue) => {
                 if (compare && compare(value, prevValue)) {
                     return;
@@ -345,13 +453,13 @@ export class MVVM<M extends object> {
      * @param options 订阅选项
      * @returns 取消订阅函数
      */
-    subscribeComputed<T>(
-        computedFn: () => T,
-        callback: (newValue: T, oldValue: T) => void,
+    subscribeComputed<V>(
+        computedFn: () => V,
+        callback: (newValue: V, oldValue: V) => void,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
-            compare?: (newValue: T, oldValue: T) => boolean;
+            compare?: (newValue: V, oldValue: V) => boolean;
         }
     ): () => void {
         const { fireImmediately = true, throttle, compare } = options || {};
@@ -418,15 +526,16 @@ type ArrayElementType<T> = T extends (infer U)[] ? U : never;
 /**
  * 创建优化的 MVVM 实例
  * @template M 模型类型
+ * @template C 配置类型
  * @param model 数据模型
  * @param config 配置选项
  * @returns MVVM 实例
  */
-export function createMVVM<M extends object>(
+export function createMVVM<M extends object, C extends MVVMConfig<M> = {}>(
     model: M,
-    config?: MVVMConfig
-): MVVM<M> {
-    return new MVVM(model, config);
+    config?: C
+): MVVM<M, TrackedProperties<M, C>> {
+    return new MVVM(model, config) as any;
 }
 
 /**

@@ -1,20 +1,25 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-11 23:32:15
+ * @LastEditTime: 2025-08-12 14:00:28
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
 */
 
-import { MVVM } from "./mvvm";
+import { MVVM, MVVMConfig, TrackedProperties } from "./mvvm";
 
 export abstract class MVVMDataBase {
-    protected _mvvm: MVVM<this>;
+    protected _mvvm: MVVM<this, TrackedProperties<this, MVVMConfig<this>>>
+
     private unsubscribeCallbacks: (() => void)[] = [];
     constructor() {
-        this._mvvm = new MVVM(this);
+        const mvvm = createMVVM(this, this.createMVVMConfig());
+        this._mvvm = mvvm;
     }
+
+    abstract createMVVMConfig(): MVVMConfig<this>;
+
     get mvvm() {
         return this._mvvm;
     }
@@ -45,7 +50,41 @@ export abstract class MVVMDataBase {
         this._mvvm.destroy();
     }
 
+}
 
+export class testData extends MVVMDataBase {
+    public name: string = 'test';
+    public age: number = 18;
+    public list: string[] = observableArray(['1', '2', '3']);
+    public obj: { [key: string]: string } = {
+        name: 'test',
+        age: '18'
+    }
+    declare protected _mvvm: MVVM<this, TrackedProperties<this, MVVMConfig<this>>>;
+
+    constructor() {
+        super();
+        this._mvvm = 
+    }
+
+    override createMVVMConfig(): MVVMConfig<this> {
+        return {
+            optimizePropertyTracking: true,
+            pickProperties: (model) => {
+                return {
+                    name: model.name,
+                    age: model.age,
+                } as Partial<this>;
+            },
+            filterProperty: (key, value) => {
+                return key !== 'list' && key !== 'obj';
+            }
+        }
+    }
+
+    test() {
+        // this._mvvm.subscribe('')
+    }
 
 }
 
@@ -69,12 +108,6 @@ interface UserModel {
         completed: boolean;
         dueDate: Date;
     }>;
-
-    // 方法 - 不可订阅
-    updateProfile: (firstName: string, lastName: string, age: number) => void;
-
-    // 计算属性 - 不可订阅
-    get fullName(): string;
 }
 
 // 创建用户模型
@@ -89,133 +122,51 @@ const userModel: UserModel = {
     tasks: observableArray([
         { id: 1, title: 'Complete project', completed: false, dueDate: new Date('2023-12-31') },
         { id: 2, title: 'Write documentation', completed: true, dueDate: new Date('2023-11-15') }
-    ]),
-
-    // 方法实现
-    updateProfile(firstName: string, lastName: string, age: number) {
-        this.firstName = firstName;
-        this.lastName = lastName;
-        this.age = age;
-    },
-
-    // 计算属性实现
-    get fullName() {
-        return `${this.firstName} ${this.lastName}`;
-    }
+    ])
 };
 
-// 创建 MVVM 实例
-const userMVVM = createMVVM<UserModel>(userModel, {
-    shallow: true,      // 使用浅观察优化
-    batchUpdates: true,  // 启用批量更新
-    observeArrayElements: true // 启用数组元素观察
-});
-
-// 创建视图类
-class UserView {
-    private mvvm: MVVM<UserModel>;
-    private unsubscribeCallbacks: (() => void)[] = [];
-
-    constructor() {
-        this.mvvm = userMVVM;
-
-        // 正确订阅数据属性
-        this.unsubscribeCallbacks.push(
-            this.mvvm.subscribe('firstName', (newValue, oldValue) => {
-                console.log(`First name changed from "${oldValue}" to "${newValue}"`);
-                this.updateFirstNameDisplay(newValue);
-            })
-        );
-
-        // 正确订阅数组元素
-        this.unsubscribeCallbacks.push(
-            this.mvvm.subscribeArrayElement('tasks', 0, (newTask, oldTask) => {
-                if (newTask.completed !== oldTask.completed) {
-                    console.log(`Task 1 completed status changed to: ${newTask.completed}`);
-                    this.updateTaskStatusDisplay(0, newTask.completed);
-                }
-            })
-        );
-
-        // 尝试订阅计算属性 - 会抛出错误
-        try {
-            this.unsubscribeCallbacks.push(
-                this.mvvm.subscribe('fullName', (newValue, oldValue) => {
-                    console.log(`Full name changed from "${oldValue}" to "${newValue}"`);
-                })
-            );
-        } catch (error) {
-            console.error('Error subscribing to fullName:', error.message);
-            // 正确做法：使用 subscribeComputed
-            this.unsubscribeCallbacks.push(
-                this.mvvm.subscribeComputed(
-                    () => this.mvvm.model.fullName,
-                    (newValue, oldValue) => {
-                        console.log(`Full name changed from "${oldValue}" to "${newValue}"`);
-                        this.updateFullNameDisplay(newValue);
-                    }
-                )
-            );
-        }
-
-        // 尝试订阅方法 - 会抛出错误
-        try {
-            this.unsubscribeCallbacks.push(
-                this.mvvm.subscribe('updateProfile', () => {
-                    console.log('updateProfile method called');
-                })
-            );
-        } catch (error) {
-            console.error('Error subscribing to updateProfile:', error.message);
-        }
-    }
-
-    updateUserInfo(firstName: string, lastName: string, age: number) {
-        // 调用模型方法更新数据
-        this.mvvm.model.updateProfile(firstName, lastName, age);
-    }
-
-    toggleActive() {
-        this.mvvm.updateModel({ isActive: !this.mvvm.model.isActive });
-    }
-
-    toggleTaskCompletion(taskIndex: number) {
-        const tasks = [...this.mvvm.model.tasks];
-        tasks[taskIndex] = {
-            ...tasks[taskIndex],
-            completed: !tasks[taskIndex].completed
+let a = {
+    optimizePropertyTracking: true,
+    pickProperties: (model: UserModel) => {
+        // 现在 model 参数具有完整的 UserModel 类型
+        console.log(model.email); // 可以访问所有属性
+        return {
+            firstName: model.firstName,
+            lastName: model.lastName,
+            // age: model.age,
+            isActive: model.isActive,
+            tasks: model.tasks
         };
-        this.mvvm.updateModel({ tasks });
-    }
-
-    private updateFirstNameDisplay(value: string) {
-        // 更新 UI 中显示名字的部分
-        console.log('Updating first name display:', value);
-    }
-
-    private updateTaskStatusDisplay(taskIndex: number, completed: boolean) {
-        // 更新 UI 中任务状态显示
-        console.log(`Updating task ${taskIndex} status display:`, completed);
-    }
-
-    private updateFullNameDisplay(value: string) {
-        // 更新 UI 中显示全名的部分
-        console.log('Updating full name display:', value);
-    }
-
-    destroy() {
-        // 取消所有订阅
-        this.unsubscribeCallbacks.forEach(unsubscribe => unsubscribe());
-        this.unsubscribeCallbacks = [];
-    }
+    },
+    batchUpdates: true,
+    observeArrayElements: true
 }
 
-// 使用视图
-const userView = new UserView();
+// 创建 MVVM 实例，只追踪部分属性
+const userMVVM = createMVVM(userModel, a);
 
-// 测试操作
-userView.updateUserInfo('Jane', 'Smith', 25); // 调用方法更新数据
-userView.toggleTaskCompletion(0); // 切换第一个任务的完成状态
+// 正确订阅追踪属性
+userMVVM.subscribe('firstName', (newValue, oldValue) => {
+    console.log(`First name changed from "${oldValue}" to "${newValue}"`);
+});
+
+// 正确订阅数组元素
+userMVVM.subscribeArrayElement('tasks', 0, (newTask, oldTask) => {
+    if (newTask.completed !== oldTask.completed) {
+        console.log('Task completion status changed');
+    }
+});
+
+// 尝试订阅未被追踪的属性 - 在编辑器中报错
+
+userMVVM.subscribe('age', (newEmail) => {
+    console.log('Email changed:', newEmail);
+});
+
+// 尝试订阅未被追踪的数组属性 - 在编辑器中报错
+userMVVM.subscribeArrayElement('roles', 0, (newRole) => {
+    console.log('Role changed:', newRole);
+});
 
 //正确的计算属性订阅方式
 // 错误方式（会抛出异常）
