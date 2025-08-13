@@ -17,65 +17,14 @@ import {
     isAction
 } from './mobx/mobx';
 
-// 类型定义
-export type ModelType<T> = T extends object ? T : never;
 
-/**
- * 类型工具：获取被追踪的属性集合
- */
-export type TrackedProperties<M extends object, C extends MVVMConfig<M>> =
-    C extends { pickProperties: (model: M) => infer P } ? keyof P :
-    C extends { filterProperty: any } ? {
-        [K in keyof M]: C["filterProperty"] extends (key: K, value: M[K]) => boolean
-        ? (C["filterProperty"] extends (key: K, value: M[K]) => true ? K : never)
-        : K
-    }[keyof M] :
-    keyof M;
+import {
+    MVVMConfig,
+    TrackedProperties,
+    MVVMInstance,
+    ArrayElementType,
+} from './i-mvvm-type';
 
-/**
- * MVVM 配置接口
- * @template M 模型类型
- */
-export interface MVVMConfig<M extends object> {
-    /**
-     * 是否使用浅观察模式（优化大型数组/集合性能）
-     * @default false
-     */
-    shallow?: boolean;
-
-    /**
-     * 是否启用批量更新（优化频繁更新场景）
-     * @default true
-     */
-    batchUpdates?: boolean;
-
-    /**
-     * 是否自动观察数组元素（启用数组元素级别订阅）
-     * @default false
-     */
-    observeArrayElements?: boolean;
-
-    /**
-     * 选择需要追踪的属性
-     * @param model 原始模型（完整类型）
-     * @returns 需要追踪的属性子集
-     */
-    pickProperties?: (model: M) => Partial<M>;
-
-    /**
-     * 过滤不需要追踪的属性
-     * @param key 属性名
-     * @param value 属性值
-     * @returns 是否追踪该属性
-     */
-    filterProperty?: (key: keyof M, value: M[keyof M]) => boolean;
-
-    /**
-     * 是否启用属性追踪优化
-     * @default true
-     */
-    optimizePropertyTracking?: boolean;
-}
 
 /**
  * MVVM 核心类
@@ -105,6 +54,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
             batchUpdates: true,
             observeArrayElements: false,
             optimizePropertyTracking: true,
+            enableIntelliSense: true,
             ...config
         };
 
@@ -516,12 +466,14 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
 
         this._batchQueue = [];
     }
+
+    getInstanceType(): MVVMInstance<M, T> {
+        return this as any;
+    }
 }
 
 /**
- * 类型工具：获取数组元素类型
- */
-type ArrayElementType<T> = T extends (infer U)[] ? U : never;
+
 
 /**
  * 创建优化的 MVVM 实例
@@ -531,43 +483,18 @@ type ArrayElementType<T> = T extends (infer U)[] ? U : never;
  * @param config 配置选项
  * @returns MVVM 实例
  */
-export function createMVVM<M extends object, C extends MVVMConfig<M> = {}>(
+export function createMVVM<M extends object, C extends MVVMConfig<M>>(
     model: M,
     config?: C
-): MVVM<M, TrackedProperties<M, C>> {
+): MVVMInstance<M, TrackedProperties<M, C>> {
     return new MVVM(model, config) as any;
 }
 
-/**
- * 创建高性能的可观察数组
- * @template T 数组元素类型
- * @param initial 初始数组
- * @returns 可观察数组
- */
-export function observableArray<T>(initial: T[] = []): T[] {
-    return observable(initial);
-}
 
-/**
- * 创建高性能的可观察 Map
- * @template K 键类型
- * @template V 值类型
- * @param initial 初始 Map
- * @returns 可观察 Map
- */
-export function observableMap<K, V>(initial?: Map<K, V> | [K, V][]): ObservableMap<K, V> {
-    return observable.map<K, V>(initial);
-}
 
-/**
- * 创建高性能的可观察 Set
- * @template T 集合元素类型
- * @param initial 初始 Set
- * @returns 可观察 Set
- */
-export function observableSet<T>(initial?: Set<T> | T[]): ObservableSet<T> {
-    return observable.set<T>(initial);
-}
+
+
+
 
 /**
  * 类型守卫：检查是否为 MVVM 实例
