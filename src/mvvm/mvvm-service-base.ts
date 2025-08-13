@@ -3,7 +3,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-12 23:49:30
- * @LastEditTime: 2025-08-13 09:39:38
+ * @LastEditTime: 2025-08-13 22:49:38
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-service-base.ts
  * @Description: 
@@ -101,6 +101,10 @@ class testService<M extends testData, T extends keyof M> extends MVVMServiceBase
 }
 
 export class testModel1 {
+
+    private _mvvm: MVVMInstance<testData, TrackedUserProperties>;
+
+
     constructor() {
         const testData1 = new testData()
         const mvvm = createMVVM(testData1, {
@@ -113,17 +117,10 @@ export class testModel1 {
             },
         })
 
-        const service = new testService<testData, TrackedUserProperties>(mvvm);
-        service.subscribe('age', (newValue, oldValue) => {
-
+        this._mvvm = mvvm;
+        this._mvvm.subscribe('age', (newValue, oldValue) => {
+            console.log('age changed', newValue, oldValue)
         })
-        service.subscribe('obj', (newValue, oldValue) => {
-
-        })
-        // // service
-        // service.subscribe("name", (newValue, oldValue) => {
-        //     console.log("name changed", newValue, oldValue)
-        // })
 
 
     }
