@@ -102,11 +102,14 @@ class testService<M extends testData, T extends keyof M> extends MVVMServiceBase
 
 export class testModel1 {
 
-    private _mvvm: MVVMInstance<testData, TrackedUserProperties>;
+    private data: testData;
+
 
 
     constructor() {
-        const testData1 = new testData()
+        const testData1 = new testData();
+        this.data = testData1;
+
         testData1.mvvm.subscribe('age', (newValue, oldValue) => {
         })
     }

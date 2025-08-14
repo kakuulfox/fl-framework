@@ -86,78 +86,103 @@ export type ArrayElementType<T> = T extends (infer U)[] ? U : never;
  */
 export interface MVVMInstance<M extends object, T extends keyof M> {
     /**
-     * 完整模型
+     * 原始模型（所有属性）
      */
     fullModel: M;
-
     /**
-     * 追踪模型（仅包含被追踪的属性）
+     * 被追踪的模型（仅包含选择的属性）
      */
     trackedModel: Partial<M>;
-
     /**
-     * 订阅模型数据属性变化
-     * @param property 要订阅的属性
-     * @param callback 变化回调
-     * @param options 订阅选项
+     * 订阅属性变化
+     * @param property 属性名
+     * @param callback 回调函数
+     * @param context 上下文
+     * @param options 选项
      * @returns 取消订阅函数
      */
+
     subscribe<K extends T>(
         property: K,
         callback: (newValue: M[K], oldValue: M[K]) => void,
+        context?: any,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
             compare?: (newValue: M[K], oldValue: M[K]) => boolean;
         }
-
     ): () => void;
-
     /**
      * 订阅数组元素变化
      * @param arrayKey 数组属性名
      * @param index 元素索引
-     * @param callback 变化回调
-     * @param options 订阅选项
+     * @param callback 回调函数
+     * @param context 上下文
+     * @param options 选项
      * @returns 取消订阅函数
      */
+
     subscribeArrayElement<K extends T, V extends ArrayElementType<M[K]>>(
         arrayKey: K,
         index: number,
         callback: (newValue: V, oldValue: V) => void,
+        context?: any,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
             compare?: (newValue: V, oldValue: V) => boolean;
         }
     ): () => void;
-
     /**
-     * 订阅计算属性
-     * @param computedFn 计算函数
-     * @param callback 变化回调
-     * @param options 订阅选项
+     * 订阅计算属性变化
+     * @param computedFn 计算属性函数
+     * @param callback 回调函数
+     * @param context 上下文
+     * @param options 选项
      * @returns 取消订阅函数
-     */
+    */
     subscribeComputed<V>(
         computedFn: () => V,
         callback: (newValue: V, oldValue: V) => void,
+        context?: any,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
             compare?: (newValue: V, oldValue: V) => boolean;
         }
     ): () => void;
-
     /**
-     * 更新模型数据
-     * @param updates 要更新的属性
+     * 更新模型
+     * @param updates 模型更新对象
     */
-    updateModel(updates: Partial<M>): void;
 
+    updateModel(updates: Partial<M>): void;
     /**
-     * 销毁 MVVM 实例，清理资源
-     */
+     * 取消订阅属性变化
+     * @param property 属性名
+    */
+
+    unSubscribeByProperty<K extends T>(property: K): void;
+    /**
+     * 取消订阅上下文变化
+     * @param context 上下文
+    */
+    unSubscribeByContext(context: any): void;
+    /**
+     * 取消订阅上下文和属性变化
+     * @param context 上下文
+     * @param property 属性名
+    */
+    unSubscribeByContextAndProperty(context: any, property: T): void;
+    /**
+     * 取消订阅所有变化
+    */
+
+    unSubscribeAll(): void;
+    /**
+     * 销毁实例
+    */
+
     destroy(): void;
 
 }
