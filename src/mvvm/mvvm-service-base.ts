@@ -3,7 +3,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-12 23:49:30
- * @LastEditTime: 2025-08-13 22:49:38
+ * @LastEditTime: 2025-08-14 09:25:58
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-service-base.ts
  * @Description: 
@@ -107,21 +107,7 @@ export class testModel1 {
 
     constructor() {
         const testData1 = new testData()
-        const mvvm = createMVVM(testData1, {
-            optimizePropertyTracking: true,
-            pickProperties: (model: testData) => {
-                return {
-                    age: model.age,
-                    name: model.name,
-                }
-            },
+        testData1.mvvm.subscribe('age', (newValue, oldValue) => {
         })
-
-        this._mvvm = mvvm;
-        this._mvvm.subscribe('age', (newValue, oldValue) => {
-            console.log('age changed', newValue, oldValue)
-        })
-
-
     }
 }

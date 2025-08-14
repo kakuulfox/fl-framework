@@ -34,10 +34,13 @@ import {
 export class MVVM<M extends object, T extends keyof M = keyof M> {
     private _fullModel: M;
     private _trackedModel: Partial<M>;
-    private _disposers: (IReactionDisposer | Lambda)[] = [];
-    private _batchQueue: (() => void)[] = [];
+    private _disposers: Set<IReactionDisposer | Lambda> = new Set();
+    private _batchQueue: Map<string, () => void> = new Map();
     private _batchTimeout: ReturnType<typeof setTimeout> | null = null;
-    private _arrayElementObservers: Map<string, Lambda[]> = new Map();
+    private _contextSubscriptions: Map<any, Map<string, Set<IReactionDisposer | Lambda>>> = new Map();
+    private _propertySubscriptions: Map<string, Map<any, Set<IReactionDisposer | Lambda>>> = new Map();
+    private _arrayElementObservers: Map<string, Set<Lambda>> = new Map();
+    private _computedSubscriptions: Map<any, Set<IReactionDisposer>> = new Map();
 
     /**
      * 创建一个 MVVM 实例
@@ -148,10 +151,10 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
      * @private
      */
     private _observeArrayElements(arrayKey: string, array: any[]): void {
-        const disposers: Lambda[] = [];
+        const disposers = new Set<Lambda>();
 
         // 观察整个数组的变化（添加/删除元素）
-        disposers.push(observe(array, (change) => {
+        disposers.add(observe(array, (change) => {
             if (change.type === 'splice') {
                 // 新元素添加时观察它们
                 change.added.forEach((item, index) => {
@@ -203,19 +206,17 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
      * 批量更新处理
      * @private
      */
-    private _batchUpdate(updateFn: () => void): void {
+    private _batchUpdate(updateFn: () => void, key: string): void {
         if (!this.config.batchUpdates) {
             updateFn();
             return;
         }
-
-        this._batchQueue.push(updateFn);
-
+        this._batchQueue.set(key, updateFn);
         if (!this._batchTimeout) {
             this._batchTimeout = setTimeout(() => {
                 runInAction(() => {
                     this._batchQueue.forEach(fn => fn());
-                    this._batchQueue = [];
+                    this._batchQueue.clear();
                 });
                 this._batchTimeout = null;
             }, 0);
@@ -227,57 +228,24 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
      * @param updates 要更新的属性
      */
     updateModel(updates: Partial<M>): void {
-        // 更新完整模型
-        Object.assign(this._fullModel, updates);
+        const updateKey = Object.keys(updates).join(',');
+        this._batchUpdate(() => {
+            Object.assign(this._fullModel, updates);
 
-        // 更新追踪模型（仅更新被追踪的属性）
-        const trackedUpdates: Partial<M> = {};
-        for (const key in updates) {
-            if (this._trackedModel.hasOwnProperty(key)) {
-                trackedUpdates[key] = updates[key];
+            const trackedUpdates: Partial<M> = {};
+            for (const key in updates) {
+                if (this._trackedModel.hasOwnProperty(key)) {
+                    trackedUpdates[key] = updates[key];
+                }
             }
-        }
 
-        if (Object.keys(trackedUpdates).length > 0) {
-            if (this.config.batchUpdates) {
-                this._batchUpdate(() => {
-                    Object.assign(this._trackedModel, trackedUpdates);
-                });
-            } else {
+            if (Object.keys(trackedUpdates).length > 0) {
                 Object.assign(this._trackedModel, trackedUpdates);
             }
-        }
+        }, updateKey);
     }
 
-    /**
-     * 检查属性是否为可订阅的数据属性
-     * @private
-     */
-    private _isSubscribableProperty(property: keyof M): boolean {
-        // 如果属性不在追踪模型中，不可订阅
-        if (!this._trackedModel.hasOwnProperty(property)) {
-            return false;
-        }
 
-        const value = this._trackedModel[property];
-
-        // 排除方法
-        if (isAction(value)) {
-            return false;
-        }
-
-        // 排除计算属性
-        if (isComputed(value)) {
-            return false;
-        }
-
-        // 排除函数
-        if (typeof value === 'function') {
-            return false;
-        }
-
-        return true;
-    }
 
     /**
      * 订阅模型数据属性变化
@@ -289,6 +257,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
     subscribe<K extends T>(
         property: K,
         callback: (newValue: M[K], oldValue: M[K]) => void,
+        context?: any,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
@@ -321,35 +290,49 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
             }
         );
 
-        this._disposers.push(disposer);
-        return () => {
-            const index = this._disposers.indexOf(disposer);
-            if (index !== -1) {
-                this._disposers.splice(index, 1);
-                disposer();
+        this._disposers.add(disposer);
+        // 存储上下文关联
+        if (context) {
+            const key = String(property);
+
+            // 属性 → 上下文映射
+            if (!this._propertySubscriptions.has(key)) {
+                this._propertySubscriptions.set(key, new Map());
             }
+            const contextMap = this._propertySubscriptions.get(key)!;
+            if (!contextMap.has(context)) {
+                contextMap.set(context, new Set());
+            }
+            contextMap.get(context)!.add(disposer);
+
+            // 上下文 → 属性映射
+            if (!this._contextSubscriptions.has(context)) {
+                this._contextSubscriptions.set(context, new Map());
+            }
+            const propertyMap = this._contextSubscriptions.get(context)!;
+            if (!propertyMap.has(key)) {
+                propertyMap.set(key, new Set());
+            }
+            propertyMap.get(key)!.add(disposer);
+        }
+
+        return () => {
+            this._disposers.delete(disposer);
+            disposer();
         };
     }
 
-    /**
-     * 订阅数组元素变化
-     * @param arrayKey 数组属性名
-     * @param index 元素索引
-     * @param callback 变化回调
-     * @param options 订阅选项
-     * @returns 取消订阅函数
-     */
     subscribeArrayElement<K extends T, V extends ArrayElementType<M[K]>>(
         arrayKey: K,
         index: number,
         callback: (newValue: V, oldValue: V) => void,
+        context?: any,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
             compare?: (newValue: V, oldValue: V) => boolean;
         }
     ): () => void {
-        // 检查数组属性是否在追踪模型中
         if (!this._trackedModel.hasOwnProperty(arrayKey)) {
             throw new Error(`Array property ${String(arrayKey)} is not being tracked`);
         }
@@ -375,37 +358,43 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
             }
         );
 
-        // 存储观察器以便后续清理
-        const elementKey = `${String(arrayKey)}[${index}]`;
-        let elementDisposers = this._arrayElementObservers.get(elementKey);
-        if (!elementDisposers) {
-            elementDisposers = [];
-            this._arrayElementObservers.set(elementKey, elementDisposers);
+        this._disposers.add(disposer);
+
+        // 存储上下文关联
+        if (context) {
+            const key = String(arrayKey);
+
+            // 属性 → 上下文映射
+            if (!this._propertySubscriptions.has(key)) {
+                this._propertySubscriptions.set(key, new Map());
+            }
+            const contextMap = this._propertySubscriptions.get(key)!;
+            if (!contextMap.has(context)) {
+                contextMap.set(context, new Set());
+            }
+            contextMap.get(context)!.add(disposer);
+
+            // 上下文 → 属性映射
+            if (!this._contextSubscriptions.has(context)) {
+                this._contextSubscriptions.set(context, new Map());
+            }
+            const propertyMap = this._contextSubscriptions.get(context)!;
+            if (!propertyMap.has(key)) {
+                propertyMap.set(key, new Set());
+            }
+            propertyMap.get(key)!.add(disposer);
         }
-        elementDisposers.push(disposer);
 
         return () => {
-            const elementDisposers = this._arrayElementObservers.get(elementKey);
-            if (elementDisposers) {
-                const index = elementDisposers.indexOf(disposer);
-                if (index !== -1) {
-                    elementDisposers.splice(index, 1);
-                    disposer();
-                }
-            }
+            this._disposers.delete(disposer);
+            disposer();
         };
     }
 
-    /**
-     * 订阅计算属性
-     * @param computedFn 计算函数
-     * @param callback 变化回调
-     * @param options 订阅选项
-     * @returns 取消订阅函数
-     */
     subscribeComputed<V>(
         computedFn: () => V,
         callback: (newValue: V, oldValue: V) => void,
+        context?: any,
         options?: {
             fireImmediately?: boolean;
             throttle?: number;
@@ -428,29 +417,147 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
             }
         );
 
-        this._disposers.push(disposer);
-        return () => {
-            const index = this._disposers.indexOf(disposer);
-            if (index !== -1) {
-                this._disposers.splice(index, 1);
-                disposer();
+        this._disposers.add(disposer);
+
+        // 存储上下文关联
+        if (context) {
+            if (!this._computedSubscriptions.has(context)) {
+                this._computedSubscriptions.set(context, new Set());
             }
+            this._computedSubscriptions.get(context)!.add(disposer);
+        }
+
+        return () => {
+            this._disposers.delete(disposer);
+            disposer();
         };
     }
 
     /**
-     * 模型变更回调
-     * 由使用者实现
+     * 检查属性是否为可订阅的数据属性
+     * @private
      */
-    onModelChanged?: (model: M) => void;
+    private _isSubscribableProperty(property: keyof M): boolean {
+        // 如果属性不在追踪模型中，不可订阅
+        if (!this._trackedModel.hasOwnProperty(property)) {
+            return false;
+        }
 
-    /**
-     * 销毁 MVVM 实例，清理资源
-     */
-    destroy(): void {
+        const value = this._trackedModel[property];
+
+        // 排除方法
+        if (isAction(value)) {
+            return false;
+        }
+
+        // 排除计算属性
+        if (isComputed(value)) {
+            return false;
+        }
+
+        // 排除函数
+        if (typeof value === 'function') {
+            return false;
+        }
+
+        return true;
+    }
+
+    unSubscribeByContext(context: any): void {
+        // 清理属性订阅
+        if (this._contextSubscriptions.has(context)) {
+            const propertyMap = this._contextSubscriptions.get(context)!;
+
+            propertyMap.forEach((disposers, propertyKey) => {
+                disposers.forEach(disposer => {
+                    this._disposers.delete(disposer);
+                    disposer();
+                });
+
+                // 清理属性映射
+                if (this._propertySubscriptions.has(propertyKey)) {
+                    const contextMap = this._propertySubscriptions.get(propertyKey)!;
+                    contextMap.delete(context);
+                    if (contextMap.size === 0) {
+                        this._propertySubscriptions.delete(propertyKey);
+                    }
+                }
+            });
+
+            this._contextSubscriptions.delete(context);
+        }
+
+        // 清理计算属性订阅
+        if (this._computedSubscriptions.has(context)) {
+            const disposers = this._computedSubscriptions.get(context)!;
+            disposers.forEach(disposer => {
+                this._disposers.delete(disposer);
+                disposer();
+            });
+            this._computedSubscriptions.delete(context);
+        }
+    }
+
+    unSubscribeByProperty<K extends T>(property: K): void {
+        const key = String(property);
+        if (this._propertySubscriptions.has(key)) {
+            const contextMap = this._propertySubscriptions.get(key)!;
+
+            contextMap.forEach((disposers, context) => {
+                disposers.forEach(disposer => {
+                    this._disposers.delete(disposer);
+                    disposer();
+                });
+
+                // 清理上下文映射
+                if (this._contextSubscriptions.has(context)) {
+                    const propertyMap = this._contextSubscriptions.get(context)!;
+                    propertyMap.delete(key);
+                    if (propertyMap.size === 0) {
+                        this._contextSubscriptions.delete(context);
+                    }
+                }
+            });
+
+            this._propertySubscriptions.delete(key);
+        }
+    }
+
+    unSubscribeByContextAndProperty(context: any, property: T): void {
+        const key = String(property);
+
+        // 从属性映射中移除
+        if (this._propertySubscriptions.has(key)) {
+            const contextMap = this._propertySubscriptions.get(key)!;
+            if (contextMap.has(context)) {
+                const disposers = contextMap.get(context)!;
+                disposers.forEach(disposer => {
+                    this._disposers.delete(disposer);
+                    disposer();
+                });
+                contextMap.delete(context);
+                if (contextMap.size === 0) {
+                    this._propertySubscriptions.delete(key);
+                }
+            }
+        }
+
+        // 从上下文映射中移除
+        if (this._contextSubscriptions.has(context)) {
+            const propertyMap = this._contextSubscriptions.get(context)!;
+            if (propertyMap.has(key)) {
+                propertyMap.delete(key);
+                if (propertyMap.size === 0) {
+                    this._contextSubscriptions.delete(context);
+                }
+            }
+        }
+    }
+
+    unSubscribeAll(): void {
         // 清理所有订阅
         this._disposers.forEach(disposer => disposer());
-        this._disposers = [];
+        this._disposers.clear();
 
         // 清理数组元素观察器
         this._arrayElementObservers.forEach(disposers => {
@@ -458,14 +565,30 @@ export class MVVM<M extends object, T extends keyof M = keyof M> {
         });
         this._arrayElementObservers.clear();
 
-        // 清理批量更新定时器
+        // 清理订阅映射
+        this._contextSubscriptions.clear();
+        this._propertySubscriptions.clear();
+        this._computedSubscriptions.clear();
+
+        // 清理批量更新
         if (this._batchTimeout) {
             clearTimeout(this._batchTimeout);
             this._batchTimeout = null;
         }
-
-        this._batchQueue = [];
+        this._batchQueue.clear();
     }
+
+    destroy(): void {
+        this.unSubscribeAll();
+    }
+
+
+    /**
+     * 模型变更回调
+     * 由使用者实现
+     */
+    onModelChanged?: (model: M) => void;
+
 
     getInstanceType(): MVVMInstance<M, T> {
         return this as any;
