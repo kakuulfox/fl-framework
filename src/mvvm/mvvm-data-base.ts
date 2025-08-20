@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-14 22:59:44
+ * @LastEditTime: 2025-08-20 22:16:53
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
@@ -11,7 +11,7 @@ import { filter } from "lodash";
 import { createMVVM, MVVM } from "./mvvm";
 import { MVVMInstance, observableArray, TrackedProperties } from "./i-mvvm-type";
 
-type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "mvvm">
+type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "subscribe">
 export abstract class MVVMDataBase {
     protected _mvvm: MVVMInstance<MVVMDataBase, keyof MVVMDataBaseType>;
 
@@ -27,9 +27,23 @@ export abstract class MVVMDataBase {
         })
     }
 
-    get mvvm() {
-        return this._mvvm;
+    subscribe<T extends keyof MVVMDataBaseType>(
+        property: T,
+        callback: (newValue: MVVMDataBaseType[T], oldValue: MVVMDataBaseType[T]) => void,
+        context?: any,
+        options?: {
+            fireImmediately?: boolean;
+            throttle?: number;
+            compare?: (newValue: MVVMDataBase[keyof MVVMDataBase], oldValue: MVVMDataBase[keyof MVVMDataBase]) => boolean;
+        }
+    ): () => void {
+        return this._mvvm.subscribe(property, callback, context, options);
+
     }
+
+    // get mvvm() {
+    //     return this._mvvm;
+    // }
 }
 
 
@@ -53,9 +67,19 @@ export class testData extends MVVMDataBase {
         age: '18'
     }
     declare protected _mvvm: MVVMInstance<testData, TrackedUserProperties>;
-    override get mvvm() {
-        return this._mvvm
-    }
+    declare subscribe: <T extends TrackedUserProperties>(
+        property: T,
+        callback: (newValue: testData[T], oldValue: testData[T]) => void,
+        context?: any,
+        options?: {
+            fireImmediately?: boolean;
+            throttle?: number;
+            compare?: (newValue: testData[T], oldValue: testData[T]) => boolean;
+        }
+    ) => () => void;
+    // override get mvvm() {
+    //     return this._mvvm
+    // }
     // declare protected _mvvm: MVVMInstance<testData, keyof testData>;
 
 
@@ -65,9 +89,14 @@ export class testData extends MVVMDataBase {
             console.log(obj);
         })
 
-        this.mvvm.subscribe("name", (obj, obj2) => {
+        this._mvvm.subscribe("name", (obj, obj2) => {
             console.log(obj);
         })
+
+        this.subscribe("name", (obj, obj2) => {
+            console.log(obj);
+        })
+
 
     }
 

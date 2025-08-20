@@ -3,7 +3,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-12 23:49:30
- * @LastEditTime: 2025-08-14 09:25:58
+ * @LastEditTime: 2025-08-20 22:07:40
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-service-base.ts
  * @Description: 
@@ -110,7 +110,7 @@ export class testModel1 {
         const testData1 = new testData();
         this.data = testData1;
 
-        testData1.mvvm.subscribe('age', (newValue, oldValue) => {
+        testData1.subscribe('age', (newValue, oldValue) => {
         })
     }
 }
