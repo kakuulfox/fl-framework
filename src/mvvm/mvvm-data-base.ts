@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-21 18:06:57
+ * @LastEditTime: 2025-08-21 18:27:28
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
@@ -11,7 +11,7 @@ import { filter } from "lodash";
 import { createMVVM, MVVM, observableArray } from "./mvvm";
 import { MVVMInstance } from "./i-mvvm-type";
 
-type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "subscribe">
+type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "subscribe" | "updateModel">
 export abstract class MVVMDataBase {
     protected _mvvm: MVVMInstance<MVVMDataBase, keyof MVVMDataBaseType>;
 
@@ -49,6 +49,14 @@ export abstract class MVVMDataBase {
     ): () => void {
         return this._mvvm.subscribe(property, callback, context, options);
 
+    }
+
+    /**
+     * 更新模型
+     * @param updates 模型更新对象
+    */
+    updateModel<T extends keyof MVVMDataBaseType>(updates: Partial<T>): void {
+        this._mvvm.updateModel(updates as Partial<MVVMDataBaseType>);
     }
 
     // get mvvm() {
@@ -90,7 +98,7 @@ export class testData extends MVVMDataBase {
     // override get mvvm() {
     //     return this._mvvm
     // }
-    // declare protected _mvvm: MVVMInstance<testData, keyof testData>;
+    declare updateModel: <T extends TrackedUserProperties>(updates: Partial<testData>) => void;
 
 
     constructor() {
@@ -106,6 +114,9 @@ export class testData extends MVVMDataBase {
         this.subscribe("name", (obj, obj2) => {
             console.log(obj);
         })
+
+        // this._mvvm.updateModel({ age: 18 })
+        this.updateModel({ age: 18 })
 
 
     }
