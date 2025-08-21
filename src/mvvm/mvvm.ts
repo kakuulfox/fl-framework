@@ -13,9 +13,8 @@ import {
     observe,
     reaction,
     runInAction,
-    ObservableMap,
-    ObservableSet,
 } from './i-mvvm-type';
+import { ObservableMap, ObservableSet } from './mobx/mobx';
 
 
 /**
