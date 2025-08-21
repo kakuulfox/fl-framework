@@ -1,17 +1,33 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 22:08:09
- * @LastEditTime: 2025-08-13 09:02:57
+ * @LastEditTime: 2025-08-21 18:05:20
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\i-mvvm-type.ts
  * @Description: 
  */
 // 类型定义
-import { MVVM } from './index';
-import { ObservableMap, ObservableSet } from './mobx/mobx'
 
 
 export type ModelType<T> = T extends object ? T : never;
+
+export {
+    observable,
+    action,
+    computed,
+    makeObservable,
+    autorun,
+    IReactionDisposer,
+    runInAction,
+    isObservable,
+    ObservableMap,
+    ObservableSet,
+    reaction,
+    observe,
+    Lambda,
+    isComputed,
+    isAction
+} from './mobx/mobx';
 
 export interface MVVMConfig<M extends object> {
     /**
@@ -187,56 +203,9 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
 
 }
 
-/**
- * 创建高性能的可观察数组
- * @template T 数组元素类型
- * @param initial 初始数组
- * @returns 可观察数组
- */
-export function observableMvvmArray<T>(initial: T[] = []): T[] {
-    return initial;
-}
-
-/**
- * 创建高性能的可观察 Map
- * @template K 键类型
- * @template V 值类型
- * @param initial 初始 Map
- * @returns 可观察 Map
- */
-export function observableMvvmMap<K, V>(initial?: Map<K, V> | [K, V][]): ObservableMap<K, V> {
-    return new ObservableMap<K, V>(initial);
-}
-
-/**
- * 创建高性能的可观察 Set
- * @template T 集合元素类型
- * @param initial 初始 Set
- * @returns 可观察 Set
- */
-export function observableMvvmSet<T>(initial?: Set<T> | T[]): ObservableSet<T> {
-    return new ObservableSet<T>(initial);
-}
 
 
 
 
 
 
-export {
-    observable,
-    action,
-    computed,
-    makeObservable,
-    autorun,
-    IReactionDisposer,
-    runInAction,
-    isObservable,
-    ObservableMap,
-    ObservableSet,
-    reaction,
-    observe,
-    Lambda,
-    isComputed,
-    isAction
-} from './mobx/mobx';
