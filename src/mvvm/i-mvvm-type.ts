@@ -193,7 +193,7 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
  * @param initial 初始数组
  * @returns 可观察数组
  */
-export function observableArray<T>(initial: T[] = []): T[] {
+export function observableMvvmArray<T>(initial: T[] = []): T[] {
     return initial;
 }
 
@@ -204,7 +204,7 @@ export function observableArray<T>(initial: T[] = []): T[] {
  * @param initial 初始 Map
  * @returns 可观察 Map
  */
-export function observableMap<K, V>(initial?: Map<K, V> | [K, V][]): ObservableMap<K, V> {
+export function observableMvvmMap<K, V>(initial?: Map<K, V> | [K, V][]): ObservableMap<K, V> {
     return new ObservableMap<K, V>(initial);
 }
 
@@ -214,7 +214,7 @@ export function observableMap<K, V>(initial?: Map<K, V> | [K, V][]): ObservableM
  * @param initial 初始 Set
  * @returns 可观察 Set
  */
-export function observableSet<T>(initial?: Set<T> | T[]): ObservableSet<T> {
+export function observableMvvmSet<T>(initial?: Set<T> | T[]): ObservableSet<T> {
     return new ObservableSet<T>(initial);
 }
 

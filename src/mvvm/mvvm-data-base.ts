@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-20 22:16:53
+ * @LastEditTime: 2025-08-21 18:01:47
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
@@ -9,15 +9,17 @@
 
 import { filter } from "lodash";
 import { createMVVM, MVVM } from "./mvvm";
-import { MVVMInstance, observableArray, TrackedProperties } from "./i-mvvm-type";
+import { MVVMInstance, observableMvvmArray, TrackedProperties } from "./i-mvvm-type";
 
 type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "subscribe">
 export abstract class MVVMDataBase {
     protected _mvvm: MVVMInstance<MVVMDataBase, keyof MVVMDataBaseType>;
 
-    protected pickProperties(model: this): Partial<this> {
-        return this;
-    }
+    /**
+     * pick数据model属性
+     * @param model 
+    */
+    protected abstract pickProperties(model: this): Partial<this>;
 
     // protected abstract pickProperties(model: MVVMDataBase): Partial<MVVMDataBase>;
     constructor() {
@@ -27,6 +29,14 @@ export abstract class MVVMDataBase {
         })
     }
 
+    /**
+    * 订阅属性变化
+    * @param property 属性名
+    * @param callback 回调函数
+    * @param context 上下文
+    * @param options 选项
+    * @returns 取消订阅函数
+   */
     subscribe<T extends keyof MVVMDataBaseType>(
         property: T,
         callback: (newValue: MVVMDataBaseType[T], oldValue: MVVMDataBaseType[T]) => void,
@@ -61,7 +71,7 @@ export class testData extends MVVMDataBase {
     /** 姓名 */
     public name: string = 'test';
     public age: number = 18;
-    public list: string[] = observableArray(['1', '2', '3']);
+    public list: string[] = observableMvvmArray(['1', '2', '3']);
     public obj: { [key: string]: string } = {
         name: 'test',
         age: '18'
