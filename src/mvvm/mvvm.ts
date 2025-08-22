@@ -375,7 +375,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         const { fireImmediately = true, throttle, compare } = options;
 
         // 智能提示检查
-        if (this.config.enableIntelliSense && process.env.NODE_ENV !== 'production') {
+        if (this.config.enableIntelliSense) {
             this._intelliSenseCheck(property);
         }
 
