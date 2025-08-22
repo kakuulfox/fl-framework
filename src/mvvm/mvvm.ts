@@ -3,7 +3,6 @@
 
 import {
     MVVMConfig,
-    TrackedProperties,
     MVVMInstance,
     ArrayElementType,
     IReactionDisposer,
@@ -23,7 +22,7 @@ import { ObservableMap, ObservableSet } from './mobx/mobx';
  * @template M 模型类型
  * @template T 被追踪的属性集合
  */
-export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVMInstance<M, T> {
+export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVMInstance<M, T>{
     private _trackedModel: Partial<M>;
     private _disposers: Set<IReactionDisposer | Lambda> = new Set();
     private _batchQueue: Map<string, () => void> = new Map();
@@ -40,7 +39,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      */
     constructor(
         model: M,
-        private config: MVVMConfig<M> = {}
+        private config: MVVMConfig<M, T> = {}
     ) {
         // 应用默认配置
         this.config = {
@@ -204,10 +203,15 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
     }
 
     /**
-      * 更新模型数据
-      * @param updates 要更新的属性
-      */
-    updateModel(updates: Partial<M>): void {
+     * 更新模型数据（只允许更新被追踪的属性）
+     * @param updates 要更新的属性（只包含被追踪的属性）
+    */
+    updateModel(updates: Partial<Pick<M, T>>): void {
+        // 开发环境类型检查
+        if (this.config.enableUpdateTypeCheck) {
+            this._checkUpdateProperties(updates);
+        }
+
         if (this.config.batchUpdates) {
             this._batchUpdate(() => {
                 Object.assign(this._trackedModel, updates);
@@ -216,6 +220,37 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
             runInAction(() => {
                 Object.assign(this._trackedModel, updates);
             });
+        }
+    }
+
+    /**
+     * 检查更新属性是否有效
+     * @private
+     * @param updates 要更新的属性
+     */
+    private _checkUpdateProperties(updates: Partial<Pick<M, T>>): void {
+        const trackedKeys = Object.keys(this._trackedModel) as T[];
+
+        for (const key in updates) {
+            if (updates.hasOwnProperty(key)) {
+                // 检查属性是否被追踪
+                if (!trackedKeys.includes(key as T)) {
+                    console.warn(`[MVVM] Attempting to update non-tracked property "${key}". This property is not being tracked and will be ignored.`);
+                }
+
+                // 检查属性类型是否匹配
+                const trackedValue = this._trackedModel[key as T];
+                const updateValue = updates[key as T];
+
+                if (trackedValue !== undefined && updateValue !== undefined) {
+                    const trackedType = typeof trackedValue;
+                    const updateType = typeof updateValue;
+
+                    if (trackedType !== updateType) {
+                        console.warn(`[MVVM] Type mismatch for property "${key}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
+                    }
+                }
+            }
         }
     }
 
@@ -738,15 +773,28 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 }
 
 
-export function createMVVM<M extends object, C extends MVVMConfig<M>>(
+// export function createMVVM<M extends object, C extends MVVMConfig<M>>(
+//     model: M,
+//     config?: C
+// ): MVVMInstance<M, TrackedProperties<M, C>> {
+//     return new MVVM(model, config) as any;
+// }
+
+
+/**
+ * 创建优化的 MVVM 实例
+ * @template M 模型类型
+ * @template T 被追踪的属性集合
+ * @param model 数据模型
+ * @param config 配置选项
+ * @returns MVVM 实例
+ */
+export function createMVVM<M extends object, T extends keyof M = keyof M>(
     model: M,
-    config?: C
-): MVVMInstance<M, TrackedProperties<M, C>> {
-    return new MVVM(model, config) as any;
+    config: MVVMConfig<M, T> = {}
+): MVVMInstance<M, T> {
+    return new MVVM(model, config);
 }
-
-
-
 
 
 

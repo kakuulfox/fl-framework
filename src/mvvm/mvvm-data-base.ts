@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-22 12:50:40
+ * @LastEditTime: 2025-08-22 13:10:09
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
@@ -125,7 +125,7 @@ export class testData extends MVVMDataBase {
     // override get mvvm() {
     //     return this._mvvm
     // }
-    declare updateModel: <T extends TrackedUserProperties>(updates: Partial<testData>) => void;
+    declare updateModel: (updates: Partial<Pick<testData, TrackedUserProperties>>) => void;
     declare unSubscribeByContextAndProperty: <T extends TrackedUserProperties>(property: T, context: any) => void
 
     constructor() {
@@ -142,10 +142,10 @@ export class testData extends MVVMDataBase {
             let a = this.toRaw(obj);
         })
 
-        // this._mvvm.updateModel({ age: 18 })
-        this.updateModel({ age: 18 })
+        this._mvvm.updateModel({ name: "123" })
 
-        this.unSubscribeByContextAndProperty("name", this);
+
+        this.unSubscribeByContextAndProperty("age", this);
     }
 
 }

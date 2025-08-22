@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 22:08:09
- * @LastEditTime: 2025-08-22 09:03:39
+ * @LastEditTime: 2025-08-22 13:05:55
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\i-mvvm-type.ts
  * @Description: 
@@ -37,8 +37,9 @@ export type ArrayElementType<T> = T extends (infer U)[] ? U : never;
 /**
  * MVVM 配置接口
  * @template M 模型类型
+ * @template T 被追踪的属性集合
  */
-export interface MVVMConfig<M extends object> {
+export interface MVVMConfig<M extends object, T extends keyof M> {
     /**
      * 是否使用浅观察模式（优化大型数组/集合性能）
      * @default false
@@ -101,21 +102,27 @@ export interface MVVMConfig<M extends object> {
      * @default true
      */
     rawValueCaching?: boolean;
+
+    /**
+    * 是否启用更新属性类型检查
+    * @default true
+    */
+    enableUpdateTypeCheck?: boolean;
 }
 
-/**
- * 类型工具：获取被追踪的属性集合
- * @template M 模型类型
- * @template C 配置类型
- */
-export type TrackedProperties<M extends object, C extends MVVMConfig<M>> =
-    C extends { pickProperties: (model: M) => infer P } ? keyof P :
-    C extends { filterProperty: any } ? {
-        [K in keyof M]: C["filterProperty"] extends (key: K, value: M[K]) => boolean
-        ? (C["filterProperty"] extends (key: K, value: M[K]) => true ? K : never)
-        : K
-    }[keyof M] :
-    keyof M;
+// /**
+//  * 类型工具：获取被追踪的属性集合
+//  * @template M 模型类型
+//  * @template C 配置类型
+//  */
+// export type TrackedProperties<M extends object, C extends MVVMConfig<M>> =
+//     C extends { pickProperties: (model: M) => infer P } ? keyof P :
+//     C extends { filterProperty: any } ? {
+//         [K in keyof M]: C["filterProperty"] extends (key: K, value: M[K]) => boolean
+//         ? (C["filterProperty"] extends (key: K, value: M[K]) => true ? K : never)
+//         : K
+//     }[keyof M] :
+//     keyof M;
 
 
 /**
@@ -189,10 +196,10 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
     ): () => void;
 
     /**
-     * 更新模型数据
-     * @param updates 要更新的属性
-     */
-    updateModel(updates: Partial<M>): void;
+     * 更新模型数据（只允许更新被追踪的属性）
+     * @param updates 要更新的属性（只包含被追踪的属性）
+    */
+    updateModel(updates: Partial<Pick<M, T>>): void;
 
     /**
      * 将响应式值转换为原始值（深度转换）
