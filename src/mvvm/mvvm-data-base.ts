@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-22 13:10:09
+ * @LastEditTime: 2025-08-28 15:55:52
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
@@ -11,7 +11,7 @@ import { filter } from "lodash";
 import { createMVVM, MVVM, observableArray } from "./mvvm";
 import { MVVMInstance } from "./i-mvvm-type";
 
-type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "subscribe" | "updateModel" | "toRaw" | "unSubscribeByContext" | "unSubscribeByContextAndProperty">
+type MVVMDataBaseType = Omit<MVVMDataBase, "pickProperties" | "subscribe" | "updateProperty" | "updateModel" | "toRaw" | "unSubscribeByContext" | "unSubscribeByContextAndProperty">
 export abstract class MVVMDataBase {
     protected _mvvm: MVVMInstance<MVVMDataBase, keyof MVVMDataBaseType>;
 
@@ -77,6 +77,16 @@ export abstract class MVVMDataBase {
     }
 
     /**
+    * 更新单个模型属性（高效方式）
+    * @template K 属性类型
+    * @param property 要更新的属性名
+    * @param value 新的属性值
+    */
+    updateProperty<K extends keyof MVVMDataBaseType>(property: K, value: MVVMDataBaseType[K]): void {
+        this._mvvm.updateProperty(property, value);
+    }
+
+    /**
      * 将响应式值转换为原始值（深度转换）
      * @template V 值类型
      * @param value 响应式值
@@ -126,6 +136,7 @@ export class testData extends MVVMDataBase {
     //     return this._mvvm
     // }
     declare updateModel: (updates: Partial<Pick<testData, TrackedUserProperties>>) => void;
+    declare updateProperty: <T extends TrackedUserProperties> (property: T, value: testData[T]) => void;
     declare unSubscribeByContextAndProperty: <T extends TrackedUserProperties>(property: T, context: any) => void
 
     constructor() {
@@ -143,6 +154,7 @@ export class testData extends MVVMDataBase {
         })
 
         this._mvvm.updateModel({ name: "123" })
+        this.updateProperty("age", 1);
 
 
         this.unSubscribeByContextAndProperty("age", this);

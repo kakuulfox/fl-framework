@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 22:08:09
- * @LastEditTime: 2025-08-22 13:05:55
+ * @LastEditTime: 2025-08-28 15:51:33
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\mvvm\i-mvvm-type.ts
  * @Description: 
@@ -200,6 +200,14 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
      * @param updates 要更新的属性（只包含被追踪的属性）
     */
     updateModel(updates: Partial<Pick<M, T>>): void;
+
+    /**
+    * 更新单个模型属性（高效方式）
+    * @template K 属性类型
+    * @param property 要更新的属性名
+    * @param value 新的属性值
+    */
+    updateProperty<K extends T>(property: K, value: M[K]): void;
 
     /**
      * 将响应式值转换为原始值（深度转换）

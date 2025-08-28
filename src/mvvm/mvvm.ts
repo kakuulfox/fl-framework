@@ -224,6 +224,57 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
     }
 
     /**
+     * 更新单个模型属性（高效方式）
+     * @template K 属性类型
+     * @param property 要更新的属性名
+     * @param value 新的属性值
+     */
+    updateProperty<K extends T>(property: K, value: M[K]): void {
+        // 开发环境类型检查
+        if (this.config.enableUpdateTypeCheck) {
+            this._checkSingleProperty(property, value);
+        }
+
+        if (this.config.batchUpdates) {
+            this._batchUpdate(() => {
+                (this._trackedModel as any)[property] = value;
+            }, `updateProperty-${String(property)}`);
+        } else {
+            runInAction(() => {
+                (this._trackedModel as any)[property] = value;
+            });
+        }
+    }
+
+    /**
+     * 检查单个更新属性是否有效
+     * @private
+     * @template K 属性类型
+     * @param property 属性名
+     * @param value 属性值
+     */
+    private _checkSingleProperty<K extends T>(property: K, value: M[K]): void {
+        const trackedKeys = Object.keys(this._trackedModel) as T[];
+
+        // 检查属性是否被追踪
+        if (!trackedKeys.includes(property)) {
+            console.warn(`[MVVM] Attempting to update non-tracked property "${String(property)}". This property is not being tracked and will be ignored.`);
+        }
+
+        // 检查属性类型是否匹配
+        const trackedValue = this._trackedModel[property];
+
+        if (trackedValue !== undefined && value !== undefined) {
+            const trackedType = typeof trackedValue;
+            const updateType = typeof value;
+
+            if (trackedType !== updateType) {
+                console.warn(`[MVVM] Type mismatch for property "${String(property)}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
+            }
+        }
+    }
+
+    /**
      * 检查更新属性是否有效
      * @private
      * @param updates 要更新的属性
