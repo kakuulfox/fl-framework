@@ -7,7 +7,13 @@
  * @Description: 
  */
 
+
+
 export * from "./base/index";
+export * from "./util/queue";
+export * from "./util/stack";
+export * from "./util/linked-list";
+
 export * as fsm from "./fsm/index";
 export * as event from "./event/index";
 export * as asset from "./asset/index";
