@@ -20,7 +20,7 @@ import { ReleaseObjectFilterCallback } from "./release-objectFilter-callback";
  */
 export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implements IObjectPool<T> {
     private readonly _objectNameMap: FLFrameworkMultiMap<string, FLObject<T>>;
-    private readonly _objectMap: Map<T, FLObject<T>>;
+    private readonly _objectMap: Map<Object, FLObject<T>>;
     private readonly _defaultReleaseObjectFilterCallback: ReleaseObjectFilterCallback<T>;
     private readonly _cacheCanReleaseObjects: T[];
     private readonly _cacheToReleaseObjects: T[];
@@ -154,7 +154,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         }
         const internalObject = FLObject.create(object, spawned);
         this._objectNameMap.add(object.name, internalObject);
-        this._objectMap.set(object, internalObject);
+        this._objectMap.set(object.target, internalObject);
         if (this.count > this._capacity) {
             this.release();
         }
