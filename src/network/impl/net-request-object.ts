@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-07-20 21:21:10
- * @LastEditTime: 2025-07-30 18:11:28
+ * @LastEditTime: 2025-09-02 11:13:27
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\network\impl\net-request-object.ts
  * @Description: 
@@ -29,7 +29,7 @@ export class NetRequestObject implements IReference {
 
 
     private updateRpcCallId(): void {
-        this._rpcCallId = UUIDGenerator.nextUUID;
+        this._rpcCallId = UUIDGenerator.getNextUUID("net-rpc-uuid");
     }
 
     // setRpcCallId(rpcCallId: number): void {
