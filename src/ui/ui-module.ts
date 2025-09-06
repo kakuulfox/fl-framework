@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-03-25 16:32:58
- * @LastEditTime: 2025-06-13 17:56:16
+ * @LastEditTime: 2025-09-07 01:40:09
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\ui\ui-module.ts
  * @Description: 界面管理器。
@@ -165,7 +165,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         while (this._recycleQueue.size > 0) {
             const uiCtrl = this._recycleQueue.dequeue();
             uiCtrl.onRecycle();
-            this._instancePool.unspawn(uiCtrl);
+            this._instancePool.unspawn(uiCtrl.uiHandler);
         }
         this._uiGroupMap.forEach((uiGroup) => {
             uiGroup.update(elapseSeconds, realElapseSec);
