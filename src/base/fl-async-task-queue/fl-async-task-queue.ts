@@ -1,10 +1,10 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-05-15 16:18:45
+ * @LastEditTime: 2025-10-15 20:52:28
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
- * @Description: 
+ * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
 */
 
 import { IReference } from "../reference-pool/i-reference";
@@ -21,6 +21,7 @@ export class FLAsyncTaskData implements IReference {
 
     private _inputData: any;
     private _outputData: any;
+    private _error: Error | null = null;
 
     /**
      * 获取任务名称
@@ -41,7 +42,6 @@ export class FLAsyncTaskData implements IReference {
      * 获取任务输入数据
     */
     get inputData(): any { return this._inputData; }
-
     set inputData(data: any) { this._inputData = data; }
 
     /**
@@ -49,6 +49,12 @@ export class FLAsyncTaskData implements IReference {
     */
     get outputData(): any { return this._outputData; }
     set outputData(data: any) { this._outputData = data; }
+
+    /**
+     * 获取任务执行过程中的错误信息
+    */
+    get error(): Error | null { return this._error; }
+    set error(err: Error | null) { this._error = err; }
 
     constructor(name: string, runner: FLAsyncTaskRunner, weight: number) {
         this._name = name;
@@ -61,6 +67,7 @@ export class FLAsyncTaskData implements IReference {
         taskData._name = name;
         taskData._runner = runner;
         taskData._weight = weight;
+        taskData._error = null;
         return taskData;
     }
 
@@ -69,86 +76,367 @@ export class FLAsyncTaskData implements IReference {
         this._runner = null;
         this._weight = 0;
         this._inputData = null;
+        this._outputData = null;
+        this._error = null;
     }
-
-
-
 }
 
-export class FLAsyncTaskQueue {
-    private _taskList: FLAsyncTaskData[] = [];
+export class FLAsyncTaskQueue implements IReference {
+    // 修改任务列表类型，支持嵌套队列
+    private _taskList: (FLAsyncTaskData | FLAsyncTaskQueue)[] = [];
     private _totalWeight: number = 0;
+    private _isRunning: boolean = false;
+    private _name: string;
 
-    append(name: string, runner: FLAsyncTaskRunner, weight: number) {
+    /**
+     * 获取队列名称
+    */
+    get name(): string { return this._name; }
+
+    /**
+     * 获取队列是否正在运行
+    */
+    get isRunning(): boolean { return this._isRunning; }
+
+    constructor(name: string = "TaskQueue") {
+        this._name = name;
+    }
+
+    static create(name: string = "TaskQueue"): FLAsyncTaskQueue {
+        const queue = ReferencePool.acquire(FLAsyncTaskQueue);
+        queue._name = name;
+        return queue;
+    }
+
+    /**
+     * 添加单个任务到队列
+     * @param name 任务名称
+     * @param runner 任务执行函数
+     * @param weight 任务权重，用于计算进度
+     * @returns 队列实例，支持链式调用
+     */
+    append(name: string, runner: FLAsyncTaskRunner, weight: number = 1) {
+        if (this._isRunning) {
+            console.warn(`Cannot append task to queue '${this._name}' while it's running`);
+            return this;
+        }
+
         const taskData = FLAsyncTaskData.create(name, runner, weight);
         this._taskList.push(taskData);
         this._totalWeight += weight;
         return this;
     }
 
-    //运行串行任务
-    async runSequence(progress?: FLAsyncTaskProgressor, thisObj?: any) {
-        var weight = 0;
-        let totalTime = Date.now();
-        progress?.call(thisObj, 0);
-        let ret: any = true;
-        let outputData: any = null;
-        for (let task of this._taskList) {
-            console.log(`begin task ${task.name}`);
-            let dt = Date.now();
-            task.inputData = outputData;
-            ret = await task.runner(task, (p) => {
-                let w = weight + task.weight * p;
-                let pp = w / this._totalWeight;
-                progress?.call(thisObj, pp);
-            });
-            outputData = task.outputData;
-            if (!ret) {
-                return false;
-            }
-
-            weight += task.weight;
-            let pp = weight / this._totalWeight;
-            progress?.call(thisObj, pp);
-
-            console.log(`task ${task.name} done, cost ${Date.now() - dt}ms`);
+    /**
+     * 添加嵌套任务队列
+     * @param queue 要嵌套的任务队列
+     * @param weight 队列权重，默认为队列中所有任务的总权重
+     * @returns 队列实例，支持链式调用
+     */
+    appendQueue(queue: FLAsyncTaskQueue, weight: number | null = null) {
+        if (this._isRunning) {
+            console.warn(`Cannot append queue to queue '${this._name}' while it's running`);
+            return this;
         }
-        console.log(`total cost ${Date.now() - totalTime}ms`);
-        return true;
+
+        if (queue === this) {
+            console.warn("Cannot append queue to itself");
+            return this;
+        }
+
+        const actualWeight = weight !== null ? weight : queue._totalWeight;
+        this._taskList.push(queue);
+        this._totalWeight += actualWeight;
+        return this;
     }
 
     /**
-    * 运行并行任务
-    */
-    async runParallel(progress?: FLAsyncTaskProgressor, thisObj?: any) {
-        var weight = 0;
-        let tasks = this._taskList.map(task => {
-            return new Promise(async (resolve, reject) => {
-                console.log(`begin task ${task.name}`);
-                let dt = Date.now();
-                let ret = await task.runner(task, (p) => {
-                    let w = weight + task.weight * p;
-                    let pp = w / this._totalWeight;
-                    progress?.call(thisObj, pp);
+     * 清空队列中的所有任务
+     */
+    clear(): void {
+        if (this._isRunning) {
+            console.warn(`Cannot clear queue '${this._name}' while it's running`);
+            return;
+        }
 
-                    // console.log(`task ${task.name} progress ${pp}`);
-                });
-                weight += task.weight;
-                console.log(`task ${task.name} done, cost ${Date.now() - dt}ms`);
-                let pp = weight / this._totalWeight;
-                progress?.call(thisObj, pp);
+        // 释放所有任务资源
+        for (const task of this._taskList) {
+            if (task instanceof FLAsyncTaskData) {
+                ReferencePool.release(task);
+            } else if (task instanceof FLAsyncTaskQueue) {
+                task.clear();
+                ReferencePool.release(task);
+            }
+        }
 
-                resolve(ret);
-            });
-        });
+        this._taskList = [];
+        this._totalWeight = 0;
+        this._name = "TaskQueue";
+        this._isRunning = false;
+    }
 
-        let totalTime = Date.now();
-        let ret = await Promise.all(tasks);
-        console.log(`total cost ${Date.now() - totalTime}ms`);
-
-        if (ret.indexOf(false) >= 0) {
+    /**
+     * 运行串行任务（支持嵌套队列）
+     * @param progress 进度回调函数
+     * @param thisObj 回调函数的this对象
+     * @returns 是否全部任务执行成功
+     */
+    async runSequence(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
+        if (this._isRunning) {
+            console.warn(`Queue '${this._name}' is already running`);
             return false;
         }
-        return true;
+
+        this._isRunning = true;
+        let accumulatedWeight = 0;
+        let totalTime = Date.now();
+        let success = true;
+        let outputData: any = null;
+
+        try {
+            // 初始化进度
+            progress?.call(thisObj, 0);
+
+            for (const task of this._taskList) {
+                if (!success) break;
+
+                console.log(`begin task/queue ${task instanceof FLAsyncTaskData ? task.name : task.name}`);
+                const taskStartTime = Date.now();
+
+                try {
+                    if (task instanceof FLAsyncTaskData) {
+                        // 单个任务
+                        task.inputData = outputData;
+                        const taskWeight = task.weight;
+
+                        // 为单个任务创建进度回调包装器
+                        const taskProgressWrapper = (p: number) => {
+                            const currentProgress = (accumulatedWeight + taskWeight * p) / this._totalWeight;
+                            progress?.call(thisObj, currentProgress);
+                        };
+
+                        success = await task.runner(task, taskProgressWrapper);
+                        outputData = task.outputData;
+                    } else if (task instanceof FLAsyncTaskQueue) {
+                        // 嵌套队列
+                        const queueWeight = this._totalWeight > 0 ?
+                            task._totalWeight : 0;
+
+                        // 为嵌套队列创建进度回调包装器
+                        const queueProgressWrapper = (p: number) => {
+                            const currentProgress = (accumulatedWeight + queueWeight * p) / this._totalWeight;
+                            progress?.call(thisObj, currentProgress);
+                        };
+
+                        success = await task.runSequence(queueProgressWrapper, thisObj);
+                    }
+
+                    // 更新已完成的权重
+                    accumulatedWeight += task instanceof FLAsyncTaskData ? task.weight : task._totalWeight;
+                    const currentProgress = accumulatedWeight / this._totalWeight;
+                    progress?.call(thisObj, currentProgress);
+
+                    console.log(`task/queue ${task instanceof FLAsyncTaskData ? task.name : task.name} done, cost ${Date.now() - taskStartTime}ms`);
+                } catch (error) {
+                    console.error(`Error executing task/queue ${task instanceof FLAsyncTaskData ? task.name : task.name}:`, error);
+                    if (task instanceof FLAsyncTaskData) {
+                        task.error = error instanceof Error ? error : new Error(String(error));
+                    }
+                    success = false;
+                }
+            }
+
+            console.log(`Queue '${this._name}' sequence execution completed, total cost ${Date.now() - totalTime}ms`);
+            return success;
+        } finally {
+            this._isRunning = false;
+        }
     }
+
+    /**
+     * 运行并行任务（支持嵌套队列）
+     * @param progress 进度回调函数
+     * @param thisObj 回调函数的this对象
+     * @returns 是否全部任务执行成功
+     */
+    async runParallel(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
+        if (this._isRunning) {
+            console.warn(`Queue '${this._name}' is already running`);
+            return false;
+        }
+
+        this._isRunning = true;
+        const completedTasks: Set<string> = new Set();
+        const totalTime = Date.now();
+
+        try {
+            // 初始化进度
+            progress?.call(thisObj, 0);
+
+            // 创建任务执行Promise数组
+            const taskPromises = this._taskList.map(task => {
+                return new Promise<boolean>(async (resolve) => {
+                    const taskName = task instanceof FLAsyncTaskData ? task.name : task.name;
+                    console.log(`begin parallel task/queue ${taskName}`);
+                    const taskStartTime = Date.now();
+
+                    try {
+                        let success = false;
+
+                        if (task instanceof FLAsyncTaskData) {
+                            // 单个任务
+                            const taskProgressWrapper = (p: number) => {
+                                this._updateProgress(completedTasks, progress, thisObj, taskName, p);
+                            };
+
+                            success = await task.runner(task, taskProgressWrapper);
+                        } else if (task instanceof FLAsyncTaskQueue) {
+                            // 嵌套队列
+                            const queueProgressWrapper = (p: number) => {
+                                this._updateProgress(completedTasks, progress, thisObj, taskName, p);
+                            };
+
+                            success = await task.runParallel(queueProgressWrapper, thisObj);
+                        }
+
+                        // 标记任务完成
+                        completedTasks.add(taskName);
+                        this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
+
+                        console.log(`parallel task/queue ${taskName} done, cost ${Date.now() - taskStartTime}ms`);
+                        resolve(success);
+                    } catch (error) {
+                        console.error(`Error executing parallel task/queue ${taskName}:`, error);
+                        if (task instanceof FLAsyncTaskData) {
+                            task.error = error instanceof Error ? error : new Error(String(error));
+                        }
+
+                        // 标记任务完成（失败状态）
+                        completedTasks.add(taskName);
+                        this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
+
+                        resolve(false);
+                    }
+                });
+            });
+
+            // 等待所有任务完成
+            const results = await Promise.all(taskPromises);
+
+            // 检查是否所有任务都成功
+            const allSuccess = results.every(result => result);
+
+            console.log(`Queue '${this._name}' parallel execution completed, total cost ${Date.now() - totalTime}ms`);
+            return allSuccess;
+        } finally {
+            this._isRunning = false;
+        }
+    }
+
+    /**
+     * 更新任务进度
+     * @param completedTasks 已完成任务集合
+     * @param progress 进度回调
+     * @param thisObj 回调的this对象
+     * @param currentTaskName 当前正在更新进度的任务名称
+     * @param currentTaskProgress 当前任务的进度(0-1)
+     */
+    private _updateProgress(
+        completedTasks: Set<string>,
+        progress?: FLAsyncTaskProgressor,
+        thisObj?: any,
+        currentTaskName?: string,
+        currentTaskProgress: number = 0
+    ): void {
+        if (!progress) return;
+
+        let totalCompletedWeight = 0;
+        let currentTaskWeight = 0;
+
+        // 计算已完成任务的权重和当前任务的权重
+        for (const task of this._taskList) {
+            const taskName = task instanceof FLAsyncTaskData ? task.name : task.name;
+            const weight = task instanceof FLAsyncTaskData ? task.weight : task._totalWeight;
+
+            if (taskName === currentTaskName) {
+                currentTaskWeight = weight;
+            } else if (completedTasks.has(taskName)) {
+                totalCompletedWeight += weight;
+            }
+        }
+
+        // 计算整体进度
+        const overallProgress = (totalCompletedWeight + currentTaskWeight * currentTaskProgress) / this._totalWeight;
+        progress.call(thisObj, Math.min(1, Math.max(0, overallProgress)));
+    }
+
+    /**
+     * 获取队列中任务的总数
+     */
+    getTaskCount(): number {
+        let count = 0;
+
+        for (const task of this._taskList) {
+            if (task instanceof FLAsyncTaskQueue) {
+                count += task.getTaskCount();
+            } else {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /**
+     * 获取队列的总权重
+     */
+    getTotalWeight(): number {
+        return this._totalWeight;
+    }
+}
+
+export function testAsyncTask() {
+    // 创建主队列
+    const mainQueue = FLAsyncTaskQueue.create("MainQueue");
+
+    // 创建嵌套队列（顺序执行）
+    const sequenceSubQueue = FLAsyncTaskQueue.create("SequenceSubQueue");
+    sequenceSubQueue.append("TaskA", async (task, progress) => {
+        // 任务A的实现
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        progress(1);
+        return true;
+    }, 1);
+    sequenceSubQueue.append("TaskB", async (task, progress) => {
+        // 任务B的实现
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        progress(1);
+        return true;
+    }, 1);
+
+    // 创建嵌套队列（并行执行）
+    const parallelSubQueue = FLAsyncTaskQueue.create("ParallelSubQueue");
+    parallelSubQueue.append("TaskC", async (task, progress) => {
+        // 任务C的实现
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        progress(1);
+        return true;
+    }, 1);
+    parallelSubQueue.append("TaskD", async (task, progress) => {
+        // 任务D的实现
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        progress(1);
+        return true;
+    }, 1);
+
+    // 将嵌套队列添加到主队列
+    mainQueue.appendQueue(sequenceSubQueue);
+    mainQueue.appendQueue(parallelSubQueue);
+
+    // 运行主队列（顺序执行所有嵌套队列）
+    mainQueue.runSequence((progress) => {
+        console.log(`Main queue progress: ${Math.round(progress * 100)}%`);
+    }).then(success => {
+        console.log(`Main queue execution ${success ? 'succeeded' : 'failed'}`);
+    });
 }
