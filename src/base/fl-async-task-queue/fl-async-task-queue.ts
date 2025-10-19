@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-10-15 20:52:28
+ * @LastEditTime: 2025-10-19 18:07:19
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -18,10 +18,13 @@ export class FLAsyncTaskData implements IReference {
     private _name: string;
     private _runner: FLAsyncTaskRunner;
     private _weight: number;
-
+    private _delay: number = 0; // 添加延时属性，默认为0，表示不延时
     private _inputData: any;
     private _outputData: any;
     private _error: Error | null = null;
+
+    set delay(delay: number) { this._delay = delay; }
+    get delay(): number { return this._delay; }
 
     /**
      * 获取任务名称
@@ -67,6 +70,7 @@ export class FLAsyncTaskData implements IReference {
         taskData._name = name;
         taskData._runner = runner;
         taskData._weight = weight;
+        taskData._delay = 0; // 初始化延时为0
         taskData._error = null;
         return taskData;
     }
@@ -75,6 +79,7 @@ export class FLAsyncTaskData implements IReference {
         this._name = null;
         this._runner = null;
         this._weight = 0;
+        this._delay = 0; // 初始化延时为0
         this._inputData = null;
         this._outputData = null;
         this._error = null;
@@ -115,13 +120,14 @@ export class FLAsyncTaskQueue implements IReference {
      * @param weight 任务权重，用于计算进度
      * @returns 队列实例，支持链式调用
      */
-    append(name: string, runner: FLAsyncTaskRunner, weight: number = 1) {
+    append(name: string, runner: FLAsyncTaskRunner, weight: number = 1, delay: number = 0) {
         if (this._isRunning) {
             console.warn(`Cannot append task to queue '${this._name}' while it's running`);
             return this;
         }
 
         const taskData = FLAsyncTaskData.create(name, runner, weight);
+        taskData.delay = delay; // 设置延时
         this._taskList.push(taskData);
         this._totalWeight += weight;
         return this;
@@ -214,6 +220,10 @@ export class FLAsyncTaskQueue implements IReference {
                             const currentProgress = (accumulatedWeight + taskWeight * p) / this._totalWeight;
                             progress?.call(thisObj, currentProgress);
                         };
+                        if (task.delay > 0) {
+                            console.log(`Task ${task.name} delayed by ${task.delay}s`);
+                            await new Promise(resolve => setTimeout(resolve, task.delay * 1000));
+                        }
 
                         success = await task.runner(task, taskProgressWrapper);
                         outputData = task.outputData;
@@ -288,6 +298,10 @@ export class FLAsyncTaskQueue implements IReference {
                             const taskProgressWrapper = (p: number) => {
                                 this._updateProgress(completedTasks, progress, thisObj, taskName, p);
                             };
+                            if (task.delay > 0) {
+                                console.log(`Task ${task.name} delayed by ${task.delay}s`);
+                                await new Promise(resolve => setTimeout(resolve, task.delay * 1000));
+                            }
 
                             success = await task.runner(task, taskProgressWrapper);
                         } else if (task instanceof FLAsyncTaskQueue) {
@@ -412,7 +426,7 @@ export function testAsyncTask() {
         await new Promise(resolve => setTimeout(resolve, 1000));
         progress(1);
         return true;
-    }, 1);
+    }, 1, 0.5);
 
     // 创建嵌套队列（并行执行）
     const parallelSubQueue = FLAsyncTaskQueue.create("ParallelSubQueue");
@@ -421,7 +435,7 @@ export function testAsyncTask() {
         await new Promise(resolve => setTimeout(resolve, 1500));
         progress(1);
         return true;
-    }, 1);
+    }, 1, 0.5);
     parallelSubQueue.append("TaskD", async (task, progress) => {
         // 任务D的实现
         await new Promise(resolve => setTimeout(resolve, 1000));
