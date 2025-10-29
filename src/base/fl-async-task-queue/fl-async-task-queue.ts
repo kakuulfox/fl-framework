@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-10-19 18:07:19
+ * @LastEditTime: 2025-10-29 17:55:38
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -12,6 +12,17 @@ import { ReferencePool } from "../reference-pool/reference-pool";
 
 export type FLAsyncTaskProgressor = (p: number) => void;
 export type FLAsyncTaskRunner = (task: FLAsyncTaskData, progress: FLAsyncTaskProgressor) => Promise<boolean>;
+
+export enum FLAsyncTaskExecuteMode {
+    /**
+     * 顺序执行
+    */
+    SEQUENCE,
+    /**
+     * 并行执行
+    */
+    PARALLEL
+}
 
 export class FLAsyncTaskData implements IReference {
 
@@ -92,6 +103,7 @@ export class FLAsyncTaskQueue implements IReference {
     private _totalWeight: number = 0;
     private _isRunning: boolean = false;
     private _name: string;
+    private _executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE; // 新增：执行模式，默认顺序执行
 
     /**
      * 获取队列名称
@@ -107,9 +119,13 @@ export class FLAsyncTaskQueue implements IReference {
         this._name = name;
     }
 
-    static create(name: string = "TaskQueue"): FLAsyncTaskQueue {
+    static create(name: string = "TaskQueue", executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE): FLAsyncTaskQueue {
         const queue = ReferencePool.acquire(FLAsyncTaskQueue);
         queue._name = name;
+        queue._executeMode = executeMode; // 设置执行模式
+        queue._taskList = [];
+        queue._totalWeight = 0;
+        queue._isRunning = false;
         return queue;
     }
 
@@ -187,7 +203,7 @@ export class FLAsyncTaskQueue implements IReference {
      * @param thisObj 回调函数的this对象
      * @returns 是否全部任务执行成功
      */
-    async runSequence(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
+    private async runSequence(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
         if (this._isRunning) {
             console.warn(`Queue '${this._name}' is already running`);
             return false;
@@ -269,7 +285,7 @@ export class FLAsyncTaskQueue implements IReference {
      * @param thisObj 回调函数的this对象
      * @returns 是否全部任务执行成功
      */
-    async runParallel(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
+    private async runParallel(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
         if (this._isRunning) {
             console.warn(`Queue '${this._name}' is already running`);
             return false;
@@ -348,6 +364,20 @@ export class FLAsyncTaskQueue implements IReference {
     }
 
     /**
+    * 根据预设的执行模式运行队列
+    * @param progress 进度回调函数
+    * @param thisObj 回调函数的this对象
+    * @returns 是否全部任务执行成功
+    */
+    async run(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
+        if (this._executeMode === FLAsyncTaskExecuteMode.SEQUENCE) {
+            return this.runSequence(progress, thisObj);
+        } else {
+            return this.runParallel(progress, thisObj);
+        }
+    }
+
+    /**
      * 更新任务进度
      * @param completedTasks 已完成任务集合
      * @param progress 进度回调
@@ -410,47 +440,51 @@ export class FLAsyncTaskQueue implements IReference {
 }
 
 export function testAsyncTask() {
-    // 创建主队列
-    const mainQueue = FLAsyncTaskQueue.create("MainQueue");
-
-    // 创建嵌套队列（顺序执行）
-    const sequenceSubQueue = FLAsyncTaskQueue.create("SequenceSubQueue");
-    sequenceSubQueue.append("TaskA", async (task, progress) => {
-        // 任务A的实现
+    // 创建顺序执行队列
+    const sequenceQueue = FLAsyncTaskQueue.create("SequenceQueue", FLAsyncTaskExecuteMode.SEQUENCE);
+    sequenceQueue.append("Task1", async (task, progress) => {
         await new Promise(resolve => setTimeout(resolve, 1000));
         progress(1);
         return true;
-    }, 1);
-    sequenceSubQueue.append("TaskB", async (task, progress) => {
-        // 任务B的实现
+    });
+    sequenceQueue.append("Task2", async (task, progress) => {
         await new Promise(resolve => setTimeout(resolve, 1000));
         progress(1);
         return true;
-    }, 1, 0.5);
+    });
 
-    // 创建嵌套队列（并行执行）
-    const parallelSubQueue = FLAsyncTaskQueue.create("ParallelSubQueue");
-    parallelSubQueue.append("TaskC", async (task, progress) => {
-        // 任务C的实现
+    // 创建并行执行队列
+    const parallelQueue = FLAsyncTaskQueue.create("ParallelQueue", FLAsyncTaskExecuteMode.PARALLEL);
+    parallelQueue.append("TaskA", async (task, progress) => {
         await new Promise(resolve => setTimeout(resolve, 1500));
         progress(1);
         return true;
-    }, 1, 0.5);
-    parallelSubQueue.append("TaskD", async (task, progress) => {
-        // 任务D的实现
+    });
+    parallelQueue.append("TaskB", async (task, progress) => {
         await new Promise(resolve => setTimeout(resolve, 1000));
         progress(1);
         return true;
-    }, 1);
+    });
 
-    // 将嵌套队列添加到主队列
-    mainQueue.appendQueue(sequenceSubQueue);
-    mainQueue.appendQueue(parallelSubQueue);
-
-    // 运行主队列（顺序执行所有嵌套队列）
-    mainQueue.runSequence((progress) => {
-        console.log(`Main queue progress: ${Math.round(progress * 100)}%`);
+    // 统一使用run方法执行，无需区分顺序或并行
+    sequenceQueue.run((progress) => {
+        console.log(`Sequence queue progress: ${Math.round(progress * 100)}%`);
     }).then(success => {
-        console.log(`Main queue execution ${success ? 'succeeded' : 'failed'}`);
+        console.log(`Sequence queue execution ${success ? 'succeeded' : 'failed'}`);
+    });
+
+    parallelQueue.run((progress) => {
+        console.log(`Parallel queue progress: ${Math.round(progress * 100)}%`);
+    }).then(success => {
+        console.log(`Parallel queue execution ${success ? 'succeeded' : 'failed'}`);
+    });
+
+    // 嵌套队列示例
+    const mainQueue = FLAsyncTaskQueue.create("MainQueue");
+    mainQueue.appendQueue(sequenceQueue);
+    mainQueue.appendQueue(parallelQueue);
+
+    mainQueue.run((progress) => {
+        console.log(`Main queue progress: ${Math.round(progress * 100)}%`);
     });
 }
