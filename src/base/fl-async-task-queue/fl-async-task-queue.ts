@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-10-29 17:55:38
+ * @LastEditTime: 2025-11-11 08:57:54
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -158,7 +158,7 @@ export class FLAsyncTaskQueue implements IReference {
     appendQueue(queue: FLAsyncTaskQueue, weight: number | null = null) {
         if (this._isRunning) {
             console.warn(`Cannot append queue to queue '${this._name}' while it's running`);
-            return this;
+            // return this;
         }
 
         if (queue === this) {
