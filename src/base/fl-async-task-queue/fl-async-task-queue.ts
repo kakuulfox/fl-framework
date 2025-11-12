@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-11 08:57:54
+ * @LastEditTime: 2025-11-12 21:00:27
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -105,6 +105,8 @@ export class FLAsyncTaskQueue implements IReference {
     private _name: string;
     private _executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE; // 新增：执行模式，默认顺序执行
 
+    private _openLog: boolean = false;
+
     /**
      * 获取队列名称
     */
@@ -118,6 +120,19 @@ export class FLAsyncTaskQueue implements IReference {
     constructor(name: string = "TaskQueue") {
         this._name = name;
     }
+    /**
+     * 设置队列是否开启日志输出
+     * @param openLog 是否开启日志输出
+     */
+    set openLog(openLog: boolean) { this._openLog = openLog; }
+    get openLog(): boolean { return this._openLog; }
+
+    /**
+     * 设置队列执行模式
+     * @param executeMode 执行模式，默认顺序执行
+     */
+    set executeMode(executeMode: FLAsyncTaskExecuteMode) { this._executeMode = executeMode; }
+    get executeMode(): FLAsyncTaskExecuteMode { return this._executeMode; }
 
     static create(name: string = "TaskQueue", executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE): FLAsyncTaskQueue {
         const queue = ReferencePool.acquire(FLAsyncTaskQueue);
@@ -205,7 +220,9 @@ export class FLAsyncTaskQueue implements IReference {
      */
     private async runSequence(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
         if (this._isRunning) {
-            console.warn(`Queue '${this._name}' is already running`);
+            if (this.openLog) {
+                console.warn(`Queue '${this._name}' is already running`);
+            }
             return false;
         }
 
@@ -219,12 +236,20 @@ export class FLAsyncTaskQueue implements IReference {
             // 初始化进度
             progress?.call(thisObj, 0);
 
+            // 开始队列日志分组
+            const shouldCloseGroup = this.openLog;
+            if (shouldCloseGroup) {
+                console.group(`[SEQUENCE] Queue: ${this._name} - Start`);
+            }
+
             for (const task of this._taskList) {
                 if (!success) break;
 
-                console.log(`begin task/queue ${task instanceof FLAsyncTaskData ? task.name : task.name}`);
-                const taskStartTime = Date.now();
+                if (this.openLog) {
+                    console.log(`[BEGIN] ${task instanceof FLAsyncTaskData ? `Task: ${task.name}` : `Queue: ${task.name}`}`);
+                }
 
+                const taskStartTime = Date.now();
                 try {
                     if (task instanceof FLAsyncTaskData) {
                         // 单个任务
@@ -235,13 +260,25 @@ export class FLAsyncTaskQueue implements IReference {
                         const taskProgressWrapper = (p: number) => {
                             const currentProgress = (accumulatedWeight + taskWeight * p) / this._totalWeight;
                             progress?.call(thisObj, currentProgress);
+
+                            if (this.openLog && p > 0 && p < 1) {
+                                console.log(`  [PROGRESS] ${task.name}: ${Math.round(p * 100)}%`);
+                            }
                         };
+
                         if (task.delay > 0) {
-                            console.log(`Task ${task.name} delayed by ${task.delay}s`);
+                            if (this.openLog) {
+                                console.log(`  [DELAY] ${task.name}: ${task.delay}s`);
+                            }
                             await new Promise(resolve => setTimeout(resolve, task.delay * 1000));
                         }
 
                         success = await task.runner(task, taskProgressWrapper);
+
+                        if (this.openLog) {
+                            console.log(`[COMPLETE] Task: ${task.name} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
+                        }
+
                         outputData = task.outputData;
                     } else if (task instanceof FLAsyncTaskQueue) {
                         // 嵌套队列
@@ -254,17 +291,28 @@ export class FLAsyncTaskQueue implements IReference {
                             progress?.call(thisObj, currentProgress);
                         };
 
-                        success = await task.runSequence(queueProgressWrapper, thisObj);
+                        // 确保嵌套队列的日志状态与父队列一致
+                        const nestedQueueOriginalLogState = task.openLog;
+                        task.openLog = this.openLog;
+
+                        success = await task.run(queueProgressWrapper, thisObj);
+
+                        // 恢复嵌套队列的原始日志状态
+                        task.openLog = nestedQueueOriginalLogState;
+
+                        if (this.openLog) {
+                            console.log(`[COMPLETE] Queue: ${task.name} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
+                        }
                     }
 
                     // 更新已完成的权重
                     accumulatedWeight += task instanceof FLAsyncTaskData ? task.weight : task._totalWeight;
                     const currentProgress = accumulatedWeight / this._totalWeight;
                     progress?.call(thisObj, currentProgress);
-
-                    console.log(`task/queue ${task instanceof FLAsyncTaskData ? task.name : task.name} done, cost ${Date.now() - taskStartTime}ms`);
                 } catch (error) {
-                    console.error(`Error executing task/queue ${task instanceof FLAsyncTaskData ? task.name : task.name}:`, error);
+                    if (this.openLog) {
+                        console.error(`[ERROR] ${task instanceof FLAsyncTaskData ? `Task: ${task.name}` : `Queue: ${task.name}`}:`, error);
+                    }
                     if (task instanceof FLAsyncTaskData) {
                         task.error = error instanceof Error ? error : new Error(String(error));
                     }
@@ -272,9 +320,16 @@ export class FLAsyncTaskQueue implements IReference {
                 }
             }
 
-            console.log(`Queue '${this._name}' sequence execution completed, total cost ${Date.now() - totalTime}ms`);
+            if (this.openLog) {
+                console.log(`[FINISH] Queue: ${this._name} - Success: ${success}, Total Cost: ${Date.now() - totalTime}ms`);
+            }
+
             return success;
         } finally {
+            // 确保关闭日志分组
+            if (this.openLog) {
+                console.groupEnd();
+            }
             this._isRunning = false;
         }
     }
@@ -287,7 +342,9 @@ export class FLAsyncTaskQueue implements IReference {
      */
     private async runParallel(progress?: FLAsyncTaskProgressor, thisObj?: any): Promise<boolean> {
         if (this._isRunning) {
-            console.warn(`Queue '${this._name}' is already running`);
+            if (this.openLog) {
+                console.warn(`Queue '${this._name}' is already running`);
+            }
             return false;
         }
 
@@ -299,11 +356,22 @@ export class FLAsyncTaskQueue implements IReference {
             // 初始化进度
             progress?.call(thisObj, 0);
 
+            // 开始队列日志分组
+            if (this.openLog) {
+                console.group(`[PARALLEL] Queue: ${this._name} - Start`);
+                console.log(`[INFO] Parallel tasks count: ${this._taskList.length}`);
+            }
+
             // 创建任务执行Promise数组
             const taskPromises = this._taskList.map(task => {
                 return new Promise<boolean>(async (resolve) => {
                     const taskName = task instanceof FLAsyncTaskData ? task.name : task.name;
-                    console.log(`begin parallel task/queue ${taskName}`);
+                    const taskType = task instanceof FLAsyncTaskData ? 'Task' : 'Queue';
+
+                    if (this.openLog) {
+                        console.log(`[BEGIN] ${taskType}: ${taskName}`);
+                    }
+
                     const taskStartTime = Date.now();
 
                     try {
@@ -313,9 +381,16 @@ export class FLAsyncTaskQueue implements IReference {
                             // 单个任务
                             const taskProgressWrapper = (p: number) => {
                                 this._updateProgress(completedTasks, progress, thisObj, taskName, p);
+
+                                if (this.openLog && p > 0 && p < 1) {
+                                    console.log(`  [PROGRESS] ${task.name}: ${Math.round(p * 100)}%`);
+                                }
                             };
+
                             if (task.delay > 0) {
-                                console.log(`Task ${task.name} delayed by ${task.delay}s`);
+                                if (this.openLog) {
+                                    console.log(`  [DELAY] ${task.name}: ${task.delay}s`);
+                                }
                                 await new Promise(resolve => setTimeout(resolve, task.delay * 1000));
                             }
 
@@ -326,17 +401,30 @@ export class FLAsyncTaskQueue implements IReference {
                                 this._updateProgress(completedTasks, progress, thisObj, taskName, p);
                             };
 
-                            success = await task.runParallel(queueProgressWrapper, thisObj);
+                            // 确保嵌套队列的日志状态与父队列一致
+                            const nestedQueueOriginalLogState = task.openLog;
+                            task.openLog = this.openLog;
+
+                            success = await task.run(queueProgressWrapper, thisObj);
+
+                            // 恢复嵌套队列的原始日志状态
+                            task.openLog = nestedQueueOriginalLogState;
                         }
 
                         // 标记任务完成
                         completedTasks.add(taskName);
                         this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
 
-                        console.log(`parallel task/queue ${taskName} done, cost ${Date.now() - taskStartTime}ms`);
+                        if (this.openLog) {
+                            console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
+                        }
+
                         resolve(success);
                     } catch (error) {
-                        console.error(`Error executing parallel task/queue ${taskName}:`, error);
+                        if (this.openLog) {
+                            console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
+                        }
+
                         if (task instanceof FLAsyncTaskData) {
                             task.error = error instanceof Error ? error : new Error(String(error));
                         }
@@ -356,9 +444,16 @@ export class FLAsyncTaskQueue implements IReference {
             // 检查是否所有任务都成功
             const allSuccess = results.every(result => result);
 
-            console.log(`Queue '${this._name}' parallel execution completed, total cost ${Date.now() - totalTime}ms`);
+            if (this.openLog) {
+                console.log(`[FINISH] Queue: ${this._name} - Success: ${allSuccess}, Total Cost: ${Date.now() - totalTime}ms`);
+            }
+
             return allSuccess;
         } finally {
+            // 确保关闭日志分组
+            if (this.openLog) {
+                console.groupEnd();
+            }
             this._isRunning = false;
         }
     }
