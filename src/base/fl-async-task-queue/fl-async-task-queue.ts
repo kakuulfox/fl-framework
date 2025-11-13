@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-13 08:58:30
+ * @LastEditTime: 2025-11-13 09:01:42
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -348,6 +348,7 @@ export class FLAsyncTaskQueue implements IReference {
         this._isRunning = true;
         const completedTasks: Set<string> = new Set();
         const totalTime = Date.now();
+        let allSuccess = true; // 将allSuccess定义在try块外部
 
         try {
             // 初始化进度
@@ -440,7 +441,7 @@ export class FLAsyncTaskQueue implements IReference {
             const results = await Promise.all(taskPromises);
 
             // 检查是否所有任务都成功
-            const allSuccess = results.every(result => result);
+            allSuccess = results.every(result => result);
 
             return allSuccess;
         } finally {
