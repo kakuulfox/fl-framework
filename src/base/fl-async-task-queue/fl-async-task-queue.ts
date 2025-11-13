@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-12 21:00:27
+ * @LastEditTime: 2025-11-13 08:58:30
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -239,14 +239,17 @@ export class FLAsyncTaskQueue implements IReference {
             // 开始队列日志分组
             const shouldCloseGroup = this.openLog;
             if (shouldCloseGroup) {
-                console.group(`[SEQUENCE] Queue: ${this._name} - Start`);
+                console.group(`[${FLAsyncTaskExecuteMode[this._executeMode]}] Queue: ${this._name}`);
             }
 
             for (const task of this._taskList) {
                 if (!success) break;
 
+                const taskType = task instanceof FLAsyncTaskData ? 'Task' : 'Queue';
+                const taskName = task instanceof FLAsyncTaskData ? task.name : task.name;
+
                 if (this.openLog) {
-                    console.log(`[BEGIN] ${task instanceof FLAsyncTaskData ? `Task: ${task.name}` : `Queue: ${task.name}`}`);
+                    console.log(`[BEGIN] ${taskType}: ${taskName}`);
                 }
 
                 const taskStartTime = Date.now();
@@ -276,7 +279,7 @@ export class FLAsyncTaskQueue implements IReference {
                         success = await task.runner(task, taskProgressWrapper);
 
                         if (this.openLog) {
-                            console.log(`[COMPLETE] Task: ${task.name} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
+                            console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
                         }
 
                         outputData = task.outputData;
@@ -295,14 +298,11 @@ export class FLAsyncTaskQueue implements IReference {
                         const nestedQueueOriginalLogState = task.openLog;
                         task.openLog = this.openLog;
 
+                        // 嵌套队列内部会自己处理日志分组，这里不需要额外的日志
                         success = await task.run(queueProgressWrapper, thisObj);
 
                         // 恢复嵌套队列的原始日志状态
                         task.openLog = nestedQueueOriginalLogState;
-
-                        if (this.openLog) {
-                            console.log(`[COMPLETE] Queue: ${task.name} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
-                        }
                     }
 
                     // 更新已完成的权重
@@ -311,7 +311,7 @@ export class FLAsyncTaskQueue implements IReference {
                     progress?.call(thisObj, currentProgress);
                 } catch (error) {
                     if (this.openLog) {
-                        console.error(`[ERROR] ${task instanceof FLAsyncTaskData ? `Task: ${task.name}` : `Queue: ${task.name}`}:`, error);
+                        console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
                     }
                     if (task instanceof FLAsyncTaskData) {
                         task.error = error instanceof Error ? error : new Error(String(error));
@@ -320,14 +320,11 @@ export class FLAsyncTaskQueue implements IReference {
                 }
             }
 
-            if (this.openLog) {
-                console.log(`[FINISH] Queue: ${this._name} - Success: ${success}, Total Cost: ${Date.now() - totalTime}ms`);
-            }
-
             return success;
         } finally {
-            // 确保关闭日志分组
+            // 确保关闭日志分组并记录完成信息
             if (this.openLog) {
+                console.log(`[FINISH] Queue: ${this._name} - Success: ${success}, Total Cost: ${Date.now() - totalTime}ms`);
                 console.groupEnd();
             }
             this._isRunning = false;
@@ -358,7 +355,7 @@ export class FLAsyncTaskQueue implements IReference {
 
             // 开始队列日志分组
             if (this.openLog) {
-                console.group(`[PARALLEL] Queue: ${this._name} - Start`);
+                console.group(`[${FLAsyncTaskExecuteMode[this._executeMode]}] Queue: ${this._name}`);
                 console.log(`[INFO] Parallel tasks count: ${this._taskList.length}`);
             }
 
@@ -395,6 +392,10 @@ export class FLAsyncTaskQueue implements IReference {
                             }
 
                             success = await task.runner(task, taskProgressWrapper);
+
+                            if (this.openLog) {
+                                console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
+                            }
                         } else if (task instanceof FLAsyncTaskQueue) {
                             // 嵌套队列
                             const queueProgressWrapper = (p: number) => {
@@ -405,6 +406,7 @@ export class FLAsyncTaskQueue implements IReference {
                             const nestedQueueOriginalLogState = task.openLog;
                             task.openLog = this.openLog;
 
+                            // 嵌套队列内部会自己处理日志分组，这里不需要额外的日志
                             success = await task.run(queueProgressWrapper, thisObj);
 
                             // 恢复嵌套队列的原始日志状态
@@ -414,10 +416,6 @@ export class FLAsyncTaskQueue implements IReference {
                         // 标记任务完成
                         completedTasks.add(taskName);
                         this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
-
-                        if (this.openLog) {
-                            console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
-                        }
 
                         resolve(success);
                     } catch (error) {
@@ -444,14 +442,11 @@ export class FLAsyncTaskQueue implements IReference {
             // 检查是否所有任务都成功
             const allSuccess = results.every(result => result);
 
-            if (this.openLog) {
-                console.log(`[FINISH] Queue: ${this._name} - Success: ${allSuccess}, Total Cost: ${Date.now() - totalTime}ms`);
-            }
-
             return allSuccess;
         } finally {
-            // 确保关闭日志分组
+            // 确保关闭日志分组并记录完成信息
             if (this.openLog) {
+                console.log(`[FINISH] Queue: ${this._name} - Success: ${allSuccess}, Total Cost: ${Date.now() - totalTime}ms`);
                 console.groupEnd();
             }
             this._isRunning = false;
