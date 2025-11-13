@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-13 10:39:02
+ * @LastEditTime: 2025-11-13 10:41:42
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -411,9 +411,25 @@ export class FLAsyncTaskQueue implements IReference {
         // 存储任务执行过程中创建的子任务队列
         const childQueues: FLAsyncTaskQueue[] = [];
 
-        // 在任务数据中添加一个属性来存储父取消令牌
+        // 在任务数据中添加一个属性来存储父取消令牌和子队列管理器
         task.inputData = task.inputData || {};
         task.inputData._parentCancellationToken = cancellationToken;
+
+        // 添加子队列跟踪方法
+        task.inputData._registerChildQueue = (queue: FLAsyncTaskQueue) => {
+            childQueues.push(queue);
+            // 如果有取消令牌，将子队列的取消令牌添加为依赖
+            if (cancellationToken) {
+                const childToken = queue.createCancellationToken();
+                cancellationToken.addDependency(childToken);
+                // 当子队列完成时，自动移除依赖
+                const originalClear = queue.clear;
+                queue.clear = function () {
+                    cancellationToken.removeDependency(childToken);
+                    originalClear.apply(this, arguments);
+                };
+            }
+        };
 
         // 在任务执行后清理
         try {
@@ -469,11 +485,16 @@ export class FLAsyncTaskQueue implements IReference {
                     await new Promise(resolve => setTimeout(resolve, task.retryDelay * 1000));
                 }
             }
+
+            return false; // 添加缺少的返回值
         } finally {
             // 清理引用
             if (task.inputData) {
                 delete task.inputData._parentCancellationToken;
+                delete task.inputData._registerChildQueue;
             }
+            // 取消所有子队列
+            childQueues.forEach(queue => queue.cancel());
         }
     }
 
