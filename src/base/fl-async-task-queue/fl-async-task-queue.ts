@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-13 09:17:41
+ * @LastEditTime: 2025-11-13 09:21:51
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
@@ -327,7 +327,7 @@ export class FLAsyncTaskQueue implements IReference {
                 // 使用CSS样式使结束日志更加突出
                 console.log('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
                     ' - Success: ' + success + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
-                    'font-weight: bold; color: #00C853; background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
+                    'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
                 console.groupEnd();
             }
             this._isRunning = false;
@@ -454,7 +454,7 @@ export class FLAsyncTaskQueue implements IReference {
                 // 使用CSS样式使结束日志更加突出
                 console.log('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
                     ' - Success: ' + allSuccess + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
-                    'font-weight: bold; color: #00C853; background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
+                    'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
                 console.groupEnd();
             }
             this._isRunning = false;
