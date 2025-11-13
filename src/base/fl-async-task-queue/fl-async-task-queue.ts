@@ -1,10 +1,10 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-13 09:21:51
+ * @LastEditTime: 2025-11-13 09:31:47
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
- * @Description: 优化后的异步任务队列，支持嵌套顺序执行和并行执行
+ * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
 */
 
 import { IReference } from "../reference-pool/i-reference";
@@ -12,6 +12,10 @@ import { ReferencePool } from "../reference-pool/reference-pool";
 
 export type FLAsyncTaskProgressor = (p: number) => void;
 export type FLAsyncTaskRunner = (task: FLAsyncTaskData, progress: FLAsyncTaskProgressor) => Promise<boolean>;
+export type FLAsyncTaskCancellationToken = {
+    isCancelled: boolean;
+    cancel: () => void;
+};
 
 export enum FLAsyncTaskExecuteMode {
     /**
@@ -29,13 +33,32 @@ export class FLAsyncTaskData implements IReference {
     private _name: string;
     private _runner: FLAsyncTaskRunner;
     private _weight: number;
-    private _delay: number = 0; // 添加延时属性，默认为0，表示不延时
+    private _delay: number = 0;
     private _inputData: any;
     private _outputData: any;
     private _error: Error | null = null;
+    private _timeout: number = 0; // 新增：超时时间（秒），0表示无超时
+    private _retryCount: number = 0; // 新增：重试次数
+    private _retryDelay: number = 1; // 新增：重试间隔（秒）
+    private _priority: number = 0; // 新增：任务优先级，数字越大优先级越高
 
     set delay(delay: number) { this._delay = delay; }
     get delay(): number { return this._delay; }
+
+    // 新增：超时相关
+    set timeout(timeout: number) { this._timeout = timeout; }
+    get timeout(): number { return this._timeout; }
+
+    // 新增：重试相关
+    set retryCount(count: number) { this._retryCount = count; }
+    get retryCount(): number { return this._retryCount; }
+
+    set retryDelay(delay: number) { this._retryDelay = delay; }
+    get retryDelay(): number { return this._retryDelay; }
+
+    // 新增：优先级相关
+    set priority(priority: number) { this._priority = priority; }
+    get priority(): number { return this._priority; }
 
     /**
      * 获取任务名称
@@ -81,7 +104,11 @@ export class FLAsyncTaskData implements IReference {
         taskData._name = name;
         taskData._runner = runner;
         taskData._weight = weight;
-        taskData._delay = 0; // 初始化延时为0
+        taskData._delay = 0;
+        taskData._timeout = 0;
+        taskData._retryCount = 0;
+        taskData._retryDelay = 1;
+        taskData._priority = 0;
         taskData._error = null;
         return taskData;
     }
@@ -90,10 +117,53 @@ export class FLAsyncTaskData implements IReference {
         this._name = null;
         this._runner = null;
         this._weight = 0;
-        this._delay = 0; // 初始化延时为0
+        this._delay = 0;
+        this._timeout = 0;
+        this._retryCount = 0;
+        this._retryDelay = 1;
+        this._priority = 0;
         this._inputData = null;
         this._outputData = null;
         this._error = null;
+    }
+}
+
+// 新增：信号量类，用于控制并发数量
+class Semaphore {
+    private _count: number;
+    private _maxCount: number;
+    private _waiting: ((value: void) => void)[] = [];
+
+    constructor(maxCount: number) {
+        if (maxCount <= 0) {
+            throw new Error("Semaphore maxCount must be greater than 0");
+        }
+        this._maxCount = maxCount;
+        this._count = maxCount;
+    }
+
+    async acquire(): Promise<void> {
+        if (this._count > 0) {
+            this._count--;
+            return;
+        }
+
+        return new Promise<void>(resolve => {
+            this._waiting.push(resolve);
+        });
+    }
+
+    release(): void {
+        if (this._waiting.length > 0) {
+            const resolve = this._waiting.shift();
+            resolve!();
+        } else {
+            this._count = Math.min(this._count + 1, this._maxCount);
+        }
+    }
+
+    get available(): number {
+        return this._count;
     }
 }
 
@@ -102,10 +172,12 @@ export class FLAsyncTaskQueue implements IReference {
     private _taskList: (FLAsyncTaskData | FLAsyncTaskQueue)[] = [];
     private _totalWeight: number = 0;
     private _isRunning: boolean = false;
+    private _isCancelled: boolean = false; // 新增：取消状态
     private _name: string;
-    private _executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE; // 新增：执行模式，默认顺序执行
-
+    private _executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE;
     private _openLog: boolean = false;
+    private _maxConcurrentTasks: number = 10; // 新增：最大并发任务数
+    private _cancellationToken: FLAsyncTaskCancellationToken | null = null;
 
     /**
      * 获取队列名称
@@ -117,9 +189,64 @@ export class FLAsyncTaskQueue implements IReference {
     */
     get isRunning(): boolean { return this._isRunning; }
 
+    /**
+     * 获取队列是否已取消
+    */
+    get isCancelled(): boolean { return this._isCancelled; }
+
+    /**
+     * 获取或设置最大并发任务数
+    */
+    get maxConcurrentTasks(): number { return this._maxConcurrentTasks; }
+    set maxConcurrentTasks(count: number) {
+        if (count <= 0) {
+            throw new Error("maxConcurrentTasks must be greater than 0");
+        }
+        if (this._isRunning) {
+            console.warn(`Cannot change maxConcurrentTasks while queue '${this._name}' is running`);
+            return;
+        }
+        this._maxConcurrentTasks = count;
+    }
+
     constructor(name: string = "TaskQueue") {
         this._name = name;
     }
+
+    /**
+     * 创建取消令牌
+     */
+    createCancellationToken(): FLAsyncTaskCancellationToken {
+        const token = {
+            isCancelled: false,
+            cancel: () => {
+                token.isCancelled = true;
+                if (this._isRunning) {
+                    this._isCancelled = true;
+                    if (this.openLog) {
+                        console.log(`[CANCEL] Queue: ${this._name}`);
+                    }
+                }
+            }
+        };
+        this._cancellationToken = token;
+        return token;
+    }
+
+    /**
+     * 取消队列执行
+     */
+    cancel(): void {
+        if (this._cancellationToken) {
+            this._cancellationToken.cancel();
+        } else {
+            this._isCancelled = true;
+            if (this.openLog) {
+                console.log(`[CANCEL] Queue: ${this._name}`);
+            }
+        }
+    }
+
     /**
      * 设置队列是否开启日志输出
      * @param openLog 是否开启日志输出
@@ -137,10 +264,13 @@ export class FLAsyncTaskQueue implements IReference {
     static create(name: string = "TaskQueue", executeMode: FLAsyncTaskExecuteMode = FLAsyncTaskExecuteMode.SEQUENCE): FLAsyncTaskQueue {
         const queue = ReferencePool.acquire(FLAsyncTaskQueue);
         queue._name = name;
-        queue._executeMode = executeMode; // 设置执行模式
+        queue._executeMode = executeMode;
         queue._taskList = [];
         queue._totalWeight = 0;
         queue._isRunning = false;
+        queue._isCancelled = false;
+        queue._maxConcurrentTasks = 10;
+        queue._cancellationToken = null;
         return queue;
     }
 
@@ -149,16 +279,19 @@ export class FLAsyncTaskQueue implements IReference {
      * @param name 任务名称
      * @param runner 任务执行函数
      * @param weight 任务权重，用于计算进度
+     * @param delay 任务延迟执行时间（秒）
+     * @param priority 任务优先级，数字越大优先级越高
      * @returns 队列实例，支持链式调用
      */
-    append(name: string, runner: FLAsyncTaskRunner, weight: number = 1, delay: number = 0) {
+    append(name: string, runner: FLAsyncTaskRunner, weight: number = 1, delay: number = 0, priority: number = 0) {
         if (this._isRunning) {
             console.warn(`Cannot append task to queue '${this._name}' while it's running`);
             return this;
         }
 
         const taskData = FLAsyncTaskData.create(name, runner, weight);
-        taskData.delay = delay; // 设置延时
+        taskData.delay = delay;
+        taskData.priority = priority;
         this._taskList.push(taskData);
         this._totalWeight += weight;
         return this;
@@ -173,7 +306,7 @@ export class FLAsyncTaskQueue implements IReference {
     appendQueue(queue: FLAsyncTaskQueue, weight: number | null = null) {
         if (this._isRunning) {
             console.warn(`Cannot append queue to queue '${this._name}' while it's running`);
-            // return this;
+            return this;
         }
 
         if (queue === this) {
@@ -210,6 +343,89 @@ export class FLAsyncTaskQueue implements IReference {
         this._totalWeight = 0;
         this._name = "TaskQueue";
         this._isRunning = false;
+        this._isCancelled = false;
+        this._cancellationToken = null;
+    }
+
+    /**
+     * 根据优先级对任务进行排序
+     */
+    private _sortTasksByPriority(): void {
+        // 只对同级任务排序，嵌套队列不参与排序
+        this._taskList.sort((a, b) => {
+            if (a instanceof FLAsyncTaskQueue && b instanceof FLAsyncTaskQueue) {
+                return 0; // 嵌套队列保持原顺序
+            }
+            if (a instanceof FLAsyncTaskQueue) {
+                return -1; // 嵌套队列排在前面
+            }
+            if (b instanceof FLAsyncTaskQueue) {
+                return 1; // 嵌套队列排在前面
+            }
+            // 按优先级排序，优先级高的在前
+            return b.priority - a.priority;
+        });
+    }
+
+    /**
+     * 执行单个任务，支持超时和重试
+     */
+    private async _executeTaskWithTimeoutAndRetry(
+        task: FLAsyncTaskData,
+        progressWrapper: FLAsyncTaskProgressor,
+        cancellationToken: FLAsyncTaskCancellationToken | null
+    ): Promise<boolean> {
+        let attempts = 0;
+        const maxAttempts = task.retryCount + 1;
+
+        while (attempts < maxAttempts) {
+            if (cancellationToken?.isCancelled || this._isCancelled) {
+                return false;
+            }
+
+            attempts++;
+            const attemptPrefix = maxAttempts > 1 ? `[Attempt ${attempts}/${maxAttempts}] ` : '';
+
+            if (this.openLog && attempts > 1) {
+                console.log(`${attemptPrefix}Retrying task: ${task.name}`);
+            }
+
+            try {
+                // 创建任务执行Promise
+                const taskPromise = task.runner(task, progressWrapper);
+
+                // 如果设置了超时，使用Promise.race
+                if (task.timeout > 0) {
+                    const timeoutPromise = new Promise<boolean>((_, reject) => {
+                        setTimeout(() => {
+                            reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
+                        }, task.timeout * 1000);
+                    });
+
+                    const success = await Promise.race([taskPromise, timeoutPromise]);
+                    if (success) return true;
+                } else {
+                    const success = await taskPromise;
+                    if (success) return true;
+                }
+            } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                if (this.openLog) {
+                    console.error(`${attemptPrefix}[ERROR] Task: ${task.name}:`, error);
+                }
+                task.error = error instanceof Error ? error : new Error(errorMessage);
+            }
+
+            // 如果不是最后一次尝试，进行延时重试
+            if (attempts < maxAttempts) {
+                if (this.openLog) {
+                    console.log(`${attemptPrefix}Retrying in ${task.retryDelay}s...`);
+                }
+                await new Promise(resolve => setTimeout(resolve, task.retryDelay * 1000));
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -227,12 +443,16 @@ export class FLAsyncTaskQueue implements IReference {
         }
 
         this._isRunning = true;
+        this._isCancelled = false;
         let accumulatedWeight = 0;
         let totalTime = Date.now();
-        let success = true;
+        let success = true; // 将success定义在try块外部
         let outputData: any = null;
 
         try {
+            // 根据优先级排序任务
+            this._sortTasksByPriority();
+
             // 初始化进度
             progress?.call(thisObj, 0);
 
@@ -243,7 +463,7 @@ export class FLAsyncTaskQueue implements IReference {
             }
 
             for (const task of this._taskList) {
-                if (!success) break;
+                if (!success || this._isCancelled) break;
 
                 const taskType = task instanceof FLAsyncTaskData ? 'Task' : 'Queue';
                 const taskName = task instanceof FLAsyncTaskData ? task.name : task.name;
@@ -273,10 +493,31 @@ export class FLAsyncTaskQueue implements IReference {
                             if (this.openLog) {
                                 console.log(`  [DELAY] ${task.name}: ${task.delay}s`);
                             }
-                            await new Promise(resolve => setTimeout(resolve, task.delay * 1000));
+                            await new Promise(resolve => {
+                                const timer = setTimeout(resolve, task.delay * 1000);
+                                // 支持取消延时
+                                if (this._cancellationToken) {
+                                    const checkCancelled = () => {
+                                        if (this._cancellationToken?.isCancelled) {
+                                            clearTimeout(timer);
+                                            resolve(null);
+                                        } else {
+                                            setTimeout(checkCancelled, 100);
+                                        }
+                                    };
+                                    checkCancelled();
+                                }
+                            });
+
+                            if (this._isCancelled) break;
                         }
 
-                        success = await task.runner(task, taskProgressWrapper);
+                        // 使用带超时和重试的执行方法
+                        success = await this._executeTaskWithTimeoutAndRetry(
+                            task,
+                            taskProgressWrapper,
+                            this._cancellationToken
+                        );
 
                         if (this.openLog) {
                             console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
@@ -298,7 +539,18 @@ export class FLAsyncTaskQueue implements IReference {
                         const nestedQueueOriginalLogState = task.openLog;
                         task.openLog = this.openLog;
 
-                        // 嵌套队列内部会自己处理日志分组，这里不需要额外的日志
+                        // 传递取消令牌给嵌套队列
+                        if (this._cancellationToken) {
+                            const nestedCancellationToken = task.createCancellationToken();
+                            // 监听父令牌取消事件
+                            const originalCancel = this._cancellationToken.cancel;
+                            this._cancellationToken.cancel = () => {
+                                originalCancel();
+                                nestedCancellationToken.cancel();
+                            };
+                        }
+
+                        // 嵌套队列内部会自己处理日志分组
                         success = await task.run(queueProgressWrapper, thisObj);
 
                         // 恢复嵌套队列的原始日志状态
@@ -320,17 +572,19 @@ export class FLAsyncTaskQueue implements IReference {
                 }
             }
 
-            return success;
+            return success && !this._isCancelled;
         } finally {
             // 确保关闭日志分组并记录完成信息
             if (this.openLog) {
+                const status = this._isCancelled ? "CANCELLED" : (success ? "SUCCESS" : "FAILED");
                 // 使用CSS样式使结束日志更加突出
                 console.log('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
-                    ' - Success: ' + success + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
+                    ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
                     'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
                 console.groupEnd();
             }
             this._isRunning = false;
+            this._isCancelled = false;
         }
     }
 
@@ -349,23 +603,37 @@ export class FLAsyncTaskQueue implements IReference {
         }
 
         this._isRunning = true;
+        this._isCancelled = false;
         const completedTasks: Set<string> = new Set();
         const totalTime = Date.now();
         let allSuccess = true; // 将allSuccess定义在try块外部
 
+        // 创建信号量控制并发
+        const semaphore = new Semaphore(this._maxConcurrentTasks);
+
         try {
+            // 根据优先级排序任务
+            this._sortTasksByPriority();
+
             // 初始化进度
             progress?.call(thisObj, 0);
 
             // 开始队列日志分组
             if (this.openLog) {
                 console.group(`[${FLAsyncTaskExecuteMode[this._executeMode]}] Queue: ${this._name}`);
-                console.log(`[INFO] Parallel tasks count: ${this._taskList.length}`);
+                console.log(`[INFO] Parallel tasks count: ${this._taskList.length}, Max concurrent: ${this._maxConcurrentTasks}`);
             }
 
             // 创建任务执行Promise数组
-            const taskPromises = this._taskList.map(task => {
-                return new Promise<boolean>(async (resolve) => {
+            const taskPromises = this._taskList.map(async task => {
+                // 先获取信号量，控制并发数量
+                await semaphore.acquire();
+
+                try {
+                    if (this._isCancelled) {
+                        return false;
+                    }
+
                     const taskName = task instanceof FLAsyncTaskData ? task.name : task.name;
                     const taskType = task instanceof FLAsyncTaskData ? 'Task' : 'Queue';
 
@@ -374,10 +642,9 @@ export class FLAsyncTaskQueue implements IReference {
                     }
 
                     const taskStartTime = Date.now();
+                    let success = false;
 
                     try {
-                        let success = false;
-
                         if (task instanceof FLAsyncTaskData) {
                             // 单个任务
                             const taskProgressWrapper = (p: number) => {
@@ -392,10 +659,30 @@ export class FLAsyncTaskQueue implements IReference {
                                 if (this.openLog) {
                                     console.log(`  [DELAY] ${task.name}: ${task.delay}s`);
                                 }
-                                await new Promise(resolve => setTimeout(resolve, task.delay * 1000));
+                                await new Promise(resolve => {
+                                    const timer = setTimeout(resolve, task.delay * 1000);
+                                    if (this._cancellationToken) {
+                                        const checkCancelled = () => {
+                                            if (this._cancellationToken?.isCancelled) {
+                                                clearTimeout(timer);
+                                                resolve(null);
+                                            } else {
+                                                setTimeout(checkCancelled, 100);
+                                            }
+                                        };
+                                        checkCancelled();
+                                    }
+                                });
+
+                                if (this._isCancelled) return false;
                             }
 
-                            success = await task.runner(task, taskProgressWrapper);
+                            // 使用带超时和重试的执行方法
+                            success = await this._executeTaskWithTimeoutAndRetry(
+                                task,
+                                taskProgressWrapper,
+                                this._cancellationToken
+                            );
 
                             if (this.openLog) {
                                 console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
@@ -410,7 +697,17 @@ export class FLAsyncTaskQueue implements IReference {
                             const nestedQueueOriginalLogState = task.openLog;
                             task.openLog = this.openLog;
 
-                            // 嵌套队列内部会自己处理日志分组，这里不需要额外的日志
+                            // 传递取消令牌给嵌套队列
+                            if (this._cancellationToken) {
+                                const nestedCancellationToken = task.createCancellationToken();
+                                const originalCancel = this._cancellationToken.cancel;
+                                this._cancellationToken.cancel = () => {
+                                    originalCancel();
+                                    nestedCancellationToken.cancel();
+                                };
+                            }
+
+                            // 嵌套队列内部会自己处理日志分组
                             success = await task.run(queueProgressWrapper, thisObj);
 
                             // 恢复嵌套队列的原始日志状态
@@ -421,7 +718,7 @@ export class FLAsyncTaskQueue implements IReference {
                         completedTasks.add(taskName);
                         this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
 
-                        resolve(success);
+                        return success;
                     } catch (error) {
                         if (this.openLog) {
                             console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
@@ -435,9 +732,12 @@ export class FLAsyncTaskQueue implements IReference {
                         completedTasks.add(taskName);
                         this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
 
-                        resolve(false);
+                        return false;
                     }
-                });
+                } finally {
+                    // 释放信号量
+                    semaphore.release();
+                }
             });
 
             // 等待所有任务完成
@@ -446,18 +746,19 @@ export class FLAsyncTaskQueue implements IReference {
             // 检查是否所有任务都成功
             allSuccess = results.every(result => result);
 
-            return allSuccess;
-        } // 修改runParallel方法中的finally块
-        finally {
+            return allSuccess && !this._isCancelled;
+        } finally {
             // 确保关闭日志分组并记录完成信息
             if (this.openLog) {
+                const status = this._isCancelled ? "CANCELLED" : (allSuccess ? "SUCCESS" : "FAILED");
                 // 使用CSS样式使结束日志更加突出
                 console.log('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
-                    ' - Success: ' + allSuccess + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
+                    ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
                     'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
                 console.groupEnd();
             }
             this._isRunning = false;
+            this._isCancelled = false;
         }
     }
 
@@ -585,4 +886,45 @@ export function testAsyncTask() {
     mainQueue.run((progress) => {
         console.log(`Main queue progress: ${Math.round(progress * 100)}%`);
     });
+
+    // 创建任务队列并配置最大并发数
+    const queue = FLAsyncTaskQueue.create("OptimizedQueue", FLAsyncTaskExecuteMode.PARALLEL);
+    queue.maxConcurrentTasks = 5; // 限制最大并发数为5
+    queue.openLog = true; // 开启日志
+
+    // 创建取消令牌
+    const token = queue.createCancellationToken();
+
+    // 添加带优先级、超时和重试的任务
+    queue.append(
+        "HighPriorityTask",
+        async (task, progress) => {
+            // 任务逻辑
+            return true;
+        },
+        1,
+        0,
+        100 // 高优先级
+    );
+
+    // 配置任务的超时和重试
+    const task = FLAsyncTaskData.create("RetryableTask", async (task, progress) => {
+        // 可能失败的任务逻辑
+        return false;
+    }, 1);
+    task.timeout = 5; // 5秒超时
+    task.retryCount = 3; // 失败后重试3次
+    task.retryDelay = 2; // 重试间隔2秒
+
+    // 执行队列
+    queue.run((progress) => {
+        console.log(`Progress: ${Math.round(progress * 100)}%`);
+    }).then(success => {
+        console.log(`Execution ${success ? 'succeeded' : 'failed'}`);
+    });
+
+    // 需要时可以取消队列
+    setTimeout(() => {
+        token.cancel();
+    }, 10000);
 }
