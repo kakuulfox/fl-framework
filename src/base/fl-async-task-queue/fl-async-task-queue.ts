@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-13 09:31:47
+ * @LastEditTime: 2025-11-13 10:39:02
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -12,9 +12,16 @@ import { ReferencePool } from "../reference-pool/reference-pool";
 
 export type FLAsyncTaskProgressor = (p: number) => void;
 export type FLAsyncTaskRunner = (task: FLAsyncTaskData, progress: FLAsyncTaskProgressor) => Promise<boolean>;
+// 修改取消令牌类型定义
 export type FLAsyncTaskCancellationToken = {
     isCancelled: boolean;
     cancel: () => void;
+    // 新增：添加依赖取消令牌
+    addDependency: (token: FLAsyncTaskCancellationToken) => void;
+    // 新增：移除依赖取消令牌
+    removeDependency: (token: FLAsyncTaskCancellationToken) => void;
+    // 存储依赖的取消令牌
+    _dependencies: Set<FLAsyncTaskCancellationToken>;
 };
 
 export enum FLAsyncTaskExecuteMode {
@@ -216,17 +223,43 @@ export class FLAsyncTaskQueue implements IReference {
     /**
      * 创建取消令牌
      */
+    /**
+     * 创建取消令牌
+     */
     createCancellationToken(): FLAsyncTaskCancellationToken {
+        const dependencies = new Set<FLAsyncTaskCancellationToken>();
+
         const token = {
             isCancelled: false,
+            _dependencies: dependencies,
+
             cancel: () => {
-                token.isCancelled = true;
-                if (this._isRunning) {
-                    this._isCancelled = true;
-                    if (this.openLog) {
-                        console.log(`[CANCEL] Queue: ${this._name}`);
-                    }
+                if (this.openLog && !token.isCancelled) {
+                    console.log(`[CANCEL] Queue: ${this._name}`);
                 }
+
+                // 标记当前令牌为取消状态
+                token.isCancelled = true;
+                this._isCancelled = true;
+
+                // 取消所有依赖的令牌
+                dependencies.forEach(depToken => {
+                    if (!depToken.isCancelled) {
+                        depToken.cancel();
+                    }
+                });
+            },
+
+            addDependency: (depToken: FLAsyncTaskCancellationToken) => {
+                dependencies.add(depToken);
+                // 如果当前令牌已取消，立即取消新添加的依赖令牌
+                if (token.isCancelled && !depToken.isCancelled) {
+                    depToken.cancel();
+                }
+            },
+
+            removeDependency: (depToken: FLAsyncTaskCancellationToken) => {
+                dependencies.delete(depToken);
             }
         };
         this._cancellationToken = token;
@@ -375,57 +408,73 @@ export class FLAsyncTaskQueue implements IReference {
         progressWrapper: FLAsyncTaskProgressor,
         cancellationToken: FLAsyncTaskCancellationToken | null
     ): Promise<boolean> {
-        let attempts = 0;
-        const maxAttempts = task.retryCount + 1;
+        // 存储任务执行过程中创建的子任务队列
+        const childQueues: FLAsyncTaskQueue[] = [];
 
-        while (attempts < maxAttempts) {
-            if (cancellationToken?.isCancelled || this._isCancelled) {
-                return false;
-            }
+        // 在任务数据中添加一个属性来存储父取消令牌
+        task.inputData = task.inputData || {};
+        task.inputData._parentCancellationToken = cancellationToken;
 
-            attempts++;
-            const attemptPrefix = maxAttempts > 1 ? `[Attempt ${attempts}/${maxAttempts}] ` : '';
+        // 在任务执行后清理
+        try {
+            let attempts = 0;
+            const maxAttempts = task.retryCount + 1;
 
-            if (this.openLog && attempts > 1) {
-                console.log(`${attemptPrefix}Retrying task: ${task.name}`);
-            }
-
-            try {
-                // 创建任务执行Promise
-                const taskPromise = task.runner(task, progressWrapper);
-
-                // 如果设置了超时，使用Promise.race
-                if (task.timeout > 0) {
-                    const timeoutPromise = new Promise<boolean>((_, reject) => {
-                        setTimeout(() => {
-                            reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
-                        }, task.timeout * 1000);
-                    });
-
-                    const success = await Promise.race([taskPromise, timeoutPromise]);
-                    if (success) return true;
-                } else {
-                    const success = await taskPromise;
-                    if (success) return true;
+            while (attempts < maxAttempts) {
+                if (cancellationToken?.isCancelled || this._isCancelled) {
+                    // 取消时也取消所有已创建的子队列
+                    childQueues.forEach(queue => queue.cancel());
+                    return false;
                 }
-            } catch (error) {
-                const errorMessage = error instanceof Error ? error.message : String(error);
-                if (this.openLog) {
-                    console.error(`${attemptPrefix}[ERROR] Task: ${task.name}:`, error);
-                }
-                task.error = error instanceof Error ? error : new Error(errorMessage);
-            }
 
-            // 如果不是最后一次尝试，进行延时重试
-            if (attempts < maxAttempts) {
-                if (this.openLog) {
-                    console.log(`${attemptPrefix}Retrying in ${task.retryDelay}s...`);
+                // 原有任务执行逻辑...
+                attempts++;
+                const attemptPrefix = maxAttempts > 1 ? `[Attempt ${attempts}/${maxAttempts}] ` : '';
+
+                if (this.openLog && attempts > 1) {
+                    console.log(`${attemptPrefix}Retrying task: ${task.name}`);
                 }
-                await new Promise(resolve => setTimeout(resolve, task.retryDelay * 1000));
+
+                try {
+                    // 创建任务执行Promise
+                    const taskPromise = task.runner(task, progressWrapper);
+
+                    // 如果设置了超时，使用Promise.race
+                    if (task.timeout > 0) {
+                        const timeoutPromise = new Promise<boolean>((_, reject) => {
+                            setTimeout(() => {
+                                reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
+                            }, task.timeout * 1000);
+                        });
+
+                        const success = await Promise.race([taskPromise, timeoutPromise]);
+                        if (success) return true;
+                    } else {
+                        const success = await taskPromise;
+                        if (success) return true;
+                    }
+                } catch (error) {
+                    const errorMessage = error instanceof Error ? error.message : String(error);
+                    if (this.openLog) {
+                        console.error(`${attemptPrefix}[ERROR] Task: ${task.name}:`, error);
+                    }
+                    task.error = error instanceof Error ? error : new Error(errorMessage);
+                }
+
+                // 如果不是最后一次尝试，进行延时重试
+                if (attempts < maxAttempts) {
+                    if (this.openLog) {
+                        console.log(`${attemptPrefix}Retrying in ${task.retryDelay}s...`);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, task.retryDelay * 1000));
+                }
+            }
+        } finally {
+            // 清理引用
+            if (task.inputData) {
+                delete task.inputData._parentCancellationToken;
             }
         }
-
-        return false;
     }
 
     /**
@@ -539,22 +588,24 @@ export class FLAsyncTaskQueue implements IReference {
                         const nestedQueueOriginalLogState = task.openLog;
                         task.openLog = this.openLog;
 
-                        // 传递取消令牌给嵌套队列
+                        // 使用新的依赖机制
+                        let nestedCancellationToken = null;
                         if (this._cancellationToken) {
-                            const nestedCancellationToken = task.createCancellationToken();
-                            // 监听父令牌取消事件
-                            const originalCancel = this._cancellationToken.cancel;
-                            this._cancellationToken.cancel = () => {
-                                originalCancel();
-                                nestedCancellationToken.cancel();
-                            };
+                            nestedCancellationToken = task.createCancellationToken();
+                            this._cancellationToken.addDependency(nestedCancellationToken);
                         }
 
-                        // 嵌套队列内部会自己处理日志分组
-                        success = await task.run(queueProgressWrapper, thisObj);
-
-                        // 恢复嵌套队列的原始日志状态
-                        task.openLog = nestedQueueOriginalLogState;
+                        try {
+                            // 执行嵌套队列
+                            success = await task.run(queueProgressWrapper, thisObj);
+                        } finally {
+                            // 移除依赖关系
+                            if (this._cancellationToken && nestedCancellationToken) {
+                                this._cancellationToken.removeDependency(nestedCancellationToken);
+                            }
+                            // 恢复嵌套队列的原始日志状态
+                            task.openLog = nestedQueueOriginalLogState;
+                        }
                     }
 
                     // 更新已完成的权重
@@ -697,21 +748,24 @@ export class FLAsyncTaskQueue implements IReference {
                             const nestedQueueOriginalLogState = task.openLog;
                             task.openLog = this.openLog;
 
-                            // 传递取消令牌给嵌套队列
+                            // 使用新的依赖机制
+                            let nestedCancellationToken = null;
                             if (this._cancellationToken) {
-                                const nestedCancellationToken = task.createCancellationToken();
-                                const originalCancel = this._cancellationToken.cancel;
-                                this._cancellationToken.cancel = () => {
-                                    originalCancel();
-                                    nestedCancellationToken.cancel();
-                                };
+                                nestedCancellationToken = task.createCancellationToken();
+                                this._cancellationToken.addDependency(nestedCancellationToken);
                             }
 
-                            // 嵌套队列内部会自己处理日志分组
-                            success = await task.run(queueProgressWrapper, thisObj);
-
-                            // 恢复嵌套队列的原始日志状态
-                            task.openLog = nestedQueueOriginalLogState;
+                            try {
+                                // 执行嵌套队列
+                                success = await task.run(queueProgressWrapper, thisObj);
+                            } finally {
+                                // 移除依赖关系
+                                if (this._cancellationToken && nestedCancellationToken) {
+                                    this._cancellationToken.removeDependency(nestedCancellationToken);
+                                }
+                                // 恢复嵌套队列的原始日志状态
+                                task.openLog = nestedQueueOriginalLogState;
+                            }
                         }
 
                         // 标记任务完成
