@@ -1,4 +1,3 @@
-
 import { FLAsyncTaskQueue, FLAsyncTaskExecuteMode, FLAsyncTaskData } from "../../../src/fl-framework";
 export function startTestAsyncTask() {
     const loader = new ResourceLoader();

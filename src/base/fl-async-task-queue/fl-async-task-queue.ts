@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-13 10:41:42
+ * @LastEditTime: 2025-11-17 11:40:43
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -9,6 +9,7 @@
 
 import { IReference } from "../reference-pool/i-reference";
 import { ReferencePool } from "../reference-pool/reference-pool";
+import { FLAsyncTaskBase } from "./fl-async-task-base";
 
 export type FLAsyncTaskProgressor = (p: number) => void;
 export type FLAsyncTaskRunner = (task: FLAsyncTaskData, progress: FLAsyncTaskProgressor) => Promise<boolean>;
@@ -350,6 +351,45 @@ export class FLAsyncTaskQueue implements IReference {
         const actualWeight = weight !== null ? weight : queue._totalWeight;
         this._taskList.push(queue);
         this._totalWeight += actualWeight;
+        return this;
+    }
+
+    /**
+     * 添加基于类的任务到队列（传入任务类构造函数）
+     * @param taskClass 任务类构造函数
+     * @param taskName 任务名称
+     * @param weight 任务权重
+     * @param delay 任务延迟执行时间（秒）
+     * @param priority 任务优先级，数字越大优先级越高
+     * @returns 队列实例，支持链式调用
+    */
+    appendTask<T extends FLAsyncTaskBase>(taskClass: new (name: string, weight: number) => T,
+        taskName: string,
+        weight: number = 1,
+        delay: number = 0,
+        priority: number = 0) {
+        if (this._isRunning) {
+            console.warn(`Cannot append task to queue '${this._name}' while it's running`);
+            return this;
+        }
+
+        // 创建一个包装函数，在执行时实例化任务类
+        const runner: FLAsyncTaskRunner = async (taskData, progress) => {
+            // 在执行时实例化任务类
+            const taskInstance = new taskClass(taskName, weight);
+            try {
+                return await taskInstance.execute(taskData, progress);
+            } finally {
+                // 如果任务类实现了IReference接口，可以在这里释放资源
+                ReferencePool.release(taskInstance);
+            }
+        };
+
+        const taskData = FLAsyncTaskData.create(taskName, runner, weight);
+        taskData.delay = delay;
+        taskData.priority = priority;
+        this._taskList.push(taskData);
+        this._totalWeight += weight;
         return this;
     }
 
