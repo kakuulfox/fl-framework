@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-03-26 12:03:44
- * @LastEditTime: 2025-06-26 11:16:50
+ * @LastEditTime: 2025-11-18 09:49:50
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\index.ts
  * @Description: 
@@ -16,3 +16,4 @@ export * from "./framework/fl-framework-module";
 export * from "./singleton/fl-singleton";
 export * from './fl-async-task-queue/fl-async-task-queue';
 export * from './fl-async-task-queue/fl-async-task';
+export * from './fl-async-task-queue/fl-async-task-base';
