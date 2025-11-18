@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-18 09:43:24
+ * @LastEditTime: 2025-11-18 17:34:23
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -122,6 +122,39 @@ export class FLAsyncTaskData implements IReference {
         return taskData;
     }
 
+    // 在FLAsyncTaskData类中添加以下私有字段
+    private _parentCancellationToken: FLAsyncTaskCancellationToken | null = null;
+    private _registerChildQueueCallback: ((queue: FLAsyncTaskQueue) => void) | null = null;
+
+    // 添加对应的getter方法
+    /**
+     * 获取父取消令牌（仅供内部使用）
+     */
+    get _internalParentCancellationToken(): FLAsyncTaskCancellationToken | null {
+        return this._parentCancellationToken;
+    }
+
+    set _internalParentCancellationToken(token: FLAsyncTaskCancellationToken | null) {
+        this._parentCancellationToken = token;
+    }
+
+    /**
+     * 设置子队列注册回调（仅供内部使用）
+     */
+    set _internalRegisterChildQueueCallback(callback: ((queue: FLAsyncTaskQueue) => void) | null) {
+        this._registerChildQueueCallback = callback;
+    }
+
+    /**
+     * 注册子队列（供任务内部使用）
+     */
+    registerChildQueue(queue: FLAsyncTaskQueue): void {
+        if (this._registerChildQueueCallback) {
+            this._registerChildQueueCallback(queue);
+        }
+    }
+
+    // 在clear方法中添加清理这些内部状态
     clear(): void {
         this._name = null;
         this._runner = null;
@@ -455,12 +488,9 @@ export class FLAsyncTaskQueue implements IReference {
         // 存储任务执行过程中创建的子任务队列
         const childQueues: FLAsyncTaskQueue[] = [];
 
-        // 在任务数据中添加一个属性来存储父取消令牌和子队列管理器
-        task.inputData = task.inputData || {};
-        task.inputData._parentCancellationToken = cancellationToken;
-
-        // 添加子队列跟踪方法
-        task.inputData._registerChildQueue = (queue: FLAsyncTaskQueue) => {
+        // 设置内部状态，而不是修改inputData
+        task._internalParentCancellationToken = cancellationToken;
+        task._internalRegisterChildQueueCallback = (queue: FLAsyncTaskQueue) => {
             childQueues.push(queue);
             // 如果有取消令牌，将子队列的取消令牌添加为依赖
             if (cancellationToken) {
@@ -532,11 +562,9 @@ export class FLAsyncTaskQueue implements IReference {
 
             return false; // 添加缺少的返回值
         } finally {
-            // 清理引用
-            if (task.inputData) {
-                delete task.inputData._parentCancellationToken;
-                delete task.inputData._registerChildQueue;
-            }
+            // 清理内部状态，而不是修改inputData
+            task._internalParentCancellationToken = null;
+            task._internalRegisterChildQueueCallback = null;
             // 取消所有子队列
             childQueues.forEach(queue => queue.cancel());
         }
@@ -636,7 +664,6 @@ export class FLAsyncTaskQueue implements IReference {
                         if (this.openLog) {
                             console.log(`[COMPLETE] ${taskType}: ${taskName} - Success: ${success}, Cost: ${Date.now() - taskStartTime}ms`);
                         }
-
                         outputData = task.outputData;
                     } else if (task instanceof FLAsyncTaskQueue) {
                         // 嵌套队列
