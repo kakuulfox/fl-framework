@@ -897,11 +897,13 @@ export class FLAsyncTaskQueue implements IReference {
             // 确保关闭日志分组并记录完成信息
             if (this.openLog) {
                 const status = this._isCancelled ? "CANCELLED" : (allSuccess ? "SUCCESS" : "FAILED");
+                //先group让开始和结束日志平级
+                console.groupEnd();
                 // 使用CSS样式使结束日志更加突出
                 console.log('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
                     ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
                     'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
-                console.groupEnd();
+
             }
             this._isRunning = false;
             this._isCancelled = false;
