@@ -365,7 +365,8 @@ export class FLAsyncTaskQueue implements IReference {
      * @returns 队列实例，支持链式调用
     */
     appendTask<T extends Constructor<FLAsyncTaskBase>>(taskClass: T,
-        taskName: string,
+        config?: any,
+        taskName?: string,
         weight: number = 1,
         delay: number = 0,
         priority: number = 0) {
@@ -375,8 +376,9 @@ export class FLAsyncTaskQueue implements IReference {
         }
         // 提前创建任务实例
         const taskInstance = ReferencePool.acquire(taskClass);
-        taskInstance.name = taskName;
+        taskInstance.name = taskName || taskClass.name;
         taskInstance.weight = weight;
+        taskInstance.config = config;
         // 创建一个包装函数，在执行时实例化任务类
         const runner: FLAsyncTaskRunner = async (taskData, progress) => {
             try {
