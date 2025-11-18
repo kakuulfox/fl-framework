@@ -370,13 +370,12 @@ export class FLAsyncTaskQueue implements IReference {
         priority: number = 0) {
         if (this._isRunning) {
             console.warn(`Cannot append task to queue '${this._name}' while it's running`);
-            return this;
+            return null;
         }
-
+        // 提前创建任务实例
+        const taskInstance = new taskClass(taskName, weight);
         // 创建一个包装函数，在执行时实例化任务类
         const runner: FLAsyncTaskRunner = async (taskData, progress) => {
-            // 在执行时实例化任务类
-            const taskInstance = new taskClass(taskName, weight);
             try {
                 return await taskInstance.execute(taskData, progress);
             } finally {
@@ -390,7 +389,7 @@ export class FLAsyncTaskQueue implements IReference {
         taskData.priority = priority;
         this._taskList.push(taskData);
         this._totalWeight += weight;
-        return this;
+        return taskInstance;
     }
 
     /**
