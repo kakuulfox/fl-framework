@@ -1,12 +1,13 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-17 11:40:43
+ * @LastEditTime: 2025-11-18 09:43:24
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
 */
 
+import { Constructor } from "../data-struct/type";
 import { IReference } from "../reference-pool/i-reference";
 import { ReferencePool } from "../reference-pool/reference-pool";
 import { FLAsyncTaskBase } from "./fl-async-task-base";
@@ -363,7 +364,7 @@ export class FLAsyncTaskQueue implements IReference {
      * @param priority 任务优先级，数字越大优先级越高
      * @returns 队列实例，支持链式调用
     */
-    appendTask<T extends FLAsyncTaskBase>(taskClass: new (name: string, weight: number) => T,
+    appendTask<T extends Constructor<FLAsyncTaskBase>>(taskClass: T,
         taskName: string,
         weight: number = 1,
         delay: number = 0,
@@ -373,7 +374,9 @@ export class FLAsyncTaskQueue implements IReference {
             return null;
         }
         // 提前创建任务实例
-        const taskInstance = new taskClass(taskName, weight);
+        const taskInstance = ReferencePool.acquire(taskClass);
+        taskInstance.name = taskName;
+        taskInstance.weight = weight;
         // 创建一个包装函数，在执行时实例化任务类
         const runner: FLAsyncTaskRunner = async (taskData, progress) => {
             try {

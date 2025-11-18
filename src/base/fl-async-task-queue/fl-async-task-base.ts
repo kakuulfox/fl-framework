@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-11-17 11:21:03
- * @LastEditTime: 2025-11-17 11:39:29
+ * @LastEditTime: 2025-11-18 09:44:49
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-base.ts
  * @Description: 
@@ -27,16 +27,19 @@ export abstract class FLAsyncTaskBase implements IReference {
         this._config = config;
     }
 
+    set name(value: string) { this._name = value; }
     /**
      * 获取任务名称
      */
     get name(): string { return this._name; }
 
+    set weight(value: number) { this._weight = value; }
     /**
      * 获取任务权重
      */
     get weight(): number { return this._weight; }
 
+    set config(value: any) { this._config = value; }
     /**
      * 获取配置参数
      */
