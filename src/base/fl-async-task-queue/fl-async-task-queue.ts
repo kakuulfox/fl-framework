@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-18 17:34:23
+ * @LastEditTime: 2025-11-19 11:48:05
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -422,7 +422,7 @@ export class FLAsyncTaskQueue implements IReference {
             }
         };
 
-        const taskData = FLAsyncTaskData.create(taskName, runner, weight);
+        const taskData = FLAsyncTaskData.create(taskInstance.name, runner, weight);
         taskData.delay = delay;
         taskData.priority = priority;
         this._taskList.push(taskData);
