@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-11-17 11:21:03
- * @LastEditTime: 2025-12-01 10:29:10
+ * @LastEditTime: 2025-12-01 11:24:27
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-base.ts
  * @Description: 
@@ -71,7 +71,7 @@ export abstract class FLAsyncTaskBase implements IReference {
     /**
      * 标记任务成功完成
      */
-    protected completeSuccess(): void {
+    private completeSuccess(): void {
         if (this._isCompleted) return;
 
         this._isCompleted = true;
@@ -85,7 +85,7 @@ export abstract class FLAsyncTaskBase implements IReference {
     /**
      * 标记任务失败
      */
-    protected completeFailure(): void {
+    private completeFailure(): void {
         if (this._isCompleted) return;
 
         this._isCompleted = true;
@@ -95,6 +95,15 @@ export abstract class FLAsyncTaskBase implements IReference {
             this._completionResolver(false);
         }
     }
+
+    protected finishTask(success: boolean): void {
+        if (success) {
+            this.completeSuccess();
+        } else {
+            this.completeFailure();
+        }
+    }
+
 
     /**
      * 抽象执行方法，子类必须实现
@@ -193,7 +202,7 @@ export class FLAsyncTaskChain extends FLAsyncTaskBase {
     async execute(taskData: FLAsyncTaskData, progress: FLAsyncTaskProgressor): Promise<boolean> {
         if (this._subTasks.length === 0) {
             progress(1);
-            this.completeSuccess(); // 使用新的完成标记方法
+            this.finishTask(true); // 使用新的完成标记方法
             return true;
         }
 
@@ -231,7 +240,7 @@ export class FLAsyncTaskChain extends FLAsyncTaskBase {
             }
 
             if (!success) {
-                this.completeFailure(); // 使用新的失败标记方法
+                this.finishTask(false); // 使用新的失败标记方法
                 return false;
             }
 
@@ -241,7 +250,7 @@ export class FLAsyncTaskChain extends FLAsyncTaskBase {
         }
 
         progress(1);
-        this.completeSuccess(); // 使用新的完成标记方法
+        this.finishTask(true); // 使用新的完成标记方法
         return true;
     }
 
