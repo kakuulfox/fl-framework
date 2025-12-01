@@ -1,5 +1,5 @@
-import { FLAsyncTaskQueue, FLAsyncTaskExecuteMode, FLAsyncTaskData } from "../../../src/fl-framework";
-export function startTestAsyncTask() {
+import { FLAsyncTaskQueue, FLAsyncTaskExecuteMode, FLAsyncTaskData, FLAsyncTaskBase, FLAsyncTaskProgressor } from "../../../src/fl-framework";
+export async function startTestAsyncTask() {
     const loader = new ResourceLoader();
 
     // 创建取消令牌
@@ -33,6 +33,17 @@ export function startTestAsyncTask() {
 
     // 需要时可以取消加载
     // token.cancel();
+
+    // 使用方式
+    const queue = FLAsyncTaskQueue.create("MainQueue");
+    const longTask = queue.appendTask(LongRunningTask, { /* config */ }, "LongTask", 1, 0, 0);
+
+    // 可以在任务执行过程中检查状态
+    setTimeout(() => {
+        console.log(`Task completed: ${longTask.isCompleted}, Success: ${longTask.isSuccess}`);
+    }, 3000);
+
+    await queue.run();
 }
 
 // 创建资源加载队列管理器
@@ -143,4 +154,54 @@ class ResourceLoader {
     }
 
 
+}
+
+class LongRunningTask extends FLAsyncTaskBase {
+    private _intervalId: number | any = null;
+    private _progress: number = 0;
+
+    async execute(taskData: FLAsyncTaskData, progress: FLAsyncTaskProgressor): Promise<boolean> {
+        try {
+            // 模拟长时间运行的任务，每秒更新进度
+            this._intervalId = setInterval(() => {
+                this._progress += 0.2;
+                progress(this._progress);
+
+                // 检查是否取消
+                const parentToken = this.getParentCancellationToken();
+                if (parentToken?.isCancelled) {
+                    this.cleanup();
+                    this.completeFailure();
+                    return;
+                }
+
+                // 当进度达到100%时，标记任务成功完成
+                if (this._progress >= 1) {
+                    this.cleanup();
+                    this.completeSuccess();
+                }
+            }, 1000);
+
+            // 注意这里不返回任何值，因为我们会通过completeSuccess/completeFailure来标记完成
+            // 但为了向后兼容，也可以返回Promise，让它一直等待直到任务被标记完成
+            return new Promise(() => { });
+        } catch (error) {
+            this.cleanup();
+            this.completeFailure();
+            return false; // 这个返回值实际上不会被使用
+        }
+    }
+
+    private cleanup(): void {
+        if (this._intervalId !== null) {
+            clearInterval(this._intervalId);
+            this._intervalId = null;
+        }
+        this._progress = 0;
+    }
+
+    override clear(): void {
+        super.clear();
+        this.cleanup();
+    }
 }

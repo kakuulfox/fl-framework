@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-11-19 18:10:14
+ * @LastEditTime: 2025-12-01 10:52:07
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -353,7 +353,7 @@ export class FLAsyncTaskQueue implements IReference {
      */
     append(name: string, runner: FLAsyncTaskRunner, weight: number = 1, delay: number = 0, priority: number = 0) {
         if (this._isRunning) {
-            console.warn(`append task '${name}' to queue '${this._name}' while it's running`);
+            console.warn(`Cannot append task to queue '${this._name}' while it's running`);
             // return this;
         }
 
@@ -373,7 +373,7 @@ export class FLAsyncTaskQueue implements IReference {
      */
     appendQueue(queue: FLAsyncTaskQueue, weight: number | null = null) {
         if (this._isRunning) {
-            console.warn(`append queue '${queue._name}' to queue '${this._name}' while it's running`);
+            console.warn(`Cannot append queue to queue '${this._name}' while it's running`);
             // return this;
         }
 
@@ -404,7 +404,7 @@ export class FLAsyncTaskQueue implements IReference {
         delay: number = 0,
         priority: number = 0) {
         if (this._isRunning) {
-            console.warn(`append task '${taskClass.name || taskClass.name}' to queue '${this._name}' while it's running`);
+            console.warn(`Cannot append task to queue '${this._name}' while it's running`);
             // return null;
         }
         // 提前创建任务实例
@@ -412,10 +412,10 @@ export class FLAsyncTaskQueue implements IReference {
         taskInstance.name = taskName || taskClass.name;
         taskInstance.weight = weight;
         taskInstance.config = config;
-        // 创建一个包装函数，在执行时实例化任务类
+        // 创建一个包装函数，使用新的内部执行方法
         const runner: FLAsyncTaskRunner = async (taskData, progress) => {
             try {
-                return await taskInstance.execute(taskData, progress);
+                return await taskInstance.internalExecuteWithCompletion(taskData, progress);
             } finally {
                 // 如果任务类实现了IReference接口，可以在这里释放资源
                 ReferencePool.release(taskInstance);
