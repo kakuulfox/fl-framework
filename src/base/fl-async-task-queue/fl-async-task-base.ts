@@ -135,6 +135,8 @@ export abstract class FLAsyncTaskBase implements IReference {
                     this._isSuccess = false;
                     resolve(false);
                 }
+                // 重新抛出错误，让上层能够捕获并处理
+                throw error;
             });
         });
     }
