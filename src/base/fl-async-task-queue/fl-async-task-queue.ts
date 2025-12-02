@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-12-02 09:31:36
+ * @LastEditTime: 2025-12-02 09:38:20
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -369,8 +369,7 @@ export class FLAsyncTaskQueue implements IReference {
      */
     append(name: string, runner: FLAsyncTaskRunner, weight: number = 1, delay: number = 0, priority: number = 0) {
         if (this._isRunning) {
-            console.warn(`Cannot append task to queue '${this._name}' while it's running`);
-            // return this;
+            console.warn(`append task ${name} to queue '${this._name}' while it's running`);
         }
 
         const taskData = FLAsyncTaskData.create(name, runner, weight);
@@ -389,8 +388,7 @@ export class FLAsyncTaskQueue implements IReference {
      */
     appendQueue(queue: FLAsyncTaskQueue, weight: number | null = null) {
         if (this._isRunning) {
-            console.warn(`Cannot append queue to queue '${this._name}' while it's running`);
-            // return this;
+            console.warn(`append queue ${queue._name} to queue '${this._name}' while it's running`);
         }
 
         if (queue === this) {
@@ -420,7 +418,7 @@ export class FLAsyncTaskQueue implements IReference {
         delay: number = 0,
         priority: number = 0) {
         if (this._isRunning) {
-            console.warn(`Cannot append task to queue '${this._name}' while it's running`);
+            console.warn(`Cannot append task ${taskClass.name} to queue '${this._name}' while it's running`);
             // return null;
         }
         // 提前创建任务实例
@@ -428,10 +426,21 @@ export class FLAsyncTaskQueue implements IReference {
         taskInstance.name = taskName || taskClass.name;
         taskInstance.weight = weight;
         taskInstance.config = config;
-        // 创建一个包装函数，使用新的内部执行方法
+        // 创建一个包装函数，使用新的内部执行方法，并添加错误处理
         const runner: FLAsyncTaskRunner = async (taskData, progress) => {
             try {
                 return await taskInstance.internalExecuteWithCompletion(taskData, progress);
+            } catch (error) {
+                // 确保任务执行错误被打印
+                console.error(`[ERROR] Task execution failed: ${taskInstance.name}:`, error);
+
+                // 调用错误回调（如果已设置）
+                if (this._onErrorCallback) {
+                    this._onErrorCallback(error, taskData);
+                }
+
+                // 重新抛出错误以便上层重试逻辑处理
+                throw error;
             } finally {
                 // 如果任务类实现了IReference接口，可以在这里释放资源
                 ReferencePool.release(taskInstance);
