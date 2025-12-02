@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-12-01 10:52:07
+ * @LastEditTime: 2025-12-02 09:28:15
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -251,6 +251,22 @@ export class FLAsyncTaskQueue implements IReference {
         this._maxConcurrentTasks = count;
     }
 
+    // 添加全局错误处理器接口
+    private _onErrorCallback: ((error: any, task: FLAsyncTaskData) => void) | null = null;
+
+    public setOnErrorCallback(callback: (error: any, task: FLAsyncTaskData) => void): void {
+        this._onErrorCallback = callback;
+        // 在设置回调时，如果当前队列中有任务存在错误，立即调用回调
+        if (this._taskList && this._taskList.length > 0) {
+            for (const task of this._taskList) {
+                if (task instanceof FLAsyncTaskData && task.error) {
+                    callback(task.error, task);
+                }
+            }
+        }
+    }
+
+
     constructor(name: string = "TaskQueue") {
         this._name = name;
     }
@@ -455,6 +471,7 @@ export class FLAsyncTaskQueue implements IReference {
         this._isRunning = false;
         this._isCancelled = false;
         this._cancellationToken = null;
+        this._onErrorCallback = null;
     }
 
     /**
@@ -545,10 +562,12 @@ export class FLAsyncTaskQueue implements IReference {
                     }
                 } catch (error) {
                     const errorMessage = error instanceof Error ? error.message : String(error);
-                    if (this.openLog) {
-                        console.error(`${attemptPrefix}[ERROR] Task: ${task.name}:`, error);
-                    }
+                    console.error(`${attemptPrefix}[ERROR] Task: ${task.name}:`, error);
                     task.error = error instanceof Error ? error : new Error(errorMessage);
+                    // 调用错误回调（如果已设置）
+                    if (this._onErrorCallback) {
+                        this._onErrorCallback(error, task);
+                    }
                 }
 
                 // 如果不是最后一次尝试，进行延时重试
@@ -705,13 +724,15 @@ export class FLAsyncTaskQueue implements IReference {
                     const currentProgress = accumulatedWeight / this._totalWeight;
                     progress?.call(thisObj, currentProgress);
                 } catch (error) {
-                    if (this.openLog) {
-                        console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
-                    }
+                    console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
                     if (task instanceof FLAsyncTaskData) {
                         task.error = error instanceof Error ? error : new Error(String(error));
                     }
                     success = false;
+                    // 调用错误回调（如果已设置）
+                    if (this._onErrorCallback) {
+                        this._onErrorCallback(error, task);
+                    }
                 }
             }
 
@@ -867,9 +888,7 @@ export class FLAsyncTaskQueue implements IReference {
 
                         return success;
                     } catch (error) {
-                        if (this.openLog) {
-                            console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
-                        }
+                        console.error(`[ERROR] ${taskType}: ${taskName}:`, error);
 
                         if (task instanceof FLAsyncTaskData) {
                             task.error = error instanceof Error ? error : new Error(String(error));
@@ -878,7 +897,10 @@ export class FLAsyncTaskQueue implements IReference {
                         // 标记任务完成（失败状态）
                         completedTasks.add(taskName);
                         this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
-
+                        // 调用错误回调（如果已设置）
+                        if (this._onErrorCallback) {
+                            this._onErrorCallback(error, task);
+                        }
                         return false;
                     }
                 } finally {

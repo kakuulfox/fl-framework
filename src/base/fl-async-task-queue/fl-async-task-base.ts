@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-11-17 11:21:03
- * @LastEditTime: 2025-12-01 11:24:27
+ * @LastEditTime: 2025-12-02 09:20:09
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-base.ts
  * @Description: 
@@ -133,9 +133,6 @@ export abstract class FLAsyncTaskBase implements IReference {
                 if (!this._isCompleted) {
                     this._isCompleted = true;
                     this._isSuccess = false;
-                    if (taskData) {
-                        taskData.error = error instanceof Error ? error : new Error(String(error));
-                    }
                     resolve(false);
                 }
             });
