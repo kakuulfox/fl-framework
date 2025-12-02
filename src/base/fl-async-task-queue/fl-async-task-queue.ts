@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
- * @LastEditTime: 2025-12-02 09:28:15
+ * @LastEditTime: 2025-12-02 09:31:36
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-queue.ts
  * @Description: 增强优化后的异步任务队列，支持嵌套顺序执行和并行执行，包含超时、重试、优先级、取消等功能
@@ -729,10 +729,6 @@ export class FLAsyncTaskQueue implements IReference {
                         task.error = error instanceof Error ? error : new Error(String(error));
                     }
                     success = false;
-                    // 调用错误回调（如果已设置）
-                    if (this._onErrorCallback) {
-                        this._onErrorCallback(error, task);
-                    }
                 }
             }
 
@@ -897,10 +893,6 @@ export class FLAsyncTaskQueue implements IReference {
                         // 标记任务完成（失败状态）
                         completedTasks.add(taskName);
                         this._updateProgress(completedTasks, progress, thisObj, taskName, 1);
-                        // 调用错误回调（如果已设置）
-                        if (this._onErrorCallback) {
-                            this._onErrorCallback(error, task);
-                        }
                         return false;
                     }
                 } finally {
