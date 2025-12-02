@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-11-17 11:21:03
- * @LastEditTime: 2025-12-02 09:20:09
+ * @LastEditTime: 2025-12-02 10:14:26
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-base.ts
  * @Description: 
@@ -117,19 +117,19 @@ export abstract class FLAsyncTaskBase implements IReference {
         this._taskData = taskData;
 
         // 创建一个Promise，通过completeSuccess/completeFailure方法解析
-        return new Promise<boolean>((resolve) => {
+        return new Promise<boolean>(async (resolve) => {
             this._completionResolver = resolve;
 
             // 调用原始execute方法，但忽略其返回值（优先使用completeSuccess/completeFailure）
-            this.execute(taskData, progress).then((originalResult) => {
+            try {
+                const originalResult = await this.execute(taskData, progress);
                 // 如果任务没有通过completeSuccess/completeFailure标记完成，则使用execute的返回值
                 if (!this._isCompleted) {
                     this._isCompleted = true;
                     this._isSuccess = originalResult;
                     resolve(originalResult);
                 }
-            }).catch((error) => {
-                // 如果发生异常，标记为失败
+            } catch (error) {
                 if (!this._isCompleted) {
                     this._isCompleted = true;
                     this._isSuccess = false;
@@ -137,7 +137,7 @@ export abstract class FLAsyncTaskBase implements IReference {
                 }
                 // 重新抛出错误，让上层能够捕获并处理
                 throw error;
-            });
+            }
         });
     }
 
