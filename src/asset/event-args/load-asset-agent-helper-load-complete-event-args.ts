@@ -39,8 +39,7 @@ export class LoadAssetAgentHelperLoadCompleteEventArgs extends FlFrameworkEventA
 
     /**
      * 创建加载资源代理辅助器更新事件。
-     * @param type 进度类型。
-     * @param progress 进度。
+     * @param asset 加载完成的资源对象。
      * @returns 创建的加载资源代理辅助器更新事件。
     */
     static create(asset: Object): LoadAssetAgentHelperLoadCompleteEventArgs {

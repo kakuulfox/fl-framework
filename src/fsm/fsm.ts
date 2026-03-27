@@ -10,6 +10,7 @@
 import { TypeNamePair } from "../base/data-struct/type-name-pair";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
 import { Constructor } from "../base/data-struct/type";
+import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { Variable } from "../base/variable/generic-variable";
 import { FsmBase } from "./fsm-base";
 import { FsmState } from "./fsm-state";
@@ -50,11 +51,12 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      * 获取有限状态机是否被销毁。
      */
     get isDestroyed(): boolean {
-        throw this._isDestroyed;
+        return this._isDestroyed;
     }
 
     get fullName(): string {
-        throw new Error("Method not implemented.");
+        const ownerType = this.ownerType as Constructor<T>;
+        return new TypeNamePair(ownerType, this.name).toString();
     }
     /**
      * 获取有限状态机持有者。
@@ -73,13 +75,13 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      * 获取有限状态机持有者类型。与c#的typeof()方法不一致，需要修改。
      */
     get ownerType() {
-        return typeof this._owner;
+        return this._owner ? <Constructor<T>>this._owner.constructor : null;
     }
     /**
      * 获取当前有限状态机状态名称。
      */
     get currentStateName() {
-        return this._currentState != null ? typeof this._currentState : null;
+        return this._currentState != null ? this._currentState.constructor.name : null;
     }
     /**
      * 获取当前有限状态机状态持续时间。
@@ -97,58 +99,81 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
     static create<T>(name: string, owner: T, ...states: FsmState<T>[]): Fsm<T> {
 
         if (!owner) {
-            throw new Error("FSM owner is invalid.");
+            throw new FlFrameworkException("FSM owner is invalid.");
         }
         if (states == null || states.length == 0) {
-            throw new Error("FSM state is invalid.");
+            throw new FlFrameworkException("FSM state is invalid.");
         }
 
         const fsm = ReferencePool.acquire(Fsm<T>);
         fsm.name = name;
         fsm._owner = owner;
         fsm._isDestroyed = false;
+        try {
+            states.forEach((state)=>{
+                if(!state){
+                    throw new FlFrameworkException("FSM states is invalid.");
+                }
 
-        states.forEach((state)=>{
-            if(!state){
-                throw new Error("FSM states is invalid.");
-            }
-
-            const type = <Constructor<FsmState<T>>>state.constructor;
-            if(fsm._stateMap.has(type)){
-                throw new Error(`FSM ${new TypeNamePair(<Constructor<T>>owner.constructor, name).toString()} state ${type.name} is already exist.`);
-            }
-            fsm._stateMap.set(type,state);
-            state.onInit(fsm);
-        })
+                const type = <Constructor<FsmState<T>>>state.constructor;
+                if(fsm._stateMap.has(type)){
+                    throw new FlFrameworkException(`FSM ${new TypeNamePair(<Constructor<T>>owner.constructor, name).toString()} state ${type.name} is already exist.`);
+                }
+                fsm._stateMap.set(type,state);
+                state.onInit(fsm);
+            });
+        } catch (error) {
+            ReferencePool.release(fsm);
+            throw error;
+        }
         
         return fsm;
     }
 
-    clear(){
-        if(this._currentState){
-            this._currentState.onExit(this,true);
+    clear(): void {
+        let clearError: unknown = null;
+
+        if (this._currentState) {
+            try {
+                this._currentState.onExit(this, true);
+            } catch (error) {
+                clearError ??= error;
+            }
         }
 
-        this._stateMap.forEach((state)=>{
-            state.onDestroy(this);
+        this._stateMap.forEach((state) => {
+            try {
+                state.onDestroy(this);
+            } catch (error) {
+                clearError ??= error;
+            }
         });
+
         this.name = null;
         this._owner = null;
         this._stateMap.clear();
-        if(this._dataMap){
-            this._dataMap.forEach((value,key)=>{
-                if(!value){
+
+        if (this._dataMap) {
+            this._dataMap.forEach((value) => {
+                if (!value) {
                     return;
                 }
-                ReferencePool.release(value);
+                try {
+                    ReferencePool.release(value);
+                } catch (error) {
+                    clearError ??= error;
+                }
             });
             this._dataMap.clear();
-
         }
-       
+
         this._currentState = null;
         this._currentStateTime = 0;
         this._isDestroyed = true;
+
+        if (clearError != null) {
+            throw clearError;
+        }
     }
 
     /**
@@ -157,15 +182,23 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      */
     start<TState extends Constructor<FsmState<T>>>(stateType:TState): void {
         if(this.isRunning){
-            throw new Error("FSM is running.");
+            throw new FlFrameworkException("FSM is running.");
         }
         const state = this.getState(stateType);
         if(!state){
-            throw new Error("FSM state is invalid.");
+            throw new FlFrameworkException("FSM state is invalid.");
         }
+        const previousState = this._currentState;
+        const previousStateTime = this._currentStateTime;
         this._currentStateTime = 0;
         this._currentState = state;
-        state.onEnter(this);
+        try {
+            state.onEnter(this);
+        } catch (error) {
+            this._currentState = previousState;
+            this._currentStateTime = previousStateTime;
+            throw error;
+        }
     }
 
     /**
@@ -196,6 +229,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
         }
         outList.length = 0;
         outList.push(...this._stateMap.values());
+        return outList;
     }
 
     /**
@@ -205,7 +239,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      */
     hasData(key: string): boolean {
         if(!key){
-            throw new Error("FSM data key is invalid.");
+            throw new FlFrameworkException("FSM data key is invalid.");
         }
         if(!this._dataMap){
             return false;
@@ -220,7 +254,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      */
     getData<TData extends Variable = Variable>(key: string): TData {
         if(!key){
-            throw new Error("FSM data key is invalid.");
+            throw new FlFrameworkException("FSM data key is invalid.");
         }
         if(!this._dataMap){
             return null;
@@ -235,7 +269,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      */
     setData<TData extends Variable = Variable>(key: string, value: TData) {
         if(!key){
-            throw new Error("FSM data key is invalid.");
+            throw new FlFrameworkException("FSM data key is invalid.");
         }
         if(!this._dataMap){
             this._dataMap = new Map<string,Variable>();
@@ -254,7 +288,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      */
     removeData(key: string): boolean {
         if(!key){
-            throw new Error("FSM data key is invalid.");
+            throw new FlFrameworkException("FSM data key is invalid.");
         }
         if(!this._dataMap){
             return false;
@@ -289,16 +323,24 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
 
     changeState<TState extends Constructor<FsmState<T>>>(stateType:TState){
         if(!this._currentState){
-            throw new Error("FSM current state is invalid.");
+            throw new FlFrameworkException("FSM current state is invalid.");
         }
         const state = this.getState(stateType);
         if(!state){
-            throw new Error("FSM state is invalid.");
+            throw new FlFrameworkException("FSM state is invalid.");
         }
-        this._currentState.onExit(this,false);
+        const previousState = this._currentState;
+        const previousStateTime = this._currentStateTime;
+        previousState.onExit(this,false);
         this._currentStateTime = 0;
         this._currentState = state;
-        state.onEnter(this);
+        try {
+            state.onEnter(this);
+        } catch (error) {
+            this._currentState = previousState;
+            this._currentStateTime = previousStateTime;
+            throw error;
+        }
     }
 
     

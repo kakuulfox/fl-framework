@@ -6,11 +6,14 @@
  * @FilePath: \fl-framework\src\network\interface\handler\i-message-send-body-handler.ts
  * @Description: 网络消息包体接口。
 */
+/**
+ * 消息发送消息体处理器接口。
+ */
 export interface IMessageSendBodyHandler {
-    /**
-     * 处理消息包体。
-     * @param message 消息包体。
-     * @returns 处理后的消息包体。
-    */
+                        /**
+     * 执行handle。
+     * @param message message。
+     * @returns 结果对象。
+     */
     handle(message: ArrayBuffer): true;
 }

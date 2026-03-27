@@ -17,7 +17,7 @@ export * from './entity-group';
 export * from './entity-info';
 export * from './entity-instance-object';
 export * from './entity-status';
-export * from './entity-instance-object';
 export * from './entity-module';
+export * as event from "./event-args/index";
 
 

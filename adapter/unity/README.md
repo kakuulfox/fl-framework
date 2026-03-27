@@ -1,0 +1,90 @@
+﻿# Unity 适配器
+
+`adapter/unity` 的定位不是“纯示意代码”，而是一层可继续落地的 Unity 宿主绑定骨架。
+
+它的职责是把 `fl-framework` 的统一运行时语义，映射到 Unity 项目自己的资源、UI、实体和网络实现上。
+
+## 当前定位
+
+适配范围主要包括：
+
+- 资源地址统一语义与桥接入口
+- UI 控制器创建与分组挂载
+- Entity 创建与分组挂载
+- 网络通道帮助器与默认 JSON 编解码
+- 启动绑定入口 `bindUnityFrameworkAdapters`
+
+它适合以下宿主形态：
+
+- Puerts
+- QuickJS
+- Jint
+- 其它由 C# 宿主驱动 TS/JS 的运行方式
+
+## 统一资源语义
+
+业务层统一只传：
+
+- `bundleName`
+- `assetName`
+
+Unity 项目里真实资源地址可以是：
+
+- Addressables key
+- AssetBundle key
+- Resources 路径
+- 项目自定义资源键
+
+这些差异不应该暴露到业务层，而应由：
+
+- `UnityAssetAddressResolver`
+- `UnityAssetBridge`
+
+共同处理。
+
+## 推荐接入顺序
+
+1. 先使用默认的 `LogicalAssetAddressResolver`
+2. 按项目规范实现自己的 `UnityAssetAddressResolver`
+3. 实现 `UnityAssetBridge`，把 Addressables / AssetBundle / Resources 的真实加载流程接进来
+4. 用 `UnityAssetHelper`、`UnityUICtrlHelper`、`UnityEntityHelper` 调用 `bindUnityFrameworkAdapters`
+5. 按项目需要手动补 `UI / Popup / Entity` 分组
+6. 最后再按协议接入网络帮助器
+
+## 启动模板
+
+项目侧推荐优先参考：
+
+- `templates/engine-bootstrap/unity/framework-entry.ts`
+
+这个模板已经按最终项目使用方式写成：
+
+```ts
+import { xxx } from "fl-framework";
+```
+
+也就是项目组最终不需要依赖仓库源码路径，而是直接依赖编译后的 `fl-framework` 包入口。
+
+## 网络说明
+
+当前适配器提供了：
+
+- `UnityNetworkChannelHelper`
+- `UnityJsonNetworkCodec`
+- `createUnityNetworkChannel`
+
+其中默认 JSON codec 只适合联调和基础验证。
+
+生产项目通常仍然需要替换：
+
+- 协议头
+- body 编解码
+- 心跳
+- 重连策略
+- socket 生命周期桥接
+
+## 结论
+
+`adapter/unity` 现在已经能承担“统一接入层骨架”的职责，但距离“不同 Unity 项目零改动直接可用”还差项目自己的宿主桥接实现。
+
+这属于正常边界，不建议把 Unity 项目的真实资源体系或 socket 细节直接固化进框架仓库。

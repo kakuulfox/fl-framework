@@ -19,6 +19,7 @@ import { ObjectPoolSortFunction } from "./release-objectFilter-callback";
  */
 export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPoolModule {
 
+    private readonly _defaultAutoReleaseInterval: number = 0;
     private readonly _defaultCapacity: number = Number.MAX_SAFE_INTEGER;
     private readonly _defaultExpiredTime: number = Number.MAX_SAFE_INTEGER;
     private readonly _defaultPriority: number = 0;
@@ -51,7 +52,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
     /**
      * 轮询
      * @param elapseSeconds 逻辑流逝时间，以秒为单位
-     * @param realElapseSeconds 真实流逝时间，以秒为单位
+     * @param realElapseSec 真实流逝时间，以秒为单位
      */
     public override update(elapseSeconds: number, realElapseSec: number): void {
         for (const objectPool of this._objectPoolMap.values()) {
@@ -176,9 +177,10 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
      * @throws {FlFrameworkException} 当指定类型和名称的对象池已存在时抛出异常。
     */
     createSingleSpawnObjectPool<T extends FLObjectBase>(objectType: Constructor<T>, name?: string, autoReleaseInterval?: number, capacity?: number, expiredTime?: number, priority?: number): IObjectPool<T> {
-        capacity = capacity || this._defaultCapacity;
-        expiredTime = expiredTime || this._defaultExpiredTime;
-        priority = priority || this._defaultPriority;
+        autoReleaseInterval = autoReleaseInterval ?? this._defaultAutoReleaseInterval;
+        capacity = capacity ?? this._defaultCapacity;
+        expiredTime = expiredTime ?? this._defaultExpiredTime;
+        priority = priority ?? this._defaultPriority;
         return this.internalCreateObjectPool(objectType, name, false, autoReleaseInterval, capacity, expiredTime, priority);
     }
     /**
@@ -194,9 +196,10 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
      * @throws {FlFrameworkException} 当指定类型和名称的对象池已存在时抛出异常。
     */
     createMultiSpawnObjectPool<T extends FLObjectBase>(objectType: Constructor<T>, name?: string, autoReleaseInterval?: number, capacity?: number, expiredTime?: number, priority?: number): IObjectPool<T> {
-        capacity = capacity || this._defaultCapacity;
-        expiredTime = expiredTime || this._defaultExpiredTime;
-        priority = priority || this._defaultPriority;
+        autoReleaseInterval = autoReleaseInterval ?? this._defaultAutoReleaseInterval;
+        capacity = capacity ?? this._defaultCapacity;
+        expiredTime = expiredTime ?? this._defaultExpiredTime;
+        priority = priority ?? this._defaultPriority;
         return this.internalCreateObjectPool(objectType, name, true, autoReleaseInterval, capacity, expiredTime, priority);
     }
     destroyObjectPool<T extends FLObjectBase>(objectType: Constructor<T> | ObjectPoolBase, name?: string): boolean {
@@ -217,21 +220,25 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         if (!typeNamePair) {
             throw new FlFrameworkException("typeNamePair is null");
         }
-        const objectPool = this._objectPoolMap.get(typeNamePair);
+        const objectPoolKey = this.findTypeNamePair(typeNamePair);
+        if (!objectPoolKey) {
+            return false;
+        }
+        const objectPool = this._objectPoolMap.get(objectPoolKey);
         if (objectPool) {
             objectPool.shutdown();
-            return this._objectPoolMap.delete(typeNamePair);
+            return this._objectPoolMap.delete(objectPoolKey);
         }
         return false;
     }
 
     private internalHasObjectPool(typeNamePair: TypeNamePair) {
-        return this._objectPoolMap.has(typeNamePair);
+        return this.findTypeNamePair(typeNamePair) != null;
     }
 
     private internalGetObjectPool(typeNamePair: TypeNamePair) {
-        const objectPool = this._objectPoolMap.get(typeNamePair);
-        return objectPool;
+        const objectPoolKey = this.findTypeNamePair(typeNamePair);
+        return objectPoolKey ? this._objectPoolMap.get(objectPoolKey) : null;
     }
     private internalCreateObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string, allowMultiSpawn?: boolean, autoReleaseInterval?: number, capacity?: number, expiredTime?: number, priority?: number) {
         if (!type) {
@@ -240,9 +247,19 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         if (this.hasObjectPool(type, name)) {
             throw new FlFrameworkException(`ObjectPool ${type.name} is already exists.`);
         }
-        const objectPool: ObjectPool<T> = new ObjectPool(name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
+        const objectPool: ObjectPool<T> = new ObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
         this._objectPoolMap.set(new TypeNamePair(type, name), objectPool);
         return objectPool;
+    }
+
+    private findTypeNamePair(typeNamePair: TypeNamePair): TypeNamePair | null {
+        for (const key of this._objectPoolMap.keys()) {
+            if (key.equals(typeNamePair)) {
+                return key;
+            }
+        }
+
+        return null;
     }
 
     private defaultObjectPoolSortFunction(a: ObjectPoolBase, b: ObjectPoolBase) {

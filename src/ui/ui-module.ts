@@ -1,11 +1,11 @@
-/*
+﻿/*
  * @Author: Feeling
  * @Date: 2025-03-25 16:32:58
  * @LastEditTime: 2025-09-07 01:40:09
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\ui\ui-module.ts
- * @Description: 界面管理器。
-*/
+ * @Description: UI module.
+ */
 
 import { FLLoadAssetCallbacks } from "../asset/fl-load-asset-callbacks";
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
@@ -22,13 +22,14 @@ import { OpenUICtrlFailureEventArgs } from "./event-args/open-ui-ctrl-failure-ev
 import { OpenUICtrlSuccessEventArgs } from "./event-args/open-ui-ctrl-success-event-args";
 import { OpenUICtrlUpdateEventArgs } from "./event-args/open-ui-ctrl-update-event-args";
 import { IUICtrl } from "./i-ui-ctrl";
-import { IUICtrlHelper } from "./i-ui-ctrl-helper";
+import { IUICtrlCreateContext, IUICtrlHelper } from "./i-ui-ctrl-helper";
 import { IUIGroup } from "./i-ui-group";
 import { IUIGroupHelper } from "./i-ui-group-helper";
 import { IUIModule } from "./i-ui-module";
 import { OpenUICtrlInfo } from "./open-ui-ctrl-info";
 import { UICtrlInstanceObject } from "./ui-ctrl-instance-object";
 import { UIGroup } from "./ui-group";
+import { UIShowConfig } from "./ui-show-config";
 
 
 export class UIModule extends FLFrameworkModule implements IUIModule {
@@ -157,16 +158,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     /**
-     * 界面管理器轮询。
-     * @param elapseSeconds 逻辑流逝时间，以秒为单位。
-     * @param realElapseSec 真实流逝时间，以秒为单位。
+     * Update UI module state.
+     * @param elapseSeconds Logical elapsed seconds.
+     * @param realElapseSec Real elapsed seconds.
     */
     public override update(elapseSeconds: number, realElapseSec: number): void {
-        while (this._recycleQueue.size > 0) {
-            const uiCtrl = this._recycleQueue.dequeue();
-            uiCtrl.onRecycle();
-            this._instancePool.unspawn(uiCtrl.uiHandler);
-        }
+        this.drainRecycleQueue();
         this._uiGroupMap.forEach((uiGroup) => {
             uiGroup.update(elapseSeconds, realElapseSec);
         });
@@ -174,11 +171,38 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     public override destroy(): void {
         this._isShutdown = true;
-        this.closeAllLoadedUICtrls();
-        this._uiGroupMap.clear();
-        this._uiCtrlBeingLoadedMap.clear();
-        this._uiCtrlToReleaseOnLoadSet.clear();
-        this._recycleQueue.clear();
+        let destroyError: unknown = null;
+        try {
+            this.closeAllLoadedUICtrls();
+        } catch (error) {
+            destroyError = error;
+        }
+
+        try {
+            this.closeAllLoadingUICtrls();
+        } catch (error) {
+            destroyError ??= error;
+        }
+
+        try {
+            this.drainRecycleQueue();
+        } catch (error) {
+            destroyError ??= error;
+        } finally {
+            this._openUICtrlSuccessEventHandler.clear();
+            this._openUICtrlFailureEventHandler.clear();
+            this._openUICtrlUpdateEventHandler.clear();
+            this._openUICtrlDependencyAssetEventHandler.clear();
+            this._closeUICtrlCompleteEventHandler.clear();
+            this._uiGroupMap.clear();
+            this._uiCtrlBeingLoadedMap.clear();
+            this._uiCtrlToReleaseOnLoadSet.clear();
+            this._recycleQueue.clear();
+        }
+
+        if (destroyError != null) {
+            throw destroyError;
+        }
     }
 
     /**
@@ -264,14 +288,14 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     */
     getAllUIGroups(outList?: IUIGroup[]): IUIGroup[] {
         outList = outList || [];
+        outList.length = 0;
         outList.push(...this._uiGroupMap.values());
         return outList;
     }
 
     /**
-     * 是否存在界面。
-     * @param uiCtrlAssetName 界面资源名称。
-     * @param UIID 界面序列号。
+     * 检查界面是否存在。
+     * 支持通过界面资源名或界面序列号查询。
      * @return {boolean} 是否存在界面。
     */
     hasUICtrl(uiCtrlAssetName: string): boolean;
@@ -292,8 +316,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     /**
      * 获取界面。
-     * @param uiCtrlAssetName 界面资源名称。
-     * @param UIID 界面序列号。
+     * 通过资源名或序列号获取界面。
      * @return {IUICtrl} 界面。
     */
     getUICtrl(uiCtrlAssetName: string): IUICtrl;
@@ -304,17 +327,23 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         for (const [_, uiGroup] of this._uiGroupMap) {
             if (typeof UIID === "string") {
-                return uiGroup.getUICtrl(UIID);
+                const uiCtrl = uiGroup.getUICtrl(UIID);
+                if (uiCtrl) {
+                    return uiCtrl;
+                }
             } else if (typeof UIID === "number") {
-                return uiGroup.getUICtrl(UIID);
+                const uiCtrl = uiGroup.getUICtrl(UIID);
+                if (uiCtrl) {
+                    return uiCtrl;
+                }
             }
         }
+        return null;
     }
 
     /**
      * 获取界面。
-     * @param uiCtrlAssetName 界面资源名称。
-     * @param UIID 界面序列号。
+     * 根据资源名获取全部界面实例。
      * @return {IUICtrl[]} 界面。
     */
     getUICtrls(uiCtrlAssetName: string, outList?: IUICtrl[]): IUICtrl[] {
@@ -357,9 +386,8 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     /**
-     * 是否正在加载界面。
-     * @param uiCtrlAssetName 界面资源名称。
-     * @param UIID 界面序列号。
+     * 检查界面是否正在加载。
+     * 支持通过界面资源名或界面序列号查询。
      * @return {boolean} 是否正在加载界面。
     */
     isLoadingUICtrl(uiCtrlAssetName: string): boolean;
@@ -393,12 +421,11 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     /**
      * 打开指定的界面控制器。
-    
-     * @param uiGroupName 界面组的名称。
-     * @param userData 可选的用户数据，将传递给界面控制器。
-     * @param priority 可选的优先级，当前未使用。
-     * @param pauseCoveredUIForm 可选的标志，指示是否暂停被覆盖的界面表单。
-     * @returns 打开的界面控制器的序列号。
+     * @param UIID 界面唯一编号。
+     * @param uiGroupName 界面组名称。
+     * @param userData 传递给界面控制器的用户数据。
+     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+     * @returns 打开的界面控制器序列号。
     */
     openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number {
         if (!this._assetManager) {
@@ -406,6 +433,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         if (!this._uiCtrlHelper) {
             throw new FlFrameworkException("You must set ui ctrl helper first.");
+        }
+        if (!this._instancePool) {
+            throw new FlFrameworkException("You must set object pool module first.");
         }
         const showConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
         if (!showConfig) {
@@ -429,17 +459,17 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
             this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
-                let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData);
+                let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData, showConfig);
                 if (handle.isSucceed) {
                     //加载回调需要提供一个加载耗时
                     this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
                 } else {
-
+                    this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
                 }
             });
 
         } else {
-            this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData);
+            this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData, showConfig);
         }
         return UIID;
 
@@ -451,6 +481,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         if (!this._uiCtrlHelper) {
             throw new FlFrameworkException("You must set ui ctrl helper first.");
+        }
+        if (!this._instancePool) {
+            throw new FlFrameworkException("You must set object pool module first.");
         }
 
         const showConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
@@ -475,22 +508,26 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
             let handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
-            let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData);
+            let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData, showConfig);
             if (handle.isSucceed) {
                 //加载回调需要提供一个加载耗时
-                return this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
+                const uiCtrl = this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
+                if (uiCtrl) {
+                    return uiCtrl;
+                }
+                throw new FlFrameworkException(`UI ctrl ${UIID} open was cancelled.`);
             }
-            return this.loadAssetFailureCallback(assetPath, handle.status, handle.error.message, showData);
+            this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
+            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle.status}.`);
 
         } else {
-            return this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData);
+            return this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData, showConfig);
         }
     }
 
     /**
      * 关闭指定的界面控制器。
-     * @param UIID 界面控制器的序列号或者界面控制器实例。
-     * @param userData 可选的用户数据，将传递给界面控制器的关闭事件。
+     * @param userData 关闭时透传的用户数据。
     */
     closeUICtrl(uiCtrl: IUICtrl, userData?: Object): void;
     closeUICtrl(UIID: number, userData?: Object): void;
@@ -517,14 +554,23 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException(`UI group is not exist.`);
         }
         uiGroup.removeUICtrl(uiCtrl);
-        uiCtrl.onClose(this._isShutdown, userData);
-        uiGroup.refresh();
-        if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
-            const closeUICtrlCompleteEventArgs = CloseUICtrlCompleteEventArgs.create(uiCtrl.UIID, uiCtrl.uiCtrlAssetName, uiGroup, userData);
-            this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
-            ReferencePool.release(closeUICtrlCompleteEventArgs);
+        let closeError: unknown = null;
+        try {
+            uiCtrl.onClose(this._isShutdown, userData);
+        } catch (error) {
+            closeError = error;
+        } finally {
+            uiGroup.refresh();
+            if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
+                const closeUICtrlCompleteEventArgs = CloseUICtrlCompleteEventArgs.create(uiCtrl.UIID, uiCtrl.uiCtrlAssetName, uiGroup, userData);
+                this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
+                ReferencePool.release(closeUICtrlCompleteEventArgs);
+            }
+            this._recycleQueue.enqueue(uiCtrl);
         }
-        this._recycleQueue.enqueue(uiCtrl);
+        if (closeError != null) {
+            throw closeError;
+        }
     }
 
     /**
@@ -533,17 +579,25 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     */
     closeAllLoadedUICtrls(userData?: Object): void {
         const uiCtrlList = this.getAllLoadedUICtrls();
+        let closeError: unknown = null;
         for (const uiCtrl of uiCtrlList) {
             if (!this.hasUICtrl(uiCtrl.UIID)) {
                 continue;
             }
-            this.closeUICtrl(uiCtrl, userData);
+            try {
+                this.closeUICtrl(uiCtrl, userData);
+            } catch (error) {
+                closeError ??= error;
+            }
+        }
+
+        if (closeError != null) {
+            throw closeError;
         }
     }
 
     /**
      * 关闭所有正在加载的界面。
-     * @param userData 
     */
     closeAllLoadingUICtrls(): void {
         for (const value of this._uiCtrlBeingLoadedMap) {
@@ -603,33 +657,36 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
      * @param userData 
      * @returns 
      */
-    loadAssetSuccessCallback(UIID: number, assetName: string, asset: Object, duration: number, userData: Object): IUICtrl {
+    loadAssetSuccessCallback(UIID: number, assetName: string, asset: Object, duration: number, userData: Object): IUICtrl | null {
         let openUICtrlInfo = <OpenUICtrlInfo>userData;
         if (!openUICtrlInfo) {
             throw new FlFrameworkException(`Open ui ctrl info is invalid.`);
         }
-        if (this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
+        if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
             this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
+            this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
             ReferencePool.release(openUICtrlInfo);
             this._uiCtrlHelper.releaseUICtrl(asset, null);
-            return;
+            return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
         const uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, this._uiCtrlHelper.instantiateUICtrl(asset), this._uiCtrlHelper);
         this._instancePool.register(uiCtrlInstanceObject, true);
-        let uiCtrl = this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData);
+        let uiCtrl = this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
         ReferencePool.release(openUICtrlInfo);
         return uiCtrl;
     }
 
-    loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): IUICtrl {
+    loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): IUICtrl | null {
         let openUICtrlInfo = <OpenUICtrlInfo>userData;
         if (!openUICtrlInfo) {
             throw new FlFrameworkException(`Open ui ctrl info is invalid.`);
         }
-        if (this._uiCtrlBeingLoadedMap.has(openUICtrlInfo.UIID)) {
+        if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
+            this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
             this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
-            return;
+            ReferencePool.release(openUICtrlInfo);
+            return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
         const appendErrorMessage = `Load UI form failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
@@ -637,8 +694,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(openUICtrlInfo.UIID, assetName, openUICtrlInfo.uiGroup.name, openUICtrlInfo.pauseCoveredUICtrl, appendErrorMessage, openUICtrlInfo.userData);
             this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlFailureEventArgs);
-            return;
+            ReferencePool.release(openUICtrlInfo);
+            return null;
         }
+        ReferencePool.release(openUICtrlInfo);
         throw new FlFrameworkException(appendErrorMessage);
     }
 
@@ -667,9 +726,11 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
     }
 
-    internalOpenUICtrl(UIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUIForm: boolean, isNewInstance: boolean, duration: number, userData: Object): IUICtrl {
+    internalOpenUICtrl(UIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUIForm: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl {
+        let uiCtrl: IUICtrl = null;
         try {
-            let uiCtrl = this._uiCtrlHelper.createUICtrl(uiFormInstance, uiGroup, userData);
+            const context = this.buildUICtrlCreateContext(UIID, uiFormAssetName, showConfig);
+            uiCtrl = this._uiCtrlHelper.createUICtrl(uiFormInstance, uiGroup, userData, context);
             if (!uiCtrl) {
                 throw new FlFrameworkException(`Create ui ctrl ${uiFormAssetName} failed.`);
             }
@@ -684,12 +745,96 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             }
             return uiCtrl;
         } catch (error) {
+            this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
                 const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUIForm, error.toString(), userData);
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
             throw error;
+        }
+    }
+
+    private buildUICtrlCreateContext(UIID: number, uiFormAssetName: string, showConfig?: UIShowConfig | null): IUICtrlCreateContext {
+        if (showConfig) {
+            return {
+                UIID,
+                uiCtrlAssetName: uiFormAssetName,
+                bundleName: showConfig.bundleName || "resources",
+                prefabPath: showConfig.prefabPath || uiFormAssetName
+            };
+        }
+
+        try {
+            const resolvedShowConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
+            return {
+                UIID,
+                uiCtrlAssetName: uiFormAssetName,
+                bundleName: resolvedShowConfig?.bundleName || "resources",
+                prefabPath: resolvedShowConfig?.prefabPath || uiFormAssetName
+            };
+        } catch {
+            return {
+                UIID,
+                uiCtrlAssetName: uiFormAssetName,
+                bundleName: "resources",
+                prefabPath: uiFormAssetName
+            };
+        }
+    }
+
+    private rollbackFailedUICtrlOpen(uiGroup: UIGroup, uiCtrl: IUICtrl | null, uiFormInstance: Object, userData: Object): void {
+        if (uiCtrl) {
+            try {
+                if (uiGroup.getUICtrlInfo(uiCtrl)) {
+                    uiGroup.removeUICtrl(uiCtrl);
+                    uiGroup.refresh();
+                }
+            } catch {
+            }
+
+            try {
+                uiCtrl.onClose(this._isShutdown, userData);
+            } catch {
+            }
+        }
+
+        try {
+            this._instancePool.unspawn(uiFormInstance);
+        } catch {
+        }
+
+        try {
+            this._instancePool.releaseObject(uiFormInstance);
+        } catch {
+        }
+    }
+
+    /**
+     * Drain the recycle queue and ensure onRecycle/unspawn is not skipped.
+     */
+    private drainRecycleQueue(): void {
+        let recycleError: unknown = null;
+        while (this._recycleQueue.size > 0) {
+            const uiCtrl = this._recycleQueue.dequeue();
+            if (!uiCtrl) {
+                continue;
+            }
+            try {
+                uiCtrl.onRecycle();
+            } catch (error) {
+                recycleError ??= error;
+            } finally {
+                try {
+                    this._instancePool?.unspawn(uiCtrl.uiHandler);
+                } catch (error) {
+                    recycleError ??= error;
+                }
+            }
+        }
+
+        if (recycleError != null) {
+            throw recycleError;
         }
     }
 

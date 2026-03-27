@@ -19,6 +19,7 @@ import { ReleaseObjectFilterCallback } from "./release-objectFilter-callback";
  * @Description: 
  */
 export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implements IObjectPool<T> {
+    private readonly _objectType: Constructor<T>;
     private readonly _objectNameMap: FLFrameworkMultiMap<string, FLObject<T>>;
     private readonly _objectMap: Map<Object, FLObject<T>>;
     private readonly _defaultReleaseObjectFilterCallback: ReleaseObjectFilterCallback<T>;
@@ -40,8 +41,9 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @param expireTime 对象过期时间。
      * @param priority 对象优先级。
     */
-    constructor(name: string, allowMultiSpawn: boolean, autoReleaseInterval: number, capacity: number, expireTime: number, priority: number) {
+    constructor(objectType: Constructor<T>, name: string, allowMultiSpawn: boolean, autoReleaseInterval: number, capacity: number, expireTime: number, priority: number) {
         super(name);
+        this._objectType = objectType;
         this._objectNameMap = new FLFrameworkMultiMap<string, FLObject<T>>();
         this._objectMap = new Map<T, FLObject<T>>();
         this._defaultReleaseObjectFilterCallback = this.defaultReleaseObjectFilterCallback;
@@ -59,7 +61,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * 对象类型。
     */
     public override get objectType(): Constructor<T> {
-        return this.constructor as Constructor<T>;
+        return this._objectType;
     }
 
     /**
@@ -152,6 +154,10 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         if (!object) {
             throw new FlFrameworkException("Object is invalid.");
         }
+        if (this.getObject(object)) {
+            throw new FlFrameworkException(`Object ${object.name} is already registered in object pool ${this.fullName}.`);
+        }
+
         const internalObject = FLObject.create(object, spawned);
         this._objectNameMap.add(object.name, internalObject);
         this._objectMap.set(object.target, internalObject);
@@ -199,7 +205,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
 
     /**
      * 释放对象。
-     * @param object 对象。
+     * @param target 对象。
     */
     unspawn(target: Object | T): void {
         if (!target) {
@@ -282,7 +288,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @param releaseObjectFilterCallback 释放对象筛选函数。
     */
     override release(toReleaseCount?: number, releaseObjectFilterCallback?: ReleaseObjectFilterCallback<T>): void {
-        if (!toReleaseCount) {
+        if (toReleaseCount == null) {
             toReleaseCount = this.count - this._capacity;
         }
         if (!releaseObjectFilterCallback) {
@@ -291,7 +297,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         if (toReleaseCount < 0) {
             toReleaseCount = 0;
         }
-        let expiredTime = Date.now();
+        let expiredTime = 0;
         if (this._expiredTime < Number.MAX_SAFE_INTEGER) {
             expiredTime = Date.now() - this._expiredTime;
         }
@@ -361,11 +367,10 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
     }
 
     getObject(object: Object | T) {
-
         if (!object) {
             throw new FlFrameworkException("Object is invalid.");
         }
-        return this._objectMap.get(<T>object);
+        return this._objectMap.get(this.normalizeTarget(object));
     }
 
     getCanReleaseObjects(results: T[]) {
@@ -413,6 +418,10 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
             toReleaseCount--;
         }
         return this._cacheToReleaseObjects;
+    }
+
+    private normalizeTarget(target: T | Object): Object {
+        return target instanceof FLObjectBase ? target.target : target;
     }
 
 }

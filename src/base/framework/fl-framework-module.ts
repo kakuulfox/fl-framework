@@ -36,7 +36,7 @@ export abstract class FLFrameworkModule {
     /**
      * 模块更新
      * @param elapseSeconds 逻辑流逝时间
-     * @param realElapseSeconds 真实流逝时间
+     * @param realElapseSec 真实流逝时间
      */
     public abstract update(elapseSeconds: number, realElapseSec: number): void;
 

@@ -1,15 +1,13 @@
-
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-16 14:37:56
- * @LastEditTime: 2025-07-30 13:46:44
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\message\i-message.ts
- * @Description: 
- */
-
 import { IReference } from "../../../base/reference-pool/i-reference";
+
+/**
+ * 网络消息基类。
+ * 所有请求消息、推送消息和响应消息都可以围绕该抽象基类建立引用池生命周期。
+ */
 export abstract class IMessage implements IReference {
+    /**
+     * 清理消息内部状态，供引用池回收时复用。
+     * @returns 清理结果。
+     */
     abstract clear(): void;
 }

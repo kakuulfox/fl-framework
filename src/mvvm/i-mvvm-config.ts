@@ -1,19 +1,19 @@
+/**
+ * mvvmconfig接口。
+ */
 export interface IMVVMConfig {
-    /**
-     * 是否使用浅观察模式（优化大型数组/集合性能）
-     * @default false
+                        /**
+     * 浅层模式。
      */
     shallow?: boolean;
 
-    /**
-     * 是否启用批量更新（优化频繁更新场景）
-     * @default true
+                        /**
+     * 批量更新。
      */
     batchUpdates?: boolean;
 
-    /**
-     * 是否自动观察数组元素（启用数组元素级别订阅）
-     * @default false
+                        /**
+     * 监听数组元素。
      */
     observeArrayElements?: boolean;
 }

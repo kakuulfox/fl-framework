@@ -1,26 +1,17 @@
-/*
- * @Author: Feeling
- * @Date: 2025-06-21 16:14:19
- * @LastEditTime: 2025-06-21 16:17:04
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\handler\i-message-heartbeat-handler.ts
- * @Description: 心跳消息处理程序接口。
+/**
+ * 消息心跳处理器接口。
+ * 负责定义心跳发送间隔、超时阈值以及心跳执行逻辑。
  */
 export interface IMessageHeartbeatHandler {
-
-    /**
-     * 获取心跳间隔，以秒为单位。
-    */
+    /** 心跳发送间隔，单位为秒。 */
     heartBeatIntervalSeconds: number;
 
-    /**
-     * 获取心跳超时次数。
-    */
+    /** 达到该丢失次数后关闭连接。 */
     missHeartBeatCountByClose: number;
 
     /**
-     * 处理心跳消息。
-     * @param message 心跳消息。
-    */
+     * 执行一次心跳处理。
+     * @returns 处理结果，由具体实现决定返回值含义。
+     */
     handle(): any;
 }

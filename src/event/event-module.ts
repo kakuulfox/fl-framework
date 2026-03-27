@@ -23,7 +23,7 @@ export class EventModule extends FLFrameworkModule implements IEventModule {
 
     }
     public override destroy(): void {
-
+        this.shutdown();
     }
 
     public get eventHandlerCount(): number {
@@ -55,8 +55,8 @@ export class EventModule extends FLFrameworkModule implements IEventModule {
      * 获取事件处理器数量
      * @param id 事件id
      */
-    count(id: Symbol): void {
-        this._eventPool.getCount(id);
+    count(id: Symbol): number {
+        return this._eventPool.getCount(id);
     }
 
     /**

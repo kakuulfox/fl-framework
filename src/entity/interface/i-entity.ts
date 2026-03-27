@@ -8,85 +8,96 @@ import { IEntityGroup } from "./i-entity-group";
  * @FilePath: \fl-framework\src\entity\i-entity.ts
  * @Description: 
  */
+/**
+ * 实体接口。
+ */
 export interface IEntity {
-    /**
-     * 实体的唯一标识。
-    */
+                        /**
+     * 获取编号。
+     * @returns 数值结果。
+     */
     get id(): number;
-    /**
-     * bundle名称
-    */
+                        /**
+     * 获取bundle名称。
+     * @returns 字符串结果。
+     */
     get bundleName(): string;
-    /**
-     * 实体的资源名称。
-    */
+                        /**
+     * 获取entity资源名称。
+     * @returns 字符串结果。
+     */
     get entityAssetName(): string;
 
-    /**
-     * 获取实体实例。
-    */
+                        /**
+     * 获取handle。
+     * @returns 结果对象。
+     */
     get handle(): Object;
 
+                            /**
+     * 获取entity分组。
+     * @returns 结果对象。
+     */
     get entityGroup(): IEntityGroup;
-    /**
-     * 实体初始化。
-     * @param entityId 实体的唯一标识。
-     * @param entityAssetName  实体的资源名称。
-     * @param entityGroup  实体组。
-     * @param isNewInstance  是否是新实例。
-     * @param userData  用户数据。
-    */
+                        /**
+     * 执行oninit。
+     * @param entityId 实体编号。
+     * @param entityAssetName 实体资源名称。
+     * @param entityGroup entity分组。
+     * @param isNewInstance 是否newinstance。
+     * @param userData 用户自定义数据。
+     */
     onInit(entityId: number, entityAssetName: string, entityGroup: IEntityGroup, isNewInstance: boolean, userData: Object): void;
 
-    /**
-     * 实体回收。
-    */
+                        /**
+     * 执行onrecycle。
+     */
     onRecycle(): void;
 
-    /**
-     * 实体显示。
-     * @param userData 用户数据。
-    */
+                        /**
+     * 执行onshow。
+     * @param userData 用户自定义数据。
+     */
     onShow(userData?: Object): void;
 
-    /**
-     * 实体隐藏。
-     * @param isShutdown 是否是关闭。
-     * @param userData 用户数据。
-    */
+                        /**
+     * 执行onhide。
+     * @param isShutdown 是否shutdown。
+     * @param userData 用户自定义数据。
+     */
     onHide(isShutdown: boolean, userData: Object): void;
 
-    /**
-     * 实体附加子实体。
-     * @param childEntity 附加的子实体。
+                        /**
+     * 执行onattached。
+     * @param childEntity 子实体或子实体编号。
      * @param userData 用户自定义数据。
-    */
+     */
     onAttached(childEntity: IEntity, userData: Object): void;
-    /**
-     * 实体解除子实体。
-     * @param childEntity 解除的子实体。
+                        /**
+     * 执行ondetached。
+     * @param childEntity 子实体或子实体编号。
      * @param userData 用户自定义数据。
-    */
+     */
     onDetached(childEntity: IEntity, userData: Object): void;
 
-    /**
-     * 实体附加子实体。
-     * @param parentEntity 被附加的父实体。
+                        /**
+     * 执行onattachto。
+     * @param parentEntity 父实体或父实体编号。
      * @param userData 用户自定义数据。
-    */
+     */
     onAttachTo(parentEntity: IEntity, userData: Object): void;
 
-    /**
-     * 实体解除子实体。
-     * @param parentEntity 被解除的父实体。
+                        /**
+     * 执行ondetachfrom。
+     * @param parentEntity 父实体或父实体编号。
      * @param userData 用户自定义数据。
-    */
+     */
     onDetachFrom(parentEntity: IEntity, userData: Object): void;
 
-    /**
-     * 实体轮询。
-     * @param elapseSeconds 逻辑流逝时间，以秒为单位。
-     * @param realElapseSeconds 真实流逝时间，以秒为单位。
-    */
+                        /**
+     * 执行onupdate。
+     * @param elapseSeconds 逻辑流逝秒数。
+     * @param realElapseSeconds 真实流逝秒数。
+     */
     onUpdate(elapseSeconds: number, realElapseSeconds: number): void;
 }

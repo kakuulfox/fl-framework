@@ -9,7 +9,7 @@ import { NetMessageHandler } from "../impl/net-message-handler";
  * @FilePath: \fl-framework\src\network\decorator\net-decorator.ts
  * @Description: 
  */
-type MsgKeyType = string | number;
+export type MsgKeyType = string | number;
 
 export function message(key: MsgKeyType) {
     return function (target: Object, propertyKey: string, descriptor: TypedPropertyDescriptor<any>) {
@@ -26,7 +26,6 @@ export function message(key: MsgKeyType) {
  * @returns 
 */
 export function handler(target: Object) {
-    console.log(target);
     NetMessageHandler.addHandler(target);
     // return (target: Object) => {
 

@@ -10,6 +10,7 @@
 */
 
 import { FLAsyncTask } from "../../../base/fl-async-task-queue/fl-async-task";
+import { ReferencePool } from "../../../base/reference-pool/reference-pool";
 import { NetDataType } from "../../enum/net-enum";
 import { INetSocket } from "../../interface/i-net-socket";
 export class WebNetSocket implements INetSocket {
@@ -55,10 +56,37 @@ export class WebNetSocket implements INetSocket {
     }
 
     close(): void {
-        throw new Error("Method not implemented.");
+        this._isConnecting = false;
+        this._finishConnectTask(false);
+        if (!this._socket) {
+            this._isConnected = false;
+            return;
+        }
+
+        try {
+            this._socket.close();
+        } finally {
+            this._socket.onopen = null;
+            this._socket.onmessage = null;
+            this._socket.onerror = null;
+            this._socket.onclose = null;
+            this._socket = null;
+            this._isConnected = false;
+        }
     }
     shutDown(): void {
-        throw new Error("Method not implemented.");
+        this._isConnecting = false;
+        this._finishConnectTask(false);
+        if (!this._socket) {
+            this._isConnected = false;
+            return;
+        }
+
+        this._socket.onopen = null;
+        this._socket.onmessage = null;
+        this._socket.onerror = null;
+        this._socket.onclose = null;
+        this._isConnected = false;
     }
 
     async connectAsync(): Promise<boolean> {
@@ -76,20 +104,34 @@ export class WebNetSocket implements INetSocket {
     private onOpen(ev: Event) {
         this._isConnecting = false;
         this._isConnected = true;
-        this._connectTask.finish(true, true);
+        this._finishConnectTask(true);
+        this._onOpen?.(ev);
 
     }
 
     private onError(ev: Event) {
         this._isConnecting = false;
         this._isConnected = false;
-        this._connectTask.finish(true, false);
+        this._finishConnectTask(false);
+        this._onError?.(ev);
     }
     private onMessage(ev: MessageEvent) {
         this._onMessage?.(ev.data);
     }
     private onClose(ev: CloseEvent) {
+        const wasConnecting = this._isConnecting;
+        this._isConnecting = false;
         this._isConnected = false;
+        if (wasConnecting) {
+            this._finishConnectTask(false);
+        }
+        if (this._socket) {
+            this._socket.onopen = null;
+            this._socket.onmessage = null;
+            this._socket.onerror = null;
+            this._socket.onclose = null;
+            this._socket = null;
+        }
         this._onClose?.(ev);
     }
 
@@ -99,5 +141,15 @@ export class WebNetSocket implements INetSocket {
 
     public get isConnected(): boolean {
         return this._isConnected;
+    }
+
+    private _finishConnectTask(result: boolean): void {
+        if (!this._connectTask) {
+            return;
+        }
+
+        this._connectTask.finish(true, result);
+        ReferencePool.release(this._connectTask);
+        this._connectTask = null;
     }
 }

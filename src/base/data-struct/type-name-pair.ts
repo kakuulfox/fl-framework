@@ -21,7 +21,7 @@ export class TypeNamePair implements IEquatable<TypeNamePair> {
     private readonly _type: Constructor<unknown>;
 
     constructor(type: Constructor<unknown>, name?: string) {
-        if(!type && !type.constructor){
+        if (!type || !type.constructor) {
             throw new Error("type is null");
         }
         this._type = type;

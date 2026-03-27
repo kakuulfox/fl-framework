@@ -10,77 +10,129 @@
 import { IEntity } from "./i-entity";
 import { IEntityGroupHelper } from "./i-entity-group-helper";
 
+/**
+ * 实体分组接口。
+ */
 export interface IEntityGroup {
+                            /**
+     * 获取name。
+     * @returns 字符串结果。
+     */
     get name(): string;
+                            /**
+     * 获取entity数量。
+     * @returns 数值结果。
+     */
     get entityCount(): number;
 
-    /**
-     * 获取或设置实体组实例对象池自动释放可释放对象的间隔秒数。
-    */
+                        /**
+     * 获取instanceautorelease间隔。
+     * @returns 数值结果。
+     */
     get instanceAutoReleaseInterval(): number;
+                            /**
+     * 设置instanceautorelease间隔。
+     * @param value 文本值。
+     */
     set instanceAutoReleaseInterval(value: number);
-    /**
-     * 获取或设置实体组实例对象池的容量。
-    */
+                        /**
+     * 获取instancecapacity。
+     * @returns 数值结果。
+     */
     get instanceCapacity(): number;
+                            /**
+     * 设置instancecapacity。
+     * @param value 文本值。
+     */
     set instanceCapacity(value: number);
 
-    /**
-     * 获取或设置实体组实例对象池对象过期秒数。
-    */
+                        /**
+     * 获取instanceexpire时间。
+     * @returns 数值结果。
+     */
     get instanceExpireTime(): number;
+                            /**
+     * 设置instanceexpire时间。
+     * @param value 文本值。
+     */
     set instanceExpireTime(value: number);
 
-    /**
-     * 获取或设置实体组实例对象池的优先级。
-    */
+                        /**
+     * 获取instance优先级。
+     * @returns 数值结果。
+     */
     get instancePriority(): number;
+                            /**
+     * 设置instance优先级。
+     * @param value 文本值。
+     */
     set instancePriority(value: number);
 
+                            /**
+     * 获取helper。
+     * @returns 结果对象。
+     */
     get helper(): IEntityGroupHelper;
 
-    /**
-     * 实体组中是否存在实体。
-     * @param entityId 实体的唯一标识。
+                        /**
+     * 检查是否存在实体。
+     * @param entityId 实体编号。
+     * @returns 检查结果。
      */
     hasEntity(entityId: number): boolean;
+                            /**
+     * 检查是否存在实体。
+     * @param entityAssetName 实体资源名称。
+     * @returns 检查结果。
+     */
     hasEntity(entityAssetName: string): boolean;
 
-    /**
+                        /**
      * 获取实体。
-     * @param entityId 实体的唯一标识。
-     * @returns 实体。
-    */
+     * @param entityId 实体编号。
+     * @returns 结果对象。
+     */
     getEntity(entityId: number): IEntity;
+                            /**
+     * 获取实体。
+     * @param entityAssetName 实体资源名称。
+     * @returns 结果对象。
+     */
     getEntity(entityAssetName: string): IEntity;
 
-    /**
-     * 获取实体。
-     * @param entityId 实体的唯一标识。
-     * @param outList 实体列表。
-     * @returns 实体列表。
-    */
+                        /**
+     * 获取实体列表。
+     * @param entityId 实体编号。
+     * @param outList 输出列表，传入后会复用该列表。
+     * @returns 结果列表。
+     */
     getEntities(entityId: number, outList?: IEntity[]): IEntity[];
+                            /**
+     * 获取实体列表。
+     * @param entityAssetName 实体资源名称。
+     * @param outList 输出列表，传入后会复用该列表。
+     * @returns 结果列表。
+     */
     getEntities(entityAssetName: string, outList?: IEntity[]): IEntity[];
 
-    /**
-     * 从实体组中获取所有实体。
-     * @param outList 实体列表。
-     * @returns 实体列表。
+                        /**
+     * 获取all实体列表。
+     * @param outList 输出列表，传入后会复用该列表。
+     * @returns 结果列表。
      */
     getAllEntities(outList?: IEntity[]): IEntity[];
 
-    /**
-     * 设置实体实例是否被加锁。
-     * @param entityInstance 实体实例。
-     * @param locked 实体实例是否被加锁。
-    */
+                        /**
+     * 设置实体instancelocked。
+     * @param entityInstance entityinstance。
+     * @param locked 是否锁定。
+     */
     setEntityInstanceLocked(entityInstance: Object, locked: boolean): void;
 
-    /**
-     * 设置实体实例的优先级。
-     * @param entityInstance 实体实例。
-     * @param priority 实体实例优先级。
-    */
+                        /**
+     * 设置实体instance优先级。
+     * @param entityInstance entityinstance。
+     * @param priority 优先级。
+     */
     setEntityInstancePriority(entityInstance: Object, priority: number): void;
 }

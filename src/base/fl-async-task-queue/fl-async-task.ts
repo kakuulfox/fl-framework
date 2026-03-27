@@ -17,6 +17,7 @@ export class FLAsyncTask<T = any> implements IReference {
     private _task: Promise<T>;
     private _isFinished: boolean = false;
     private _finishCallback: (data: T) => void;
+    private _rejectCallback: (reason?: unknown) => void;
     private _timeout: number = 0;
 
     private _timeoutTimer: ReturnType<typeof setTimeout> = null;
@@ -25,6 +26,7 @@ export class FLAsyncTask<T = any> implements IReference {
         this._task = null;
         this._isFinished = false;
         this._finishCallback = null;
+        this._rejectCallback = null;
         this._timeout = 0;
         if (this._timeoutTimer) {
             clearTimeout(this._timeoutTimer);
@@ -51,30 +53,41 @@ export class FLAsyncTask<T = any> implements IReference {
         return task;
     }
 
-    finish(finishStatus: boolean, data?: T) {
-        if (this._isFinished == finishStatus) {
+    finish(finishStatus: boolean, data?: T, reason?: unknown) {
+        if (this._isFinished) {
             return;
         }
         if (finishStatus) {
             this._finishCallback(data);
         } else {
-            this._reset()
+            this._isFinished = true;
+            this._rejectCallback(reason ?? new Error("Async task failed."));
+            this._finishCallback = null;
+            this._rejectCallback = null;
+            if (this._timeoutTimer) {
+                clearTimeout(this._timeoutTimer);
+                this._timeoutTimer = null;
+            }
         }
     }
 
     private _reset() {
         this._isFinished = false;
-        this._task = new Promise<T>((resolve) => {
+        this._task = new Promise<T>((resolve, reject) => {
             this._finishCallback = (data) => {
                 resolve(data);
                 this._isFinished = true;
                 this._finishCallback = null;
+                this._rejectCallback = null;
 
                 if (this._timeoutTimer) {
                     clearTimeout(this._timeoutTimer);
                     this._timeoutTimer = null;
                 }
             }
+            this._rejectCallback = (reason) => {
+                reject(reason);
+            };
 
             if (this._timeout) {
                 if (this._timeoutTimer) {
@@ -83,7 +96,7 @@ export class FLAsyncTask<T = any> implements IReference {
                 }
                 this._timeoutTimer = setTimeout(() => {
                     this._timeoutTimer = null;
-                    this.finish(false);
+                    this.finish(false, undefined, new Error("Async task timeout."));
                 }, this._timeout);
             }
         });

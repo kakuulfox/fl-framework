@@ -55,7 +55,6 @@ export type FLLoadProgressCallback = (finished: number, total: number, item: Obj
 
 /**
  * 加载资源完成回调
- * @param err 错误信息
- * @param data 数据
+ * @param handle 资源加载句柄
  */
 export type FLLoadCompleteCallback<T extends Object = Object> = (handle: FLAssetHandle<T>) => void;

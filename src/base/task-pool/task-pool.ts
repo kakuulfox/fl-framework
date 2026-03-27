@@ -80,8 +80,25 @@ export class TaskPool<T extends TaskBase> {
 
     public shutdown() {
         this._paused = true;
+        for (const task of this._waitingTaskList) {
+            ReferencePool.release(task);
+        }
         this._waitingTaskList.clear();
+
+        for (const workingAgent of this._workingAgentList) {
+            const task = workingAgent.task;
+            if (task) {
+                workingAgent.reset();
+                ReferencePool.release(task);
+            }
+            workingAgent.shutdown();
+        }
         this._workingAgentList.clear();
+
+        while (this._freeAgentStack.size > 0) {
+            const freeAgent = this._freeAgentStack.pop();
+            freeAgent?.shutdown();
+        }
         this._freeAgentStack.clear();
     }
 

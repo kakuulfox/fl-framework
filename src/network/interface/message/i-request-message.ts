@@ -1,12 +1,6 @@
-/*
- * @Author: Feeling
- * @Date: 2025-06-21 16:03:22
- * @LastEditTime: 2025-06-21 16:03:53
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\message\i-request-message.ts
- * @Description: 客户端请求消息接口
-*/
-
+/**
+ * 请求消息接口。
+ * 业务层可基于该接口定义统一的请求消息类型。
+ */
 export interface IRequestMessage {
-
 }

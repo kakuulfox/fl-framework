@@ -11,6 +11,7 @@ import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../../base/d
 import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../../base/framework/fl-framework-module";
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
+import { NetChannelState } from "../enum/net-channel-state";
 import { NetworkErrorCodeEnum } from "../enum/network-error-code-enum";
 import { NetworkClosedEventArgs } from "../event-args/network-closed-event-args";
 import { NetworkConnectedEventArgs } from "../event-args/network-connected-event-args";
@@ -85,11 +86,23 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         });
     }
 
+    public override destroy(): void {
+        this.shutdown();
+    }
+
     shutdown(): void {
         this._channelMap.forEach(channel => {
-            // channel.shutdown();
+            channel.onNetChannelConnected = null;
+            channel.onNetChannelClosed = null;
+            channel.onNetChannelMissedHeartBeat = null;
+            channel.onNetChannelError = null;
+            channel.destroy(true);
         });
         this._channelMap.clear();
+        this._networkConnectedEventHandler.clear();
+        this._networkClosedEventHandler.clear();
+        this._networkMissHeartBeatEventHandler.clear();
+        this._networkErrorEventHandler.clear();
     }
 
     hasNetChannel(channelId: number): boolean {
@@ -98,28 +111,41 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     getNetChannel(channelId: number): INetChannel {
         return this._channelMap.get(channelId);
     }
+    getNetChannelState(channelId: number): NetChannelState | null {
+        return this._channelMap.get(channelId)?.state ?? null;
+    }
+    getNetChannelsByState(state: NetChannelState, outList?: INetChannel[]): INetChannel[] {
+        outList = outList || [];
+        outList.length = 0;
+        for (const channel of this._channelMap.values()) {
+            if (channel.state === state) {
+                outList.push(channel);
+            }
+        }
+        return outList;
+    }
     getAllNetChannel(outList?: INetChannel[]): INetChannel[] {
         outList = outList || [];
+        outList.length = 0;
         outList.push(...this._channelMap.values());
         return outList;
     }
     destroyNetChannel(channelId: number): boolean {
-        if (channelId) {
-            const channel = this._channelMap.get(channelId);
-            if (channel) {
-                channel.onNetChannelConnected = null;
-                channel.onNetChannelClosed = null;
-                channel.onNetChannelMissedHeartBeat = null;
-                channel.onNetChannelError = null;
-                channel.destroy(true);
-            }
-            return this._channelMap.delete(channelId);
+        if (channelId == null) {
+            return false;
         }
-
-        return false;
+        const channel = this._channelMap.get(channelId);
+        if (channel) {
+            channel.onNetChannelConnected = null;
+            channel.onNetChannelClosed = null;
+            channel.onNetChannelMissedHeartBeat = null;
+            channel.onNetChannelError = null;
+            channel.destroy(true);
+        }
+        return this._channelMap.delete(channelId);
     }
     createNetChannel(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): INetChannel {
-        if (!channelId) {
+        if (channelId == null) {
             throw new FlFrameworkException("channelId can not be null.");
         }
         if (!networkChannelHelper) {
@@ -141,13 +167,13 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     private _onNetChannelConnected(channel: NetChannelBase) {
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
-        // ReferencePool.release(eventArgs);
+        ReferencePool.release(eventArgs);
     }
 
     private _onNetChannelClosed(channel: NetChannelBase) {
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
-        // ReferencePool.release(eventArgs);
+        ReferencePool.release(eventArgs);
     }
 
     private _onNetChannelMissedHeartBeat(channel: NetChannelBase, missCount: number) {

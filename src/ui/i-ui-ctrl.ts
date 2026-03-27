@@ -8,131 +8,123 @@ import { IUIGroup } from "./i-ui-group";
  * @FilePath: \fl-framework\src\ui\i-ui-ctrl.ts
  * @Description: 
  */
+/**
+ * 界面控制器接口。
+ */
 export interface IUICtrl {
-    /**
-     * @description: 获取界面ID。
-     * @return {number}
+                        /**
+     * 获取uiid。
+     * @returns 数值结果。
      */
     get UIID(): number;
 
-    /**
-     * @description: 获取界面资源名称。
-     * @return {string}
-    */
+                        /**
+     * 获取uictrl资源名称。
+     * @returns 字符串结果。
+     */
     get uiCtrlAssetName(): string;
 
-    /**
-     * @description: 获取界面实例。
-     * @return {string}
-    */
+                        /**
+     * 获取ui处理器。
+     * @returns 结果对象。
+     */
     get uiHandler(): Object;
 
-    /**
-     * @description: 获取界面组。
-     * @return {string}
-    */
+                        /**
+     * 获取ui分组。
+     * @returns 结果对象。
+     */
     get uiGroup(): IUIGroup;
 
-    /**
-     * @description: 获取界面在界面组中的深度。
-     * @return {string}
-    */
+                        /**
+     * 获取depthin分组。
+     * @returns 数值结果。
+     */
     get depthInGroup(): number;
 
-    /**
-     * @description: 是否暂停被覆盖的界面。
-     * @return {string}
-    */
+                        /**
+     * 获取pausecoverd界面控制器。
+     * @returns 布尔结果。
+     */
     get pauseCoverdUICtrl(): boolean;
 
-    /**
-     * @description: 初始化界面控制器。
-     * @param {number} UIID 界面编号。
-     * @param {string} uiCtrlAssetName 界面资源名称。
-     * @param {IUIGroup} uiGroup 界面所属的界面组。
-     * @param {boolean} pauseCoverdUiCtrl 是否暂停被覆盖的界面。
-     * @param {boolean} isNewInstance 是否是新实例。
-     * @param {Object} userData 用户自定义数据。
-     * @return {void}
-   */
+                        /**
+     * 执行oninit。
+     * @param UIID 界面编号。
+     * @param uiCtrlAssetName uictrl资源名称。
+     * @param uiGroup ui分组。
+     * @param pauseCoverdUiCtrl pausecoverduictrl。
+     * @param isNewInstance 是否newinstance。
+     * @param userData 用户自定义数据。
+     */
     onInit(UIID: number, uiCtrlAssetName: string, uiGroup: IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void;
 
-    /**
-     * @description: 显示界面。
-     * @param {Object} userData 用户自定义数据。
-     * @return {void}
-    */
+                        /**
+     * 执行onshow。
+     * @param userData 用户自定义数据。
+     */
     onShow(userData?: Object): void;
 
 
-    /**
-     * @description: 界面回收。
-     * @return {void}
-    */
+                        /**
+     * 执行onrecycle。
+     */
     onRecycle(): void;
 
 
-    /**
-     * @description: 关闭界面。
-     * @param {boolean} isShutdown 是否是关闭界面管理器时触发。
-     * @param {Object} userData 用户自定义数据。
-     * @return {void}
-    */
+                        /**
+     * 执行onclose。
+     * @param isShutdown 是否shutdown。
+     * @param userData 用户自定义数据。
+     */
     onClose(isShutdown: boolean, userData?: Object): void;
 
 
-    /**
-     * @description: 暂停界面。
-     * @return {void}
-    */
+                        /**
+     * 执行onpause。
+     */
     onPause(): void;
 
 
-    /**
-     * @description: 恢复界面。
-     * @return {void}
-    */
+                        /**
+     * 执行onresume。
+     */
     onResume(): void;
 
 
-    /**
-     * @description: 界面被覆盖。
-     * @return {void}
-    */
+                        /**
+     * 执行oncover。
+     */
     onCover(): void;
 
 
 
-    /**
-     * @description: 界面遮挡恢复。
-     * @return {void}
-    */
+                        /**
+     * 执行onuncover。
+     */
     onUncover(): void;
 
 
-    /**
-     * @description: 界面激活。
-     * @param {Object} userData 用户自定义数据。
-     * @return {void}
-    */
+                        /**
+     * 执行on激活状态。
+     * @param userData 用户自定义数据。
+     */
     onActive(userData?: Object): void;
 
 
-    /**
-     * @description: 界面更新。
-     * @param {number} elapseSeconds 逻辑流逝时间。
-     * @param {number} realElapseSec 真实流逝时间。
-     * @return {void}
-    */
+                        /**
+     * 执行onupdate。
+     * @param elapseSeconds 逻辑流逝秒数。
+     * @param realElapseSec realelapsesec。
+     */
     onUpdate(elapseSeconds: number, realElapseSec: number): void;
 
 
-    /**
-     * @description: 界面深度改变。
-     * @param {number} uiGroupDepth 界面组深度。
-     * @param {number} depthInGroup 界面在界面组中的深度。
-     * @return {void}
-    */
+                        /**
+     * 执行on深度changed。
+     * @param uiGroupDepth ui分组深度。
+     * @param depthInGroup depthin分组。
+     */
     onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
 
 }

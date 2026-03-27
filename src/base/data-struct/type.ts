@@ -31,6 +31,10 @@ export class FCEventHandler<TEventArgs> {
         this.handlers.delete(handler);
     }
 
+    public clear(): void {
+        this.handlers.clear();
+    }
+
     // 触发事件（保持顺序）
     fire(sender: Object, args: TEventArgs): void {
         // 复制 Set 避免遍历时修改

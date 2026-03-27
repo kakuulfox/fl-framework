@@ -1,3 +1,4 @@
+import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLZipOutputByType, FLZipOutputType, IFLZipHelper } from "./fl-i-zip-helper";
 
 /*
@@ -9,7 +10,7 @@ import { FLZipOutputByType, FLZipOutputType, IFLZipHelper } from "./fl-i-zip-hel
  * @Description: 
  */
 export class FLZip {
-    private static _zipHelper: IFLZipHelper;
+    private static _zipHelper: IFLZipHelper | null = null;
 
     static setZipHelper(zipHelper: IFLZipHelper) {
         this._zipHelper = zipHelper;
@@ -23,6 +24,9 @@ export class FLZip {
      * @param unzipFiles 解压的文件列表
      */
     static unzip<T extends FLZipOutputType>(buffer: ArrayBuffer, dataType: T, onProgress?: (fileName: string, data: FLZipOutputByType[T]) => void, unzipFiles?: string[]): Promise<{ [key: string]: FLZipOutputByType[T] }> {
+        if (!this._zipHelper) {
+            throw new FlFrameworkException("FLZip helper is invalid.");
+        }
         return this._zipHelper.unzip(buffer, dataType, onProgress, unzipFiles);
 
     }

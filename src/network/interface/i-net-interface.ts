@@ -1,63 +1,71 @@
-/*
- * @Author: Feeling
- * @Date: 2025-06-19 15:17:00
- * @LastEditTime: 2025-06-19 20:42:31
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\i-net-interface.ts
- * @Description: 
-*/
-/**WebSocket数据类型 */
-export type WSData = (string | ArrayBufferLike | Blob | ArrayBufferView);
+/** WebSocket 消息数据类型。 */
+export type WSData = string | ArrayBufferLike | Blob | ArrayBufferView;
 
-/**WebSocket回调类型 */
+/** WebSocket 协议回调函数类型。 */
 export type WSCallFunc = (cmd: number, data: any) => void;
 
+/** WebSocket 事件回调函数类型。 */
 export type WebSocketFunc = (event: any) => void;
+
+/** WebSocket 消息回调函数类型。 */
 export type WSMessageFunc = (msg: WSData) => void;
 
-/**发送协议 */
+/** 请求协议对象。 */
 export interface IResquestProtocol {
-    /**消息号 */
+    /** 协议编号。 */
     cmd: number;
-    /**协议数据 */
-    data: any
+
+    /** 协议数据。 */
+    data: any;
 }
 
-/**响应协议 */
+/** 响应协议对象。 */
 export interface IResponseProtocol {
-    /**消息号 */
+    /** 协议编号。 */
     cmd: number;
 
-    /**错误码 */
+    /** 业务错误码。 */
     errorCode: number;
 
-    /**协议数据 */
+    /** 协议数据。 */
     data: any;
 
-    /**消息名称 */
-    apiName?: string
+    /** 可选的接口名称。 */
+    apiName?: string;
 }
 
-/** 请求对象 */
+/** WebSocket 请求对象。 */
 export interface WSRequestObject {
-    buffer: WSData,                           // 请求的Buffer
-    rspCmd: number,                             // 等待响应指令
-    rspObject?: WSCallbackObject | null,      // 等待响应的回调对象
-    rspUserdata?: any | null,                     // 自定义数据
+    /** 待发送的底层数据缓冲区。 */
+    buffer: WSData;
+
+    /** 等待响应的消息命令号。 */
+    rspCmd: number;
+
+    /** 等待响应时绑定的回调对象。 */
+    rspObject?: WSCallbackObject | null;
+
+    /** 等待响应时附带的业务自定义数据。 */
+    rspUserdata?: any | null;
 }
 
-/**回调对象 */
+/** WebSocket 回调对象。 */
 export interface WSCallbackObject {
-    target?: any,                // 回调对象，不为null时调用target.callback(xxx)
-    callback: WSCallFunc,      // 回调函数
+    /** 回调目标对象。 */
+    target?: any;
 
-    /**cmd号 */
-    cmd?: number
+    /** 回调函数。 */
+    callback: WSCallFunc;
+
+    /** 可选的消息命令号。 */
+    cmd?: number;
 }
 
+/** 通用包头标记。 */
 export const HeaderFlag = {
-    /**普通 */
+    /** 普通消息。 */
     NORMAL: -194984896,
-    /**压缩 */
+
+    /** 压缩消息。 */
     COMPRESSED: 194984896
-}
+};

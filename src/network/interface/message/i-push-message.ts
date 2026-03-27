@@ -1,12 +1,6 @@
-/*
- * @Author: Feeling
- * @Date: 2025-06-21 16:01:52
- * @LastEditTime: 2025-06-21 16:01:55
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\message\i-push-message.ts
- * @Description: 推送消息接口
-*/
+/**
+ * 推送消息接口。
+ * 业务层可基于该接口定义服务端主动推送的消息类型。
+ */
 export interface IPushMessage {
-
 }
-

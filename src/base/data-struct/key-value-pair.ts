@@ -53,11 +53,23 @@ class KeyValuePair<TKey, TValue> {
 }
 
 // 扩展方法装饰器
+/**
+ * key值pair接口。
+ */
 interface KeyValuePair<TKey, TValue> {
     // 类似 LINQ 的 Select
+                            /**
+     * 执行map。
+     * @param selector selector。
+     * @returns 结果对象。
+     */
     map<TResult>(selector: (kvp: KeyValuePair<TKey, TValue>) => TResult): TResult;
 
     // 类似 C# 的 ToKeyValuePair()
+                            /**
+     * 执行tokey值pair。
+     * @returns 结果对象。
+     */
     toKeyValuePair(): { Key: TKey; Value: TValue };
 }
 

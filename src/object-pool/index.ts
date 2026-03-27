@@ -8,8 +8,11 @@
  */
 
 export * from './fl-object-base';
+export * from './fl-object';
+export * from './fl-object-info';
 export * from './i-object-pool';
 export * from './i-object-pool-module';
 export * from './fl-object-pool-module';
 export * from './object-pool';
 export * from './object-pool-base';
+export * from './release-objectFilter-callback';

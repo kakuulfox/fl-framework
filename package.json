@@ -1,20 +1,42 @@
 {
     "name": "fl-framework",
     "version": "1.2.2",
-    "description": "A GUI Editor & framework for cocos creator",
-    "main": "index.js",
+    "description": "Engine-agnostic TypeScript game framework core",
+    "main": "./dist/fl-framework.mjs",
+    "module": "./dist/fl-framework.mjs",
+    "types": "./dist/fl-framework.d.ts",
     "repository": {
         "type": "git",
         "url": "https://github.com/fl-framework"
     },
+    "exports": {
+        ".": {
+            "types": "./dist/fl-framework.d.ts",
+            "import": "./dist/fl-framework.mjs",
+            "default": "./dist/fl-framework.mjs"
+        }
+    },
     "files": [
         "dist/fl-framework.mjs",
         "dist/fl-framework.min.mjs",
-        "dist/fl-framework.d.ts"
+        "dist/fl-framework.d.ts",
+        "dist/types/**/*",
+        "dist/profiles/**/*"
     ],
     "scripts": {
         "build": "tsc",
-        "build-script": "gulp build"
+        "build-script": "node scripts/run-gulp-build.js cocos",
+        "build-script:core": "node scripts/run-gulp-build.js core",
+        "build-script:cocos": "node scripts/run-gulp-build.js cocos",
+        "build-script:unity": "node scripts/run-gulp-build.js unity",
+        "build-script:godot": "node scripts/run-gulp-build.js godot",
+        "build-script:all": "node scripts/run-gulp-build.js all",
+        "build-script:release": "node scripts/build-release-profiles.js",
+        "check:jsdoc": "node scripts/check-interface-jsdoc.js",
+        "check:adapter": "node scripts/check-adapter-exports.js",
+        "test:regression": "node scripts/run-regression-tests.js",
+        "docs:api": "typedoc --options typedoc.json",
+        "docs:all": "npm run docs:api"
     },
     "author": "guzhu",
     "license": "MIT",
@@ -22,18 +44,21 @@
     "dependencies": {
         "@types/node": "^14.0.1",
         "lodash": "^4.17.15",
+        "protobufjs": "^7.5.4",
         "ts-node": "^10.9.2",
+        "tslib": "^2.8.1",
         "typescript": "^5.8.2"
     },
     "devDependencies": {
+        "@rollup/plugin-node-resolve": "^16.0.3",
         "@types/lodash": "^4.14.150",
         "@types/node": "^14.0.1",
-        "dts-bundle": "^0.7.3",
         "gulp": "^4.0.2",
         "gulp-inject-string": "^1.1.2",
         "gulp-rename": "^2.0.0",
         "gulp-typescript": "^6.0.0-alpha.1",
         "gulp-uglify-es": "^3.0.0",
-        "rollup": "^4.40.0"
+        "rollup": "^4.40.0",
+        "typedoc": "^0.27.9"
     }
 }

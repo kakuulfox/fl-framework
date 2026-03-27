@@ -6,11 +6,14 @@
  * @FilePath: \fl-framework\src\base\data-struct\i-equatable.ts
  * @Description: 
  */
+/**
+ * equatable接口。
+ */
 export interface IEquatable<T> {
-    /**
-     * 判断两个对象是否相等。
-     * @param other 另一个对象。
-     * @returns 如果两个对象相等，则返回true；否则，返回false。
+                        /**
+     * 执行equals。
+     * @param other other。
+     * @returns 布尔结果。
      */
     equals(other: T): boolean;
 }

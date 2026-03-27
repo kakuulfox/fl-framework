@@ -9,70 +9,69 @@ import { GameEventArgs } from "./game-event-args";
  * @FilePath: \fl-framework\src\event\i-event-module.ts
  * @Description: 
  */
+/**
+ * 事件模块接口。
+ */
 export interface IEventModule {
 
-    /**
-     * @description: 获取事件处理器数量。
-     * @return {number}
+                        /**
+     * 获取event处理器数量。
+     * @returns 数值结果。
      */
     get eventHandlerCount(): number;
 
-    /**
-     * @description: 获取事件数量。
-     * @return {number}
+                        /**
+     * 获取event数量。
+     * @returns 数值结果。
      */
     get eventCount(): number;
 
-    /**
-     * @description: 获取事件处理器数量。
-     * @param {Symbol} id
-     * @return {number} 事件处理函数的数量。
+                        /**
+     * 执行count。
+     * @param id 编号。
+     * @returns 数值结果。
      */
-    count(id: Symbol): void;
+    count(id: Symbol): number;
 
-    /**
-     * @description: 检查事件处理器是否存在。
-     * @param {Symbol} id
-     * @param {FLEventHandler} handler
-     * @return {boolean} 是否存在。
+                        /**
+     * 执行check。
+     * @param id 编号。
+     * @param handler 处理器实例。
+     * @returns 布尔结果。
      */
     check(id: Symbol, handler: FLEventHandler<GameEventArgs>): boolean;
 
-    /**
-     * @description: 获取事件处理器的数量。
-     * @param {Symbol} id
-     * @return {number} 事件处理器的数量。
+                        /**
+     * 订阅操作。
+     * @param id 编号。
+     * @param handler 处理器实例。
      */
     subscribe(id: Symbol, handler: FLEventHandler<GameEventArgs>): void;
 
-    /**
-     * @description: 移除事件处理器。
-     * @param {Symbol} id
-     * @param {FLEventHandler} handler
-     * @return {boolean} 是否移除成功。
+                        /**
+     * 取消订阅操作。
+     * @param id 编号。
+     * @param handler 处理器实例。
      */
     unsubscribe(id: Symbol, handler: FLEventHandler<GameEventArgs>): void;
 
-    /**
-     * @description: 设置默认事件处理函数。
-     * @param {FLEventHandler} handler 要设置的默认事件处理函数。
-     * @return {*}
+                        /**
+     * 设置default处理器。
+     * @param handler 处理器实例。
      */
     setDefaultHandler(handler: FLEventHandler<GameEventArgs>): void;
 
-    /**
-     * @description: 触发事件。(下一帧触发)
-     * @param {Object} sender 事件发送者。
-     * @param {GameEventArgs} eventArgs 事件参数。
-     * @return {*}
+                        /**
+     * 触发操作。
+     * @param sender sender。
+     * @param eventArgs event参数。
      */
     fire(sender: Object, eventArgs: GameEventArgs): void;
 
-    /**
-     * @description: 触发事件。(立即触发)
-     * @param {Object} sender 事件发送者。
-     * @param {GameEventArgs} eventArgs 事件参数。
-     * @return {*}
+                        /**
+     * 立即触发操作。
+     * @param sender sender。
+     * @param eventArgs event参数。
      */
     fireNow(sender: Object, eventArgs: GameEventArgs): void;
 }

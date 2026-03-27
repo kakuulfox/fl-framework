@@ -8,6 +8,7 @@
 */
 
 import { filter } from "lodash";
+import { FLLogger } from "../base/fl-logger";
 import { createMVVM, MVVM, observableArray } from "./mvvm";
 import { MVVMInstance } from "./i-mvvm-type";
 
@@ -142,11 +143,11 @@ export class testData extends MVVMDataBase {
     constructor() {
         super();
         this._mvvm.subscribe('age', (obj, obj2) => {
-            console.log(obj);
+            FLLogger.info(obj);
         })
 
         this._mvvm.subscribe("name", (obj, obj2) => {
-            console.log(obj);
+            FLLogger.info(obj);
         })
 
         this.subscribe("obj", (obj, obj2) => {

@@ -1,6 +1,5 @@
 
-
-
+import { FLLogger } from "../base/fl-logger";
 import {
     MVVMConfig,
     MVVMInstance,
@@ -31,6 +30,79 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
     private _propertySubscriptions: Map<string, Map<any, Set<IReactionDisposer | Lambda>>> = new Map();
     private _arrayElementObservers: Map<string, Set<Lambda>> = new Map();
     private _valueCache = new WeakMap();
+
+    /**
+     * 记录订阅与上下文/属性索引的映射关系。
+     * @param key 订阅键。
+     * @param disposer 订阅释放函数。
+     * @param context 可选上下文。
+     */
+    private _trackSubscription(key: string, disposer: IReactionDisposer | Lambda, context?: any): void {
+        if (!context) {
+            return;
+        }
+
+        if (!this._propertySubscriptions.has(key)) {
+            this._propertySubscriptions.set(key, new Map());
+        }
+        const contextMap = this._propertySubscriptions.get(key)!;
+        if (!contextMap.has(context)) {
+            contextMap.set(context, new Set());
+        }
+        contextMap.get(context)!.add(disposer);
+
+        if (!this._contextSubscriptions.has(context)) {
+            this._contextSubscriptions.set(context, new Map());
+        }
+        const propertyMap = this._contextSubscriptions.get(context)!;
+        if (!propertyMap.has(key)) {
+            propertyMap.set(key, new Set());
+        }
+        propertyMap.get(key)!.add(disposer);
+    }
+
+    /**
+     * 释放单个订阅并清理对应索引。
+     * @param disposer 订阅释放函数。
+     * @param key 订阅键。
+     * @param context 可选上下文。
+     */
+    private _disposeSubscription(disposer: IReactionDisposer | Lambda, key?: string, context?: any): void {
+        if (!this._disposers.has(disposer)) {
+            return;
+        }
+
+        this._disposers.delete(disposer);
+        disposer();
+
+        if (!key || !context) {
+            return;
+        }
+
+        const contextMap = this._propertySubscriptions.get(key);
+        if (contextMap?.has(context)) {
+            const disposers = contextMap.get(context)!;
+            disposers.delete(disposer);
+            if (disposers.size === 0) {
+                contextMap.delete(context);
+            }
+            if (contextMap.size === 0) {
+                this._propertySubscriptions.delete(key);
+            }
+        }
+
+        const propertyMap = this._contextSubscriptions.get(context);
+        if (propertyMap?.has(key)) {
+            const disposers = propertyMap.get(key)!;
+            disposers.delete(disposer);
+            if (disposers.size === 0) {
+                propertyMap.delete(key);
+            }
+            if (propertyMap.size === 0) {
+                this._contextSubscriptions.delete(context);
+            }
+        }
+    }
 
     /**
      * 创建一个 MVVM 实例
@@ -258,7 +330,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 
         // 检查属性是否被追踪
         if (!trackedKeys.includes(property)) {
-            console.warn(`[MVVM] Attempting to update non-tracked property "${String(property)}". This property is not being tracked and will be ignored.`);
+            FLLogger.warn(`[MVVM] Attempting to update non-tracked property "${String(property)}". This property is not being tracked and will be ignored.`);
         }
 
         // 检查属性类型是否匹配
@@ -269,7 +341,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
             const updateType = typeof value;
 
             if (trackedType !== updateType) {
-                console.warn(`[MVVM] Type mismatch for property "${String(property)}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
+                FLLogger.warn(`[MVVM] Type mismatch for property "${String(property)}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
             }
         }
     }
@@ -286,7 +358,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
             if (updates.hasOwnProperty(key)) {
                 // 检查属性是否被追踪
                 if (!trackedKeys.includes(key as T)) {
-                    console.warn(`[MVVM] Attempting to update non-tracked property "${key}". This property is not being tracked and will be ignored.`);
+                    FLLogger.warn(`[MVVM] Attempting to update non-tracked property "${key}". This property is not being tracked and will be ignored.`);
                 }
 
                 // 检查属性类型是否匹配
@@ -298,7 +370,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
                     const updateType = typeof updateValue;
 
                     if (trackedType !== updateType) {
-                        console.warn(`[MVVM] Type mismatch for property "${key}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
+                        FLLogger.warn(`[MVVM] Type mismatch for property "${key}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
                     }
                 }
             }
@@ -443,35 +515,11 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         this._disposers.add(disposer);
 
         // 存储上下文关联
-        if (context) {
-            const key = String(property);
-
-            // 属性 → 上下文映射
-            if (!this._propertySubscriptions.has(key)) {
-                this._propertySubscriptions.set(key, new Map());
-            }
-            const contextMap = this._propertySubscriptions.get(key)!;
-            if (!contextMap.has(context)) {
-                contextMap.set(context, new Set());
-            }
-            contextMap.get(context)!.add(disposer);
-
-            // 上下文 → 属性映射
-            if (!this._contextSubscriptions.has(context)) {
-                this._contextSubscriptions.set(context, new Map());
-            }
-            const propertyMap = this._contextSubscriptions.get(context)!;
-            if (!propertyMap.has(key)) {
-                propertyMap.set(key, new Set());
-            }
-            propertyMap.get(key)!.add(disposer);
-        }
+        const key = String(property);
+        this._trackSubscription(key, disposer, context);
 
         return () => {
-            if (this._disposers.has(disposer)) {
-                this._disposers.delete(disposer);
-                disposer();
-            }
+            this._disposeSubscription(disposer, key, context);
         };
     }
 
@@ -483,7 +531,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
     private _intelliSenseCheck<K extends T>(property: K): void {
         // 检查属性是否在追踪模型中
         if (!this._trackedModel.hasOwnProperty(property)) {
-            console.warn(`[MVVM IntelliSense] Property "${String(property)}" is not being tracked.`);
+            FLLogger.warn(`[MVVM IntelliSense] Property "${String(property)}" is not being tracked.`);
             return;
         }
 
@@ -491,7 +539,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 
         // 检查属性是否可订阅
         if (typeof value === 'function') {
-            console.warn(`[MVVM IntelliSense] Property "${String(property)}" is a function and may not be subscribable.`);
+            FLLogger.warn(`[MVVM IntelliSense] Property "${String(property)}" is a function and may not be subscribable.`);
         }
     }
 
@@ -535,35 +583,11 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         this._disposers.add(disposer);
 
         // 存储上下文关联
-        if (context) {
-            const key = `${String(arrayKey)}[${index}]`;
-
-            // 属性 → 上下文映射
-            if (!this._propertySubscriptions.has(key)) {
-                this._propertySubscriptions.set(key, new Map());
-            }
-            const contextMap = this._propertySubscriptions.get(key)!;
-            if (!contextMap.has(context)) {
-                contextMap.set(context, new Set());
-            }
-            contextMap.get(context)!.add(disposer);
-
-            // 上下文 → 属性映射
-            if (!this._contextSubscriptions.has(context)) {
-                this._contextSubscriptions.set(context, new Map());
-            }
-            const propertyMap = this._contextSubscriptions.get(context)!;
-            if (!propertyMap.has(key)) {
-                propertyMap.set(key, new Set());
-            }
-            propertyMap.get(key)!.add(disposer);
-        }
+        const key = `${String(arrayKey)}[${index}]`;
+        this._trackSubscription(key, disposer, context);
 
         return () => {
-            if (this._disposers.has(disposer)) {
-                this._disposers.delete(disposer);
-                disposer();
-            }
+            this._disposeSubscription(disposer, key, context);
         };
     }
 
@@ -600,35 +624,11 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         this._disposers.add(disposer);
 
         // 存储上下文关联
-        if (context) {
-            const key = computedFn.toString();
-
-            // 属性 → 上下文映射
-            if (!this._propertySubscriptions.has(key)) {
-                this._propertySubscriptions.set(key, new Map());
-            }
-            const contextMap = this._propertySubscriptions.get(key)!;
-            if (!contextMap.has(context)) {
-                contextMap.set(context, new Set());
-            }
-            contextMap.get(context)!.add(disposer);
-
-            // 上下文 → 属性映射
-            if (!this._contextSubscriptions.has(context)) {
-                this._contextSubscriptions.set(context, new Map());
-            }
-            const propertyMap = this._contextSubscriptions.get(context)!;
-            if (!propertyMap.has(key)) {
-                propertyMap.set(key, new Set());
-            }
-            propertyMap.get(key)!.add(disposer);
-        }
+        const key = computedFn.toString();
+        this._trackSubscription(key, disposer, context);
 
         return () => {
-            if (this._disposers.has(disposer)) {
-                this._disposers.delete(disposer);
-                disposer();
-            }
+            this._disposeSubscription(disposer, key, context);
         };
     }
 
@@ -807,7 +807,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * 输出模型状态到控制台
      */
     logModel(): void {
-        console.log('Tracked Model:', this._debugLog(this._trackedModel));
+        FLLogger.info('Tracked Model:', this._debugLog(this._trackedModel));
     }
 
     /**
@@ -819,7 +819,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         // 在全局对象中暴露 MVVM 实例
         (window as any).__MVVM_DEBUG__ = this;
 
-        console.log('MVVM DevTools integrated. Access via window.__MVVM_DEBUG__');
+        FLLogger.info('MVVM DevTools integrated. Access via window.__MVVM_DEBUG__');
     }
 }
 

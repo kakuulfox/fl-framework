@@ -1,40 +1,39 @@
 import { WSData, WebSocketFunc } from "./i-net-interface";
 
-/*
- * @Author: Feeling
- * @Date: 2025-06-19 15:54:30
- * @LastEditTime: 2025-07-31 14:37:47
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\i-net-socket.ts
- * @Description: Socket接口
+/**
+ * 网络 Socket 接口。
+ * 封装底层 WebSocket 或其它网络载体的基础能力。
  */
 export interface INetSocket {
-    /**是否已连接 */
+    /** 当前底层连接是否已建立。 */
     isConnected: boolean;
 
     /**
-     * 关闭网络套接字并释放资源
+     * 关闭底层连接。
+     * @returns 关闭处理结果。
      */
     close(): void;
 
     /**
-     * 关闭网络套接字
-    */
+     * 销毁底层连接对象并释放资源。
+     * @returns 销毁处理结果。
+     */
     shutDown(): void;
 
     /**
-     * 初始化处理程序
-     * @param onOpen 连接成功处理程序
-     * @param onMessage 接收到消息处理程序
-     * @param onClose 连接关闭处理程序
-     * @param onError 连接错误处理程序
+     * 初始化事件处理器。
+     * @param onOpen 连接建立时的回调。
+     * @param onMessage 收到消息时的回调。
+     * @param onClose 连接关闭时的回调。
+     * @param onError 连接异常时的回调。
+     * @returns 初始化结果。
      */
     initHandler?(onOpen?: (data: any) => void, onMessage?: (data: any) => void, onClose?: (data: any) => void, onError?: (data: any) => void): void;
 
-
     /**
-     * 初始化数据类型
-     * @param binaryType 
-    */
+     * 初始化底层二进制类型。
+     * @param binaryType 目标二进制类型。
+     * @returns 初始化结果。
+     */
     initBinaryType(binaryType?: BinaryType): void;
 }

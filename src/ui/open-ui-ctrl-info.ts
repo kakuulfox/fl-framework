@@ -1,5 +1,6 @@
 import { IReference } from "../base/reference-pool/i-reference";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
+import { UIShowConfig } from "./ui-show-config";
 import { UIGroup } from "./ui-group";
 
 /*
@@ -16,6 +17,7 @@ export class OpenUICtrlInfo implements IReference {
     private _uiGroup: UIGroup;
     private _pauseCoveredUICtrl: boolean;
     private _userData: Object;
+    private _showConfig: UIShowConfig | null;
 
     constructor() {
         this.clear();
@@ -38,12 +40,17 @@ export class OpenUICtrlInfo implements IReference {
         return this._userData;
     }
 
-    static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData: Object): OpenUICtrlInfo {
+    get showConfig(): UIShowConfig | null {
+        return this._showConfig;
+    }
+
+    static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData: Object, showConfig?: UIShowConfig | null): OpenUICtrlInfo {
         let openUICtrlInfo = ReferencePool.acquire(OpenUICtrlInfo);
         openUICtrlInfo._uiid = serialId;
         openUICtrlInfo._uiGroup = uiGroup;
         openUICtrlInfo._pauseCoveredUICtrl = pauseCoveredUICtrl;
         openUICtrlInfo._userData = userData;
+        openUICtrlInfo._showConfig = showConfig ?? null;
         return openUICtrlInfo;
     }
 
@@ -52,6 +59,7 @@ export class OpenUICtrlInfo implements IReference {
         this._uiGroup = null;
         this._pauseCoveredUICtrl = false;
         this._userData = null;
+        this._showConfig = null;
     }
 
 

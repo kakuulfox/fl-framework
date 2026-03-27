@@ -1,0 +1,30 @@
+﻿/*
+ * @Author: Feeling
+ * @Date: 2026-03-27
+ * @LastEditTime: 2026-03-27
+ * @LastEditors: Codex
+ * @FilePath: \fl-framework\src\fl-framework-core.ts
+ * @Description: 框架核心公开导出，不包含引擎适配器。
+ */
+
+export * from "./base/index";
+export * from "./util/queue";
+export * from "./util/stack";
+export * from "./util/linked-list";
+export * from "./util/uuid-generator";
+
+export * as fsm from "./fsm/index";
+export * as event from "./event/index";
+export * as asset from "./asset/index";
+export * as objectPool from "./object-pool/index";
+export * as ui from "./ui/index";
+export * as Entity from "./entity/index";
+export * as procedure from "./procedure/index";
+export * as http from "./http/index";
+export * as net from "./network/index";
+export * as localization from "./localization/index";
+
+export * as helper from "./helper/index";
+
+export * as mvvm from "./mvvm/index";
+export * as task from "./task/index";

@@ -82,8 +82,13 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
     }
 
     release(reference: IReference, enableStrictCheck?: boolean): void {
+        let releaseError: unknown = null;
         if (reference) {
-            reference.clear();
+            try {
+                reference.clear();
+            } catch (error) {
+                releaseError = error;
+            }
         }
         if (this._referenceQueue) {
             if (this._referenceQueue.contains(reference)) {
@@ -97,6 +102,10 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
 
         this._releaseReferenceCount++;
         this._usingReferenceCount--;
+
+        if (releaseError != null) {
+            throw releaseError;
+        }
     }
 
     add(count: number, type?: T): void {

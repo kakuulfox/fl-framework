@@ -14,60 +14,88 @@ import { FLAssetHandle } from "./handle/fl-asset-handle";
  * @FilePath: \fl-framework\src\asset\i-fl-load-asset-agent-helper.ts
  * @Description: 加载资源代理辅助器接口。
 */
+/**
+ * flload资源agent辅助器接口。
+ */
 export interface IFLLoadAssetAgentHelper {
-    /**
-     * 加载资源代理辅助器异步加载资源更新事件。
-    */
+                        /**
+     * load资源agent辅助器update。
+     */
     LoadAssetAgentHelperUpdate: FLEventHandlerType<LoadAssetAgentHelperUpdateEventArgs>;
 
-    /**
-     * 加载资源代理辅助器异步加载资源完成事件。
-    */
+                        /**
+     * load资源agent辅助器loadcomplete。
+     */
     LoadAssetAgentHelperLoadComplete: FLEventHandlerType<LoadAssetAgentHelperLoadCompleteEventArgs>;
 
-    /**
-     * 加载资源代理辅助器错误事件。
-    */
+                        /**
+     * load资源agent辅助器error。
+     */
     LoadAssetAgentHelperError: FLEventHandlerType<LoadAssetAgentHelperErrorEventArgs>;
 
 
-    /**
-    * 加载资源。
-    * @param assetName 资源名称。
-    * @param assetType 资源类型。
-    * @returns 资源。
-    * @description 
-   */
+                        /**
+     * 加载资源。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @param assetType 资源类型构造函数。
+     * @param loadAssetCallback 资源加载完成回调。
+     */
     loadAsset<T>(bundleName: string, assetName: string, assetType: Constructor<T>, loadAssetCallback: FLLoadCompleteCallback): void;
 
-    /**
+                        /**
      * 异步加载资源。
+     * @param bundleName 资源包名称。
      * @param assetName 资源名称。
-     * @param assetType 资源类型。
-     * @returns Promise对象。
-    */
+     * @param assetType 资源类型构造函数。
+     * @returns 异步结果。
+     */
     loadAssetAsync<T>(bundleName: string, assetName: string, assetType: Constructor<T>): Promise<FLAssetHandle<T>>;
 
 
+                            /**
+     * 加载预制体。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @param loadAssetCallback 资源加载完成回调。
+     */
     loadPrefab(bundleName: string, assetName: string, loadAssetCallback: FLLoadCompleteCallback): void;
+                            /**
+     * 异步加载预制体。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @returns 异步结果。
+     */
     loadPrefabAsync(bundleName: string, assetName: string): Promise<FLAssetHandle>;
 
+                            /**
+     * 加载远程。
+     * @param url 资源地址。
+     * @param loadAssetCallback 资源加载完成回调。
+     * @param ext 扩展参数。
+     */
     loadRemote<T>(url: string, loadAssetCallback: FLLoadCompleteCallback, ext?: Object): void;
 
-    /**
-     * 使用 url 加载远程资源，例如音频，图片，文本等等。
-     * @param url 资源的 URL 链接。
-     * @param ext 一些可选参数。
-    */
+                        /**
+     * 异步加载远程。
+     * @param url 资源地址。
+     * @param ext 扩展参数。
+     * @returns 异步结果。
+     */
     loadRemoteAsync<T>(url: string, ext?: Object): Promise<T>;
 
 
-    /**
-     *加载AB包 
-     * @param bundleName 
-     * @param loadAssetCallback 
-    */
+                        /**
+     * 加载资源包。
+     * @param bundleName 资源包名称。
+     * @param loadAssetCallback 资源加载完成回调。
+     */
     loadBundle(bundleName: string, loadAssetCallback: FLLoadCompleteCallback): void;
+                            /**
+     * 异步加载资源包。
+     * @param bundleName 资源包名称。
+     * @returns 异步结果。
+     */
     loadBundleAsync<T>(bundleName: string): Promise<T>;
 
 }

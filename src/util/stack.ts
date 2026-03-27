@@ -6,6 +6,8 @@
  * @FilePath: \fl-framework\src\util\stack.ts
  * @Description: 
  */
+import { FLLogger } from "../base/fl-logger";
+
 export class Stack<T> {
     private items: T[];
 
@@ -45,6 +47,6 @@ export class Stack<T> {
 
     // 打印栈内容（可选，用于调试）
     print(): void {
-        console.log(this.items.toString());
+        FLLogger.info(this.items.toString());
     }
 }

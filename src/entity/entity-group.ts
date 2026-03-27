@@ -91,7 +91,7 @@ export class EntityGroup implements IEntityGroup {
         this._instancePool.priority = value;
     }
     get helper(): IEntityGroupHelper {
-        throw this._entityGroupHelper;
+        return this._entityGroupHelper;
     }
 
     /**
@@ -167,6 +167,7 @@ export class EntityGroup implements IEntityGroup {
     }
     getAllEntities(outList?: IEntity[]): IEntity[] {
         outList = outList || [];
+        outList.length = 0;
         outList.push(...this._entityList);
         return outList;
     }
@@ -215,6 +216,14 @@ export class EntityGroup implements IEntityGroup {
 
     unspawnEntity(entity: IEntity) {
         this._instancePool.unspawn(entity.handle);
+    }
+
+    releaseEntityInstanceObject(entityInstance: Object): void {
+        if (!entityInstance) {
+            throw new FlFrameworkException("entityInstance is null");
+        }
+        this._instancePool.unspawn(entityInstance);
+        this._instancePool.releaseObject(entityInstance);
     }
 
     setEntityInstanceLocked(entityInstance: Object, locked: boolean): void {

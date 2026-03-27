@@ -36,8 +36,8 @@ export class LoadAssetAgentHelperErrorEventArgs extends FlFrameworkEventArgs {
 
     /**
      * 创建加载资源代理辅助器错误事件。
-     * @param type 加载资源状态。
-     * @param progress 错误信息。
+     * @param status 加载资源状态。
+     * @param errorMessage 错误信息。
      * @returns 创建的加载资源代理辅助器错误事件。
     */
     static create(status: FLLoadAssetStatus, errorMessage: string): LoadAssetAgentHelperErrorEventArgs {

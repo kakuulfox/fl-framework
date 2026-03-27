@@ -39,7 +39,15 @@ export class ReferencePool {
         results = results || [];
         // results.length = this._referenceMap.size;
         this._referenceMap.forEach((value, key) => {
-            results[index++] = new ReferencePoolInfo(key, value.size, value.addReferenceCount, value.releaseReferenceCount, value.acquireReferenceCount, value.removeReferenceCount, value.usingReferenceCount);
+            results[index++] = new ReferencePoolInfo(
+                key,
+                value.size,
+                value.usingReferenceCount,
+                value.acquireReferenceCount,
+                value.releaseReferenceCount,
+                value.addReferenceCount,
+                value.removeReferenceCount
+            );
         });
         return results;
     }

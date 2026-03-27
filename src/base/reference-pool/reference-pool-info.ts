@@ -33,6 +33,8 @@ export class ReferencePoolInfo{
         this.usingReferenceCount = usingReferenceCount;
         this.acquireReferenceCount = acquireReferenceCount;
         this.releaseReferenceCount = releaseReferenceCount;
+        this.addReferenceCount = addReferenceCount;
+        this.removeReferenceCount = removeReferenceCount;
     }
     
 }

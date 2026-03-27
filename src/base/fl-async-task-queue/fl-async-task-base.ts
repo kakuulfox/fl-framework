@@ -1,30 +1,42 @@
-/*
+﻿/*
  * @Author: Feeling
  * @Date: 2025-11-17 11:21:03
  * @LastEditTime: 2025-12-02 10:14:26
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task-base.ts
- * @Description: 
-*/
+ * @Description:
+ */
 
 import { IReference } from "../reference-pool/i-reference";
 import { ReferencePool } from "../reference-pool/reference-pool";
 import { FLAsyncTaskData, FLAsyncTaskProgressor } from "./fl-async-task-queue";
 
+/**
+ * 异步任务基类。
+ * 子类通过实现 `execute` 定义任务逻辑；若任务完成依赖外部异步回调，
+ * 也可以在回调中调用 `finishTask` 主动结束任务。
+ */
 export abstract class FLAsyncTaskBase implements IReference {
+    /** 任务名称。 */
     protected _name: string = null;
+    /** 任务权重，用于进度计算。 */
     protected _weight: number = 1;
-    protected _config: any = null; // 可选的配置参数
-    private _taskData: FLAsyncTaskData | null = null; // 保存任务数据引用
-    private _isCompleted: boolean = false; // 任务完成状态
-    private _isSuccess: boolean = false; // 任务成功状态
-    private _completionResolver: ((success: boolean) => void) | null = null; // 完成解析器
+    /** 任务配置，由业务层按需定义。 */
+    protected _config: any = null;
+    /** 当前执行时绑定的任务数据。 */
+    private _taskData: FLAsyncTaskData | null = null;
+    /** 任务是否已经结束。 */
+    private _isCompleted: boolean = false;
+    /** 任务结束时是否成功。 */
+    private _isSuccess: boolean = false;
+    /** 内部完成回调，用于桥接同步返回与异步手动结束。 */
+    private _completionResolver: ((success: boolean) => void) | null = null;
 
     /**
-     * 初始化任务
-     * @param name 任务名称
-     * @param weight 任务权重
-     * @param config 可选的配置参数
+     * 初始化任务实例。
+     * @param name 任务名称。
+     * @param weight 任务权重，用于总体进度折算。
+     * @param config 任务配置对象，由具体任务自行解释。
      */
     initialize(name: string, weight: number = 1, config?: any): void {
         this._name = name;
@@ -36,43 +48,60 @@ export abstract class FLAsyncTaskBase implements IReference {
         this._completionResolver = null;
     }
 
-    set name(value: string) { this._name = value; }
     /**
-     * 获取任务名称
+     * 设置任务名称。
+     * @param value 任务名称。
+     */
+    set name(value: string) { this._name = value; }
+
+    /**
+     * 获取任务名称。
      */
     get name(): string { return this._name; }
 
-    set weight(value: number) { this._weight = value; }
     /**
-     * 获取任务权重
+     * 设置任务权重。
+     * @param value 任务权重。
+     */
+    set weight(value: number) { this._weight = value; }
+
+    /**
+     * 获取任务权重。
      */
     get weight(): number { return this._weight; }
 
-    set config(value: any) { this._config = value; }
     /**
-     * 获取配置参数
+     * 设置任务配置。
+     * @param value 任务配置对象。
+     */
+    set config(value: any) { this._config = value; }
+
+    /**
+     * 获取任务配置。
      */
     get config(): any { return this._config; }
 
     /**
-     * 检查任务是否已完成
+     * 获取任务是否已经结束。
      */
     get isCompleted(): boolean {
         return this._isCompleted;
     }
 
     /**
-     * 检查任务是否成功完成
+     * 获取任务是否成功完成。
      */
     get isSuccess(): boolean {
         return this._isSuccess;
     }
 
     /**
-     * 标记任务成功完成
+     * 将任务标记为成功结束。
      */
     private completeSuccess(): void {
-        if (this._isCompleted) return;
+        if (this._isCompleted) {
+            return;
+        }
 
         this._isCompleted = true;
         this._isSuccess = true;
@@ -83,10 +112,12 @@ export abstract class FLAsyncTaskBase implements IReference {
     }
 
     /**
-     * 标记任务失败
+     * 将任务标记为失败结束。
      */
     private completeFailure(): void {
-        if (this._isCompleted) return;
+        if (this._isCompleted) {
+            return;
+        }
 
         this._isCompleted = true;
         this._isSuccess = false;
@@ -96,6 +127,10 @@ export abstract class FLAsyncTaskBase implements IReference {
         }
     }
 
+    /**
+     * 供子类在异步回调中主动结束任务。
+     * @param success 任务是否成功。
+     */
     protected finishTask(success: boolean): void {
         if (success) {
             this.completeSuccess();
@@ -104,26 +139,31 @@ export abstract class FLAsyncTaskBase implements IReference {
         }
     }
 
-
     /**
-     * 抽象执行方法，子类必须实现
+     * 执行任务逻辑。
+     * @param taskData 任务上下文数据。
+     * @param progress 进度回调，取值范围为 `0-1`。
+     * @returns 任务是否执行成功。
      */
     public abstract execute(taskData: FLAsyncTaskData, progress: FLAsyncTaskProgressor): Promise<boolean>;
 
     /**
-     * 内部使用：创建可自行标记完成的执行包装
+     * 框架内部执行入口。
+     * 兼容两种任务完成方式：
+     * 1. `execute` 直接返回布尔结果；
+     * 2. 子类在外部异步回调中调用 `finishTask`。
+     * @param taskData 任务上下文数据。
+     * @param progress 进度回调。
+     * @returns 任务是否执行成功。
      */
     internalExecuteWithCompletion(taskData: FLAsyncTaskData, progress: FLAsyncTaskProgressor): Promise<boolean> {
         this._taskData = taskData;
 
-        // 创建一个Promise，通过completeSuccess/completeFailure方法解析
         return new Promise<boolean>(async (resolve) => {
             this._completionResolver = resolve;
 
-            // 调用原始execute方法，但忽略其返回值（优先使用completeSuccess/completeFailure）
             try {
                 const originalResult = await this.execute(taskData, progress);
-                // 如果任务没有通过completeSuccess/completeFailure标记完成，则使用execute的返回值
                 if (!this._isCompleted) {
                     this._isCompleted = true;
                     this._isSuccess = originalResult;
@@ -135,14 +175,14 @@ export abstract class FLAsyncTaskBase implements IReference {
                     this._isSuccess = false;
                     resolve(false);
                 }
-                // 重新抛出错误，让上层能够捕获并处理
                 throw error;
             }
         });
     }
 
     /**
-     * 获取父取消令牌
+     * 获取父级队列传入的取消令牌。
+     * 用于子任务读取上层取消状态。
      */
     protected getParentCancellationToken(): FLAsyncTaskData["_internalParentCancellationToken"] {
         if (this._taskData) {
@@ -152,7 +192,9 @@ export abstract class FLAsyncTaskBase implements IReference {
     }
 
     /**
-     * 注册子任务队列
+     * 注册子任务队列。
+     * 子任务内部创建的新队列会交由父级队列统一取消与管理。
+     * @param queue 子任务队列实例。
      */
     protected registerChildQueue(queue: any): void {
         if (this._taskData) {
@@ -161,7 +203,7 @@ export abstract class FLAsyncTaskBase implements IReference {
     }
 
     /**
-     * 实现IReference接口，清理资源
+     * 清理引用对象状态。
      */
     clear(): void {
         this._name = null;
@@ -171,42 +213,63 @@ export abstract class FLAsyncTaskBase implements IReference {
         this._isCompleted = false;
         this._isSuccess = false;
         this._completionResolver = null;
-        // 子类可以覆盖此方法以清理自己的资源
     }
 }
 
+/**
+ * 任务链。
+ * 用于把多个 `FLAsyncTaskBase` 子任务按顺序组织为一个复合任务，
+ * 前一个子任务的输出会作为下一个子任务的输入。
+ */
 export class FLAsyncTaskChain extends FLAsyncTaskBase {
-    private _subTasks: { class: new () => FLAsyncTaskBase, name: string, weight: number, config?: any }[] = [];
+    /** 顺序子任务定义列表。 */
+    private _subTasks: { class: new () => FLAsyncTaskBase; name: string; weight: number; config?: any }[] = [];
 
+    /**
+     * 初始化任务链。
+     * @param name 任务链名称。
+     * @param weight 任务链整体权重。
+     * @param config 任务链配置。
+     */
     override initialize(name: string, weight: number = 1, config?: any): void {
         super.initialize(name, weight, config);
-        // 初始化时清空子任务列表
         this._subTasks.length = 0;
     }
 
     /**
-     * 添加子任务到任务链（传入任务类构造函数）
+     * 向任务链追加一个子任务。
+     * @param taskClass 子任务类型构造函数。
+     * @param taskName 子任务名称。
+     * @param weight 子任务权重。
+     * @param config 子任务配置。
+     * @returns 当前任务链实例，便于链式调用。
      */
-    addSubTask(taskClass: new () => FLAsyncTaskBase,
+    addSubTask(
+        taskClass: new () => FLAsyncTaskBase,
         taskName: string,
         weight: number = 1,
-        config?: any): FLAsyncTaskChain {
-        this._subTasks.push({ class: taskClass, name: taskName, weight: weight, config: config });
+        config?: any
+    ): FLAsyncTaskChain {
+        this._subTasks.push({ class: taskClass, name: taskName, weight, config });
         return this;
     }
 
     /**
-     * 执行任务链，按顺序执行所有子任务
+     * 顺序执行任务链中的所有子任务。
+     * @param taskData 任务上下文数据。
+     * @param progress 进度回调。
+     * @returns 是否全部执行成功。
      */
     async execute(taskData: FLAsyncTaskData, progress: FLAsyncTaskProgressor): Promise<boolean> {
         if (this._subTasks.length === 0) {
             progress(1);
-            this.finishTask(true); // 使用新的完成标记方法
+            this.finishTask(true);
             return true;
         }
 
         let accumulatedWeight = 0;
         const totalWeight = this._subTasks.reduce((sum, t) => sum + t.weight, 0);
+        let currentInputData = taskData.inputData;
 
         for (const subTaskInfo of this._subTasks) {
             const subTaskProgressWrapper = (p: number) => {
@@ -214,47 +277,48 @@ export class FLAsyncTaskChain extends FLAsyncTaskBase {
                 progress(currentProgress);
             };
 
-            // 创建子任务数据
-            const subTaskData = FLAsyncTaskData.create(subTaskInfo.name, () => Promise.resolve(true), subTaskInfo.weight);
-            subTaskData.inputData = taskData.inputData;
-
-            // 传递内部状态给子任务
+            const subTaskData = FLAsyncTaskData.create(
+                subTaskInfo.name,
+                () => Promise.resolve(true),
+                subTaskInfo.weight
+            );
+            subTaskData.inputData = currentInputData;
             subTaskData._internalParentCancellationToken = taskData._internalParentCancellationToken;
             subTaskData._internalRegisterChildQueueCallback = taskData._internalRegisterChildQueueCallback;
 
-            // 从对象池获取子任务实例
             const subTaskInstance = ReferencePool.acquire(subTaskInfo.class);
             subTaskInstance.initialize(subTaskInfo.name, subTaskInfo.weight, subTaskInfo.config);
 
             let success = false;
+            let subTaskOutputData: any = null;
             try {
-                // 使用新的internalExecuteWithCompletion方法而不是直接调用execute
                 success = await subTaskInstance.internalExecuteWithCompletion(subTaskData, subTaskProgressWrapper);
+                subTaskOutputData = subTaskData.outputData;
             } catch (error) {
                 taskData.error = error instanceof Error ? error : new Error(String(error));
                 success = false;
             } finally {
-                // 释放子任务实例回对象池
                 ReferencePool.release(subTaskInstance);
+                ReferencePool.release(subTaskData);
             }
 
             if (!success) {
-                this.finishTask(false); // 使用新的失败标记方法
+                this.finishTask(false);
                 return false;
             }
 
-            // 传递数据给下一个任务
-            taskData.outputData = subTaskData.outputData;
+            taskData.outputData = subTaskOutputData;
+            currentInputData = subTaskOutputData;
             accumulatedWeight += subTaskInfo.weight;
         }
 
         progress(1);
-        this.finishTask(true); // 使用新的完成标记方法
+        this.finishTask(true);
         return true;
     }
 
     /**
-     * 清理资源
+     * 清理任务链状态。
      */
     override clear(): void {
         super.clear();

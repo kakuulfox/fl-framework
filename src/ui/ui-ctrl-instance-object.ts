@@ -46,7 +46,7 @@ export class UICtrlInstanceObject extends FLObjectBase {
     }
 
     override release(isShutdowns: boolean): void {
-        this._uiCtrlHelper?.releaseUICtrl(this._uiCtrlAsset, isShutdowns);
+        this._uiCtrlHelper?.releaseUICtrl(this._uiCtrlAsset, this.target);
     }
 
 }

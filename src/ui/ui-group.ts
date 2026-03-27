@@ -121,11 +121,10 @@ export class UIGroup implements IUIGroup {
     update(elapseSeconds: number, realElapseSeconds: number): void {
         let current = this._uiCtrlInfoList.first;
         while (current) {
-            if (!current.value.paused) {
-                break;
-            }
             this._cacheNode = current.next;
-            current.value.uiCtrl.onUpdate(elapseSeconds, realElapseSeconds);
+            if (!current.value.paused) {
+                current.value.uiCtrl.onUpdate(elapseSeconds, realElapseSeconds);
+            }
             current = this._cacheNode;
             this._cacheNode = null;
         }
@@ -161,6 +160,7 @@ export class UIGroup implements IUIGroup {
                 }
             }
         }
+        return false;
     }
 
     /**
@@ -193,6 +193,7 @@ export class UIGroup implements IUIGroup {
                 }
             }
         }
+        return null;
     }
 
     /**
@@ -228,6 +229,7 @@ export class UIGroup implements IUIGroup {
     */
     getAllUICtrls(outList?: IUICtrl[]): IUICtrl[] {
         outList = outList || [];
+        outList.length = 0;
         for (const uiCtrlInfo of this._uiCtrlInfoList) {
             outList.push(uiCtrlInfo.uiCtrl);
         }
@@ -389,5 +391,6 @@ export class UIGroup implements IUIGroup {
                 return uiCtrlInfo;
             }
         }
+        return null;
     }
 }

@@ -1,10 +1,10 @@
 /*
  * @Author: Feeling
  * @Date: 2025-03-20 20:22:19
- * @LastEditTime: 2025-04-29 15:20:51
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-03-27 00:00:00
+ * @LastEditors: Codex
  * @FilePath: \fl-framework\src\procedure\procedure-module.ts
- * @Description: 
+ * @Description: 流程模块。
  */
 
 import { Constructor } from "../base/data-struct/type";
@@ -14,8 +14,11 @@ import { IFsm } from "../fsm/i-fsm";
 import { IFsmModule } from "../fsm/i-fsm-module";
 import { IProcedureModule } from "./i-procedure-module";
 import { ProcedureBase } from "./procedure-base";
-export class ProcedureModule extends FLFrameworkModule implements IProcedureModule {
 
+/**
+ * 流程模块实现。
+ */
+export class ProcedureModule extends FLFrameworkModule implements IProcedureModule {
     private _fsmManager: IFsmModule;
     private _procedureFsm: IFsm<IProcedureModule>;
 
@@ -26,74 +29,143 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
     }
 
     /**
-     * 获取游戏框架模块优先级。优先级较高的模块会优先轮询，并且关闭操作会后进行
+     * 获取流程模块优先级。
+     * 优先级较高的模块会更早轮询，并且在关闭时更晚销毁。
      */
     public override get priority(): number {
         return -10;
     }
 
     /**
-     * 当前流程。
+     * 获取当前流程。
      */
     get currentProcedure(): ProcedureBase {
-        if (!this._procedureFsm) {
-            throw new FlFrameworkException("You must initialize procedure first.");
-        }
+        this.ensureRunning();
         return this._procedureFsm.currentState as ProcedureBase;
     }
 
     /**
-     * 获取当前流程持续时间。
+     * 获取当前流程已持续的时间。
      */
     get currentProcedureStayTime(): number {
-        if (!this._procedureFsm) {
-            throw new FlFrameworkException("You must initialize procedure first.");
-        }
+        this.ensureRunning();
         return this._procedureFsm.currentStateTime;
     }
+
+    /**
+     * 启动指定流程。
+     * @param procedureType 流程类型。
+     */
     startProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): void {
-        if (!this._procedureFsm) {
-            throw new FlFrameworkException("You must initialize procedure first.");
-        }
+        this.ensureInitialized();
         this._procedureFsm.start(procedureType);
     }
+
+    /**
+     * 检查是否存在指定流程。
+     * @param procedureType 流程类型。
+     * @returns 是否存在。
+     */
     hasProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): boolean {
-        if (!this._procedureFsm) {
-            throw new FlFrameworkException("You must initialize procedure first.");
-        }
+        this.ensureInitialized();
         return this._procedureFsm.hasState(procedureType);
     }
 
+    /**
+     * 获取指定流程实例。
+     * @param procedureType 流程类型。
+     * @returns 流程实例。
+     */
     getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase {
-        if (!this._procedureFsm) {
-            throw new FlFrameworkException("You must initialize procedure first.");
-        }
+        this.ensureInitialized();
         return this._procedureFsm.getState(procedureType) as ProcedureBase;
     }
 
     public update(elapseSeconds: number, realElapseSec: number) {
-
+        this._procedureFsm?.update(elapseSeconds, realElapseSec);
     }
 
     public override destroy(): void {
-        if (this._fsmManager) {
-            if (this._procedureFsm) {
+        let destroyError: unknown = null;
+        if (this._fsmManager && this._procedureFsm) {
+            try {
                 this._fsmManager.destroyFsm(this._procedureFsm);
-                this._procedureFsm = null;
+            } catch (error) {
+                destroyError = error;
             }
-            this._fsmManager = null;
+        }
+
+        this._procedureFsm = null;
+        this._fsmManager = null;
+
+        if (destroyError != null) {
+            throw destroyError;
         }
     }
 
+    /**
+     * 初始化流程模块。
+     * @param fsmManager 状态机模块。
+     * @param procedures 流程实例列表。
+     */
     public initialize(fsmManager: IFsmModule, ...procedures: ProcedureBase[]): void {
         if (!fsmManager) {
             throw new FlFrameworkException("You must initialize FSM manager first.");
         }
+        this.validateProcedures(procedures);
+        if (this._fsmManager && this._procedureFsm) {
+            this._fsmManager.destroyFsm(this._procedureFsm);
+            this._procedureFsm = null;
+        }
         this._fsmManager = fsmManager;
-        this._procedureFsm = this._fsmManager.createFsm(this, ...procedures);
+        try {
+            this._procedureFsm = this._fsmManager.createFsm(this, ...procedures);
+        } catch (error) {
+            this._fsmManager = null;
+            this._procedureFsm = null;
+            throw error;
+        }
+    }
+
+    /**
+     * 确保流程系统已初始化。
+     */
+    private ensureInitialized(): void {
+        if (!this._procedureFsm) {
+            throw new FlFrameworkException("You must initialize procedure first.");
+        }
+    }
+
+    /**
+     * 确保流程系统已经启动。
+     */
+    private ensureRunning(): void {
+        this.ensureInitialized();
+        if (!this._procedureFsm.isRunning) {
+            throw new FlFrameworkException("Procedure has not started yet.");
+        }
+    }
+
+    /**
+     * 校验流程列表。
+     * @param procedures 流程实例列表。
+     */
+    private validateProcedures(procedures: ProcedureBase[]): void {
+        if (!procedures || procedures.length <= 0) {
+            throw new FlFrameworkException("You must provide at least one procedure.");
+        }
+
+        const procedureTypes = new Set<Function>();
+        for (const procedure of procedures) {
+            if (!procedure) {
+                throw new FlFrameworkException("Procedure is invalid.");
+            }
+
+            const procedureType = procedure.constructor;
+            if (procedureTypes.has(procedureType)) {
+                throw new FlFrameworkException(`Procedure ${procedureType.name} is already exists.`);
+            }
+            procedureTypes.add(procedureType);
+        }
     }
 }
-
-
-
-

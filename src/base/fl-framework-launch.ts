@@ -1,39 +1,57 @@
 /*
  * @Author: Feeling
  * @Date: 2025-04-22 11:47:57
- * @LastEditTime: 2025-04-22 12:00:10
+ * @LastEditTime: 2026-03-27 13:12:00
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\base\fl-framework-launch.ts
- * @Description: 
-*/
+ * @Description:
+ */
 
 import { Constructor } from "./data-struct/type";
 import { FlFrameworkException } from "./framework/core/fl-framework-exception";
 import { FLFrameworkLinkedList } from "./framework/core/fl-framework-linkedlist";
 import { FLFrameworkModule } from "./framework/fl-framework-module";
 import { ReferencePool } from "./reference-pool/reference-pool";
+
 export class FLFrameworkLaunch {
     private static readonly _frameworkModuleList: FLFrameworkLinkedList<FLFrameworkModule> = new FLFrameworkLinkedList<FLFrameworkModule>();
 
     /**
-     * 所有游戏框架模块轮询。
+     * 轮询所有框架模块。
      * @param elapseSeconds 逻辑流逝时间，以秒为单位。
      * @param realElapseSeconds 真实流逝时间，以秒为单位。
-    */
+     */
     public static update(elapseSeconds: number, realElapseSeconds: number): void {
+        let updateError: unknown = null;
         for (const module of this._frameworkModuleList) {
-            module.update(elapseSeconds, realElapseSeconds);
+            try {
+                module.update(elapseSeconds, realElapseSeconds);
+            } catch (error) {
+                updateError ??= error;
+            }
+        }
+
+        if (updateError != null) {
+            throw updateError;
         }
     }
 
     public static shutdown(): void {
+        let shutdownError: unknown = null;
         for (let current = this._frameworkModuleList.last; current != null; current = current.prev) {
-            current.value.destroy();
+            try {
+                current.value.destroy();
+            } catch (error) {
+                shutdownError ??= error;
+            }
         }
         this._frameworkModuleList.clear();
         ReferencePool.clearAll();
 
-        //设置框架日志 TODO
+        // 设置框架日志 TODO
+        if (shutdownError != null) {
+            throw shutdownError;
+        }
     }
 
     public static getModule<T extends FLFrameworkModule>(type: Constructor<T>): T {
@@ -65,11 +83,7 @@ export class FLFrameworkLaunch {
         } else {
             this._frameworkModuleList.addLast(module);
         }
+        module.init();
         return module;
     }
 }
-
-
-
-
-

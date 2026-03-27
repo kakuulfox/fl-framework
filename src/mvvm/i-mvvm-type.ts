@@ -35,78 +35,62 @@ export {
 export type ArrayElementType<T> = T extends (infer U)[] ? U : never;
 
 /**
- * MVVM 配置接口
- * @template M 模型类型
- * @template T 被追踪的属性集合
+ * mvvmconfig接口。
  */
 export interface MVVMConfig<M extends object, T extends keyof M> {
-    /**
-     * 是否使用浅观察模式（优化大型数组/集合性能）
-     * @default false
+                        /**
+     * 浅层模式。
      */
     shallow?: boolean;
 
-    /**
-     * 是否启用批量更新（优化频繁更新场景）
-     * @default true
+                        /**
+     * 批量更新。
      */
     batchUpdates?: boolean;
 
-    /**
-     * 是否自动观察数组元素（启用数组元素级别订阅）
-     * @default false
+                        /**
+     * 监听数组元素。
      */
     observeArrayElements?: boolean;
 
-    /**
-     * 是否优化属性追踪（只追踪必要的属性）
-     * @default true
+                        /**
+     * 优化属性跟踪。
      */
     optimizePropertyTracking?: boolean;
 
-    /**
-     * 是否启用智能提示（开发环境警告）
-     * @default true
+                        /**
+     * 启用智能提示。
      */
     enableIntelliSense?: boolean;
 
-    /**
-     * 选择需要追踪的属性
-     * @param model 原始模型
-     * @returns 需要追踪的属性子集
+                        /**
+     * 挑选属性列表。
      */
     pickProperties?: (model: M) => Partial<M>;
 
-    /**
-     * 过滤不需要追踪的属性
-     * @param key 属性名
-     * @param value 属性值
-     * @returns 是否追踪该属性
+                        /**
+     * 过滤属性。
      */
     filterProperty?: (key: keyof M, value: M[keyof M]) => boolean;
 
-    /**
-     * 是否启用调试模式
-     * @default false
+                        /**
+     * 调试模式。
      */
     debugMode?: boolean;
 
-    /**
-     * 调试日志深度限制
-     * @default 3
+                        /**
+     * 调试深度。
      */
     debugDepth?: number;
 
-    /**
-     * 是否缓存原始值
-     * @default true
+                        /**
+     * raw值caching。
      */
     rawValueCaching?: boolean;
 
-    /**
-    * 是否启用更新属性类型检查
-    * @default true
-    */
+                        /**
+     * 启用update类型check。
+     */
     enableUpdateTypeCheck?: boolean;
 }
 
@@ -126,23 +110,21 @@ export interface MVVMConfig<M extends object, T extends keyof M> {
 
 
 /**
- * MVVM 实例接口
- * @template M 模型类型
- * @template T 被追踪的属性集合
+ * mvvminstance接口。
  */
 export interface MVVMInstance<M extends object, T extends keyof M> {
-    /**
-     * 追踪模型（仅包含被追踪的属性）
+                        /**
+     * 跟踪模型。
      */
     trackedModel: Partial<M>;
 
-    /**
-     * 订阅模型数据属性变化
-     * @param property 要订阅的属性
-     * @param callback 变化回调
-     * @param context 上下文对象（用于分组订阅）
-     * @param options 订阅选项
-     * @returns 取消订阅函数
+                        /**
+     * 订阅操作。
+     * @param property property。
+     * @param callback 回调函数。
+     * @param context context。
+     * @param options options。
+     * @returns 结果对象。
      */
     subscribe<K extends T>(
         property: K,
@@ -155,14 +137,14 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
         }
     ): () => void;
 
-    /**
-     * 订阅数组元素变化
-     * @param arrayKey 数组属性名
-     * @param index 元素索引
-     * @param callback 变化回调
-     * @param context 上下文对象（用于分组订阅）
-     * @param options 订阅选项
-     * @returns 取消订阅函数
+                        /**
+     * 订阅数组element。
+     * @param arrayKey 数组数据key。
+     * @param index index。
+     * @param callback 回调函数。
+     * @param context context。
+     * @param options options。
+     * @returns 结果对象。
      */
     subscribeArrayElement<K extends T, V extends ArrayElementType<M[K]>>(
         arrayKey: K,
@@ -176,13 +158,13 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
         }
     ): () => void;
 
-    /**
-     * 订阅计算属性
-     * @param computedFn 计算函数
-     * @param callback 变化回调
-     * @param context 上下文对象（用于分组订阅）
-     * @param options 订阅选项
-     * @returns 取消订阅函数
+                        /**
+     * 订阅computed。
+     * @param computedFn computedfn。
+     * @param callback 回调函数。
+     * @param context context。
+     * @param options options。
+     * @returns 结果对象。
      */
     subscribeComputed<V>(
         computedFn: () => V,
@@ -195,101 +177,95 @@ export interface MVVMInstance<M extends object, T extends keyof M> {
         }
     ): () => void;
 
-    /**
-     * 更新模型数据（只允许更新被追踪的属性）
-     * @param updates 要更新的属性（只包含被追踪的属性）
-    */
+                        /**
+     * 更新模型。
+     * @param updates updates。
+     */
     updateModel(updates: Partial<Pick<M, T>>): void;
 
-    /**
-    * 更新单个模型属性（高效方式）
-    * @template K 属性类型
-    * @param property 要更新的属性名
-    * @param value 新的属性值
-    */
+                        /**
+     * 更新属性。
+     * @param property property。
+     * @param value 文本值。
+     */
     updateProperty<K extends T>(property: K, value: M[K]): void;
 
-    /**
-     * 将响应式值转换为原始值（深度转换）
-     * @template V 值类型
-     * @param value 响应式值
-     * @returns 原始值
+                        /**
+     * 执行toraw。
+     * @param value 文本值。
+     * @returns 结果对象。
      */
     toRaw<V>(value: V): V;
 
-    /**
-     * 将响应式值转换为原始值（浅转换）
-     * @template V 值类型
-     * @param value 响应式值
-     * @returns 原始值（仅转换第一层）
+                        /**
+     * 执行torawshallow。
+     * @param value 文本值。
+     * @returns 结果对象。
      */
     toRawShallow<V>(value: V): V;
 
-    /**
-     * 获取属性的原始值（深度转换）
-     * @template K 属性类型
-     * @param property 属性名
-     * @returns 属性的原始值
+                        /**
+     * 获取raw值。
+     * @param property property。
+     * @returns 结果对象。
      */
     getRawValue<K extends T>(property: K): M[K];
 
-    /**
-     * 获取属性的原始值（浅转换）
-     * @template K 属性类型
-     * @param property 属性名
-     * @returns 属性的原始值（仅转换第一层）
+                        /**
+     * 获取raw值shallow。
+     * @param property property。
+     * @returns 结果对象。
      */
     getRawValueShallow<K extends T>(property: K): M[K];
 
-    /**
-     * 获取整个模型的原始值（深度转换）
-     * @returns 模型的原始值
+                        /**
+     * 获取raw模型。
+     * @returns 结果对象。
      */
     getRawModel(): M;
 
-    /**
-     * 获取整个模型的原始值（浅转换）
-     * @returns 模型的原始值（仅转换第一层）
+                        /**
+     * 获取raw模型shallow。
+     * @returns 结果对象。
      */
     getRawModelShallow(): M;
 
-    /**
-     * 取消特定上下文的所有订阅
-     * @param context 上下文对象
+                        /**
+     * 执行unsubscribebycontext。
+     * @param context context。
      */
     unSubscribeByContext(context: any): void;
 
-    /**
-     * 取消特定属性的所有订阅
-     * @template K 属性类型
-     * @param property 属性名
+                        /**
+     * 执行unsubscribeby属性。
+     * @param property property。
      */
     unSubscribeByProperty<K extends T>(property: K): void;
 
-    /**
-     * 取消特定上下文和属性的订阅
-     * @param context 上下文对象
-     * @param property 属性名
+                        /**
+     * 执行unsubscribebycontextand属性。
+     * @param context context。
+     * @param property property。
      */
     unSubscribeByContextAndProperty(context: any, property: T): void;
 
-    /**
-     * 取消所有订阅
+                        /**
+     * 执行unsubscribeall。
      */
     unSubscribeAll(): void;
 
-    /**
-     * 销毁 MVVM 实例，清理所有资源
+                        /**
+     * 销毁操作。
      */
     destroy(): void;
 
-    /**
-     * 输出模型状态到控制台（调试用）
+                        /**
+     * 执行log模型。
      */
     logModel(): void;
 
-    /**
-     * 集成浏览器开发者工具（调试用）
+                        /**
+     * 执行integratedevtools。
      */
     integrateDevTools(): void;
 }

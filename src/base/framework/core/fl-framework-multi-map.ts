@@ -56,17 +56,25 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
     remove(key: T, value?: K): boolean {
         if (value) {
             const linkedListRange = this._keyMap.get(key);
+            if (!linkedListRange) {
+                return false;
+            }
             for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
                 if (current.value === value) {
-                    if (linkedListRange.first === current) {
-                        let next = current.next;
-                        if (linkedListRange.terminal === next) {
-                            this._linkedList.remove(current);
-                            this._keyMap.delete(key);
-                        } else {
-                            this._keyMap.set(key, new FLFrameworkLinkedListRange<K>(next, linkedListRange.terminal));
-                        }
+                    const isFirst = linkedListRange.first === current;
+                    const next = current.next;
+
+                    if (linkedListRange.terminal === next && isFirst) {
+                        this._linkedList.remove(current);
+                        this._linkedList.remove(linkedListRange.terminal);
+                        this._keyMap.delete(key);
+                        return true;
                     }
+
+                    if (isFirst) {
+                        this._keyMap.set(key, new FLFrameworkLinkedListRange<K>(next, linkedListRange.terminal));
+                    }
+
                     this._linkedList.remove(current);
                     return true;
                 }
@@ -92,18 +100,9 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
 
 
     *[Symbol.iterator](): Iterator<KeyValuePair<T, FLFrameworkLinkedListRange<K>>, any, any> {
-        return new Enumerator<T, K>(this[Symbol.iterator]());
-    }
-
-}
-
-class Enumerator<T, K> implements Iterable<KeyValuePair<T, FLFrameworkLinkedListRange<K>>> {
-    private _enumerator: Iterator<KeyValuePair<T, FLFrameworkLinkedListRange<K>>, any, any>;
-    constructor(enumerator: Iterator<KeyValuePair<T, FLFrameworkLinkedListRange<K>>, any, any>) {
-        this._enumerator = enumerator;
-    }
-    *[Symbol.iterator](): Iterator<KeyValuePair<T, FLFrameworkLinkedListRange<K>>, any, any> {
-        yield this._enumerator.next().value;
+        for (const [key, value] of this._keyMap) {
+            yield { key, value } as KeyValuePair<T, FLFrameworkLinkedListRange<K>>;
+        }
     }
 
 }

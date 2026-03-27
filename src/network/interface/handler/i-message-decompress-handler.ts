@@ -1,19 +1,14 @@
-/*
- * @Author: Feeling
- * @Date: 2025-06-20 18:05:15
- * @LastEditTime: 2025-07-31 13:50:38
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\handler\i-message-decompress-handler.ts
- * @Description: 消息解压器接口定义，用于解压压缩后的消息
-*/
-
 import { NetDataType } from "../../enum/net-enum";
 
+/**
+ * 消息解压处理器接口。
+ * 负责对收到的压缩消息数据执行解压。
+ */
 export interface IMessageDecompressHandler {
     /**
-     * @description: 消息解压缩处理函数。
-     * @param {Uint8Array} msg 要处理的消息。
-     * @return {Uint8Array} 处理后的消息。
-    */
+     * 解压消息数据。
+     * @param msg 压缩后的消息数据。
+     * @returns 解压后的消息数据。
+     */
     handler(msg: NetDataType): NetDataType;
 }

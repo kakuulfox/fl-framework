@@ -1,11 +1,6 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:03:34
- * @LastEditTime: 2025-03-29 20:04:27
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\i-entity-group-helper.ts
- * @Description: 
+﻿/**
+ * 实体分组帮助器接口。
+ * 用于承载不同引擎对实体分组的宿主扩展能力。
  */
 export interface IEntityGroupHelper {
-
 }

@@ -1,28 +1,26 @@
 {
-
     "compilerOptions": {
         "declaration": true,
         "target": "es2022",
-        "module": "ES2022", //构建module用
-        // "module": "CommonJS", //调试用
+        "module": "ES2022",
+        "moduleResolution": "node",
+        "rootDir": ".",
         "skipLibCheck": true,
         "experimentalDecorators": true,
-        // "noUnusedLocals": true, // 检查只声明、未使用的局部变量(只提示不报错)
-        "noFallthroughCasesInSwitch": true, // 防止switch语句贯穿(即如果没有break语句后面不会执行)
-        "noImplicitAny": true, //（没有隐式any）
-        "noImplicitOverride": true, //确保用重写修饰符标记派生类中的重写成员。
-        // "strictFunctionTypes": true, //是否启用对函数类型的严格检查
+        "importHelpers": true,
+        "noFallthroughCasesInSwitch": true,
+        "noImplicitAny": true,
+        "noImplicitOverride": true,
         "sourceMap": true,
-        "outDir": "dist", // 输出目录
-        /*JavaScript支持*/
-        /*允许JavaScript文件成为程序的一部分。使用“checkJS”选项从这些文件中获取错误——允许编译JS*/
-        "allowJs": true,
-
-
+        "outDir": "dist",
+        "allowJs": true
     },
     "include": [
         "./src/**/*",
-
+        "./adapter/common/**/*",
+        "./adapter/cocos/**/*",
+        "./adapter/unity/**/*",
+        "./adapter/godot/**/*",
         "lib"
     ],
     "exclude": [

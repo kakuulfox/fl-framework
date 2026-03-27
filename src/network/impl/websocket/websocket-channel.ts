@@ -1,14 +1,15 @@
-/*
+﻿/*
  * @Author: Feeling
  * @Date: 2025-06-27 16:15:23
- * @LastEditTime: 2025-08-04 16:34:59
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-03-24 18:21:00
+ * @LastEditors: Codex
  * @FilePath: \fl-framework\src\network\impl\websocket\websocket-channel.ts
- * @Description: 
+ * @Description: WebSocket 通道实现。
  */
 
 import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../../../base/reference-pool/reference-pool";
+import { NetChannelState } from "../../enum/net-channel-state";
 import { NetDataType } from "../../enum/net-enum";
 import { NetworkErrorCodeEnum } from "../../enum/network-error-code-enum";
 import { NetChannelBase } from "../net-channel-base";
@@ -16,145 +17,200 @@ import { NetRequestObject } from "../net-request-object";
 import { NetResponseObject } from "../net-response-object";
 import { WebNetSocket } from "./web-net-socket";
 
+/**
+ * WebSocket 网络通道实现。
+ * 基于浏览器或运行时提供的 WebSocket 对象完成连接、收发包与关闭处理。
+ */
 export class WebSocketChannel extends NetChannelBase {
-
+    /**
+     * 连接到目标 WebSocket 地址。
+     * @param address WebSocket 地址。
+     * @param protocols 可选子协议。
+     * @returns 连接是否成功建立。
+     */
     override async connect(address: string, protocols?: string | string[]): Promise<boolean> {
         if (this.isConnecting) {
-            return;
+            return false;
         }
-        await super.connect(address, protocols);
+        this.isConnecting = true;
+        const canConnect = await super.connect(address, protocols);
+        if (!canConnect) {
+            this.isConnecting = false;
+            this.setState(NetChannelState.Disconnected);
+            return false;
+        }
         this.socket = new WebNetSocket(address, protocols);
         if (!this.socket) {
             const errorMessage = "Initialize network channel failure.";
+            this.setState(NetChannelState.Disconnected);
+            this.isConnecting = false;
             if (this.onNetChannelError) {
                 this.onNetChannelError(this, NetworkErrorCodeEnum.SocketError, errorMessage);
-                return;
+                return false;
             }
-            throw new FlFrameworkException("Initialize network channel failure.");
+            throw new FlFrameworkException(errorMessage);
         }
         this.socket.initBinaryType(this._networkChannelHelper.binaryType);
         this.socket.initHandler(null, this._onMessage.bind(this), this._onClose.bind(this));
         this._networkChannelHelper.prepareConnect();
-        return await this._connectAsync();
-
+        return this._connectAsync();
     }
 
-    private async _connectAsync(userData?: Object) {
+    /**
+     * 执行实际的异步连接流程。
+     * @param userData 可选的连接附加数据。
+     * @returns 连接是否成功。
+     */
+    private async _connectAsync(userData?: Object): Promise<boolean> {
         try {
-            this.isConnecting = true;
             const socket: WebNetSocket = this.socket as WebNetSocket;
-            await socket.connectAsync();
+            const connected = await socket.connectAsync();
+            if (!connected) {
+                this.isConnecting = false;
+                this.setState(NetChannelState.Disconnected);
+                if (this.socket) {
+                    this.onNetChannelError?.(this, NetworkErrorCodeEnum.ConnectError, "Connect failure.");
+                }
+                return false;
+            }
             return this._onConnected(userData);
         } catch (error) {
-            if (!this.onNetChannelError) {
-                this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error.message);
-                return;
+            this.isConnecting = false;
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error instanceof Error ? error.message : String(error));
+                return false;
             }
             throw error;
         }
     }
 
-    private _onConnected(userData?: Object) {
+    /**
+     * 处理连接成功后的状态初始化。
+     * @param userData 可选的连接附加数据。
+     * @returns 初始化是否成功。
+     */
+    private _onConnected(userData?: Object): boolean {
         this.isConnecting = false;
-        try {
-            const socket: WebNetSocket = this.socket as WebNetSocket;
-            if (!socket.isConnected) {
-                throw new FlFrameworkException(NetworkErrorCodeEnum.ConnectError.toString());
-            }
-        } catch (error) {
+        const socket: WebNetSocket = this.socket as WebNetSocket;
+        if (!socket || !socket.isConnected) {
             this.active = false;
-            if (!this.onNetChannelError) {
-                this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error.message);
-                return;
-            }
-            throw error;
+            this.setState(NetChannelState.Disconnected);
+            return false;
         }
 
         this.sendMsgCount = 0;
         this.receiveMsgCount = 0;
         this._sendMessagePoolQueue.clear();
-        //重置心跳 TODO
+        this.setState(NetChannelState.Connected);
         this.onNetChannelConnected?.(this, userData);
         this.active = true;
         return true;
     }
+
+    /**
+     * 处理单条发送请求。
+     * @param request 待发送请求对象。
+     * @returns 是否发送成功。
+     */
     protected override _processSendMessage(request: NetRequestObject): boolean {
         if (this.isClosed) {
             this.active = false;
+            ReferencePool.release(request);
             this.onNetChannelError?.(this, NetworkErrorCodeEnum.SendError, "net channel is closed");
             return false;
         }
 
-        let serializeResult = super._processSendMessage(request);
-        if (!serializeResult) {
-            // this.active = false;
-            throw new FlFrameworkException("serialize message error");
+        try {
+            const serializeResult = super._processSendMessage(request);
+            if (!serializeResult) {
+                throw new FlFrameworkException("serialize message error");
+            }
+            const socket: WebNetSocket = this.socket as WebNetSocket;
+            const data = this._sendStream.getNetData();
+            socket.send(data);
+            return serializeResult;
+        } finally {
+            this._sendStream.reset();
+            ReferencePool.release(request);
         }
-        const socket: WebNetSocket = this.socket as WebNetSocket;
-        const data = this._sendStream.getNetData();
-        socket.send(data);
-        this._sendStream.reset();
-        ReferencePool.release(request);
-        return serializeResult;
     }
 
-    private _onMessage(data: NetDataType) {
+    /**
+     * 处理底层收到的网络数据。
+     * @param data 原始网络数据。
+     */
+    private _onMessage(data: NetDataType): void {
+        let messageObject: NetResponseObject = null;
+        let enqueued = false;
         try {
             this.receiveMsgCount++;
             let processSuccess = this._networkChannelHelper.deserializeMessageHeader(data);
             if (processSuccess) {
-                // let bodyLength = dateArray[2] + dateArray[3] * 256;
                 if (this.messageReceiveHeaderHandler) {
                     data = this.messageReceiveHeaderHandler.bodyData;
-                    if (!this.messageReceiveHeaderHandler.errorCode) {
-                        let isCompressed = this.messageReceiveHeaderHandler.isCompressed;
-                        if (isCompressed) {
-                            //是否需要解压
-                            if (this.messageDecompressHandler) {
-                                data = this.messageDecompressHandler.handler(data);
-                            }
-                        }
+                    if (!this.messageReceiveHeaderHandler.errorCode && this.messageReceiveHeaderHandler.isCompressed && this.messageDecompressHandler) {
+                        data = this.messageDecompressHandler.handler(data);
                     }
-
-
                 }
-                //反序列化数据
-                let messageObject = NetResponseObject.create();
+
+                messageObject = NetResponseObject.create();
                 let cmd = 0;
                 if (this.messageReceiveHeaderHandler) {
                     cmd = this.messageReceiveHeaderHandler.id;
                     messageObject.setRpcCallId(this.messageReceiveHeaderHandler.rpcCallId);
                     messageObject.setErrorCode(this.messageReceiveHeaderHandler.errorCode);
-
                 }
                 messageObject.messageId = cmd;
                 if (!messageObject.getErrorCode()) {
                     processSuccess = this._networkChannelHelper.deserializeMessageBody(data, messageObject);
-                    if (!messageObject) {
-                        if (this.onNetChannelError) {
-                            this.onNetChannelError(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
-                            return;
-                        }
+                    if (!processSuccess) {
+                        this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
+                        ReferencePool.release(messageObject);
+                        return;
                     }
                 }
-                // 将收到的消息加入到链表最后
                 this._executionMessageLinkedList.addLast(messageObject);
-
+                enqueued = true;
             } else {
                 this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, "message header is invalid.");
             }
-        } catch (error) {
+        } catch {
+            if (messageObject && !enqueued) {
+                ReferencePool.release(messageObject);
+            }
             this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
         }
     }
 
-    private _onClose(ev: CloseEvent) {
+    /**
+     * 处理底层 WebSocket 关闭事件。
+     * @param ev 关闭事件对象。
+     */
+    private _onClose(ev: CloseEvent): void {
+        const wasConnecting = this.isConnecting;
+        const wasActive = this.active;
+        const closeReason = ev?.reason || (wasConnecting ? "Connection closed before connect completed." : "Network channel closed.");
+
+        this.isConnecting = false;
         this.active = false;
+        this.setState(NetChannelState.Disconnected);
+        this._clearWaitRequests();
+        this._releasePendingSendRequests();
+        this._releasePendingReceiveMessages();
+        this.socket = null;
         this.onNetChannelClosed?.(this);
-        this.onNetChannelError?.(this, NetworkErrorCodeEnum.ConnectError, ev.reason);
+
+        if (wasConnecting) {
+            this.onNetChannelError?.(this, NetworkErrorCodeEnum.ConnectClosed, closeReason);
+        } else if (wasActive) {
+            this.onNetChannelError?.(this, NetworkErrorCodeEnum.ChannelClosed, closeReason);
+        }
     }
 
+    /**
+     * 获取通道是否已关闭。
+     */
     private get isClosed(): boolean {
-        return !this.socket.isConnected;
+        return !this.socket || !this.socket.isConnected;
     }
 }

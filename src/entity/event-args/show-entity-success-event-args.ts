@@ -34,12 +34,11 @@ export class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
     }
 
     /**
-     * 创建隐藏实体完成事件。
+     * 创建显示实体成功事件。
      * @param entity 实体。
-     * @param entityAssetName 实体资源名称。
-     * @param entityGroup 实体所属的实体组。
+     * @param duration 显示耗时。
      * @param userData 用户自定义数据。
-     * @returns 创建的隐藏实体完成事件。
+     * @returns 创建的显示实体成功事件。
     */
     static create(entity: IEntity, duration: number, userData: Object): ShowEntitySuccessEventArgs {
         let eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
@@ -51,7 +50,7 @@ export class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
 
     override clear(): void {
         this._entity = null;
-        this._duration
+        this._duration = 0;
         this._userData = null;
     }
 

@@ -9,50 +9,42 @@ import { TaskBase } from "./task-base";
  * @FilePath: \fl-framework\src\base\task-pool\i-task-agent.ts
  * @Description: 任务代理接口。
  */
+/**
+ * taskagent接口。
+ */
 export interface ITaskAgent<T extends TaskBase> {
-    /**
-     * 获取任务
-     * 
-     * @return {*}  {T}
-     * @memberof ITaskAgent
+                        /**
+     * 获取task。
+     * @returns 结果对象。
      */
     get task(): T;
 
-    /**
-     * 初始化
-     * 
-     * @memberof ITaskAgent
+                        /**
+     * 执行init。
      */
     init():void;
 
-    /**
-     * 更新
-     * 
-     * @param {number} elapseSeconds 逻辑流逝时间
-     * @param {number} realElapseSeconds 真实流逝时间
-     * @memberof ITaskAgent
+                        /**
+     * 更新操作。
+     * @param elapseSeconds 逻辑流逝秒数。
+     * @param realElapseSeconds 真实流逝秒数。
      */
     update(elapseSeconds:number,realElapseSeconds:number):void;
 
-    /**
-     * 销毁
-     * 
-     * @memberof ITaskAgent
+                        /**
+     * 执行shutdown。
      */
     shutdown():void;
     
-    /**
-     * 启动任务
-     * 
-     * @returns {StartTaskStatus} 启动状态
-     * @memberof ITaskAgent
+                        /**
+     * 启动操作。
+     * @param task task。
+     * @returns 结果对象。
      */
     start(task:T):StartTaskStatus;
 
-    /**
-     * 停止正在处理的任务并重置任务代理。
-     * 
-     * @memberof ITaskAgent
+                        /**
+     * 执行reset。
      */
     reset():void;
 }

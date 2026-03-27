@@ -110,7 +110,7 @@ export abstract class FLObjectBase implements IReference {
 
     /**
      * 释放对象。
-     * @param isShutdown 是否是关闭对象池时触发。
+     * @param isShutdowns 是否是关闭对象池时触发。
      */
     abstract release(isShutdowns: boolean): void;
 

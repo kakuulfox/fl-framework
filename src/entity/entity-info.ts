@@ -79,7 +79,7 @@ export class EntityInfo implements IReference {
         outList = outList || [];
         outList.length = 0;
         outList.push(...this._childEntities);
-        return this._childEntities;
+        return outList;
     }
 
     addChildEntity(childEntity: IEntity): void {

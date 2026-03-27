@@ -1,90 +1,110 @@
 import { Constructor } from "../base/data-struct/type";
-import { FLLoadCompleteCallback, FLLoadProgressCallback } from "./enum/asset-type";
-import { FLLoadAssetCallbacks } from "./fl-load-asset-callbacks";
+import { FLLoadCompleteCallback } from "./enum/asset-type";
 import { FLAssetHandle } from "./handle/fl-asset-handle";
 import { IFLLoadAssetAgentHelper } from "./i-fl-load-asset-agent-helper";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 11:33:58
- * @LastEditTime: 2025-06-09 14:48:00
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\i-fl-asset-module.ts
- * @Description: 资源管理器接口。
+/**
+ * 资源模块接口。
  */
 export interface IFLAssetModule {
-
     /**
-     * 获取资源。
+     * 按资源名获取已缓存资源。
      * @param assetName 资源名称。
-     * @returns 资源。
-    */
+     * @returns 已缓存的资源对象。
+     */
     getAsset(assetName: string): Object;
 
     /**
-     * 获取资源。
+     * 按资源名获取已缓存资源。
      * @param assetName 资源名称。
-     * @returns 资源。
-    */
+     * @returns 已缓存的资源对象。
+     */
     getAsset<T>(assetName: string): T;
 
     /**
-     * 加载资源。
+     * 按资源包和资源名获取已缓存资源。
+     * @param bundleName 资源包名称。
      * @param assetName 资源名称。
-     * @param assetType 资源类型。
-     * @returns 资源。
-    */
+     * @returns 已缓存的资源对象。
+     */
+    getAsset(bundleName: string, assetName: string): Object;
+
+    /**
+     * 按资源包和资源名获取已缓存资源。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @param assetType 资源类型构造函数。
+     * @returns 已缓存的资源对象。
+     */
+    getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T;
+
+    /**
+     * 加载指定资源。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @param assetType 资源类型构造函数。
+     * @param loadAssetCallback 资源加载完成回调。
+     */
     loadAsset<T>(bundleName: string, assetName: string, assetType: Constructor<T>, loadAssetCallback: FLLoadCompleteCallback): void;
 
     /**
-     * 异步加载资源。
+     * 异步加载指定资源。
+     * @param bundleName 资源包名称。
      * @param assetName 资源名称。
-     * @param assetType 资源类型。
-     * @returns Promise对象。
-    */
+     * @param assetType 资源类型构造函数。
+     * @returns 资源句柄异步结果。
+     */
     loadAssetAsync<T>(bundleName: string, assetName: string, assetType: Constructor<T>): Promise<FLAssetHandle<T>>;
 
-
+    /**
+     * 加载远程资源。
+     * @param url 资源地址。
+     * @param loadAssetCallback 资源加载完成回调。
+     * @param ext 扩展参数。
+     */
     loadRemote<T>(url: string, loadAssetCallback: FLLoadCompleteCallback, ext?: Object): void;
 
     /**
-     * 使用 url 加载远程资源，例如音频，图片，文本等等。
-     * @param url 资源的 URL 链接。
-     * @param ext 一些可选参数。
-    */
+     * 异步加载远程资源。
+     * @param url 资源地址。
+     * @param ext 扩展参数。
+     * @returns 远程资源异步结果。
+     */
     loadRemoteAsync<T>(url: string, ext?: Object): Promise<T>;
 
     /**
-     *加载AB包(是否实现与引擎有关) 
-     * @param bundleName 
-     * @param loadAssetCallback 
-    */
+     * 加载资源包。
+     * @param bundleName 资源包名称。
+     * @param loadAssetCallback 资源加载完成回调。
+     */
     loadBundle(bundleName: string, loadAssetCallback: FLLoadCompleteCallback): void;
-    loadBundleAsync<T>(bundleName: string): Promise<T>;
-
 
     /**
-     * 加载预制体
-     * @param bundleName 
-     * @param assetName 
-     * @param loadAssetCallback 
-    */
+     * 异步加载资源包。
+     * @param bundleName 资源包名称。
+     * @returns 资源包异步结果。
+     */
+    loadBundleAsync<T>(bundleName: string): Promise<T>;
+
+    /**
+     * 加载预制体资源。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @param loadAssetCallback 资源加载完成回调。
+     */
     loadPrefab(bundleName: string, assetName: string, loadAssetCallback: FLLoadCompleteCallback): void;
 
     /**
-     * 异步加载预制体
-     * @param bundleName
-     * @param assetName
-     * @returns Promise对象。
-     * @description 加载资源的回调函数，参数为资源名称、资源、加载耗时、用户自定义数据。
-    */
+     * 异步加载预制体资源。
+     * @param bundleName 资源包名称。
+     * @param assetName 资源名称。
+     * @returns 预制体资源句柄异步结果。
+     */
     loadPrefabAsync(bundleName: string, assetName: string): Promise<FLAssetHandle>;
 
-
-
     /**
-     * 添加加载资源代理辅助器。
-     * @param helper 加载资源代理辅助器。
-    */
+     * 注册资源加载代理辅助器。
+     * @param helper 辅助器实例。
+     */
     addLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
 }

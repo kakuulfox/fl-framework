@@ -1,0 +1,29 @@
+process.env.TS_NODE_COMPILER_OPTIONS = JSON.stringify({
+    module: "CommonJS",
+    moduleResolution: "node",
+    target: "ES2022"
+});
+
+const path = require("path");
+const Module = require("module");
+const ccShimPath = path.resolve(__dirname, "test-shims/cc.js");
+const originalResolveFilename = Module._resolveFilename;
+
+Module._resolveFilename = function resolveWithCcShim(request, parent, isMain, options) {
+    if (request === "cc") {
+        return ccShimPath;
+    }
+
+    return originalResolveFilename.call(this, request, parent, isMain, options);
+};
+
+require("ts-node/register/transpile-only");
+
+(async function run() {
+    const { runAllRegressionTests } = require("../tests/regression/index.ts");
+    await runAllRegressionTests();
+    console.log("Regression tests passed.");
+})().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

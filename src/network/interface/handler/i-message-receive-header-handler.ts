@@ -1,46 +1,35 @@
 import { NetDataType } from "../../enum/net-enum";
 
-/*
- * @Author: Feeling
- * @Date: 2025-06-21 16:18:51
- * @LastEditTime: 2025-07-31 11:52:50
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\handler\i-message-receive-header-handler.ts
- * @Description: 消息接收头处理程序接口。
-*/
+/**
+ * 消息头接收处理器接口。
+ * 负责从原始数据中解析消息头信息，并写入处理器自身状态字段。
+ */
 export interface IMessageReceiveHeaderHandler {
-    /**
-     * 消息接收头长度
-    */
+    /** 消息头长度。 */
     msgHeaderLength: number;
-    /**
-     * 获取网络消息包协议编号。
-    */
+
+    /** 当前消息编号。 */
     id: number;
 
-    /**
-     * 获取网络消息长度。
-    */
+    /** 当前消息体长度。 */
     msgLength: number;
 
-    /**
-    * 获取网络消息包是否压缩。
-    */
+    /** 当前消息是否已压缩。 */
     isCompressed: boolean;
-    /**
-      * 获取网络消息包RPC调用编号。
-    */
+
+    /** 当前消息对应的 RPC 调用编号。 */
     rpcCallId: number;
 
-    /**
-     *错误码 
-    */
+    /** 当前消息错误码。 */
     errorCode: number;
 
-    /**
-     * 消息体数据。
-    */
+    /** 当前消息体原始数据。 */
     bodyData: NetDataType;
 
+    /**
+     * 执行消息头解析。
+     * @param data 底层收到的原始数据对象。
+     * @returns 解析是否成功。
+     */
     handler(data: Object): boolean;
 }

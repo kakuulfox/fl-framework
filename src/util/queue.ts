@@ -6,6 +6,8 @@
  * @FilePath: \fl-framework\src\util\queue.ts
  * @Description: 
  */
+import { FLLogger } from "../base/fl-logger";
+
 export class Queue<T> implements Iterable<T> {
     // 入队栈（用于接收新元素）
     private inputStack: T[] = [];
@@ -116,7 +118,7 @@ export class Queue<T> implements Iterable<T> {
     // 打印队列内容（调试用）
     print(): void {
         const combined = [...this.outputStack].reverse().concat(this.inputStack);
-        console.log(combined.toString());
+        FLLogger.info(combined.toString());
     }
 
     // 私有方法：当输出栈为空时转移元素

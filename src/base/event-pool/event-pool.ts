@@ -1,6 +1,7 @@
 import { LinkedListNode } from "../../util/linked-list";
 import { Queue } from "../../util/queue";
 import { FLEventHandler } from "../data-struct/type";
+import { FLLogger } from "../fl-logger";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { FLFrameworkMultiMap } from "../framework/core/fl-framework-multi-map";
 import { ReferencePool } from "../reference-pool/reference-pool";
@@ -49,11 +50,21 @@ export class EventPool<T extends BaseEventArgs> {
      */
     update(elapseSeconds: number, realElapseSeconds: number) {
         if (this._eventQueue.size > 0) {
+            let updateError: unknown = null;
             let event: FLEvent<T>;
             while (this._eventQueue.size > 0) {
                 event = this._eventQueue.dequeue();
-                this.handleEvent(event.sender, event.eventArgs);
-                ReferencePool.release(event);
+                try {
+                    this.handleEvent(event.sender, event.eventArgs);
+                } catch (error) {
+                    updateError ??= error;
+                } finally {
+                    ReferencePool.release(event);
+                }
+            }
+
+            if (updateError != null) {
+                throw updateError;
             }
         }
     }
@@ -67,7 +78,16 @@ export class EventPool<T extends BaseEventArgs> {
     }
 
     clear() {
-        this._eventQueue.clear();
+        while (this._eventQueue.size > 0) {
+            const event = this._eventQueue.dequeue();
+            if (!event) {
+                continue;
+            }
+            if (event.eventArgs) {
+                ReferencePool.release(event.eventArgs);
+            }
+            ReferencePool.release(event);
+        }
     }
 
     getCount(id: Symbol) {
@@ -172,24 +192,32 @@ export class EventPool<T extends BaseEventArgs> {
 
     handleEvent(sender: Object, eventArgs: T) {
         let noHandlerException = false;
-        if (this._eventHandlerMap.count > 0) {
+        try {
             const range = this._eventHandlerMap.get(eventArgs.id);
             if (range) {
                 let current = range.first;
                 while (current != null && current != range.terminal) {
                     this._cacheNodeMap.set(eventArgs, current !== range.terminal ? current.next : null);
                     if (current.value) {
-                        current.value(sender, eventArgs);
+                        try {
+                            current.value(sender, eventArgs);
+                        } catch (error) {
+                            FLLogger.error(`Event handler execution failed: ${eventArgs.id.description ?? "unknown-event"}`, error);
+                        }
                     }
                     current = this._cacheNodeMap.get(eventArgs);
                 }
                 this._cacheNodeMap.delete(eventArgs);
             } else if (this._defaultEventHandler) {
-                this._defaultEventHandler(sender, eventArgs);
+                try {
+                    this._defaultEventHandler(sender, eventArgs);
+                } catch (error) {
+                    FLLogger.error(`Default event handler execution failed: ${eventArgs.id.description ?? "unknown-event"}`, error);
+                }
             } else if ((this._eventPoolModeType & EventPoolModeType.AllowNoHandler) === 0) {
                 noHandlerException = true;
             }
-
+        } finally {
             ReferencePool.release(eventArgs);
         }
 

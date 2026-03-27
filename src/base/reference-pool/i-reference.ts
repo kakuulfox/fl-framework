@@ -6,14 +6,17 @@
  * @FilePath: \fl-framework\src\base\reference-pool\i-reference.ts
  * @Description: 引用接口。
  */
+/**
+ * reference接口。
+ */
 export interface IReference {
-    /**
-     * 清理引用。
+                        /**
+     * 清空操作。
      */
     clear(): void;
 
-    /**
-     * 使用
-    */
+                        /**
+     * 执行reuse。
+     */
     reuse?(): void;
 }

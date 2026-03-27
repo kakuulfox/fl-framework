@@ -10,6 +10,9 @@ export * from "./i-message-send-handler";
 export * from "./i-message-receive-header-handler";
 export * from "./i-message-receive-body-handler";
 export * from "./i-message-send-body-handler";
+export * from "./i-message-heartbeat-handler";
+export * from "./i-message-compress-handler";
+export * from "./i-message-decompress-handler";
 
 export * from "../../impl/handler/base-message-send-handler";
 export * from "../../impl/handler/base-message-receive-header-handler";

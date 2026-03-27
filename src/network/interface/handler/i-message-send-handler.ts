@@ -1,45 +1,46 @@
-
-
-/*
- * @Author: Feeling
- * @Date: 2025-06-20 17:59:19
- * @LastEditTime: 2025-07-31 10:49:31
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\interface\handler\i-message-send-handler.ts
- * @Description: 网络消息包发送接口。
- */
 import { NetRequestObject } from "../../impl/net-request-object";
 import { NetSendStream } from "../../stream/net-send-stream";
+
+/**
+ * 消息发送处理器接口。
+ * 负责将请求对象编码并写入发送流。
+ */
 export interface IMessageSendHandler {
     /**
-     * 消息包头长度
-    */
+     * 消息头长度。
+     * @returns 当前消息头长度。
+     */
     get msgHeaderLength(): number;
 
     /**
-     * 获取网络消息包协议编号。
-    */
+     * 当前消息编号。
+     * @returns 当前消息编号。
+     */
     get id(): number;
 
     /**
-     * 获取网络消息包长度。
-    */
+     * 当前消息体长度。
+     * @returns 当前消息体长度。
+     */
     get msgLength(): number;
 
     /**
-     * 是否压缩消息内容 
-    */
+     * 当前消息是否压缩。
+     * @returns 已压缩时返回 `true`。
+     */
     get isCompressed(): boolean;
 
     /**
-     * 超过消息的长度超过该值的时候启用压缩.该值 必须在设置压缩器的时候才生效
-    */
+     * 压缩阈值长度。
+     * @returns 触发压缩的长度阈值。
+     */
     get limitCompressLength(): number;
 
-
     /**
-     * 消息包处理
-     * @param messageObject 
-    */
+     * 执行消息发送编码。
+     * @param sendStream 发送流对象。
+     * @param request 框架内部请求对象。
+     * @returns 编码是否成功。
+     */
     handler(sendStream: NetSendStream, request: NetRequestObject): boolean;
 }

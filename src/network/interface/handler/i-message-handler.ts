@@ -6,10 +6,12 @@
  * @FilePath: \fl-framework\src\network\interface\handler\i-message-handler.ts
  * @Description: 消息处理接口
  */
+/**
+ * 消息处理器接口。
+ */
 export interface IMessageHandler {
-    /**
-     * @description: 消息注册
-     * @return {*}
+                        /**
+     * 注册操作。
      */
     register(): void;
 }
