@@ -1,4 +1,5 @@
 ﻿import * as unityAsset from "./asset/unity-asset-helper";
+import * as unityAssetReleaseBackend from "./asset/unity-asset-release-backend";
 import * as unityBootstrap from "./bootstrap/unity-framework-bootstrap";
 import * as unityEntity from "./entity/unity-entity";
 import * as unityEntityGroup from "./entity/unity-entity-group-helper";
@@ -14,6 +15,7 @@ import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
  * Unity 适配器命名空间。 */
 export const unityAdapter = {
     ...unityAsset,
+    ...unityAssetReleaseBackend,
     ...unityBootstrap,
     ...unityEntity,
     ...unityEntityGroup,
@@ -28,6 +30,7 @@ export const unityAdapter = {
 
 export * from "./bootstrap/unity-framework-bootstrap";
 export * from "./asset/unity-asset-helper";
+export * from "./asset/unity-asset-release-backend";
 export * from "./ui/unity-ui-ctrl";
 export * from "./ui/unity-ui-ctrl-helper";
 export * from "./ui/unity-ui-group-helper";

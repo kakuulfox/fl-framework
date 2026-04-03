@@ -1,9 +1,27 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
 
+/**
+ * Unity UI 宿主句柄能力约定。
+ */
 export interface UnityUIHandle {
+    /**
+     * 设置 UI 可见激活状态。
+     * @param active 是否激活 UI。
+     */
     setActive?(active: boolean): void;
+    /**
+     * 将 UI 从当前父节点移除。
+     */
     removeFromParent?(): void;
+    /**
+     * 设置 UI 父节点。
+     * @param parent 新的父节点句柄；传入 `null` 表示挂到根节点。
+     */
     setParent?(parent: Object | null): void;
+    /**
+     * 设置 UI 渲染深度。
+     * @param depth 最终渲染深度值。
+     */
     setDepth?(depth: number): void;
 }
 
@@ -96,4 +114,3 @@ export class UnityUICtrl implements fl.ui.IUICtrl {
         this._handle.setDepth?.(uiGroupDepth + depthInGroup);
     }
 }
-

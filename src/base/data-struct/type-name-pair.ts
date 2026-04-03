@@ -1,5 +1,6 @@
 import { Constructor } from "./type";
 import { IEquatable } from "./i-equatable";
+import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 
 /*
  * @Author: Feeling
@@ -22,7 +23,7 @@ export class TypeNamePair implements IEquatable<TypeNamePair> {
 
     constructor(type: Constructor<unknown>, name?: string) {
         if (!type || !type.constructor) {
-            throw new Error("type is null");
+            throw new FlFrameworkException("type is null");
         }
         this._type = type;
         this._name = name || "";
@@ -43,7 +44,7 @@ export class TypeNamePair implements IEquatable<TypeNamePair> {
 
     toString(): string {
         if(!this._type){
-            throw new Error("Type is invalid.");
+            throw new FlFrameworkException("Type is invalid.");
         }
         const typeName = this._type.name;
         return this._name?`${typeName}.${this._name}`:typeName;

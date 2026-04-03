@@ -1,8 +1,22 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
+import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { UnityUICtrl, UnityUIHandle } from "./unity-ui-ctrl";
 
+/**
+ * Unity UI 显示配置注册表。
+ */
 export interface UnityUIShowConfigRegistry {
+    /**
+     * UI 显示配置及其可选控制器工厂。
+     */
     [uiid: number]: fl.ui.UIShowConfig & {
+        /**
+         * 自定义 UI 控制器创建工厂。
+         * @param handle Unity 侧 UI 句柄。
+         * @param uiGroup 目标 UI 分组。
+         * @param userData 打开 UI 时传入的业务参数。
+         * @returns 返回业务自定义 UI 控制器。
+         */
         ctrlFactory?: (handle: UnityUIHandle, uiGroup: fl.ui.IUIGroup, userData: Object) => fl.ui.IUICtrl;
     };
 }
@@ -36,7 +50,7 @@ export class UnityUICtrlHelper implements fl.ui.IUICtrlHelper {
     getUICtrlShowConfig(UIID: number): fl.ui.UIShowConfig {
         const config = this._registry[UIID];
         if (!config) {
-            throw new Error(`Missing Unity UI config mapping for UIID ${UIID}.`);
+            throw new FlFrameworkException(`Missing Unity UI config mapping for UIID ${UIID}.`);
         }
         return {
             bundleName: config.bundleName,
@@ -59,4 +73,3 @@ export class UnityUICtrlHelper implements fl.ui.IUICtrlHelper {
             ?? "";
     }
 }
-

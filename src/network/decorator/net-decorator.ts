@@ -1,5 +1,6 @@
 import { NetMessageCMDHandler } from "../impl/net-message-cmd-handler";
 import { NetMessageHandler } from "../impl/net-message-handler";
+import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
 
 /*
  * @Author: Feeling
@@ -15,7 +16,7 @@ export function message(key: MsgKeyType) {
     return function (target: Object, propertyKey: string, descriptor: TypedPropertyDescriptor<any>) {
         const func = descriptor.value;
         if (typeof func !== "function") {
-            throw new Error(`message decorator can only be applied to methods, but ${propertyKey} is not a function.`);
+            throw new FlFrameworkException(`message decorator can only be applied to methods, but ${propertyKey} is not a function.`);
         }
         NetMessageHandler.addMessageHandler(key, target, func);
     }

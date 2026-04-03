@@ -9,6 +9,7 @@
 
 import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../../../base/reference-pool/reference-pool";
+import { NetChannelCloseSource } from "../../enum/net-channel-close-source";
 import { NetChannelState } from "../../enum/net-channel-state";
 import { NetDataType } from "../../enum/net-enum";
 import { NetworkErrorCodeEnum } from "../../enum/network-error-code-enum";
@@ -101,6 +102,7 @@ export class WebSocketChannel extends NetChannelBase {
         this.sendMsgCount = 0;
         this.receiveMsgCount = 0;
         this._sendMessagePoolQueue.clear();
+        this._setLastCloseSource(NetChannelCloseSource.None);
         this.setState(NetChannelState.Connected);
         this.onNetChannelConnected?.(this, userData);
         this.active = true;
@@ -115,7 +117,6 @@ export class WebSocketChannel extends NetChannelBase {
     protected override _processSendMessage(request: NetRequestObject): boolean {
         if (this.isClosed) {
             this.active = false;
-            ReferencePool.release(request);
             this.onNetChannelError?.(this, NetworkErrorCodeEnum.SendError, "net channel is closed");
             return false;
         }
@@ -131,7 +132,6 @@ export class WebSocketChannel extends NetChannelBase {
             return serializeResult;
         } finally {
             this._sendStream.reset();
-            ReferencePool.release(request);
         }
     }
 
@@ -157,8 +157,11 @@ export class WebSocketChannel extends NetChannelBase {
                 let cmd = 0;
                 if (this.messageReceiveHeaderHandler) {
                     cmd = this.messageReceiveHeaderHandler.id;
+                    messageObject.setSequence(this.messageReceiveHeaderHandler.sequence);
                     messageObject.setRpcCallId(this.messageReceiveHeaderHandler.rpcCallId);
+                    messageObject.setMessageType(this.messageReceiveHeaderHandler.messageType);
                     messageObject.setErrorCode(this.messageReceiveHeaderHandler.errorCode);
+                    messageObject.setErrorMessage(this.messageReceiveHeaderHandler.errorMessage);
                 }
                 messageObject.messageId = cmd;
                 if (!messageObject.getErrorCode()) {
@@ -190,21 +193,25 @@ export class WebSocketChannel extends NetChannelBase {
         const wasConnecting = this.isConnecting;
         const wasActive = this.active;
         const closeReason = ev?.reason || (wasConnecting ? "Connection closed before connect completed." : "Network channel closed.");
+        const closeErrorCode = wasConnecting ? NetworkErrorCodeEnum.ConnectClosed : NetworkErrorCodeEnum.ChannelClosed;
 
         this.isConnecting = false;
         this.active = false;
+        this._setLastCloseSource(NetChannelCloseSource.Remote);
         this.setState(NetChannelState.Disconnected);
+        this._resetChannelRuntimeState();
         this._clearWaitRequests();
         this._releasePendingSendRequests();
         this._releasePendingReceiveMessages();
         this.socket = null;
-        this.onNetChannelClosed?.(this);
 
         if (wasConnecting) {
-            this.onNetChannelError?.(this, NetworkErrorCodeEnum.ConnectClosed, closeReason);
+            this.onNetChannelError?.(this, closeErrorCode, closeReason);
         } else if (wasActive) {
-            this.onNetChannelError?.(this, NetworkErrorCodeEnum.ChannelClosed, closeReason);
+            this.onNetChannelError?.(this, closeErrorCode, closeReason);
         }
+
+        this.onNetChannelClosed?.(this);
     }
 
     /**
@@ -214,3 +221,4 @@ export class WebSocketChannel extends NetChannelBase {
         return !this.socket || !this.socket.isConnected;
     }
 }
+

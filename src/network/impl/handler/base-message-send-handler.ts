@@ -1,36 +1,26 @@
-
-
-/*
+﻿/*
  * @Author: Feeling
  * @Date: 2025-07-31 10:34:11
- * @LastEditTime: 2025-07-31 11:19:59
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-03-30 00:00:00
+ * @LastEditors: Codex
  * @FilePath: \fl-framework\src\network\impl\handler\base-message-send-handler.ts
- * @Description: 
+ * @Description:
  */
 import { IMessageSendHandler } from "../../interface/handler/i-message-send-handler";
 import { NetSendStream } from "../../stream/net-send-stream";
 import { NetRequestObject } from "../net-request-object";
-export class BaseMessageSendHandler implements IMessageSendHandler {
 
-    /**
-     * 消息长度
-    */
+export class BaseMessageSendHandler implements IMessageSendHandler {
+    /** 消息长度。 */
     protected readonly NetNessageLength = 4;
 
-    /**
-     * 消息码长度
-    */
+    /** 消息码长度。 */
     protected readonly NetCmdLength = 2;
 
-    /**
-     * 操作类型长度
-    */
+    /** 操作类型长度。 */
     protected readonly NetOperationTypeLength = 1;
 
-    /**
-     * 压缩标记长度
-    */
+    /** 压缩标记长度。 */
     protected readonly NetCompressedFlagLength = 1;
 
     protected _msgHeaderLength: number;
@@ -39,10 +29,7 @@ export class BaseMessageSendHandler implements IMessageSendHandler {
     protected _isCompressed: boolean;
     protected _limitCompressLength: number;
 
-
-
     constructor() {
-        // 消息头长度 = 消息长度 + 消息码长度 + 操作类型长度 + 压缩标记长度 4+2+1+1
         this._msgHeaderLength = this.NetNessageLength + this.NetCmdLength + this.NetOperationTypeLength + this.NetCompressedFlagLength;
     }
 
@@ -63,9 +50,16 @@ export class BaseMessageSendHandler implements IMessageSendHandler {
     }
 
     handler(sendStream: NetSendStream, request: NetRequestObject): boolean {
-        const message: any = request.message;
-        message["rpcCallId"] = request.getRpcCallId();
-        sendStream.setNetData(JSON.stringify(message));
+        const message = request.message as unknown as Record<string, unknown> | null;
+        const payload = message && typeof message === "object" ? { ...message } : {};
+        const packet = {
+            ...payload,
+            cmd: Number(request.messageId),
+            type: request.getMessageType(),
+            seq: request.getSequence(),
+            rpcCallId: request.getRpcCallId()
+        };
+        sendStream.setNetData(JSON.stringify(packet));
         return true;
     }
 }

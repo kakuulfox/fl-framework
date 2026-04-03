@@ -1,5 +1,4 @@
-﻿import { FLAsyncTask } from "../../base/fl-async-task-queue/fl-async-task";
-import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
+﻿import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
 import { FLFrameworkLinkedList } from "../../base/framework/core/fl-framework-linkedlist";
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
 import { FLLogger } from "../../base/fl-logger";
@@ -7,8 +6,10 @@ import { FLLogger } from "../../base/fl-logger";
 import { Queue } from "../../util/queue";
 
 import { AddressFamily } from "../enum/address-family";
+import { NetChannelCloseSource } from "../enum/net-channel-close-source";
 import { NetChannelState } from "../enum/net-channel-state";
 import { MessageHandlerType } from "../enum/net-enum";
+import { NetMessageType } from "../enum/net-message-type";
 import { NetworkErrorCodeEnum } from "../enum/network-error-code-enum";
 
 import { IMessageCompressHandler } from "../interface/handler/i-message-compress-handler";
@@ -21,12 +22,15 @@ import { IMessageSendHandler } from "../interface/handler/i-message-send-handler
 
 import { INetChannel } from "../interface/i-net-channel";
 import { INetChannelHelper } from "../interface/i-net-channel-helper";
+import { INetRpcRequest } from "../interface/i-net-rpc-request";
 import { INetSocket } from "../interface/i-net-socket";
 import { IMessage } from "../interface/message/i-message";
 import { IResponseMessage } from "../interface/message/i-response-message";
 import { NetSendStream } from "../stream/net-send-stream";
 import { NetMessageCMDHandler } from "./net-message-cmd-handler";
 import { NetMessageHandler } from "./net-message-handler";
+import { NetRpcRequest } from "./net-rpc-request";
+import { NetRpcResponseError } from "./net-rpc-response-error";
 import { NetRequestObject } from "./net-request-object";
 
 import { NetResponseObject } from "./net-response-object";
@@ -47,6 +51,9 @@ import { NetResponseObject } from "./net-response-object";
 export abstract class NetChannelBase implements INetChannel {
     private readonly _rpcTimeout: number;
     private _state: NetChannelState;
+    private _lastConnectAddress: string | null = null;
+    private _lastConnectProtocols: string | string[] | null = null;
+    private _lastCloseSource: NetChannelCloseSource = NetChannelCloseSource.None;
 
     /**
      * 已丢失的心跳次数。
@@ -116,6 +123,9 @@ export abstract class NetChannelBase implements INetChannel {
                 this.setState(NetChannelState.Disconnected);
                 resolve(false);
             } else {
+                this._lastConnectAddress = address;
+                this._lastConnectProtocols = protocols ?? null;
+                this._lastCloseSource = NetChannelCloseSource.None;
                 this.setState(NetChannelState.Connecting);
                 resolve(true);
             }
@@ -127,6 +137,15 @@ export abstract class NetChannelBase implements INetChannel {
      * 关闭当前网络频道。
      */
     close(): void {
+        this._closeChannel(NetChannelCloseSource.Manual);
+    }
+
+    /**
+     * 按指定来源关闭当前网络频道。
+     * @param closeSource 关闭来源。
+     */
+    protected _closeChannel(closeSource: NetChannelCloseSource): void {
+        this._lastCloseSource = closeSource;
         if (!this.socket) {
             if (this._state !== NetChannelState.Destroyed) {
                 this.setState(NetChannelState.Disconnected);
@@ -144,13 +163,7 @@ export abstract class NetChannelBase implements INetChannel {
             this.socket.close();
             this.socket = null;
         }
-        this.sendMsgCount = 0;
-        this.hasSendMsgCount = 0;
-        this.receiveMsgCount = 0;
-        this.missedHeartBeatCount = 0;
-        this._heartBeatElapseSeconds = 0;
-        this._lastReceiveElapseSeconds = 0;
-        this._curTempRpcCallId = 0;
+        this._resetChannelRuntimeState();
         this._releasePendingSendRequests();
         this._clearWaitRequests();
         this._releasePendingReceiveMessages();
@@ -163,42 +176,7 @@ export abstract class NetChannelBase implements INetChannel {
      * @param message 要发送的消息对象。
      */
     send<T extends IMessage>(message: T): void {
-        if (!this.socket) {
-            if (this.onNetChannelError) {
-                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, "You must connect socket first.");
-                return;
-            }
-            throw new FlFrameworkException("You must connect socket first.");
-        }
-        if (!this.active) {
-            if (this.onNetChannelError) {
-                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, "Channel is not active.");
-                return;
-            }
-            throw new FlFrameworkException("Channel is not active.");
-        }
-
-        if (!message) {
-            if (this.onNetChannelError) {
-                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, "Message object is null.");
-                return;
-            }
-            throw new FlFrameworkException("Message object is null.");
-        }
-        if (this._sendMessagePoolQueue) {
-            const messageId = NetMessageCMDHandler.getMessageCMDByHandler(message);
-            if (messageId == null) {
-                if (this.onNetChannelError) {
-                    this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, `Message ${message.constructor.name} has not registered a network command id.`);
-                    return;
-                }
-                throw new FlFrameworkException(`Message ${message.constructor.name} has not registered a network command id.`);
-            }
-            const request = NetRequestObject.create(message, messageId);
-            this._curTempRpcCallId = request.getRpcCallId();
-            this._sendMessagePoolQueue.enqueue(request);
-            this.hasSendMsgCount = this._sendMessagePoolQueue.size;
-        }
+        this._enqueueMessage(message, NetMessageType.Notify, 0);
     }
 
     /**
@@ -208,13 +186,21 @@ export abstract class NetChannelBase implements INetChannel {
      * @returns 响应结果。
      */
     sendAsync<T extends IMessage, TResult extends IResponseMessage>(messageObject: T, rpcTimeout?: number): Promise<TResult> {
-        const previousRpcCallId = this._curTempRpcCallId;
-        this.send(messageObject);
-        const currentRpcCallId = this._curTempRpcCallId;
-        if (!currentRpcCallId || currentRpcCallId === previousRpcCallId) {
-            return Promise.reject(new FlFrameworkException("Send async message failure."));
+        return this.sendCancelableAsync<T, TResult>(messageObject, rpcTimeout).task;
+    }
+
+    /**
+     * 发送消息并返回可取消的 RPC 句柄。
+     * @param messageObject 请求消息。
+     * @param rpcTimeout RPC 超时时间，单位为毫秒。
+     * @returns 可取消的 RPC 句柄。
+     */
+    sendCancelableAsync<T extends IMessage, TResult extends IResponseMessage>(messageObject: T, rpcTimeout?: number): INetRpcRequest<TResult> {
+        const sequence = this._allocateRpcSequence();
+        if (!this._enqueueMessage(messageObject, NetMessageType.Request, sequence)) {
+            return this._createRejectedRpcRequest<TResult>(sequence, new FlFrameworkException("Send async message failure."));
         }
-        return this._startWaitRequest<TResult>(currentRpcCallId, rpcTimeout);
+        return this._startWaitRequest<TResult>(sequence, rpcTimeout);
     }
 
     /**
@@ -312,12 +298,12 @@ export abstract class NetChannelBase implements INetChannel {
     protected _sendStream: NetSendStream;
 
     /**
-     * 当前暂存的 RPC 调用编号。
+     * 当前通道分配到的下一个 RPC 序号。
     */
-    private _curTempRpcCallId: number;
+    private _nextRpcSequence: number;
 
     /** 异步等待请求列表，通过 RPC 异步调用发起的请求会在这里等待返回结果。 */
-    private readonly _waitRequestMap: Map<number | string, FLAsyncTask<IResponseMessage>> = new Map();
+    private readonly _waitRequestMap: Map<number, NetRpcRequest<IResponseMessage>> = new Map();
 
     /**
      * 当 socket 连接成功时触发。
@@ -359,6 +345,27 @@ export abstract class NetChannelBase implements INetChannel {
     }
 
     /**
+     * 获取最近一次显式发起连接时使用的地址。
+     */
+    public get lastConnectAddress(): string | null {
+        return this._lastConnectAddress;
+    }
+
+    /**
+     * 获取最近一次显式发起连接时使用的子协议。
+     */
+    public get lastConnectProtocols(): string | string[] | null {
+        return this._lastConnectProtocols;
+    }
+
+    /**
+     * 获取最近一次通道关闭来源。
+     */
+    public get lastCloseSource(): NetChannelCloseSource {
+        return this._lastCloseSource;
+    }
+
+    /**
      * 构造函数。
      * @param channelId 频道 ID。
      * @param netChannelHelper 网络频道助手。
@@ -386,6 +393,7 @@ export abstract class NetChannelBase implements INetChannel {
         this._lastReceiveElapseSeconds = 0;
         this._sendStream = new NetSendStream();
         this._rpcTimeout = rpcTimeout;
+        this._nextRpcSequence = 1;
         this._networkChannelHelper.init(this);
     }
 
@@ -472,13 +480,21 @@ export abstract class NetChannelBase implements INetChannel {
                 serializeResult = this._processSendMessage(msg);
             } catch (error) {
                 this.active = false;
+                const errorMessage = error instanceof Error ? error.message : String(error);
                 if (this.onNetChannelError) {
-                    this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, error.message);
+                    this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, errorMessage);
                     return;
                 }
                 throw error;
+            } finally {
+                if (msg) {
+                    ReferencePool.release(msg);
+                }
             }
             if (!serializeResult) {
+                if (!this.active) {
+                    return;
+                }
                 if (this.onNetChannelError) {
                     this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
                     return;
@@ -520,7 +536,8 @@ export abstract class NetChannelBase implements INetChannel {
                 // 执行业务回调。
                 // 已支持同步调用，这里不再额外提供回调包装形式，避免频繁创建匿名函数。
             } catch (error) {
-                FLLogger.error(`_processReceive error:${error.message}`, error);
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                FLLogger.error(`_processReceive error:${errorMessage}`, error);
             }
             // finally {
 
@@ -561,7 +578,7 @@ export abstract class NetChannelBase implements INetChannel {
             this.missedHeartBeatCount++;
             this.onNetChannelMissedHeartBeat?.(this, this.missedHeartBeatCount);
             if (this.missHeartBeatCountByClose > 0 && this.missedHeartBeatCount >= this.missHeartBeatCountByClose) {
-                this.close();
+                this._closeChannel(NetChannelCloseSource.Internal);
             }
         }
     }
@@ -580,9 +597,8 @@ export abstract class NetChannelBase implements INetChannel {
             return;
         }
 
-        for (const task of this._waitRequestMap.values()) {
-            task.finish(false, null, new FlFrameworkException("Network channel closed."));
-            ReferencePool.release(task);
+        for (const request of this._waitRequestMap.values()) {
+            request.reject(new FlFrameworkException("Network channel closed."));
         }
 
         this._waitRequestMap.clear();
@@ -609,14 +625,28 @@ export abstract class NetChannelBase implements INetChannel {
     }
 
     private _exucteWaitRequest(msg: NetResponseObject): boolean {
-        const messageId = msg.getRpcCallId();
-        if (!this._waitRequestMap.has(messageId)) {
+        if (!this._shouldHandleAsRpcResponse(msg)) {
             return false;
         }
-        const task = this._waitRequestMap.get(messageId);
-        task.finish(true, msg.messageData);
-        const deleteResult = this._waitRequestMap.delete(messageId);
-        ReferencePool.release(task);
+
+        const sequence = msg.getSequence();
+        if (!sequence) {
+            return false;
+        }
+
+        const request = this._waitRequestMap.get(sequence);
+        if (!request) {
+            return true;
+        }
+
+        const rpcErrorCode = this._resolveRpcResponseErrorCode(msg);
+        if (rpcErrorCode !== 0) {
+            request.reject(this._createRpcResponseError(msg, rpcErrorCode));
+            return this._waitRequestMap.delete(sequence);
+        }
+
+        request.resolve(msg.messageData);
+        const deleteResult = this._waitRequestMap.delete(sequence);
         return deleteResult;
     }
 
@@ -646,17 +676,159 @@ export abstract class NetChannelBase implements INetChannel {
         this._state = value;
     }
 
-    private _startWaitRequest<T extends IResponseMessage>(rpcCallId: number, rpcTimeout?: number): Promise<T> {
-        if (!rpcCallId) {
-            return Promise.reject(new FlFrameworkException("rpcCallId parse error."));
+    /**
+     * 标记最近一次通道关闭来源。
+     * @param closeSource 关闭来源。
+     */
+    protected _setLastCloseSource(closeSource: NetChannelCloseSource): void {
+        this._lastCloseSource = closeSource;
+    }
+
+    protected _resetChannelRuntimeState(): void {
+        this.sendMsgCount = 0;
+        this.hasSendMsgCount = 0;
+        this.receiveMsgCount = 0;
+        this.missedHeartBeatCount = 0;
+        this._heartBeatElapseSeconds = 0;
+        this._lastReceiveElapseSeconds = 0;
+        this._nextRpcSequence = 1;
+    }
+
+    private _enqueueMessage<T extends IMessage>(message: T, messageType: NetMessageType, sequence: number): boolean {
+        if (!this._ensureCanSend(message)) {
+            return false;
+        }
+        if (!this._sendMessagePoolQueue) {
+            return false;
         }
 
-        let task = this._waitRequestMap.get(rpcCallId);
-        if (task) {
-            return task.task as Promise<T>;
+        const messageId = NetMessageCMDHandler.getMessageCMDByHandler(message);
+        if (messageId == null) {
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, `Message ${message.constructor.name} has not registered a network command id.`);
+                return false;
+            }
+            throw new FlFrameworkException(`Message ${message.constructor.name} has not registered a network command id.`);
         }
-        task = FLAsyncTask.create(false, rpcTimeout ?? this._rpcTimeout);
-        this._waitRequestMap.set(rpcCallId, task);
-        return task.task as Promise<T>;
+
+        const request = NetRequestObject.create(message, messageId, messageType, sequence);
+        this._sendMessagePoolQueue.enqueue(request);
+        this.hasSendMsgCount = this._sendMessagePoolQueue.size;
+        return true;
+    }
+
+    private _ensureCanSend<T extends IMessage>(message: T): boolean {
+        if (!this.socket) {
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, "You must connect socket first.");
+                return false;
+            }
+            throw new FlFrameworkException("You must connect socket first.");
+        }
+        if (!this.active) {
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, "Channel is not active.");
+                return false;
+            }
+            throw new FlFrameworkException("Channel is not active.");
+        }
+        if (!message) {
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.SendError, "Message object is null.");
+                return false;
+            }
+            throw new FlFrameworkException("Message object is null.");
+        }
+        return true;
+    }
+
+    private _allocateRpcSequence(): number {
+        const sequence = this._nextRpcSequence;
+        this._nextRpcSequence++;
+        if (this._nextRpcSequence <= 0 || this._nextRpcSequence > Number.MAX_SAFE_INTEGER) {
+            this._nextRpcSequence = 1;
+        }
+        return sequence;
+    }
+
+    private _shouldHandleAsRpcResponse(msg: NetResponseObject): boolean {
+        const sequence = msg.getSequence();
+        if (!sequence) {
+            return false;
+        }
+
+        if (msg.getMessageType() === NetMessageType.Response) {
+            return true;
+        }
+
+        return msg.getMessageType() === NetMessageType.Unknown;
+    }
+
+    private _resolveRpcResponseErrorCode(msg: NetResponseObject): number {
+        const headerErrorCode = msg.getErrorCode();
+        if (headerErrorCode !== 0) {
+            return headerErrorCode;
+        }
+
+        const responseMessage = this._tryGetResponseMessage(msg.messageData);
+        if (responseMessage && typeof responseMessage.errorCode === "number") {
+            return responseMessage.errorCode;
+        }
+
+        return 0;
+    }
+
+    private _createRpcResponseError(msg: NetResponseObject, errorCode: number): NetRpcResponseError {
+        const responseMessage = this._tryGetResponseMessage(msg.messageData);
+        const errorMessage = responseMessage?.errorMessage ?? msg.getErrorMessage() ?? null;
+        return new NetRpcResponseError(
+            errorCode,
+            msg.getSequence(),
+            msg.messageId,
+            errorMessage,
+            responseMessage
+        );
+    }
+
+    private _tryGetResponseMessage(data: unknown): IResponseMessage | null {
+        if (!data || typeof data !== "object") {
+            return null;
+        }
+
+        const response = data as Partial<IResponseMessage>;
+        if (typeof response.errorCode !== "number") {
+            return null;
+        }
+
+        return response as IResponseMessage;
+    }
+
+    private _startWaitRequest<T extends IResponseMessage>(sequence: number, rpcTimeout?: number): INetRpcRequest<T> {
+        if (!sequence) {
+            return this._createRejectedRpcRequest<T>(sequence, new FlFrameworkException("rpc sequence parse error."));
+        }
+
+        const currentRequest = this._waitRequestMap.get(sequence);
+        if (currentRequest) {
+            return currentRequest as unknown as INetRpcRequest<T>;
+        }
+
+        const request = new NetRpcRequest<T>(sequence, rpcTimeout ?? this._rpcTimeout, () => {
+            const storedRequest = this._waitRequestMap.get(sequence);
+            if (storedRequest === request) {
+                this._waitRequestMap.delete(sequence);
+            }
+        });
+        this._waitRequestMap.set(sequence, request as unknown as NetRpcRequest<IResponseMessage>);
+        return request;
+    }
+
+    private _createRejectedRpcRequest<T extends IResponseMessage>(sequence: number, reason: unknown): INetRpcRequest<T> {
+        const request = new NetRpcRequest<T>(sequence, 0, () => {
+        });
+        request.reject(reason);
+        return request;
     }
 }
+
+

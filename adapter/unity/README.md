@@ -9,6 +9,7 @@
 适配范围主要包括：
 
 - 资源地址统一语义与桥接入口
+- 资源 retain / release backend 注入点
 - UI 控制器创建与分组挂载
 - Entity 创建与分组挂载
 - 网络通道帮助器与默认 JSON 编解码
@@ -47,9 +48,27 @@ Unity 项目里真实资源地址可以是：
 1. 先使用默认的 `LogicalAssetAddressResolver`
 2. 按项目规范实现自己的 `UnityAssetAddressResolver`
 3. 实现 `UnityAssetBridge`，把 Addressables / AssetBundle / Resources 的真实加载流程接进来
-4. 用 `UnityAssetHelper`、`UnityUICtrlHelper`、`UnityEntityHelper` 调用 `bindUnityFrameworkAdapters`
-5. 按项目需要手动补 `UI / Popup / Entity` 分组
-6. 最后再按协议接入网络帮助器
+4. 如需接入框架资源释放机制，实现 `UnityAssetReleaseBackend` 的 bridge hooks
+5. 用 `UnityAssetHelper`、`UnityUICtrlHelper`、`UnityEntityHelper` 调用 `bindUnityFrameworkAdapters`
+6. 在 `bindUnityFrameworkAdapters` 中传入 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
+7. 按项目需要手动补 `UI / Popup / Entity` 分组
+8. 最后再按协议接入网络帮助器
+
+## 资源释放说明
+
+当前 Unity 适配器已经提供：
+
+- `UnityAssetReleaseBackend`
+- `UnityAssetReleaseBridge`
+- `UnityAssetReleaseBridgeHooks`
+
+也就是说，项目侧现在可以把：
+
+- Addressables `Release`
+- AssetBundle `Unload`
+- 自定义资源引用计数
+
+统一挂到框架 ownership 生命周期上，而不是只做加载、不做释放。
 
 ## 启动模板
 

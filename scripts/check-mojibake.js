@@ -1,4 +1,4 @@
-const fs = require("fs");
+﻿const fs = require("fs");
 const path = require("path");
 
 const ROOT = process.cwd();
@@ -17,10 +17,6 @@ const IGNORE_DIRS = new Set([
     "dist",
     "build"
 ]);
-const LEGACY_IGNORE_FILES = new Set([
-    path.normalize("src/ui/ui-module.ts"),
-    path.normalize("src/entity/entity-module.ts")
-]);
 const TEXT_EXTENSIONS = new Set([
     ".ts",
     ".tsx",
@@ -34,9 +30,52 @@ const TEXT_EXTENSIONS = new Set([
     ".d.ts"
 ]);
 const REPLACEMENT_CHAR = String.fromCharCode(0xfffd);
+const SELF_FILE = path.join(ROOT, "scripts", "check-mojibake.js");
+const IGNORED_PATH_PREFIXES = [
+    path.join(ROOT, "docs", "api")
+];
+const MOJIBAKE_SNIPPETS = [
+    "妗嗘灦",
+    "璧勬簮",
+    "鏃ュ織",
+    "鍚嶇О",
+    "寮傛",
+    "鏄惁",
+    "璋冭瘯",
+    "鍙傛暟",
+    "鍒嗙粍",
+    "缁撴潫",
+    "杩斿洖",
+    "浣滅敤鍩",
+    "鍙ユ焺",
+    "璁板綍",
+    "绛栫暐",
+    "鍔犺浇",
+    "鐣岄潰",
+    "瀹炰綋",
+    "妯″潡鎺ュ彛",
+    "鍏抽棴",
+    "鎵撳紑",
+    "瀹炰緥",
+    "浜嬩欢",
+    "瀵硅薄",
+    "褰撳墠",
+    "榛樿",
+    "缂栧彿",
+    "鍒楄〃"
+];
 
 function isTextFile(filePath) {
     return TEXT_EXTENSIONS.has(path.extname(filePath));
+}
+
+function shouldIgnorePath(filePath) {
+    const normalizedPath = path.resolve(filePath);
+    if (normalizedPath === path.resolve(SELF_FILE)) {
+        return true;
+    }
+
+    return IGNORED_PATH_PREFIXES.some((prefix) => normalizedPath.startsWith(path.resolve(prefix)));
 }
 
 function collectFiles(entryPath, outFiles) {
@@ -44,13 +83,14 @@ function collectFiles(entryPath, outFiles) {
         return;
     }
 
+    if (shouldIgnorePath(entryPath)) {
+        return;
+    }
+
     const stat = fs.statSync(entryPath);
     if (stat.isFile()) {
         if (isTextFile(entryPath)) {
-            const relativePath = path.normalize(path.relative(ROOT, entryPath));
-            if (!LEGACY_IGNORE_FILES.has(relativePath)) {
-                outFiles.push(entryPath);
-            }
+            outFiles.push(entryPath);
         }
         return;
     }
@@ -65,20 +105,26 @@ function collectFiles(entryPath, outFiles) {
 }
 
 function scanFile(filePath) {
+    if (shouldIgnorePath(filePath)) {
+        return [];
+    }
+
     const content = fs.readFileSync(filePath, "utf8");
     const lines = content.split(/\r?\n/u);
     const issues = [];
 
     for (let index = 0; index < lines.length; index++) {
         const line = lines[index];
-        if (!line.includes(REPLACEMENT_CHAR)) {
+        const matchedSnippet = MOJIBAKE_SNIPPETS.find((snippet) => line.includes(snippet));
+        if (!line.includes(REPLACEMENT_CHAR) && !matchedSnippet) {
             continue;
         }
 
         issues.push({
             filePath,
             lineNumber: index + 1,
-            content: line.trim()
+            content: line.trim(),
+            reason: matchedSnippet ? `suspicious mojibake snippet: ${matchedSnippet}` : "replacement character"
         });
     }
 
@@ -92,9 +138,9 @@ for (const target of TARGETS) {
 
 const issues = files.flatMap(scanFile);
 if (issues.length > 0) {
-    console.error("Detected replacement-character mojibake. Please fix encoding/content before build:");
+    console.error("Detected mojibake. Please fix encoding/content before build:");
     for (const issue of issues) {
-        console.error(`- ${path.relative(ROOT, issue.filePath)}:${issue.lineNumber} ${issue.content}`);
+        console.error(`- ${path.relative(ROOT, issue.filePath)}:${issue.lineNumber} [${issue.reason}] ${issue.content}`);
     }
     process.exitCode = 1;
 } else {

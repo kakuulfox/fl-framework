@@ -1,13 +1,36 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
+import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { GodotUICtrl, GodotUIHandle } from "./godot-ui-ctrl";
 
+/**
+ * Godot UI 打开配置注册表。
+ */
 export interface GodotUIShowConfigRegistry {
+    /**
+     * UI 配置，以 UIID 为 key。
+     */
     [uiid: number]: fl.ui.UIShowConfig & {
+        /**
+         * 自定义 UI 控制器工厂。
+         * @param handle 宿主 UI 句柄。
+         * @param uiGroup UI 分组。
+         * @param userData 打开 UI 时传入的数据。
+         * @returns 自定义 UI 控制器实例。
+         */
         ctrlFactory?: (handle: GodotUIHandle, uiGroup: fl.ui.IUIGroup, userData: Object) => fl.ui.IUICtrl;
     };
 }
 
+/**
+ * Godot UI 控制器帮助器。
+ * 负责 UI 配置查询、宿主实例化与默认父节点挂接。
+ */
 export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
+    /**
+     * 创建 Godot UI 控制器帮助器。
+     * @param _registry UI 打开配置注册表。
+     * @param _instantiate UI 宿主实例化函数。
+     */
     constructor(
         private readonly _registry: GodotUIShowConfigRegistry,
         private readonly _instantiate: (uiCtrlAsset: Object) => GodotUIHandle
@@ -36,7 +59,7 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
     getUICtrlShowConfig(UIID: number): fl.ui.UIShowConfig {
         const config = this._registry[UIID];
         if (!config) {
-            throw new Error(`Missing Godot UI config mapping for UIID ${UIID}.`);
+            throw new FlFrameworkException(`Missing Godot UI config mapping for UIID ${UIID}.`);
         }
         return {
             bundleName: config.bundleName,
@@ -44,6 +67,11 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
         };
     }
 
+    /**
+     * 根据 prefab 路径反查 UIID。
+     * @param assetPath prefab 逻辑路径。
+     * @returns 匹配到的 UIID，未命中时返回 `0`。
+     */
     private findUIIDByAssetPath(assetPath: string): number {
         for (const [key, config] of Object.entries(this._registry)) {
             if (config.prefabPath === assetPath) {
@@ -53,10 +81,14 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
         return 0;
     }
 
+    /**
+     * 从用户数据中解析 prefab 逻辑名。
+     * @param userData 打开 UI 传入的业务参数。
+     * @returns prefab 路径或资产名。
+     */
     private resolveAssetName(userData: Object): string {
         return (userData as { prefabPath?: string; uiCtrlAssetName?: string } | undefined)?.prefabPath
             ?? (userData as { uiCtrlAssetName?: string } | undefined)?.uiCtrlAssetName
             ?? "";
     }
 }
-

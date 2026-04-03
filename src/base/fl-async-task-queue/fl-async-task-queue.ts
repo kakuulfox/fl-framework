@@ -8,6 +8,7 @@
 */
 
 import { Constructor } from "../data-struct/type";
+import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { FLLogger } from "../fl-logger";
 import { IReference } from "../reference-pool/i-reference";
 import { ReferencePool } from "../reference-pool/reference-pool";
@@ -240,7 +241,7 @@ class Semaphore {
 
     constructor(maxCount: number) {
         if (maxCount <= 0) {
-            throw new Error("Semaphore maxCount must be greater than 0");
+            throw new FlFrameworkException("Semaphore maxCount must be greater than 0");
         }
         this._maxCount = maxCount;
         this._count = maxCount;
@@ -320,7 +321,7 @@ export class FLAsyncTaskQueue implements IReference {
     get maxConcurrentTasks(): number { return this._maxConcurrentTasks; }
     set maxConcurrentTasks(count: number) {
         if (count <= 0) {
-            throw new Error("maxConcurrentTasks must be greater than 0");
+            throw new FlFrameworkException("maxConcurrentTasks must be greater than 0");
         }
         if (this._isRunning) {
             FLLogger.warn(`Cannot change maxConcurrentTasks while queue '${this._name}' is running`);

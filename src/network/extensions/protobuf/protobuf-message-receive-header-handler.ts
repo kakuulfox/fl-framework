@@ -1,5 +1,7 @@
-import { NetDataType } from "../../enum/net-enum";
+﻿import { NetDataType } from "../../enum/net-enum";
+import { NetMessageType } from "../../enum/net-message-type";
 import { BaseMessageReceiveHeaderHandler } from "../../impl/handler/base-message-receive-header-handler";
+import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 
 const PROTOBUF_HEADER_LENGTH = 1 + 4 + 2 + 4 + 4;
 
@@ -20,8 +22,11 @@ export class ProtobufMessageReceiveHeaderHandler extends BaseMessageReceiveHeade
         this.isCompressed = view.getUint8(0) === 1;
         this.msgLength = view.getInt32(1, false);
         this.id = view.getInt16(5, false);
-        this.rpcCallId = view.getInt32(7, false);
+        this.sequence = view.getInt32(7, false);
+        this.rpcCallId = this.sequence;
+        this.messageType = NetMessageType.Unknown;
         this.errorCode = view.getInt32(11, false);
+        this.errorMessage = null;
 
         const bodyEnd = PROTOBUF_HEADER_LENGTH + this.msgLength;
         if (this.msgLength < 0 || bodyEnd > buffer.byteLength) {
@@ -43,6 +48,6 @@ export class ProtobufMessageReceiveHeaderHandler extends BaseMessageReceiveHeade
         if (data instanceof ArrayBuffer) {
             return new Uint8Array(data);
         }
-        throw new Error("Unsupported protobuf packet data type.");
+        throw new FlFrameworkException("Unsupported protobuf packet data type.");
     }
 }

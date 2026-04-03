@@ -6,6 +6,7 @@ import { NetworkMissHeartBeatEventArgs } from "../event-args/network-miss-heartb
 import { NetChannelState } from "../enum/net-channel-state";
 import { INetChannel } from "./i-net-channel";
 import { INetChannelHelper } from "./i-net-channel-helper";
+import { INetworkReconnectPolicy } from "./i-network-reconnect-policy";
 
 /**
  * 网络模块接口，统一管理网络通道的创建、查询和事件分发。
@@ -38,6 +39,12 @@ export interface INetworkModule {
     networkErrorEvent: FLEventHandlerType<NetworkErrorEventArgs>;
 
     /**
+     * 当前自动重连策略。
+     * 未设置时表示关闭自动重连调度。
+     */
+    reconnectPolicy: INetworkReconnectPolicy | null;
+
+    /**
      * 检查指定通道是否存在。
      * @param channelId 通道编号。
      * @returns 是否存在对应通道。
@@ -48,6 +55,7 @@ export interface INetworkModule {
      * 获取指定通道实例。
      * @param channelId 通道编号。
      * @returns 网络通道实例。
+     * @throws 当通道不存在时抛出异常。
      */
     getNetChannel(channelId: number): INetChannel;
 
@@ -88,4 +96,11 @@ export interface INetworkModule {
      * @returns 新创建的网络通道实例。
      */
     createNetChannel(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): INetChannel;
+
+    /**
+     * 取消指定通道当前已排队的自动重连。
+     * @param channelId 通道编号。
+     * @returns 是否成功取消。
+     */
+    cancelReconnect(channelId: number): boolean;
 }

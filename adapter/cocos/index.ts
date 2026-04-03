@@ -1,5 +1,7 @@
-﻿import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
-import { CocosAssetHelper, CocosBundleResolver } from "./asset/cocos-asset-helper";
+import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
+import { CocosAssetReleaseBackend, CocosAssetReleaseBackendOptions, CocosBundleReleaseMode } from "./asset/cocos-asset-release-backend";
+import { CocosAssetScopeComponent } from "./asset/cocos-asset-scope-component";
+import { CocosAssetHelper, CocosBundleResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions } from "./asset/cocos-asset-helper";
 import { CocosFrameworkBootstrapOptions, CocosFrameworkContext, CocosFrameworkDriver, bootstrapCocosFramework } from "./bootstrap/cocos-framework-bootstrap";
 import { CocosEntity } from "./entity/cocos-entity";
 import { CocosEntityGroupHelper } from "./entity/cocos-entity-group-helper";
@@ -17,6 +19,8 @@ export const cocosAdapter = {
     bootstrapCocosFramework,
     CocosFrameworkDriver,
     CocosAssetHelper,
+    CocosAssetReleaseBackend,
+    CocosAssetScopeComponent,
     CocosUICtrl,
     CocosUICtrlHelper,
     CocosUIGroupHelper,
@@ -33,6 +37,10 @@ export type {
     CocosFrameworkBootstrapOptions,
     CocosFrameworkContext,
     CocosBundleResolver,
+    CocosNodeAssetBindingOptions,
+    CocosRenderAssetBindingOptions,
+    CocosAssetReleaseBackendOptions,
+    CocosBundleReleaseMode,
     UIShowConfigRegistry,
     EntityPrefabConfig,
     EntityPrefabRegistry,
@@ -49,6 +57,8 @@ export {
 };
 
 export * from "./bootstrap/cocos-framework-bootstrap";
+export * from "./asset/cocos-asset-release-backend";
+export * from "./asset/cocos-asset-scope-component";
 export * from "./asset/cocos-asset-helper";
 export * from "./ui/cocos-ui-ctrl";
 export * from "./ui/cocos-ui-ctrl-helper";

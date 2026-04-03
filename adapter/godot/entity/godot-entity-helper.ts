@@ -1,13 +1,36 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
+import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { GodotEntity, GodotEntityHandle } from "./godot-entity";
 
+/**
+ * Godot 实体预制体配置。
+ */
 export interface GodotEntityPrefabConfig extends fl.Entity.IEntityPrefabLoadConfig {
+    /**
+     * 自定义实体创建工厂。
+     * @param handle 宿主实体句柄。
+     * @param entityGroup 实体分组。
+     * @param userData 创建实体时传入的业务参数。
+     * @returns 自定义实体实例。
+     */
     entityFactory?: (handle: GodotEntityHandle, entityGroup: fl.Entity.IEntityGroup, userData: Object) => fl.Entity.IEntity;
 }
 
+/**
+ * Godot 实体预制体注册表。
+ */
 export type GodotEntityPrefabRegistry = Record<string, GodotEntityPrefabConfig>;
 
+/**
+ * Godot 实体帮助器。
+ * 负责实体配置查询、宿主实例化与默认父节点挂接。
+ */
 export class GodotEntityHelper implements fl.Entity.IEntityHelper {
+    /**
+     * 创建 Godot 实体帮助器。
+     * @param _registry 实体预制体注册表。
+     * @param _instantiate 宿主实体实例化函数。
+     */
     constructor(
         private readonly _registry: GodotEntityPrefabRegistry,
         private readonly _instantiate: (entityAsset: Object) => GodotEntityHandle
@@ -38,9 +61,8 @@ export class GodotEntityHelper implements fl.Entity.IEntityHelper {
     getConfigByAssetName(assetName: string): GodotEntityPrefabConfig {
         const config = this._registry[assetName];
         if (!config) {
-            throw new Error(`Missing Godot entity config for ${assetName}.`);
+            throw new FlFrameworkException(`Missing Godot entity config for ${assetName}.`);
         }
         return config;
     }
 }
-

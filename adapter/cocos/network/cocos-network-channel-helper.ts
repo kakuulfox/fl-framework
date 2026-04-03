@@ -1,53 +1,60 @@
 ﻿import { net } from "../../../src/fl-framework-core";
+import { JsonNetworkCodecBase, JsonNetworkPacket, packetToJsonArrayBuffer } from "../../common/json-network-codec";
 
 /**
- * Cocos 网络标准数据包结构。
+ * Cocos 网络助手使用的标准协议包结构。
  */
 export interface EncodedPacket {
-    /** 协议消息号。 */
+    /** 消息命令号。 */
     cmd: number;
 
-    /** RPC 调用唯一标识。 */
+    /** 消息语义类型。 */
+    type: net.NetMessageType;
+
+    /** RPC 序列号，`0` 表示无需响应。 */
+    seq: number;
+
+    /** 兼容旧协议的 RPC 标识。 */
     rpcCallId: number;
 
-    /** 消息体二进制载荷。 */
+    /** 二进制消息体。 */
     payload: Uint8Array;
 
-    /** 业务错误码，可选。 */
+    /** 可选业务错误码。 */
     errorCode?: number;
+
+    /** 可选业务错误消息。 */
+    errorMessage?: string | null;
 }
 
 /**
- * Cocos 网络编解码器契约。
+ * Cocos 网络助手使用的编解码器约定。
  */
 export interface NetworkCodec {
     /**
-     * 将框架请求对象编码为标准数据包。
-     * @param request 框架内部网络请求对象。
-     * @returns 编码后的标准数据包。
+     * 将框架请求编码为传输协议包。
+     * @param request 框架层网络请求。
+     * @returns 返回编码后的协议包。
      */
     encode(request: net.adapter.NetRequestObject): EncodedPacket;
 
     /**
-     * 将底层网络数据解码为标准数据包。
-     * @param data 底层网络原始数据。
-     * @returns 解码后的标准数据包。
+     * 将底层原始数据解码为标准协议包。
+     * @param data 底层收到的原始数据。
+     * @returns 返回解码后的协议包。
      */
     decode(data: net.NetDataType): EncodedPacket;
 
     /**
-     * 将标准数据包中的消息体解析为业务响应对象。
-     * @param packet 已解析头部的标准数据包。
-     * @returns 业务响应对象。
+     * 将协议包消息体解析为框架响应对象。
+     * @param packet 已解码的协议包。
+     * @returns 返回解析后的响应对象。
      */
     parseBody(packet: EncodedPacket): net.IResponseMessage;
 }
 
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-
 /**
- * Cocos 默认网络通道辅助器。
+ * Default Cocos network channel helper.
  */
 export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHelper {
     constructor(private readonly _codec: NetworkCodec = new JsonNetworkCodec()) {
@@ -59,8 +66,8 @@ export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHel
     }
 
     /**
-     * 初始化通道辅助器。
-     * @param channel 网络通道实例。
+     * Initialize the helper with a channel instance.
+     * @param channel Network channel instance.
      */
     init(channel: net.INetChannel): void {
         this._channel = channel;
@@ -70,96 +77,56 @@ export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHel
     }
 
     /**
-     * 预连接钩子。
-     * 当前 Cocos WebSocket 适配无需额外准备动作。
+     * Hook executed before connect.
      */
     prepareConnect(): void {
     }
 }
 
 /**
- * JSON 协议默认编解码实现。
+ * Default JSON codec implementation.
  */
 export class JsonNetworkCodec implements NetworkCodec {
+    private readonly _baseCodec = new class extends JsonNetworkCodecBase<EncodedPacket> {
+        constructor() {
+            super("Unsupported Cocos network payload type.");
+        }
+
+        protected createPacket(packet: JsonNetworkPacket): EncodedPacket {
+            return { ...packet };
+        }
+    }();
+
     encode(request: net.adapter.NetRequestObject): EncodedPacket {
-        const body = JSON.stringify(request.message ?? {});
-        return {
-            cmd: Number(request.messageId),
-            rpcCallId: request.getRpcCallId(),
-            payload: textEncoder.encode(body)
-        };
+        return this._baseCodec.encode(request);
     }
 
     decode(data: net.NetDataType): EncodedPacket {
-        const bytes = this.toUint8Array(data);
-        const packet = JSON.parse(textDecoder.decode(bytes)) as {
-            cmd: number;
-            rpcCallId: number;
-            errorCode?: number;
-            payload?: number[];
-        };
-
-        return {
-            cmd: packet.cmd,
-            rpcCallId: packet.rpcCallId,
-            errorCode: packet.errorCode ?? 0,
-            payload: Uint8Array.from(packet.payload ?? [])
-        };
+        return this._baseCodec.decode(data);
     }
 
     parseBody(packet: EncodedPacket): net.IResponseMessage {
-        const json = textDecoder.decode(packet.payload);
-        if (!json) {
-            return {
-                errorCode: packet.errorCode ?? 0
-            } as net.IResponseMessage;
-        }
-
-        const body = JSON.parse(json) as Record<string, unknown>;
-        const responseBody = body as Partial<net.IResponseMessage> & Record<string, unknown>;
-        if (typeof responseBody.errorCode !== "number") {
-            responseBody.errorCode = packet.errorCode ?? 0;
-        }
-
-        return responseBody as net.IResponseMessage;
+        return this._baseCodec.parseBody(packet);
     }
 
-    /**
-     * 将多种底层数据类型统一转换为 `Uint8Array`。
-     * @param data 底层网络数据。
-     * @returns 标准二进制数据。
-     */
-    private toUint8Array(data: net.NetDataType): Uint8Array {
-        if (data instanceof Uint8Array) {
-            return data;
-        }
-
-        if (ArrayBuffer.isView(data)) {
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        }
-
-        if (data instanceof ArrayBuffer) {
-            return new Uint8Array(data);
-        }
-
-        if (typeof data === "string") {
-            return textEncoder.encode(data);
-        }
-
-        throw new Error("Unsupported network payload type.");
+    packetToArrayBuffer(packet: EncodedPacket): ArrayBuffer {
+        return this._baseCodec.packetToArrayBuffer(packet);
     }
 }
 
 /**
- * Cocos 消息头解析处理器。
+ * Cocos message header handler.
  */
 class CocosMessageReceiveHeaderHandler implements net.IMessageReceiveHeaderHandler {
     msgHeaderLength = 0;
     id = 0;
     msgLength = 0;
     isCompressed = false;
+    sequence = 0;
     rpcCallId = 0;
+    messageType = net.NetMessageType.Unknown;
     errorCode = 0;
+    errorMessage: string | null = null;
     bodyData: net.NetDataType = null;
 
     constructor(private readonly _codec: NetworkCodec) {
@@ -169,8 +136,11 @@ class CocosMessageReceiveHeaderHandler implements net.IMessageReceiveHeaderHandl
         try {
             const packet = this._codec.decode(data as net.NetDataType);
             this.id = packet.cmd;
+            this.sequence = packet.seq;
             this.rpcCallId = packet.rpcCallId;
+            this.messageType = packet.type;
             this.errorCode = packet.errorCode ?? 0;
+            this.errorMessage = packet.errorMessage ?? null;
             this.msgLength = packet.payload.byteLength;
             this.bodyData = packet as unknown as net.NetDataType;
             return true;
@@ -181,7 +151,7 @@ class CocosMessageReceiveHeaderHandler implements net.IMessageReceiveHeaderHandl
 }
 
 /**
- * Cocos 消息体解析处理器。
+ * Cocos message body handler.
  */
 class CocosMessageReceiveBodyHandler implements net.IMessageReceiveBodyHandler {
     constructor(private readonly _codec: NetworkCodec) {
@@ -199,7 +169,7 @@ class CocosMessageReceiveBodyHandler implements net.IMessageReceiveBodyHandler {
 }
 
 /**
- * Cocos 消息发送处理器。
+ * Cocos message send handler.
  */
 class CocosMessageSendHandler implements net.IMessageSendHandler {
     private _id = 0;
@@ -241,18 +211,11 @@ class CocosMessageSendHandler implements net.IMessageSendHandler {
     }
 
     /**
-     * 将标准数据包序列化为 ArrayBuffer。
-     * @param packet 标准数据包。
-     * @returns 可直接发送的二进制数据。
+     * Serialize a normalized packet into an `ArrayBuffer`.
+     * @param packet Normalized packet.
+     * @returns Binary payload ready to send.
      */
     private packetToArrayBuffer(packet: EncodedPacket): ArrayBuffer {
-        const raw = JSON.stringify({
-            cmd: packet.cmd,
-            rpcCallId: packet.rpcCallId,
-            errorCode: packet.errorCode ?? 0,
-            payload: Array.from(packet.payload)
-        });
-
-        return textEncoder.encode(raw).buffer;
+        return packetToJsonArrayBuffer(packet);
     }
 }

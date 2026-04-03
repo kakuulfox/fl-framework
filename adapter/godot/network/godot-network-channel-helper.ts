@@ -1,4 +1,5 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
+import { JsonNetworkCodecBase, JsonNetworkPacket, packetToJsonArrayBuffer } from "../../common/json-network-codec";
 
 /**
  * Godot 网络编解码后的标准数据包结构。
@@ -6,12 +7,18 @@
 export interface GodotEncodedPacket {
     /** 消息协议号。 */
     cmd: number;
+    /** 消息语义类型。 */
+    type: fl.net.NetMessageType;
+    /** 消息序号，`0` 表示非 RPC。 */
+    seq: number;
     /** RPC 调用唯一标识。 */
     rpcCallId: number;
     /** 消息体二进制载荷。 */
     payload: Uint8Array;
     /** 业务错误码，可选。 */
     errorCode?: number;
+    /** 业务错误消息，可选。 */
+    errorMessage?: string | null;
 }
 
 /**
@@ -38,10 +45,15 @@ export interface GodotNetworkCodec {
     parseBody(packet: GodotEncodedPacket): fl.net.IResponseMessage | Record<string, unknown>;
 }
 
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-
+/**
+ * Godot 网络通道帮助器。
+ * 负责把 Godot 项目自定义网络载荷接入框架统一的通道收发流程。
+ */
 export class GodotNetworkChannelHelper extends fl.net.adapter.BaseNetworkChannelHelper {
+    /**
+     * 创建 Godot 网络通道帮助器。
+     * @param codec Godot 编解码器，默认使用 JSON 版本。
+     */
     constructor(private readonly codec: GodotNetworkCodec = new GodotJsonNetworkCodec()) {
         super();
     }
@@ -61,55 +73,17 @@ export class GodotNetworkChannelHelper extends fl.net.adapter.BaseNetworkChannel
     }
 }
 
-export class GodotJsonNetworkCodec implements GodotNetworkCodec {
-    encode(request: fl.net.adapter.NetRequestObject): GodotEncodedPacket {
-        return {
-            cmd: Number(request.messageId),
-            rpcCallId: request.getRpcCallId(),
-            payload: textEncoder.encode(JSON.stringify(request.message ?? {}))
-        };
+/**
+ * Godot JSON 网络编解码器。
+ * 适合项目侧先以 JSON 包装统一消息头，再逐步替换为宿主原生协议桥接。
+ */
+export class GodotJsonNetworkCodec extends JsonNetworkCodecBase<GodotEncodedPacket> implements GodotNetworkCodec {
+    constructor() {
+        super("Unsupported Godot network payload type.");
     }
 
-    decode(data: fl.net.NetDataType): GodotEncodedPacket {
-        const raw = JSON.parse(textDecoder.decode(this.toUint8Array(data))) as {
-            cmd: number;
-            rpcCallId: number;
-            errorCode?: number;
-            payload: number[];
-        };
-
-        return {
-            cmd: raw.cmd,
-            rpcCallId: raw.rpcCallId,
-            errorCode: raw.errorCode ?? 0,
-            payload: Uint8Array.from(raw.payload ?? [])
-        };
-    }
-
-    parseBody(packet: GodotEncodedPacket): fl.net.IResponseMessage | Record<string, unknown> {
-        const body = textDecoder.decode(packet.payload);
-        const parsed = body ? JSON.parse(body) as Record<string, unknown> : {};
-        const responseBody = parsed as Partial<fl.net.IResponseMessage> & Record<string, unknown>;
-        if (typeof responseBody.errorCode !== "number") {
-            responseBody.errorCode = packet.errorCode ?? 0;
-        }
-        return responseBody as fl.net.IResponseMessage;
-    }
-
-    private toUint8Array(data: fl.net.NetDataType): Uint8Array {
-        if (data instanceof Uint8Array) {
-            return data;
-        }
-        if (ArrayBuffer.isView(data)) {
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        }
-        if (data instanceof ArrayBuffer) {
-            return new Uint8Array(data);
-        }
-        if (typeof data === "string") {
-            return textEncoder.encode(data);
-        }
-        throw new Error("Unsupported Godot network payload type.");
+    protected createPacket(packet: JsonNetworkPacket): GodotEncodedPacket {
+        return { ...packet };
     }
 }
 
@@ -118,8 +92,11 @@ class GodotMessageReceiveHeaderHandler implements fl.net.handler.IMessageReceive
     id = 0;
     msgLength = 0;
     isCompressed = false;
+    sequence = 0;
     rpcCallId = 0;
+    messageType = fl.net.NetMessageType.Unknown;
     errorCode = 0;
+    errorMessage: string | null = null;
     bodyData: fl.net.NetDataType = null;
 
     constructor(private readonly codec: GodotNetworkCodec) {
@@ -128,8 +105,11 @@ class GodotMessageReceiveHeaderHandler implements fl.net.handler.IMessageReceive
     handler(data: Object): boolean {
         const packet = this.codec.decode(data as fl.net.NetDataType);
         this.id = packet.cmd;
+        this.sequence = packet.seq;
         this.rpcCallId = packet.rpcCallId;
+        this.messageType = packet.type;
         this.errorCode = packet.errorCode ?? 0;
+        this.errorMessage = packet.errorMessage ?? null;
         this.msgLength = packet.payload.byteLength;
         this.bodyData = packet as unknown as fl.net.NetDataType;
         return true;
@@ -178,12 +158,7 @@ class GodotMessageSendHandler implements fl.net.handler.IMessageSendHandler {
         const packet = this.codec.encode(request);
         this._id = packet.cmd;
         this._msgLength = packet.payload.byteLength;
-        sendStream.setNetData(textEncoder.encode(JSON.stringify({
-            cmd: packet.cmd,
-            rpcCallId: packet.rpcCallId,
-            errorCode: packet.errorCode ?? 0,
-            payload: Array.from(packet.payload)
-        })).buffer);
+        sendStream.setNetData(packetToJsonArrayBuffer(packet));
         return true;
     }
 }

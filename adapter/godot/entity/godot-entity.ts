@@ -1,16 +1,35 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
 
+/**
+ * Godot 实体底层句柄约定。
+ */
 export interface GodotEntityHandle {
+    /**
+     * 设置宿主节点显隐。
+     * @param visible 是否显示宿主节点。
+     */
     setVisible?(visible: boolean): void;
+    /**
+     * 重设宿主父节点。
+     * @param parent 新的父节点；传入 `null` 表示解除父子关系。
+     */
     reparent?(parent: Object | null): void;
 }
 
+/**
+ * Godot 默认实体实现。
+ * 当项目未提供自定义 entityFactory 时，框架会回退到该实现。
+ */
 export class GodotEntity implements fl.Entity.IEntity {
     private _entityId = 0;
     private _bundleName = "";
     private _entityAssetName = "";
     private _entityGroup: fl.Entity.IEntityGroup = null;
 
+    /**
+     * 创建默认 Godot 实体。
+     * @param _handle 宿主实体句柄。
+     */
     constructor(private readonly _handle: GodotEntityHandle) {
     }
 
@@ -87,4 +106,3 @@ export class GodotEntity implements fl.Entity.IEntity {
         void realElapseSeconds;
     }
 }
-

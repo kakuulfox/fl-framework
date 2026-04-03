@@ -9,6 +9,7 @@
 适配范围主要包括：
 
 - 资源地址统一语义与桥接入口
+- 资源 retain / release backend 注入点
 - UI 控制器创建与分组挂载
 - Entity 创建与分组挂载
 - 网络通道帮助器与默认 JSON 编解码
@@ -46,9 +47,27 @@ Godot 项目里的真实资源地址可以是：
 1. 先使用默认的 `LogicalAssetAddressResolver`
 2. 按项目规范实现自己的 `GodotAssetAddressResolver`
 3. 实现 `GodotAssetBridge`，把真实资源加载流程接进来
-4. 用 `GodotAssetHelper`、`GodotUICtrlHelper`、`GodotEntityHelper` 调用 `bindGodotFrameworkAdapters`
-5. 按项目需要手动补 `UI / Popup / Entity` 分组
-6. 最后接入网络帮助器和宿主 socket 生命周期
+4. 如需接入框架资源释放机制，实现 `GodotAssetReleaseBackend` 的 bridge hooks
+5. 用 `GodotAssetHelper`、`GodotUICtrlHelper`、`GodotEntityHelper` 调用 `bindGodotFrameworkAdapters`
+6. 在 `bindGodotFrameworkAdapters` 中传入 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
+7. 按项目需要手动补 `UI / Popup / Entity` 分组
+8. 最后接入网络帮助器和宿主 socket 生命周期
+
+## 资源释放说明
+
+当前 Godot 适配器已经提供：
+
+- `GodotAssetReleaseBackend`
+- `GodotAssetReleaseBridge`
+- `GodotAssetReleaseBridgeHooks`
+
+项目侧可以把：
+
+- `ResourceLoader` / 自定义缓存释放
+- `PackedScene` 或其它资源对象回收
+- bundle / 分组级卸载
+
+统一映射到框架 ownership 生命周期，而不是继续把释放逻辑散落在宿主层各处。
 
 ## 启动模板
 

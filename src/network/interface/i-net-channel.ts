@@ -1,4 +1,5 @@
 ﻿import { AddressFamily } from "../enum/address-family";
+import { NetChannelCloseSource } from "../enum/net-channel-close-source";
 import { NetChannelState } from "../enum/net-channel-state";
 import { IMessageCompressHandler } from "./handler/i-message-compress-handler";
 import { IMessageDecompressHandler } from "./handler/i-message-decompress-handler";
@@ -6,6 +7,7 @@ import { IMessageHeartbeatHandler } from "./handler/i-message-heartbeat-handler"
 import { IMessageReceiveBodyHandler } from "./handler/i-message-receive-body-handler";
 import { IMessageReceiveHeaderHandler } from "./handler/i-message-receive-header-handler";
 import { IMessageSendHandler } from "./handler/i-message-send-handler";
+import { INetRpcRequest } from "./i-net-rpc-request";
 import { IMessage } from "./message/i-message";
 import { IResponseMessage } from "./message/i-response-message";
 import { INetSocket } from "./i-net-socket";
@@ -43,6 +45,24 @@ export interface INetChannel {
      * @returns 当前网络通道状态枚举值。
      */
     get state(): NetChannelState;
+
+    /**
+     * 获取最近一次显式发起连接时使用的地址。
+     * @returns 最近一次连接地址，未连接过时返回 `null`。
+     */
+    get lastConnectAddress(): string | null;
+
+    /**
+     * 获取最近一次显式发起连接时使用的子协议。
+     * @returns 最近一次连接子协议，未设置时返回 `null`。
+     */
+    get lastConnectProtocols(): string | string[] | null;
+
+    /**
+     * 获取最近一次通道关闭来源。
+     * @returns 最近一次关闭来源枚举值。
+     */
+    get lastCloseSource(): NetChannelCloseSource;
 
     /**
      * 网络地址族。
@@ -183,15 +203,26 @@ export interface INetChannel {
 
     /**
      * 发送消息。
+     * 该接口始终按 `Notify` 语义发送，不会分配 RPC 序号，也不会等待响应。
      * @param messageObject 要发送的消息对象。
      */
     send<T extends IMessage>(messageObject: T): void;
 
     /**
      * 发送消息并等待响应。
+     * 该接口始终按 `Request` 语义发送，并由框架自动分配同通道内唯一的 RPC 序号。
      * @param messageObject 要发送的消息对象。
      * @param rpcTimeout RPC 超时时间，单位为毫秒。
      * @returns 异步响应结果。
      */
     sendAsync<T extends IMessage, TResult extends IResponseMessage>(messageObject: T, rpcTimeout?: number): Promise<TResult>;
+
+    /**
+     * 发送消息并返回可取消的 RPC 句柄。
+     * 与 `sendAsync` 相比，这个接口允许业务层主动结束本地等待中的 RPC。
+     * @param messageObject 要发送的消息对象。
+     * @param rpcTimeout RPC 超时时间，单位为毫秒。
+     * @returns 可取消的 RPC 请求句柄。
+     */
+    sendCancelableAsync<T extends IMessage, TResult extends IResponseMessage>(messageObject: T, rpcTimeout?: number): INetRpcRequest<TResult>;
 }

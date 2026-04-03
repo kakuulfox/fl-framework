@@ -1,8 +1,22 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
 
+/**
+ * Unity 实体宿主句柄能力约定。
+ */
 export interface UnityEntityHandle {
+    /**
+     * 设置实体可见激活状态。
+     * @param active 是否激活实体。
+     */
     setActive?(active: boolean): void;
+    /**
+     * 将实体从当前父节点移除。
+     */
     removeFromParent?(): void;
+    /**
+     * 设置实体父节点。
+     * @param parent 新的父节点句柄；传入 `null` 表示挂到根节点。
+     */
     setParent?(parent: Object | null): void;
 }
 
@@ -88,4 +102,3 @@ export class UnityEntity implements fl.Entity.IEntity {
         void realElapseSeconds;
     }
 }
-

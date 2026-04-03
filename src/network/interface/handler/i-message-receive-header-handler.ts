@@ -1,3 +1,4 @@
+﻿import { NetMessageType } from "../../enum/net-message-type";
 import { NetDataType } from "../../enum/net-enum";
 
 /**
@@ -8,7 +9,7 @@ export interface IMessageReceiveHeaderHandler {
     /** 消息头长度。 */
     msgHeaderLength: number;
 
-    /** 当前消息编号。 */
+    /** 当前消息协议号。 */
     id: number;
 
     /** 当前消息体长度。 */
@@ -17,11 +18,20 @@ export interface IMessageReceiveHeaderHandler {
     /** 当前消息是否已压缩。 */
     isCompressed: boolean;
 
-    /** 当前消息对应的 RPC 调用编号。 */
+    /** 当前消息序号，`0` 表示非 RPC 消息。 */
+    sequence: number;
+
+    /** 当前消息对应的旧协议 RPC 编号。 */
     rpcCallId: number;
+
+    /** 当前消息的语义类型。 */
+    messageType: NetMessageType;
 
     /** 当前消息错误码。 */
     errorCode: number;
+
+    /** 当前消息错误消息。 */
+    errorMessage: string | null;
 
     /** 当前消息体原始数据。 */
     bodyData: NetDataType;

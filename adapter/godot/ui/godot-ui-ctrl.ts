@@ -1,11 +1,30 @@
-﻿import * as fl from "../../../src/fl-framework-core";
+import * as fl from "../../../src/fl-framework-core";
 
+/**
+ * Godot UI 控制器底层句柄约定。
+ */
 export interface GodotUIHandle {
+    /**
+     * 设置宿主节点显隐。
+     * @param visible 是否显示宿主节点。
+     */
     setVisible?(visible: boolean): void;
+    /**
+     * 重设宿主父节点。
+     * @param parent 新的父节点；传入 `null` 表示解除父子关系。
+     */
     reparent?(parent: Object | null): void;
+    /**
+     * 设置宿主显示深度。
+     * @param depth 最终显示深度值。
+     */
     setDepth?(depth: number): void;
 }
 
+/**
+ * Godot 默认 UI 控制器实现。
+ * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
+ */
 export class GodotUICtrl implements fl.ui.IUICtrl {
     private _uiid = 0;
     private _assetName = "";
@@ -13,6 +32,10 @@ export class GodotUICtrl implements fl.ui.IUICtrl {
     private _pauseCoveredUICtrl = false;
     private _depthInGroup = 0;
 
+    /**
+     * 创建默认 Godot UI 控制器。
+     * @param _handle 宿主侧 UI 句柄。
+     */
     constructor(private readonly _handle: GodotUIHandle) {
     }
 
@@ -95,4 +118,3 @@ export class GodotUICtrl implements fl.ui.IUICtrl {
         this._handle.setDepth?.(uiGroupDepth + depthInGroup);
     }
 }
-

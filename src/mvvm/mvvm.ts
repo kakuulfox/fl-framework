@@ -1,5 +1,6 @@
 
 import { FLLogger } from "../base/fl-logger";
+import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import {
     MVVMConfig,
     MVVMInstance,
@@ -567,7 +568,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 
         const array = this._trackedModel[arrayKey];
         if (!Array.isArray(array)) {
-            throw new Error(`Property ${String(arrayKey)} is not an array`);
+            throw new FlFrameworkException(`Property ${String(arrayKey)} is not an array`);
         }
 
         const disposer = reaction(

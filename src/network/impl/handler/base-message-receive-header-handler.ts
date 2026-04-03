@@ -1,51 +1,65 @@
-/*
+﻿/*
  * @Author: Feeling
  * @Date: 2025-07-31 10:31:29
- * @LastEditTime: 2025-08-04 17:25:22
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-03-30 00:00:00
+ * @LastEditors: Codex
  * @FilePath: \fl-framework\src\network\impl\handler\base-message-receive-header-handler.ts
- * @Description: 
+ * @Description:
  */
 
-
+import { NetMessageType, resolveNetMessageSequence, resolveNetMessageType } from "../../enum/net-message-type";
 import { NetDataType } from "../../enum/net-enum";
 import { IMessageReceiveHeaderHandler } from "../../interface/handler/i-message-receive-header-handler";
+
 export class BaseMessageReceiveHeaderHandler implements IMessageReceiveHeaderHandler {
     msgHeaderLength: number;
     id: number;
     msgLength: number;
     isCompressed: boolean;
+    sequence: number;
     limitCompressLength: number;
     rpcCallId: number;
+    messageType: NetMessageType;
     bodyData: NetDataType;
+    errorCode: number;
+    errorMessage: string | null;
+
     constructor() {
         this.clear();
     }
-    errorCode: number;
-
 
     clear(): void {
         this.msgHeaderLength = 0;
         this.id = 0;
         this.msgLength = 0;
         this.isCompressed = false;
+        this.sequence = 0;
         this.limitCompressLength = 0;
         this.rpcCallId = 0;
+        this.messageType = NetMessageType.Unknown;
+        this.errorCode = 0;
+        this.errorMessage = null;
         this.bodyData = null;
     }
+
     handler(data: NetDataType): boolean {
         this.clear();
         try {
-            let msgData = JSON.parse(data as string);
-            if (msgData) {
-                this.id = msgData.cmd;
-                this.rpcCallId = msgData.rpcCallId;
-                this.bodyData = msgData;
+            const msgData = JSON.parse(data as string) as Record<string, unknown> | null;
+            if (!msgData || typeof msgData !== "object" || msgData.cmd == null) {
+                return false;
             }
-        } catch (error) {
 
+            this.id = Number(msgData.cmd);
+            this.sequence = resolveNetMessageSequence(msgData.seq, msgData.rpcCallId);
+            this.rpcCallId = this.sequence;
+            this.messageType = resolveNetMessageType(msgData.type);
+            this.errorCode = typeof msgData.errorCode === "number" ? msgData.errorCode : 0;
+            this.errorMessage = typeof msgData.errorMessage === "string" ? msgData.errorMessage : null;
+            this.bodyData = msgData as unknown as NetDataType;
+            return true;
+        } catch {
+            return false;
         }
-        return true;
     }
-
 }

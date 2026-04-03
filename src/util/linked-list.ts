@@ -1,3 +1,5 @@
+import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
+
 /*
  * @Author: Feeling
  * @Date: 2025-03-18 18:25:53
@@ -182,7 +184,7 @@ export class LinkedList<T> implements Iterable<T> {
         newNode: LinkedListNode<T>
     ) {
         if (newNode.list !== null) {
-            throw new Error("Node already belongs to a list");
+            throw new FlFrameworkException("Node already belongs to a list");
         }
 
         newNode.list = this;
@@ -211,7 +213,7 @@ export class LinkedList<T> implements Iterable<T> {
         newNode: LinkedListNode<T>
     ) {
         if (newNode.list !== null) {
-            throw new Error("Node already belongs to a list");
+            throw new FlFrameworkException("Node already belongs to a list");
         }
 
         newNode.list = this;
@@ -283,7 +285,7 @@ export class LinkedList<T> implements Iterable<T> {
     // 验证节点有效性
     private _validateNode(node: LinkedListNode<T>): void {
         if (node.list && node.list !== this) {
-            throw new Error("Node does not belong to this list");
+            throw new FlFrameworkException("Node does not belong to this list");
         }
     }
 
@@ -347,10 +349,10 @@ export class LinkedList<T> implements Iterable<T> {
    */
     copyTo(array: T[], arrayIndex: number): void {
         // 参数校验
-        if (!array) throw new Error("目标数组不能为 null");
-        if (arrayIndex < 0) throw new Error("起始索引不能小于 0");
+        if (!array) throw new FlFrameworkException("目标数组不能为 null");
+        if (arrayIndex < 0) throw new FlFrameworkException("起始索引不能小于 0");
         if (array.length - arrayIndex < this.count) {
-            throw new Error("目标数组剩余空间不足");
+            throw new FlFrameworkException("目标数组剩余空间不足");
         }
 
         // 优化：直接使用迭代器复制
@@ -372,10 +374,10 @@ export class LinkedList<T> implements Iterable<T> {
         arrayIndex: number,
         converter: (value: T) => U
     ): void {
-        if (!array) throw new Error("目标数组不能为 null");
-        if (arrayIndex < 0) throw new Error("起始索引不能小于 0");
+        if (!array) throw new FlFrameworkException("目标数组不能为 null");
+        if (arrayIndex < 0) throw new FlFrameworkException("起始索引不能小于 0");
         if (array.length - arrayIndex < this.count) {
-            throw new Error("目标数组剩余空间不足");
+            throw new FlFrameworkException("目标数组剩余空间不足");
         }
 
         let index = arrayIndex;

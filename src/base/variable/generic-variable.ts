@@ -1,4 +1,5 @@
 import { Constructor } from "../data-struct/type";
+import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { IVariable } from "./i-variable";
 
 /*
@@ -20,7 +21,7 @@ export abstract class Variable<T extends Object = Object> extends IVariable {
 
     get type() {
         if (!this._value) {
-            throw new Error("Value is invalid.");
+            throw new FlFrameworkException("Value is invalid.");
         }
         return <Constructor<T>>this._value.constructor;
     }
@@ -46,7 +47,7 @@ export abstract class Variable<T extends Object = Object> extends IVariable {
 
     override toString(): string {
         if (!this._value) {
-            throw new Error("Value is invalid.");
+            throw new FlFrameworkException("Value is invalid.");
         }
         return this._value.toString();
     }

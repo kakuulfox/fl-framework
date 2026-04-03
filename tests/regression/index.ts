@@ -3,9 +3,12 @@ import * as assert from "node:assert/strict";
 import * as frameworkExports from "../../src/fl-framework";
 import * as godotFrameworkExports from "../../src/entries/fl-framework.godot";
 import * as unityFrameworkExports from "../../src/entries/fl-framework.unity";
+import { FLBundleReleasePolicy } from "../../src/asset/enum/fl-bundle-release-policy";
 import { FLLoadAssetStatus } from "../../src/asset/enum/fl-load-asset-status";
+import { FLAssetRecordState } from "../../src/asset/enum/fl-asset-record-state";
 import { FLAssetModule } from "../../src/asset/fl-asset-module";
 import { FLAssetHandle } from "../../src/asset/handle/fl-asset-handle";
+import { IAssetReleaseBackend } from "../../src/asset/interface/i-asset-release-backend";
 import { FlFrameworkException } from "../../src/base/framework/core/fl-framework-exception";
 import { FLLogger, IFLLogger } from "../../src/base/fl-logger";
 import { BaseEventArgs } from "../../src/base/event-pool/base-event-args";
@@ -14,7 +17,11 @@ import { EventPoolModeType } from "../../src/base/event-pool/event-pool-mode-typ
 import { FLFrameworkMultiMap } from "../../src/base/framework/core/fl-framework-multi-map";
 import { FLFrameworkLaunch } from "../../src/base/fl-framework-launch";
 import { FLFrameworkModule } from "../../src/base/framework/fl-framework-module";
+import { TypeNamePair } from "../../src/base/data-struct/type-name-pair";
+import { CheckSuperCall } from "../../src/base/decorator/fl-decorator";
 import { ReferencePool } from "../../src/base/reference-pool/reference-pool";
+import { FLSingleton } from "../../src/base/singleton/fl-singleton";
+import { Variable } from "../../src/base/variable/generic-variable";
 import { FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue } from "../../src/base/fl-async-task-queue/fl-async-task-queue";
 import { FLAsyncTaskBase, FLAsyncTaskChain } from "../../src/base/fl-async-task-queue/fl-async-task-base";
 import { TaskPool } from "../../src/base/task-pool/task-pool";
@@ -30,6 +37,7 @@ import { Fsm } from "../../src/fsm/fsm";
 import { FsmModule } from "../../src/fsm/fsm-module";
 import { FsmState } from "../../src/fsm/fsm-state";
 import { IFsm } from "../../src/fsm/i-fsm";
+import { LinkedList } from "../../src/util/linked-list";
 import { BrowserLocalizationStorage } from "../../src/localization/storage/browser-localization-storage";
 import { LocalizationTextMap } from "../../src/localization/i-localization-module";
 import { LocalizationModule } from "../../src/localization/localization-module";
@@ -38,14 +46,24 @@ import { JsonLocalizationSource } from "../../src/localization/sources/json-loca
 import { RemoteLocalizationSource } from "../../src/localization/sources/remote-localization-source";
 import { IMessageHeartbeatHandler } from "../../src/network/interface/handler/i-message-heartbeat-handler";
 import { IMessage } from "../../src/network/interface/message/i-message";
+import { message } from "../../src/network/decorator/net-decorator";
 import { NetChannelState } from "../../src/network/enum/net-channel-state";
+import { NetChannelCloseSource } from "../../src/network/enum/net-channel-close-source";
+import { NetMessageType } from "../../src/network/enum/net-message-type";
 import { NetworkErrorCodeEnum } from "../../src/network/enum/network-error-code-enum";
 import { NetChannelBase } from "../../src/network/impl/net-channel-base";
 import { NetMessageCMDHandler } from "../../src/network/impl/net-message-cmd-handler";
 import { NetworkModule } from "../../src/network/impl/network-module";
 import { NetRequestObject } from "../../src/network/impl/net-request-object";
+import { NetRpcResponseError } from "../../src/network/impl/net-rpc-response-error";
 import { NetResponseObject } from "../../src/network/impl/net-response-object";
+import { ProtobufNetworkChannelHelper } from "../../src/network/extensions/protobuf/protobuf-network-channel-helper";
+import { ProtobufMessageReceiveHeaderHandler } from "../../src/network/extensions/protobuf/protobuf-message-receive-header-handler";
+import { ProtobufMessageSendHandler } from "../../src/network/extensions/protobuf/protobuf-message-send-handler";
+import { INetworkReconnectContext } from "../../src/network/interface/i-network-reconnect-context";
+import { INetworkReconnectPolicy } from "../../src/network/interface/i-network-reconnect-policy";
 import { WebSocketChannel } from "../../src/network/impl/websocket/websocket-channel";
+import { NetSendStream } from "../../src/network/stream/net-send-stream";
 import { FLObjectBase } from "../../src/object-pool/fl-object-base";
 import { FLObjectPoolModule } from "../../src/object-pool/fl-object-pool-module";
 import { ProcedureBase } from "../../src/procedure/procedure-base";
@@ -55,8 +73,28 @@ import { TaskBase as FrameworkTaskBase } from "../../src/task/task-base";
 import { TaskStatus } from "../../src/task/task-status";
 import { UIModule } from "../../src/ui/ui-module";
 import { FLZip } from "../../src/helper/fl-zip";
+import { assetManager, ImageAsset, SpriteFrame } from "cc";
+import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
+import { CocosAssetHelper } from "../../adapter/cocos/asset/cocos-asset-helper";
+import { CocosAssetScopeComponent } from "../../adapter/cocos/asset/cocos-asset-scope-component";
+import { bootstrapCocosFramework } from "../../adapter/cocos/bootstrap/cocos-framework-bootstrap";
+import { CocosUICtrlHelper } from "../../adapter/cocos/ui/cocos-ui-ctrl-helper";
+import { JsonNetworkCodec as CocosJsonNetworkCodec } from "../../adapter/cocos/network/cocos-network-channel-helper";
+import { UnityAssetReleaseBackend } from "../../adapter/unity/asset/unity-asset-release-backend";
 import { UnityAssetHelper } from "../../adapter/unity/asset/unity-asset-helper";
+import { bindUnityFrameworkAdapters } from "../../adapter/unity/bootstrap/unity-framework-bootstrap";
+import { UnityEntityHelper } from "../../adapter/unity/entity/unity-entity-helper";
+import { UnityJsonNetworkCodec } from "../../adapter/unity/network/unity-network-channel-helper";
+import { UnityUICtrlHelper } from "../../adapter/unity/ui/unity-ui-ctrl-helper";
+import { GodotAssetReleaseBackend } from "../../adapter/godot/asset/godot-asset-release-backend";
 import { GodotAssetHelper } from "../../adapter/godot/asset/godot-asset-helper";
+import { bindGodotFrameworkAdapters } from "../../adapter/godot/bootstrap/godot-framework-bootstrap";
+import { GodotEntityGroupHelper } from "../../adapter/godot/entity/godot-entity-group-helper";
+import { GodotEntityHelper } from "../../adapter/godot/entity/godot-entity-helper";
+import { GodotJsonNetworkCodec } from "../../adapter/godot/network/godot-network-channel-helper";
+import { createGodotNetworkChannel } from "../../adapter/godot/network/godot-network-bootstrap";
+import { GodotUICtrlHelper } from "../../adapter/godot/ui/godot-ui-ctrl-helper";
+import { GodotUIGroupHelper } from "../../adapter/godot/ui/godot-ui-group-helper";
 
 type RegressionCase = {
     name: string;
@@ -162,6 +200,41 @@ class FakeBrowserWebSocket {
     }
 }
 
+class FakeLateCloseWebSocket {
+    static instances: FakeLateCloseWebSocket[] = [];
+
+    public binaryType: BinaryType = "blob";
+    public onclose: ((event: CloseEvent) => void) | null = null;
+    public onerror: ((event: Event) => void) | null = null;
+    public onmessage: ((event: MessageEvent) => void) | null = null;
+    public onopen: ((event: Event) => void) | null = null;
+
+    constructor(address: string, protocols?: string | string[]) {
+        void address;
+        void protocols;
+        FakeLateCloseWebSocket.instances.push(this);
+    }
+
+    close(): void {
+    }
+
+    emitOpen(): void {
+        this.onopen?.({} as Event);
+    }
+
+    emitLateClose(reason = "late-close"): void {
+        this.onclose?.({ reason } as CloseEvent);
+    }
+
+    emitLateError(): void {
+        this.onerror?.({} as Event);
+    }
+
+    send(data: unknown): void {
+        void data;
+    }
+}
+
 class FakeChannelSocket {
     public closeCount = 0;
     public isConnected = true;
@@ -229,6 +302,25 @@ class NoHandlerEventArgs extends BaseEventArgs {
     static create(): NoHandlerEventArgs {
         return ReferencePool.acquire(NoHandlerEventArgs);
     }
+}
+
+class SingletonA {
+    public readonly value: string;
+
+    constructor(value: string) {
+        this.value = value;
+    }
+}
+
+class SingletonB {
+    public readonly value: string;
+
+    constructor(value: string) {
+        this.value = value;
+    }
+}
+
+class TestVariable extends Variable<Record<string, unknown>> {
 }
 
 class CaptureLogger implements IFLLogger {
@@ -564,6 +656,7 @@ class FakeAssetHelper {
 
     private readonly _assetResults = new Map<string, FLAssetHandle<any>>();
     private readonly _prefabResults = new Map<string, FLAssetHandle<any>>();
+    private readonly _bundleResults = new Map<string, FLAssetHandle<any>>();
 
     public setAssetResult(bundleName: string, assetName: string, handle: FLAssetHandle<any>, assetType?: { name?: string }): void {
         this._assetResults.set(this.createAssetKey(bundleName, assetName, assetType), handle);
@@ -571,6 +664,10 @@ class FakeAssetHelper {
 
     public setPrefabResult(bundleName: string, assetName: string, handle: FLAssetHandle<any>): void {
         this._prefabResults.set(`${bundleName}:${assetName}`, handle);
+    }
+
+    public setBundleResult(bundleName: string, handle: FLAssetHandle<any>): void {
+        this._bundleResults.set(bundleName, handle);
     }
 
     public loadAsset<T>(bundleName: string, assetName: string, assetType: new (...args: any[]) => T, loadAssetCallback: (handle: FLAssetHandle<T>) => void): void {
@@ -591,11 +688,91 @@ class FakeAssetHelper {
 
     public loadRemote<T>(_url: string, _loadAssetCallback: (handle: FLAssetHandle<T>) => void, _ext?: Object): void {}
     public async loadRemoteAsync<T>(_url: string, _ext?: Object): Promise<T> { return null as T; }
-    public loadBundle(_bundleName: string, _loadAssetCallback: (handle: FLAssetHandle) => void): void {}
-    public async loadBundleAsync<T>(_bundleName: string): Promise<T> { return null as T; }
+    public loadBundle(bundleName: string, loadAssetCallback: (handle: FLAssetHandle) => void): void {
+        loadAssetCallback?.((this._bundleResults.get(bundleName) ?? null) as FLAssetHandle);
+    }
+    public async loadBundleAsync<T>(bundleName: string): Promise<T> {
+        return ((this._bundleResults.get(bundleName) ?? null) as FLAssetHandle<T>)?.asset ?? null as T;
+    }
 
     private createAssetKey(bundleName: string, assetName: string, assetType?: { name?: string }): string {
         return `${bundleName}:${assetName}:${assetType?.name ?? ""}`;
+    }
+}
+
+class TestAssetReleaseBackend implements IAssetReleaseBackend {
+    public readonly operations: string[] = [];
+
+    public retainAsset(asset: Object): void {
+        this.operations.push(`retainAsset:${this.resolveName(asset)}`);
+    }
+
+    public releaseAsset(asset: Object): void {
+        this.operations.push(`releaseAsset:${this.resolveName(asset)}`);
+    }
+
+    public retainBundle(bundleName: string, bundle: Object): void {
+        this.operations.push(`retainBundle:${bundleName}:${this.resolveName(bundle)}`);
+    }
+
+    public releaseBundle(bundleName: string, bundle: Object): void {
+        this.operations.push(`releaseBundle:${bundleName}:${this.resolveName(bundle)}`);
+    }
+
+    private resolveName(target: Object): string {
+        return ((target as { id?: string; name?: string }).id ?? (target as { id?: string; name?: string }).name ?? "unknown");
+    }
+}
+
+class TestAssetScope {
+    public readonly id: string;
+    public readonly name: string;
+    public isDisposed = false;
+    public disposeCount = 0;
+
+    constructor(id: string, name: string) {
+        this.id = id;
+        this.name = name;
+    }
+
+    public dispose(): boolean {
+        if (this.isDisposed) {
+            return false;
+        }
+
+        this.isDisposed = true;
+        this.disposeCount++;
+        return true;
+    }
+}
+
+class FakeCocosNode {
+    public readonly name: string;
+    private _component: Record<string, unknown> | null = null;
+    private _destroyCallbacks: Array<() => void> = [];
+
+    constructor(name: string) {
+        this.name = name;
+    }
+
+    public once(_eventName: string, callback: () => void): void {
+        this._destroyCallbacks.push(callback);
+    }
+
+    public getComponent<T>(): T | null {
+        return this._component as T | null;
+    }
+
+    public setComponent(component: Record<string, unknown>): void {
+        this._component = component;
+    }
+
+    public destroy(): void {
+        const callbacks = this._destroyCallbacks.slice();
+        this._destroyCallbacks.length = 0;
+        for (const callback of callbacks) {
+            callback();
+        }
     }
 }
 
@@ -603,6 +780,100 @@ class TestNetChannel extends NetChannelBase {
     public markConnected(): void {
         this.setState(NetChannelState.Connected);
         this.active = true;
+    }
+
+    public peekPendingRequest(): NetRequestObject | undefined {
+        return this._sendMessagePoolQueue.peek();
+    }
+
+    public enqueueResponse(
+        messageId: number,
+        messageData: unknown,
+        sequence: number,
+        messageType: NetMessageType = NetMessageType.Unknown,
+        errorCode = 0
+    ): void {
+        const response = NetResponseObject.create();
+        response.messageId = messageId;
+        response.messageData = messageData;
+        response.setSequence(sequence);
+        response.setRpcCallId(sequence);
+        response.setMessageType(messageType);
+        response.setErrorCode(errorCode);
+        this._executionMessageLinkedList.addLast(response);
+    }
+
+    public getPendingRpcCount(): number {
+        return (this as any)._waitRequestMap.size;
+    }
+}
+
+class TrackingReconnectChannel extends TestNetChannel {
+    public readonly connectCalls: Array<{ address: string; protocols?: string | string[] }> = [];
+    public connectResult = true;
+    public connectResolvers: Array<(result: boolean) => void> = [];
+    public deferConnect = false;
+
+    override async connect(address: string, protocols?: string | string[]): Promise<boolean> {
+        this.connectCalls.push({ address, protocols });
+        if (this.deferConnect) {
+            const canConnect = await super.connect(address, protocols);
+            if (!canConnect) {
+                return false;
+            }
+            this.isConnecting = true;
+            return await new Promise<boolean>((resolve) => {
+                this.connectResolvers.push((result: boolean) => {
+                    this.deferConnect = false;
+                    if (result) {
+                        this.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+                        this.markConnected();
+                    } else {
+                        this.setState(NetChannelState.Disconnected);
+                        this.isConnecting = false;
+                    }
+                    resolve(result);
+                });
+            });
+        }
+        const canConnect = await super.connect(address, protocols);
+        if (!canConnect) {
+            return false;
+        }
+
+        if (this.connectResult) {
+            this.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+            this.markConnected();
+            return true;
+        }
+
+        this.setState(NetChannelState.Disconnected);
+        this.isConnecting = false;
+        return false;
+    }
+
+    public simulateRemoteClose(): void {
+        this.active = false;
+        this.isConnecting = false;
+        this.socket = null as any;
+        this._setLastCloseSource(NetChannelCloseSource.Remote);
+        this.setState(NetChannelState.Disconnected);
+        this.onNetChannelClosed?.(this);
+    }
+
+    public resolveDeferredConnect(result: boolean): void {
+        const resolver = this.connectResolvers.shift();
+        resolver?.(result);
+    }
+}
+
+class TestReconnectNetworkModule extends NetworkModule {
+    public lastCreatedChannel: TrackingReconnectChannel | null = null;
+
+    protected override createNetChannelInstance(channelId: number, networkChannelHelper: any, rpcTimeout: number): NetChannelBase {
+        const channel = new TrackingReconnectChannel(channelId, networkChannelHelper, rpcTimeout);
+        this.lastCreatedChannel = channel;
+        return channel;
     }
 }
 
@@ -988,6 +1259,19 @@ function createMockNetChannelHelper(): any {
     };
 }
 
+function createProtobufPacket(cmd: number, sequence: number, errorCode: number, body: Uint8Array, isCompressed = false): Uint8Array {
+    const headerLength = 1 + 4 + 2 + 4 + 4;
+    const packet = new Uint8Array(headerLength + body.length);
+    const view = new DataView(packet.buffer);
+    view.setUint8(0, isCompressed ? 1 : 0);
+    view.setInt32(1, body.length, false);
+    view.setInt16(5, cmd, false);
+    view.setInt32(7, sequence, false);
+    view.setInt32(11, errorCode, false);
+    packet.set(body, headerLength);
+    return packet;
+}
+
 function ensureRegisteredDummyMessage(): void {
     if (!NetMessageCMDHandler.getMessageHandlerByCMD(9001)) {
         NetMessageCMDHandler.addMessageCMDHandler(9001, RegisteredDummyMessage);
@@ -1087,12 +1371,15 @@ async function testHttpDedupeSeparatesDifferentHeaders(): Promise<void> {
 async function testNetworkCloseErrorCodes(): Promise<void> {
     const errors: NetworkErrorCodeEnum[] = [];
     const closeReasons: string[] = [];
+    const eventSequence: string[] = [];
 
     const activeChannel = new WebSocketChannel(1, createMockNetChannelHelper(), 1000);
     activeChannel.onNetChannelClosed = () => {
+        eventSequence.push("active:closed");
         closeReasons.push("active");
     };
     activeChannel.onNetChannelError = (_channel, errorCode) => {
+        eventSequence.push("active:error");
         errors.push(errorCode);
     };
     activeChannel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
@@ -1101,9 +1388,11 @@ async function testNetworkCloseErrorCodes(): Promise<void> {
 
     const connectingChannel = new WebSocketChannel(2, createMockNetChannelHelper(), 1000);
     connectingChannel.onNetChannelClosed = () => {
+        eventSequence.push("connecting:closed");
         closeReasons.push("connecting");
     };
     connectingChannel.onNetChannelError = (_channel, errorCode) => {
+        eventSequence.push("connecting:error");
         errors.push(errorCode);
     };
     connectingChannel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: false, shutDown(): void {} } as any;
@@ -1112,6 +1401,12 @@ async function testNetworkCloseErrorCodes(): Promise<void> {
 
     assert.deepEqual(errors, [NetworkErrorCodeEnum.ChannelClosed, NetworkErrorCodeEnum.ConnectClosed]);
     assert.deepEqual(closeReasons, ["active", "connecting"]);
+    assert.deepEqual(eventSequence, [
+        "active:error",
+        "active:closed",
+        "connecting:error",
+        "connecting:closed"
+    ]);
 }
 
 async function testNetworkStateTransitions(): Promise<void> {
@@ -1136,8 +1431,12 @@ async function testNetworkStateTransitions(): Promise<void> {
 async function testNetworkModuleStateLookup(): Promise<void> {
     const networkModule = new NetworkModule();
     assert.equal(networkModule.getNetChannelState(999), null);
+    assert.throws(() => {
+        networkModule.getNetChannel(999);
+    }, /does not exist/);
 
     const channel = networkModule.createNetChannel(11, createMockNetChannelHelper(), 100) as any;
+    assert.equal(networkModule.getNetChannel(11), channel);
     assert.equal(networkModule.getNetChannelState(11), NetChannelState.Disconnected);
 
     channel.setState(NetChannelState.Connecting);
@@ -1146,6 +1445,127 @@ async function testNetworkModuleStateLookup(): Promise<void> {
 
     networkModule.destroyNetChannel(11);
     assert.equal(networkModule.getNetChannelState(11), null);
+}
+
+async function testNetworkModuleReconnectPolicyReconnectsRemoteClose(): Promise<void> {
+    const networkModule = new TestReconnectNetworkModule();
+    const contexts: INetworkReconnectContext[] = [];
+    const policy: INetworkReconnectPolicy = {
+        getReconnectDelaySeconds(context: INetworkReconnectContext): number {
+            return context.attempt === 1 ? 0 : 999;
+        },
+        shouldReconnect(context: INetworkReconnectContext): boolean {
+            contexts.push({ ...context });
+            return context.attempt === 1;
+        }
+    };
+
+    networkModule.reconnectPolicy = policy;
+    const channel = networkModule.createNetChannel(61, createMockNetChannelHelper(), 100) as TrackingReconnectChannel;
+
+    await channel.connect("ws://reconnect-host", ["proto-a"]);
+    assert.equal(channel.lastConnectAddress, "ws://reconnect-host");
+    assert.deepEqual(channel.lastConnectProtocols, ["proto-a"]);
+
+    channel.simulateRemoteClose();
+    networkModule.update(0, 0);
+    await Promise.resolve();
+
+    assert.equal(contexts.length, 1);
+    assert.equal(contexts[0].channelId, 61);
+    assert.equal(contexts[0].attempt, 1);
+    assert.equal(contexts[0].closeSource, NetChannelCloseSource.Remote);
+    assert.equal(contexts[0].address, "ws://reconnect-host");
+    assert.deepEqual(contexts[0].protocols, ["proto-a"]);
+    assert.equal(channel.connectCalls.length, 2);
+    assert.equal(channel.connectCalls[1].address, "ws://reconnect-host");
+    assert.deepEqual(channel.connectCalls[1].protocols, ["proto-a"]);
+
+    networkModule.destroy();
+}
+
+async function testNetworkModuleReconnectPolicySkipsManualClose(): Promise<void> {
+    const networkModule = new TestReconnectNetworkModule();
+    let shouldReconnectCalled = false;
+    networkModule.reconnectPolicy = {
+        getReconnectDelaySeconds(): number {
+            return 0;
+        },
+        shouldReconnect(): boolean {
+            shouldReconnectCalled = true;
+            return true;
+        }
+    };
+
+    const channel = networkModule.createNetChannel(62, createMockNetChannelHelper(), 100) as TrackingReconnectChannel;
+    await channel.connect("ws://manual-close");
+    channel.close();
+
+    networkModule.update(0, 1);
+    await Promise.resolve();
+
+    assert.equal(channel.lastCloseSource, NetChannelCloseSource.Manual);
+    assert.equal(shouldReconnectCalled, false);
+    assert.equal(channel.connectCalls.length, 1);
+
+    networkModule.destroy();
+}
+
+async function testNetworkModuleCancelReconnectStopsQueuedRetry(): Promise<void> {
+    const networkModule = new TestReconnectNetworkModule();
+    networkModule.reconnectPolicy = {
+        getReconnectDelaySeconds(): number {
+            return 10;
+        },
+        shouldReconnect(): boolean {
+            return true;
+        }
+    };
+
+    const channel = networkModule.createNetChannel(63, createMockNetChannelHelper(), 100) as TrackingReconnectChannel;
+    await channel.connect("ws://cancel-reconnect");
+
+    channel.simulateRemoteClose();
+    assert.equal(networkModule.cancelReconnect(63), true);
+
+    networkModule.update(0, 20);
+    await Promise.resolve();
+
+    assert.equal(channel.connectCalls.length, 1);
+    assert.equal(networkModule.cancelReconnect(63), false);
+
+    networkModule.destroy();
+}
+
+async function testNetworkModuleCancelReconnectStopsInFlightReconnect(): Promise<void> {
+    const networkModule = new TestReconnectNetworkModule();
+    networkModule.reconnectPolicy = {
+        getReconnectDelaySeconds(): number {
+            return 0;
+        },
+        shouldReconnect(): boolean {
+            return true;
+        }
+    };
+
+    const channel = networkModule.createNetChannel(64, createMockNetChannelHelper(), 100) as TrackingReconnectChannel;
+    await channel.connect("ws://cancel-inflight");
+    channel.deferConnect = true;
+
+    channel.simulateRemoteClose();
+    networkModule.update(0, 0);
+    await Promise.resolve();
+    assert.equal(channel.connectCalls.length, 2);
+    assert.equal(channel.isConnecting, true);
+
+    assert.equal(networkModule.cancelReconnect(64), true);
+    channel.resolveDeferredConnect(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(channel.state, NetChannelState.Disconnected);
+    assert.equal(channel.lastCloseSource, NetChannelCloseSource.Manual);
+
+    networkModule.destroy();
 }
 
 async function testRpcTimeoutRejects(): Promise<void> {
@@ -1157,6 +1577,88 @@ async function testRpcTimeoutRejects(): Promise<void> {
     await assert.rejects(async () => {
         await channel.sendAsync(new RegisteredDummyMessage(), 5);
     }, /Async task timeout/);
+
+    channel.close();
+}
+
+async function testSendUsesNotifyMetadata(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(41, createMockNetChannelHelper(), 20);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    channel.send(new RegisteredDummyMessage());
+
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    assert.equal(request.getMessageType(), NetMessageType.Notify);
+    assert.equal(request.getSequence(), 0);
+    assert.equal(request.getRpcCallId(), 0);
+
+    channel.close();
+}
+
+async function testSendAsyncUsesRequestMetadata(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(42, createMockNetChannelHelper(), 20);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const pending = channel.sendAsync(new RegisteredDummyMessage(), 50);
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    assert.equal(request.getMessageType(), NetMessageType.Request);
+    assert.ok(request.getSequence() > 0);
+
+    channel.enqueueResponse(9001, { ok: true }, request.getSequence(), NetMessageType.Response);
+    channel.update(0, 0);
+
+    await assert.doesNotReject(async () => {
+        await pending;
+    });
+
+    channel.close();
+}
+
+async function testCancelableRpcCanBeCancelledExplicitly(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(43, createMockNetChannelHelper(), 50);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 50);
+    assert.ok(request.sequence > 0);
+    assert.equal(channel.getPendingRpcCount(), 1);
+
+    const cancelResult = request.cancel();
+    assert.equal(cancelResult, true);
+
+    await assert.rejects(async () => {
+        await request.task;
+    }, /RPC request cancelled/);
+
+    assert.equal(request.isCancelled, true);
+    assert.equal(request.isCompleted, true);
+    assert.equal(channel.getPendingRpcCount(), 0);
+
+    channel.close();
+}
+
+async function testRpcTimeoutCleansPendingRequest(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(44, createMockNetChannelHelper(), 5);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 5);
+    assert.equal(channel.getPendingRpcCount(), 1);
+
+    await assert.rejects(async () => {
+        await request.task;
+    }, /Async task timeout/);
+
+    await Promise.resolve();
+    assert.equal(channel.getPendingRpcCount(), 0);
 
     channel.close();
 }
@@ -1177,6 +1679,79 @@ async function testPendingRpcRejectedOnClose(): Promise<void> {
         assert.match((error as Error).message, /Network channel closed/);
         return true;
     });
+}
+
+async function testExplicitResponseResolvesPendingRpc(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(51, createMockNetChannelHelper(), 100);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const pending = channel.sendAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    const sequence = request.getSequence();
+
+    channel.update(0, 0);
+    channel.enqueueResponse(9001, { ok: true }, sequence, NetMessageType.Response);
+    channel.update(0, 0);
+
+    const result = await pending;
+    assert.deepEqual(result, { ok: true });
+
+    channel.close();
+}
+
+async function testLegacyRpcCallIdResponseStillResolvesPendingRpc(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(52, createMockNetChannelHelper(), 100);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const pending = channel.sendAsync<RegisteredDummyMessage, { legacy: boolean }>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    const sequence = request.getSequence();
+
+    channel.update(0, 0);
+    channel.enqueueResponse(9001, { legacy: true }, sequence, NetMessageType.Unknown);
+    channel.update(0, 0);
+
+    const result = await pending;
+    assert.deepEqual(result, { legacy: true });
+
+    channel.close();
+}
+
+async function testPushMessageDoesNotResolvePendingRpc(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(53, createMockNetChannelHelper(), 100);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    let resolved = false;
+    const pending = channel.sendAsync<RegisteredDummyMessage, { pushed: boolean }>(new RegisteredDummyMessage(), 100);
+    pending.then(() => {
+        resolved = true;
+    }).catch(() => {
+    });
+
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    const sequence = request.getSequence();
+
+    channel.update(0, 0);
+    channel.enqueueResponse(9001, { pushed: true }, sequence, NetMessageType.Push);
+    channel.update(0, 0);
+    await Promise.resolve();
+
+    assert.equal(resolved, false);
+
+    channel.close();
+
+    await assert.rejects(async () => {
+        await pending;
+    }, /Network channel closed/);
 }
 
 async function testHeartbeatTimeoutClosesChannel(): Promise<void> {
@@ -1251,6 +1826,74 @@ async function testActiveCloseDoesNotEmitNetworkError(): Promise<void> {
     assert.equal(channel.state, NetChannelState.Disconnected);
 }
 
+async function testManualCloseIgnoresLateSocketCloseEvent(): Promise<void> {
+    const previousWebSocket = globalThis.WebSocket;
+    (globalThis as any).WebSocket = FakeLateCloseWebSocket;
+    FakeLateCloseWebSocket.instances = [];
+
+    try {
+        const errors: NetworkErrorCodeEnum[] = [];
+        let closeCount = 0;
+        const channel = new WebSocketChannel(80, createMockNetChannelHelper(), 100);
+        const connectTask = channel.connect("ws://late-close");
+        await Promise.resolve();
+
+        FakeLateCloseWebSocket.instances[0].emitOpen();
+        assert.equal(await connectTask, true);
+
+        channel.onNetChannelClosed = () => {
+            closeCount++;
+        };
+        channel.onNetChannelError = (_channel, errorCode) => {
+            errors.push(errorCode);
+        };
+
+        channel.close();
+        FakeLateCloseWebSocket.instances[0].emitLateClose();
+
+        assert.equal(closeCount, 1);
+        assert.deepEqual(errors, []);
+        assert.equal(channel.state, NetChannelState.Disconnected);
+        assert.equal(channel.lastCloseSource, NetChannelCloseSource.Manual);
+    } finally {
+        (globalThis as any).WebSocket = previousWebSocket;
+    }
+}
+
+async function testManualCloseIgnoresLateSocketErrorEvent(): Promise<void> {
+    const previousWebSocket = globalThis.WebSocket;
+    (globalThis as any).WebSocket = FakeLateCloseWebSocket;
+    FakeLateCloseWebSocket.instances = [];
+
+    try {
+        const errors: NetworkErrorCodeEnum[] = [];
+        let closeCount = 0;
+        const channel = new WebSocketChannel(81, createMockNetChannelHelper(), 100);
+        const connectTask = channel.connect("ws://late-error");
+        await Promise.resolve();
+
+        FakeLateCloseWebSocket.instances[0].emitOpen();
+        assert.equal(await connectTask, true);
+
+        channel.onNetChannelClosed = () => {
+            closeCount++;
+        };
+        channel.onNetChannelError = (_channel, errorCode) => {
+            errors.push(errorCode);
+        };
+
+        channel.close();
+        FakeLateCloseWebSocket.instances[0].emitLateError();
+
+        assert.equal(closeCount, 1);
+        assert.deepEqual(errors, []);
+        assert.equal(channel.state, NetChannelState.Disconnected);
+        assert.equal(channel.lastCloseSource, NetChannelCloseSource.Manual);
+    } finally {
+        (globalThis as any).WebSocket = previousWebSocket;
+    }
+}
+
 async function testCloseReleasesPendingSendRequests(): Promise<void> {
     ReferencePool.clearAll();
     ensureRegisteredDummyMessage();
@@ -1289,6 +1932,103 @@ async function testNetChannelSendCountersTrackQueueAndSuccess(): Promise<void> {
     channel.close();
 }
 
+async function testRpcHeaderErrorRejectsPendingRpc(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(54, createMockNetChannelHelper(), 100);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const pending = channel.sendAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    const sequence = request.getSequence();
+
+    channel.update(0, 0);
+    channel.enqueueResponse(9001, null, sequence, NetMessageType.Response, 404);
+    channel.update(0, 0);
+
+    await assert.rejects(async () => {
+        await pending;
+    }, (error: unknown) => {
+        assert.ok(error instanceof NetRpcResponseError);
+        assert.equal(error.errorCode, 404);
+        assert.equal(error.sequence, sequence);
+        assert.equal(error.messageId, 9001);
+        assert.equal(error.errorMessage, null);
+        assert.equal(error.response, null);
+        assert.match((error as Error).message, /RPC response error, code: 404/);
+        return true;
+    });
+
+    channel.close();
+}
+
+async function testRpcBodyErrorRejectsPendingRpc(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(55, createMockNetChannelHelper(), 100);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const pending = channel.sendAsync<RegisteredDummyMessage, { ok?: boolean; errorCode: number; errorMessage?: string }>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    const sequence = request.getSequence();
+    const responseBody = {
+        errorCode: 7001,
+        errorMessage: "actor already exists"
+    };
+
+    channel.update(0, 0);
+    channel.enqueueResponse(9002, responseBody, sequence, NetMessageType.Response, 0);
+    channel.update(0, 0);
+
+    await assert.rejects(async () => {
+        await pending;
+    }, (error: unknown) => {
+        assert.ok(error instanceof NetRpcResponseError);
+        assert.equal(error.errorCode, 7001);
+        assert.equal(error.sequence, sequence);
+        assert.equal(error.messageId, 9002);
+        assert.equal(error.errorMessage, "actor already exists");
+        assert.deepEqual(error.response, responseBody);
+        assert.match((error as Error).message, /actor already exists/);
+        return true;
+    });
+
+    channel.close();
+}
+
+async function testWebSocketChannelClosedSendReleasesRequestOnce(): Promise<void> {
+    ReferencePool.clearAll();
+    ensureRegisteredDummyMessage();
+
+    const errors: NetworkErrorCodeEnum[] = [];
+    const channel = new WebSocketChannel(92, createMockNetChannelHelper(), 100);
+    const socket = {
+        close(): void {},
+        initBinaryType(): void {},
+        isConnected: true,
+        send(_data: unknown): void {},
+        shutDown(): void {}
+    };
+
+    channel.onNetChannelError = (_channel, errorCode) => {
+        errors.push(errorCode);
+    };
+    channel.socket = socket as any;
+    channel.active = true;
+    (channel as any).setState(NetChannelState.Connected);
+
+    channel.send(new RegisteredDummyMessage());
+    socket.isConnected = false;
+    channel.update(0, 0);
+
+    const requestInfo = ReferencePool.getAllReferencePoolInfos().find(info => info.referenceType === NetRequestObject);
+    assert.equal(requestInfo?.usingReferenceCount ?? 0, 0);
+    assert.equal(requestInfo?.releaseReferenceCount ?? 0, 1);
+    assert.deepEqual(errors, [NetworkErrorCodeEnum.SendError]);
+}
+
 async function testDeserializeFailureReleasesResponseObject(): Promise<void> {
     ReferencePool.clearAll();
     const errors: NetworkErrorCodeEnum[] = [];
@@ -1309,8 +2049,10 @@ async function testDeserializeFailureReleasesResponseObject(): Promise<void> {
                 },
                 id: 7001,
                 isCompressed: false,
+                messageType: NetMessageType.Unknown,
                 msgHeaderLength: 0,
                 msgLength: 1,
+                sequence: 0,
                 rpcCallId: 0
             });
         },
@@ -1445,7 +2187,9 @@ async function testEntityRollbackOnShowFailure(): Promise<void> {
     entityModule.setFLAssetManager(assetModule as any);
     entityModule.setEntityHelper(entityHelper as any);
     entityModule.addEntityGroup("default", 0, 16, Number.MAX_SAFE_INTEGER, 0, {} as any);
-    entityModule.showEntity(2001, "monster", "default");
+    assert.throws(() => {
+        entityModule.showEntity(2001, "monster", "default");
+    }, /Entity show failure/);
 
     const entityGroup = entityModule.getEntityGroup("default") as any;
     assert.equal(entityModule.hasEntity(2001), false);
@@ -1514,6 +2258,103 @@ async function testUiCreateContextIncludesShowConfig(): Promise<void> {
 
     uiModule.closeUICtrl(3401);
     uiModule.update(0, 0);
+}
+
+async function testUiOpenRejectsDuplicateId(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object): CountingUICtrl {
+            return new CountingUICtrl(instance);
+        },
+        getUICtrlShowConfig(UIID: number): { bundleName: string; prefabPath: string } {
+            return { bundleName: "bundle", prefabPath: `ui/dup-${UIID}` };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("default", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(3501, "default");
+
+    assert.throws(() => {
+        uiModule.openUICtrl(3501, "default");
+    }, /already exist/);
+
+    await assert.rejects(async () => {
+        await uiModule.openUICtrlAsync(3501, "default");
+    }, /already exist/);
+}
+
+async function testUiOpenRejectsDuplicateLoadingId(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    let pendingCallback: ((handle: any) => void) | null = null;
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            void assetName;
+            pendingCallback = callback;
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object): CountingUICtrl {
+            return new CountingUICtrl(instance);
+        },
+        getUICtrlShowConfig(UIID: number): { bundleName: string; prefabPath: string } {
+            return { bundleName: "bundle", prefabPath: `ui/loading-${UIID}` };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("default", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(3502, "default");
+    assert.equal(uiModule.isLoadingUICtrl(3502), true);
+
+    assert.throws(() => {
+        uiModule.openUICtrl(3502, "default");
+    }, /is loading/);
+
+    assert.ok(pendingCallback);
+    pendingCallback?.({
+        asset: { name: "ui/loading-3502" },
+        duration: 0,
+        error: null,
+        isSucceed: true,
+        status: FLLoadAssetStatus.Success
+    });
+
+    assert.equal(uiModule.isLoadingUICtrl(3502), false);
+    assert.equal(uiModule.hasUICtrl(3502), true);
 }
 
 async function testEntityUsesPrefabLoadConfigForBundleAndPath(): Promise<void> {
@@ -1763,14 +2604,21 @@ async function testUiDestroyDrainsRecycleQueue(): Promise<void> {
     assert.equal(released.length, 0);
 }
 
-async function testUiCloseFailureStillRecyclesCtrl(): Promise<void> {
+async function testUiAssetScopesSeparateInstanceAndSessionLifecycle(): Promise<void> {
     const objectPoolModule = new FLObjectPoolModule();
     const uiModule = new UIModule();
-    const asset = { name: "ui-close-asset" };
-    const createdInstance = { name: "ui-close-instance" };
-    let createdCtrl: ThrowingCloseUICtrl | null = null;
+    const createdInstances: Object[] = [];
+    const released: Array<{ asset: Object; instance: Object }> = [];
+    const createdScopes: TestAssetScope[] = [];
+    const retainedScopes: string[] = [];
+    const asset = { name: "ui-scope-asset" };
 
     const assetModule = {
+        createAssetScope(name: string): TestAssetScope {
+            const scope = new TestAssetScope(`scope-${createdScopes.length + 1}`, name);
+            createdScopes.push(scope);
+            return scope;
+        },
         loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
             void bundleName;
             void assetName;
@@ -1781,6 +2629,91 @@ async function testUiCloseFailureStillRecyclesCtrl(): Promise<void> {
                 isSucceed: true,
                 status: FLLoadAssetStatus.Success
             });
+        },
+        retainLoadedAsset(_asset: Object, scope: TestAssetScope): { release(): boolean } {
+            retainedScopes.push(scope.name);
+            return { release(): boolean { return true; } };
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object): CountingUICtrl {
+            return new CountingUICtrl(instance);
+        },
+        getUICtrlShowConfig(): { bundleName: string; prefabPath: string } {
+            return { bundleName: "bundle", prefabPath: "ui/scope" };
+        },
+        instantiateUICtrl(): Object {
+            const instance = { key: `instance-${createdInstances.length + 1}` };
+            createdInstances.push(instance);
+            return instance;
+        },
+        releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void {
+            released.push({ asset: uiCtrlAsset, instance: uiCtrlInstance });
+        }
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("default", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(3201, "default");
+    assert.equal(createdScopes.length, 2);
+    assert.equal(createdScopes[0].name, "ui-instance:bundle_ui/scope");
+    assert.equal(createdScopes[1].name, "ui-session:3201:bundle_ui/scope");
+    assert.deepEqual(retainedScopes, ["ui-instance:bundle_ui/scope"]);
+
+    uiModule.closeUICtrl(3201);
+    uiModule.update(0, 0);
+    assert.equal(createdScopes[0].disposeCount, 0);
+    assert.equal(createdScopes[1].disposeCount, 1);
+    assert.equal(released.length, 0);
+
+    uiModule.openUICtrl(3202, "default");
+    assert.equal(createdInstances.length, 1);
+    assert.equal(createdScopes.length, 3);
+    assert.equal(createdScopes[2].name, "ui-session:3202:bundle_ui/scope");
+    assert.deepEqual(retainedScopes, ["ui-instance:bundle_ui/scope"]);
+
+    uiModule.closeUICtrl(3202);
+    uiModule.update(0, 0);
+    assert.equal(createdScopes[2].disposeCount, 1);
+
+    (uiModule as any)._instancePool.releaseAllUnused();
+    assert.equal(createdScopes[0].disposeCount, 1);
+    assert.equal(released.length, 1);
+    assert.equal(released[0].asset, asset);
+    assert.equal(released[0].instance, createdInstances[0]);
+}
+
+async function testUiCloseFailureStillRecyclesCtrl(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const asset = { name: "ui-close-asset" };
+    const createdInstance = { name: "ui-close-instance" };
+    let createdCtrl: ThrowingCloseUICtrl | null = null;
+    const createdScopes: TestAssetScope[] = [];
+
+    const assetModule = {
+        createAssetScope(name: string): TestAssetScope {
+            const scope = new TestAssetScope(`scope-${createdScopes.length + 1}`, name);
+            createdScopes.push(scope);
+            return scope;
+        },
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            void assetName;
+            callback({
+                asset,
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        },
+        retainLoadedAsset(): { release(): boolean } {
+            return { release(): boolean { return true; } };
         }
     };
 
@@ -1810,6 +2743,8 @@ async function testUiCloseFailureStillRecyclesCtrl(): Promise<void> {
     }, /UI close failure/);
 
     assert.equal(uiModule.hasUICtrl(3101), false);
+    assert.equal(createdScopes[1].disposeCount, 1);
+    assert.equal(createdScopes[0].disposeCount, 0);
     uiModule.update(0, 0);
     assert.equal(createdCtrl?.closeCount, 1);
     assert.equal(createdCtrl?.recycleCount, 1);
@@ -1888,14 +2823,21 @@ async function testEntityDestroyDrainsRecycleQueue(): Promise<void> {
     assert.equal(entityGroup._instancePool.canReleaseCount, 1);
 }
 
-async function testEntityHideFailureStillRecyclesEntity(): Promise<void> {
+async function testEntityAssetScopesSeparateInstanceAndSessionLifecycle(): Promise<void> {
     const objectPoolModule = new FLObjectPoolModule();
     const entityModule = new EntityModule();
-    const asset = { name: "entity-hide-asset" };
-    const createdInstance = { name: "entity-hide-instance" };
-    let createdEntity: ThrowingHideEntity | null = null;
+    const createdInstances: Object[] = [];
+    const released: Array<{ asset: Object; instance: Object }> = [];
+    const createdScopes: TestAssetScope[] = [];
+    const retainedScopes: string[] = [];
+    const asset = { name: "entity-scope-asset" };
 
     const assetModule = {
+        createAssetScope(name: string): TestAssetScope {
+            const scope = new TestAssetScope(`scope-${createdScopes.length + 1}`, name);
+            createdScopes.push(scope);
+            return scope;
+        },
         loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
             void bundleName;
             void assetName;
@@ -1906,6 +2848,89 @@ async function testEntityHideFailureStillRecyclesEntity(): Promise<void> {
                 isSucceed: true,
                 status: FLLoadAssetStatus.Success
             });
+        },
+        retainLoadedAsset(_asset: Object, scope: TestAssetScope): { release(): boolean } {
+            retainedScopes.push(scope.name);
+            return { release(): boolean { return true; } };
+        }
+    };
+
+    const entityHelper = {
+        createEntity(instance: Object): CountingEntity {
+            return new CountingEntity(instance);
+        },
+        instantiateEntity(): Object {
+            const instance = { key: `entity-instance-${createdInstances.length + 1}` };
+            createdInstances.push(instance);
+            return instance;
+        },
+        releaseEntity(entityAsset: Object, entityInstance: Object): void {
+            released.push({ asset: entityAsset, instance: entityInstance });
+        }
+    };
+
+    entityModule.setObjectPoolManager(objectPoolModule);
+    entityModule.setFLAssetManager(assetModule as any);
+    entityModule.setEntityHelper(entityHelper as any);
+    entityModule.addEntityGroup("default", 0, 16, Number.MAX_SAFE_INTEGER, 0, {} as any);
+    const entityGroup = entityModule.getEntityGroup("default") as any;
+
+    entityModule.showEntity(4051, "monster-scope", "default");
+    assert.equal(createdScopes.length, 2);
+    assert.equal(createdScopes[0].name, "entity-instance:resources_monster-scope");
+    assert.equal(createdScopes[1].name, "entity-session:4051:monster-scope");
+    assert.deepEqual(retainedScopes, ["entity-instance:resources_monster-scope"]);
+
+    entityModule.hideEntity(4051);
+    entityModule.update(0, 0);
+    assert.equal(createdScopes[0].disposeCount, 0);
+    assert.equal(createdScopes[1].disposeCount, 1);
+    assert.equal(released.length, 0);
+
+    entityModule.showEntity(4052, "monster-scope", "default");
+    assert.equal(createdInstances.length, 1);
+    assert.equal(createdScopes.length, 3);
+    assert.equal(createdScopes[2].name, "entity-session:4052:monster-scope");
+    assert.deepEqual(retainedScopes, ["entity-instance:resources_monster-scope"]);
+
+    entityModule.hideEntity(4052);
+    entityModule.update(0, 0);
+    assert.equal(createdScopes[2].disposeCount, 1);
+
+    entityGroup._instancePool.releaseAllUnused();
+    assert.equal(createdScopes[0].disposeCount, 1);
+    assert.equal(released.length, 1);
+    assert.equal(released[0].asset, asset);
+    assert.equal(released[0].instance, createdInstances[0]);
+}
+
+async function testEntityHideFailureStillRecyclesEntity(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const entityModule = new EntityModule();
+    const asset = { name: "entity-hide-asset" };
+    const createdInstance = { name: "entity-hide-instance" };
+    let createdEntity: ThrowingHideEntity | null = null;
+    const createdScopes: TestAssetScope[] = [];
+
+    const assetModule = {
+        createAssetScope(name: string): TestAssetScope {
+            const scope = new TestAssetScope(`scope-${createdScopes.length + 1}`, name);
+            createdScopes.push(scope);
+            return scope;
+        },
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            void assetName;
+            callback({
+                asset,
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        },
+        retainLoadedAsset(): { release(): boolean } {
+            return { release(): boolean { return true; } };
         }
     };
 
@@ -1933,6 +2958,8 @@ async function testEntityHideFailureStillRecyclesEntity(): Promise<void> {
     }, /Entity hide failure/);
 
     assert.equal(entityModule.hasEntity(4101), false);
+    assert.equal(createdScopes[1].disposeCount, 1);
+    assert.equal(createdScopes[0].disposeCount, 0);
     entityModule.update(0, 0);
     assert.equal(createdEntity?.hideCount, 1);
     assert.equal(createdEntity?.recycleCount, 1);
@@ -2200,6 +3227,61 @@ async function testMvvmManualDisposeCleansSubscriptionIndexes(): Promise<void> {
     assert.equal((mvvm as any)._contextSubscriptions.has(context), false);
     assert.equal((mvvm as any)._propertySubscriptions.has("hp"), false);
     mvvm.destroy();
+}
+
+async function testMvvmSubscribeArrayElementRequiresArrayProperty(): Promise<void> {
+    const mvvm = createMVVM({ hp: 100, items: [1, 2, 3] });
+
+    try {
+        assert.throws(() => {
+            mvvm.subscribeArrayElement("hp", 0, () => {});
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, /Property hp is not an array/);
+            return true;
+        });
+    } finally {
+        mvvm.destroy();
+    }
+}
+
+async function testLinkedListInvalidOperationsThrowFrameworkException(): Promise<void> {
+    const listA = new LinkedList<number>();
+    const listB = new LinkedList<number>();
+    const foreignNode = listB.addLast(2);
+    const existingNode = listA.addLast(1);
+
+    assert.throws(() => {
+        listA.addLast(existingNode);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Node already belongs to a list/);
+        return true;
+    });
+
+    assert.throws(() => {
+        listA.remove(foreignNode);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Node does not belong to this list/);
+        return true;
+    });
+
+    assert.throws(() => {
+        listA.copyTo(null as unknown as number[], 0);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /null/);
+        return true;
+    });
+
+    assert.throws(() => {
+        listA.copyToWith([] as string[], -1, (value) => String(value));
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /0/);
+        return true;
+    });
 }
 
 async function testObjectPoolKeepsExplicitZeroConfigs(): Promise<void> {
@@ -2814,6 +3896,7 @@ async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.ok((frameworkExports as any).cocosAdapter);
     assert.equal(typeof (frameworkExports as any).cocosAdapter.bootstrapCocosFramework, "function");
     assert.equal(typeof (frameworkExports as any).cocosAdapter.CocosAssetHelper, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.CocosAssetReleaseBackend, "function");
     assert.equal(typeof (frameworkExports as any).LogicalAssetAddressResolver, "function");
 }
 
@@ -2821,6 +3904,7 @@ async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
     assert.ok((unityFrameworkExports as any).unityAdapter);
     assert.equal(typeof (unityFrameworkExports as any).unityAdapter.bindUnityFrameworkAdapters, "function");
     assert.equal(typeof (unityFrameworkExports as any).unityAdapter.UnityAssetHelper, "function");
+    assert.equal(typeof (unityFrameworkExports as any).unityAdapter.UnityAssetReleaseBackend, "function");
     assert.equal(typeof (unityFrameworkExports as any).LogicalAssetAddressResolver, "function");
 }
 
@@ -2828,6 +3912,7 @@ async function testFrameworkExportsGodotAdapterNamespace(): Promise<void> {
     assert.ok((godotFrameworkExports as any).godotAdapter);
     assert.equal(typeof (godotFrameworkExports as any).godotAdapter.bindGodotFrameworkAdapters, "function");
     assert.equal(typeof (godotFrameworkExports as any).godotAdapter.GodotAssetHelper, "function");
+    assert.equal(typeof (godotFrameworkExports as any).godotAdapter.GodotAssetReleaseBackend, "function");
     assert.equal(typeof (godotFrameworkExports as any).LogicalAssetAddressResolver, "function");
 }
 
@@ -2847,11 +3932,22 @@ async function testAssetModuleScopedCacheSeparatesBundles(): Promise<void> {
     try {
         assert.equal(assetModule.getAsset("bundle-a", "hero", Object), assetA);
         assert.equal(assetModule.getAsset("bundle-b", "hero", Object), assetB);
-        assert.equal(assetModule.getAsset("hero"), assetB);
+        assert.equal(assetModule.getAsset("hero"), null);
     } finally {
         handleA?.clear();
         handleB?.clear();
     }
+}
+
+async function testSingletonStoresInstancesPerType(): Promise<void> {
+    const singletonA = FLSingleton.Instance(SingletonA, "a");
+    const singletonB = FLSingleton.Instance(SingletonB, "b");
+
+    assert.ok(singletonA instanceof SingletonA);
+    assert.ok(singletonB instanceof SingletonB);
+    assert.notEqual(singletonA, singletonB);
+    assert.equal(FLSingleton.getInstance(SingletonA), singletonA);
+    assert.equal(FLSingleton.getInstance(SingletonB), singletonB);
 }
 
 async function testAssetModuleFailedLoadDoesNotDeleteOtherScopedCache(): Promise<void> {
@@ -2899,6 +3995,2068 @@ async function testAssetModuleDestroyClearsCacheAndHelper(): Promise<void> {
     }, /Asset helper is invalid/);
 }
 
+async function testAssetModuleDestroyFlushesAssetAndBundleBackendRelease(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "destroy-bundle" };
+    const heroAsset = { id: "destroy-hero" };
+
+    assetHelper.setBundleResult("destroy-bundle", FLAssetHandle.create(bundleAsset, 0, null));
+    assetHelper.setAssetResult("destroy-bundle", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    await assetModule.loadBundleAsync("destroy-bundle");
+    const handle = await assetModule.loadAssetAsync("destroy-bundle", "hero", Object);
+    const scope = assetModule.createAssetScope("destroy-scope");
+
+    try {
+        const lease = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+        assert.ok(lease);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:destroy-hero",
+            "retainBundle:destroy-bundle:destroy-bundle"
+        ]);
+
+        assetModule.destroy();
+
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:destroy-hero",
+            "retainBundle:destroy-bundle:destroy-bundle",
+            "releaseAsset:destroy-hero",
+            "releaseBundle:destroy-bundle:destroy-bundle"
+        ]);
+        assert.equal(lease!.isReleased, true);
+        assert.equal(assetModule.getAsset("destroy-bundle", "hero", Object), null);
+    } finally {
+        handle?.clear();
+    }
+}
+
+async function testAssetModuleOwnershipRetainAndReleaseUpdatesRecordInfo(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "bundle-main" };
+    const heroAsset = { id: "hero-asset" };
+
+    assetHelper.setBundleResult("bundle-main", FLAssetHandle.create(bundleAsset, 0, null));
+    assetHelper.setAssetResult("bundle-main", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    await assetModule.loadBundleAsync("bundle-main");
+    const handle = await assetModule.loadAssetAsync("bundle-main", "hero", Object);
+    const scope = assetModule.createAssetScope("ui-session");
+    const assetKey = "asset:bundle-main:hero:Object";
+
+    try {
+        const lease = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+        assert.ok(lease);
+        assert.equal(lease!.isReleased, false);
+
+        const assetInfo = assetModule.getAssetRecordInfo(assetKey);
+        assert.ok(assetInfo);
+        assert.equal(assetInfo!.state, FLAssetRecordState.Retained);
+        assert.equal(assetInfo!.refCount, 1);
+        assert.equal(assetInfo!.isBackendRetained, true);
+        assert.deepEqual(assetInfo!.ownerScopeIds, [scope.id]);
+
+        const bundleInfo = assetModule.getBundleRecordInfo("bundle-main");
+        assert.ok(bundleInfo);
+        assert.equal(bundleInfo!.refCount, 1);
+        assert.equal(bundleInfo!.bundle, bundleAsset);
+        assert.deepEqual(bundleInfo!.activeAssetKeys, [
+            "asset:bundle-main:hero:Object",
+            "bundle::bundle-main:"
+        ]);
+        assert.deepEqual(bundleInfo!.retainedAssetKeys, ["asset:bundle-main:hero:Object"]);
+
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:hero-asset",
+            "retainBundle:bundle-main:bundle-main"
+        ]);
+
+        assert.equal(lease!.release(), true);
+        assert.equal(lease!.isReleased, true);
+
+        const idleInfo = assetModule.getAssetRecordInfo(assetKey);
+        assert.ok(idleInfo);
+        assert.equal(idleInfo!.state, FLAssetRecordState.Idle);
+        assert.equal(idleInfo!.refCount, 0);
+        assert.equal(idleInfo!.isBackendRetained, false);
+        assert.deepEqual(idleInfo!.ownerScopeIds, []);
+
+        const idleBundleInfo = assetModule.getBundleRecordInfo("bundle-main");
+        assert.ok(idleBundleInfo);
+        assert.equal(idleBundleInfo!.refCount, 0);
+        assert.deepEqual(idleBundleInfo!.activeAssetKeys, [
+            "asset:bundle-main:hero:Object",
+            "bundle::bundle-main:"
+        ]);
+        assert.deepEqual(idleBundleInfo!.retainedAssetKeys, []);
+
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:hero-asset",
+            "retainBundle:bundle-main:bundle-main",
+            "releaseAsset:hero-asset"
+        ]);
+    } finally {
+        handle?.clear();
+        scope.dispose();
+    }
+}
+
+async function testAssetModuleScopeDisposeReleasesTrackedLeases(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "bundle-ui" };
+    const prefabAsset = { id: "prefab-main" };
+
+    assetHelper.setBundleResult("bundle-ui", FLAssetHandle.create(bundleAsset, 0, null));
+    assetHelper.setPrefabResult("bundle-ui", "ui/main", FLAssetHandle.create(prefabAsset, 0, null));
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    await assetModule.loadBundleAsync("bundle-ui");
+    const handle = await assetModule.loadPrefabAsync("bundle-ui", "ui/main");
+    const scope = assetModule.createAssetScope("ui-instance");
+
+    try {
+        const leaseA = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+        const leaseB = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+
+        assert.ok(leaseA);
+        assert.ok(leaseB);
+        assert.equal(leaseA!.isReleased, false);
+        assert.equal(leaseB!.isReleased, false);
+
+        const assetInfo = assetModule.getAssetRecordInfo("prefab:bundle-ui:ui/main:");
+        assert.ok(assetInfo);
+        assert.equal(assetInfo!.refCount, 2);
+        assert.equal(assetInfo!.state, FLAssetRecordState.Retained);
+        assert.equal(assetInfo!.isBackendRetained, true);
+
+        assert.equal(assetModule.disposeAssetScope(scope.id), true);
+        assert.equal(scope.isDisposed, true);
+        assert.equal(leaseA!.isReleased, true);
+        assert.equal(leaseB!.isReleased, true);
+        assert.equal(assetModule.disposeAssetScope(scope.id), false);
+        assert.equal(leaseA!.release(), false);
+
+        const idleInfo = assetModule.getAssetRecordInfo("prefab:bundle-ui:ui/main:");
+        assert.ok(idleInfo);
+        assert.equal(idleInfo!.refCount, 0);
+        assert.equal(idleInfo!.state, FLAssetRecordState.Idle);
+        assert.equal(idleInfo!.isBackendRetained, false);
+
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:prefab-main",
+            "retainBundle:bundle-ui:bundle-ui",
+            "releaseAsset:prefab-main"
+        ]);
+    } finally {
+        handle?.clear();
+    }
+}
+
+async function testAssetModuleMultipleScopesShareReferenceBoundary(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "bundle-shared" };
+    const sharedAsset = { id: "shared-texture" };
+
+    assetHelper.setBundleResult("bundle-shared", FLAssetHandle.create(bundleAsset, 0, null));
+    assetHelper.setAssetResult("bundle-shared", "texture", FLAssetHandle.create(sharedAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    await assetModule.loadBundleAsync("bundle-shared");
+    const handle = await assetModule.loadAssetAsync("bundle-shared", "texture", Object);
+    const scopeA = assetModule.createAssetScope("scope-a");
+    const scopeB = assetModule.createAssetScope("scope-b");
+
+    try {
+        const leaseA = assetModule.retainLoadedAsset(handle.asset as Object, scopeA);
+        const leaseB = assetModule.retainLoadedAsset(handle.asset as Object, scopeB);
+        assert.ok(leaseA);
+        assert.ok(leaseB);
+
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:shared-texture",
+            "retainBundle:bundle-shared:bundle-shared"
+        ]);
+
+        assert.equal(assetModule.releaseAsset(handle.asset as Object, scopeA), true);
+        assert.equal(leaseA!.isReleased, true);
+        assert.equal(leaseB!.isReleased, false);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:shared-texture",
+            "retainBundle:bundle-shared:bundle-shared"
+        ]);
+
+        const retainedInfo = assetModule.getAssetRecordInfo("asset:bundle-shared:texture:Object");
+        assert.ok(retainedInfo);
+        assert.equal(retainedInfo!.refCount, 1);
+        assert.equal(retainedInfo!.isBackendRetained, true);
+        assert.deepEqual(retainedInfo!.ownerScopeIds, [scopeB.id]);
+
+        assert.equal(assetModule.releaseAsset(handle.asset as Object, scopeB), true);
+        assert.equal(leaseB!.isReleased, true);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:shared-texture",
+            "retainBundle:bundle-shared:bundle-shared",
+            "releaseAsset:shared-texture"
+        ]);
+    } finally {
+        handle?.clear();
+        scopeA.dispose();
+        scopeB.dispose();
+    }
+}
+
+async function testAssetModuleIdleSweepClearsUnusedAssetCache(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const heroAsset = { id: "idle-hero-asset" };
+    const originalDateNow = Date.now;
+    let now = 10_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-idle", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setAssetIdleReleaseSeconds(5);
+
+        const handle = await assetModule.loadAssetAsync("bundle-idle", "hero", Object);
+        try {
+            assert.equal(assetModule.getAsset("bundle-idle", "hero", Object), heroAsset);
+
+            now += 4_000;
+            assetModule.update(0, 0);
+            assert.equal(assetModule.getAsset("bundle-idle", "hero", Object), heroAsset);
+
+            now += 2_000;
+            assetModule.update(0, 0);
+
+            assert.equal(assetModule.getAsset("bundle-idle", "hero", Object), null);
+            const recordInfo = assetModule.getAssetRecordInfo("asset:bundle-idle:hero:Object");
+            assert.ok(recordInfo);
+            assert.equal(recordInfo!.asset, null);
+            assert.equal(recordInfo!.state, FLAssetRecordState.Released);
+        } finally {
+            handle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleIdleSweepClearsUnusedBundleCache(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "idle-bundle" };
+    const originalDateNow = Date.now;
+    let now = 20_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("bundle-idle", FLAssetHandle.create(bundleAsset, 0, null));
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setAssetIdleReleaseSeconds(5);
+        assetModule.setBundleIdleReleaseSeconds(5);
+
+        await assetModule.loadBundleAsync("bundle-idle");
+        assert.equal(assetModule.getAsset("bundle-idle"), bundleAsset);
+
+        now += 4_000;
+        assetModule.update(0, 0);
+        assert.equal(assetModule.getAsset("bundle-idle"), bundleAsset);
+        assert.deepEqual(releaseBackend.operations, []);
+
+        now += 2_000;
+        assetModule.update(0, 0);
+
+        assert.equal(assetModule.getAsset("bundle-idle"), null);
+        const bundleInfo = assetModule.getBundleRecordInfo("bundle-idle");
+        assert.ok(bundleInfo);
+        assert.equal(bundleInfo!.bundle, null);
+
+        const recordInfo = assetModule.getAssetRecordInfo("bundle::bundle-idle:");
+        assert.ok(recordInfo);
+        assert.equal(recordInfo!.asset, null);
+        assert.equal(recordInfo!.state, FLAssetRecordState.Released);
+        assert.deepEqual(releaseBackend.operations, [
+            "releaseBundle:bundle-idle:idle-bundle"
+        ]);
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleBundleReleaseWaitsForIdleWindow(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "bundle-delay" };
+    const heroAsset = { id: "hero-delay" };
+    const originalDateNow = Date.now;
+    let now = 60_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("bundle-delay", FLAssetHandle.create(bundleAsset, 0, null));
+        assetHelper.setAssetResult("bundle-delay", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setAssetIdleReleaseSeconds(5);
+        assetModule.setBundleIdleReleaseSeconds(5);
+
+        await assetModule.loadBundleAsync("bundle-delay");
+        const handle = await assetModule.loadAssetAsync("bundle-delay", "hero", Object);
+        const scope = assetModule.createAssetScope("bundle-delay-scope");
+
+        try {
+            const lease = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+            assert.ok(lease);
+
+            assert.equal(lease!.release(), true);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:hero-delay",
+                "retainBundle:bundle-delay:bundle-delay"
+            ]);
+
+            now += 4_000;
+            assetModule.update(0, 0);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:hero-delay",
+                "retainBundle:bundle-delay:bundle-delay"
+            ]);
+
+            now += 2_000;
+            assetModule.update(0, 0);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:hero-delay",
+                "retainBundle:bundle-delay:bundle-delay",
+                "releaseAsset:hero-delay",
+                "releaseBundle:bundle-delay:bundle-delay"
+            ]);
+        } finally {
+            handle?.clear();
+            scope.dispose();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleBundleDefaultPolicyUsesIdleUnloadByDefault(): Promise<void> {
+    const assetModule = new FLAssetModule();
+
+    assert.equal(assetModule.getBundleReleasePolicy("ui-common"), FLBundleReleasePolicy.IdleUnload);
+
+    assetModule.setDefaultBundleReleasePolicy(FLBundleReleasePolicy.ManualOnly);
+    assert.equal(assetModule.getBundleReleasePolicy("ui-common"), FLBundleReleasePolicy.ManualOnly);
+
+    assetModule.setBundleReleasePolicy("ui-common", FLBundleReleasePolicy.Persistent);
+    assetModule.setDefaultBundleReleasePolicy(FLBundleReleasePolicy.IdleUnload);
+
+    assert.equal(assetModule.getBundleReleasePolicy("ui-common"), FLBundleReleasePolicy.Persistent);
+}
+
+async function testAssetModuleResourcesBundlePolicyAlwaysPersistent(): Promise<void> {
+    const assetModule = new FLAssetModule();
+
+    assetModule.setDefaultBundleReleasePolicy(FLBundleReleasePolicy.ManualOnly);
+
+    assert.equal(assetModule.getBundleReleasePolicy("resources"), FLBundleReleasePolicy.Persistent);
+    assetModule.setBundleReleasePolicy("resources", FLBundleReleasePolicy.Persistent);
+    assert.equal(assetModule.getBundleReleasePolicy("resources"), FLBundleReleasePolicy.Persistent);
+
+    assert.throws(() => {
+        assetModule.setBundleReleasePolicy("resources", FLBundleReleasePolicy.ManualOnly);
+    }, /must remain Persistent/);
+}
+
+async function testAssetModulePersistentBundleDoesNotAutoUnload(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "persistent-bundle-asset" };
+    const originalDateNow = Date.now;
+    let now = 100_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("persistent-bundle", FLAssetHandle.create(bundleAsset, 0, null));
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setBundleIdleReleaseSeconds(5);
+        assetModule.setBundleReleasePolicy("persistent-bundle", FLBundleReleasePolicy.Persistent);
+
+        await assetModule.loadBundleAsync("persistent-bundle");
+
+        now += 6_000;
+        assetModule.update(0, 0);
+
+        assert.equal(assetModule.getAsset("persistent-bundle"), bundleAsset);
+        assert.equal(assetModule.releaseBundle("persistent-bundle"), false);
+
+        const bundleInfo = assetModule.getBundleRecordInfo("persistent-bundle");
+        assert.ok(bundleInfo);
+        assert.equal(bundleInfo!.policy, FLBundleReleasePolicy.Persistent);
+        assert.equal(bundleInfo!.isUnloadable, false);
+        assert.deepEqual(releaseBackend.operations, []);
+
+        assert.equal(assetModule.releaseBundle("persistent-bundle", true), true);
+        assert.equal(assetModule.getAsset("persistent-bundle"), null);
+        assert.deepEqual(releaseBackend.operations, [
+            "releaseBundle:persistent-bundle:persistent-bundle-asset"
+        ]);
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleManualOnlyBundleCanReleaseManuallyButNotAutomatically(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "manual-bundle-asset" };
+    const originalDateNow = Date.now;
+    let now = 120_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("manual-bundle", FLAssetHandle.create(bundleAsset, 0, null));
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setBundleIdleReleaseSeconds(5);
+        assetModule.setBundleReleasePolicy("manual-bundle", FLBundleReleasePolicy.ManualOnly);
+
+        await assetModule.loadBundleAsync("manual-bundle");
+
+        now += 6_000;
+        assetModule.update(0, 0);
+
+        assert.equal(assetModule.getAsset("manual-bundle"), bundleAsset);
+
+        const bundleInfo = assetModule.getBundleRecordInfo("manual-bundle");
+        assert.ok(bundleInfo);
+        assert.equal(bundleInfo!.policy, FLBundleReleasePolicy.ManualOnly);
+        assert.equal(bundleInfo!.isUnloadable, true);
+        assert.deepEqual(releaseBackend.operations, []);
+
+        assert.deepEqual(assetModule.releaseUnusedBundles(), ["manual-bundle"]);
+        assert.equal(assetModule.getAsset("manual-bundle"), null);
+        assert.deepEqual(releaseBackend.operations, [
+            "releaseBundle:manual-bundle:manual-bundle-asset"
+        ]);
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleReleaseBundleBlocksActiveReferences(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "busy-bundle-asset" };
+    const heroAsset = { id: "busy-hero-asset" };
+    const originalDateNow = Date.now;
+    let now = 300_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("busy-bundle", FLAssetHandle.create(bundleAsset, 0, null));
+        assetHelper.setAssetResult("busy-bundle", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setAssetIdleReleaseSeconds(1);
+
+        await assetModule.loadBundleAsync("busy-bundle");
+        const handle = await assetModule.loadAssetAsync("busy-bundle", "hero", Object);
+        const scope = assetModule.createAssetScope("busy-bundle-scope");
+
+        try {
+            const lease = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+            assert.ok(lease);
+
+            assert.equal(assetModule.releaseBundle("busy-bundle"), false);
+            assert.equal(assetModule.releaseBundle("busy-bundle", true), false);
+            assert.deepEqual(assetModule.releaseUnusedBundles(true), []);
+            assert.equal(assetModule.getAsset("busy-bundle"), bundleAsset);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:busy-hero-asset",
+                "retainBundle:busy-bundle:busy-bundle-asset"
+            ]);
+
+            assert.equal(lease!.release(), true);
+            assert.equal(assetModule.releaseBundle("busy-bundle", true), false);
+
+            now += 2_000;
+            assetModule.update(0, 0);
+
+            assert.equal(assetModule.releaseBundle("busy-bundle", true), true);
+            assert.equal(assetModule.getAsset("busy-bundle"), null);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:busy-hero-asset",
+                "retainBundle:busy-bundle:busy-bundle-asset",
+                "releaseAsset:busy-hero-asset",
+                "releaseBundle:busy-bundle:busy-bundle-asset"
+            ]);
+        } finally {
+            scope.dispose();
+            handle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleIdleWindowKeepsBackendRetainUntilSweep(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const heroAsset = { id: "idle-backend-hero-asset" };
+    const originalDateNow = Date.now;
+    let now = 15_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-idle-backend", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setAssetIdleReleaseSeconds(5);
+
+        const handle = await assetModule.loadAssetAsync("bundle-idle-backend", "hero", Object);
+        const scope = assetModule.createAssetScope("idle-backend-scope");
+        try {
+            const lease = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+            assert.ok(lease);
+            assert.deepEqual(releaseBackend.operations, ["retainAsset:idle-backend-hero-asset"]);
+
+            assert.equal(lease!.release(), true);
+
+            const idleInfo = assetModule.getAssetRecordInfo("asset:bundle-idle-backend:hero:Object");
+            assert.ok(idleInfo);
+            assert.equal(idleInfo!.refCount, 0);
+            assert.equal(idleInfo!.state, FLAssetRecordState.Idle);
+            assert.equal(idleInfo!.isBackendRetained, true);
+            assert.deepEqual(releaseBackend.operations, ["retainAsset:idle-backend-hero-asset"]);
+
+            now += 6_000;
+            assetModule.update(0, 0);
+
+            const releasedInfo = assetModule.getAssetRecordInfo("asset:bundle-idle-backend:hero:Object");
+            assert.ok(releasedInfo);
+            assert.equal(releasedInfo!.asset, null);
+            assert.equal(releasedInfo!.state, FLAssetRecordState.Released);
+            assert.equal(releasedInfo!.isHistoryRecord, true);
+            assert.equal(typeof releasedInfo!.releasedAt, "number");
+            assert.equal(releasedInfo!.isBackendRetained, false);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:idle-backend-hero-asset",
+                "releaseAsset:idle-backend-hero-asset"
+            ]);
+        } finally {
+            handle?.clear();
+            scope.dispose();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleReleaseBundleBlocksActiveCachedAssets(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "cached-bundle-asset" };
+    const heroAsset = { id: "cached-hero-asset" };
+    const originalDateNow = Date.now;
+    let now = 200_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("cached-bundle", FLAssetHandle.create(bundleAsset, 0, null));
+        assetHelper.setAssetResult("cached-bundle", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setAssetIdleReleaseSeconds(10);
+        assetModule.setBundleIdleReleaseSeconds(5);
+
+        await assetModule.loadBundleAsync("cached-bundle");
+        const handle = await assetModule.loadAssetAsync("cached-bundle", "hero", Object);
+
+        try {
+            const bundleInfo = assetModule.getBundleRecordInfo("cached-bundle");
+            assert.ok(bundleInfo);
+            assert.equal(bundleInfo!.isUnloadable, false);
+            assert.deepEqual(bundleInfo!.activeAssetKeys, [
+                "asset:cached-bundle:hero:Object",
+                "bundle::cached-bundle:"
+            ]);
+
+            assert.equal(assetModule.releaseBundle("cached-bundle"), false);
+            assert.equal(assetModule.releaseBundle("cached-bundle", true), false);
+
+            now += 6_000;
+            assetModule.update(0, 0);
+
+            assert.equal(assetModule.getAsset("cached-bundle"), bundleAsset);
+            assert.deepEqual(releaseBackend.operations, []);
+
+            now += 5_000;
+            assetModule.update(0, 0);
+
+            assert.equal(assetModule.getAsset("cached-bundle", "hero", Object), null);
+            assert.equal(assetModule.getAsset("cached-bundle"), null);
+            assert.deepEqual(releaseBackend.operations, [
+                "releaseBundle:cached-bundle:cached-bundle-asset"
+            ]);
+        } finally {
+            handle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleReleaseUnusedBundlesRespectsPolicyAndDumpGraphFields(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+
+    const idleBundle = { id: "idle-bundle-policy-asset" };
+    const manualBundle = { id: "manual-bundle-policy-asset" };
+    const persistentBundle = { id: "persistent-bundle-policy-asset" };
+    const resourcesBundle = { id: "resources-bundle-policy-asset" };
+    const busyBundle = { id: "busy-bundle-policy-asset" };
+    const busyHero = { id: "busy-bundle-policy-hero" };
+
+    assetHelper.setBundleResult("idle-bundle-policy", FLAssetHandle.create(idleBundle, 0, null));
+    assetHelper.setBundleResult("manual-bundle-policy", FLAssetHandle.create(manualBundle, 0, null));
+    assetHelper.setBundleResult("persistent-bundle-policy", FLAssetHandle.create(persistentBundle, 0, null));
+    assetHelper.setBundleResult("resources", FLAssetHandle.create(resourcesBundle, 0, null));
+    assetHelper.setBundleResult("busy-bundle-policy", FLAssetHandle.create(busyBundle, 0, null));
+    assetHelper.setAssetResult("busy-bundle-policy", "hero", FLAssetHandle.create(busyHero, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+    assetModule.setBundleReleasePolicy("manual-bundle-policy", FLBundleReleasePolicy.ManualOnly);
+    assetModule.setBundleReleasePolicy("persistent-bundle-policy", FLBundleReleasePolicy.Persistent);
+
+    await assetModule.loadBundleAsync("idle-bundle-policy");
+    await assetModule.loadBundleAsync("manual-bundle-policy");
+    await assetModule.loadBundleAsync("persistent-bundle-policy");
+    await assetModule.loadBundleAsync("resources");
+    await assetModule.loadBundleAsync("busy-bundle-policy");
+    const busyHandle = await assetModule.loadAssetAsync("busy-bundle-policy", "hero", Object);
+    const busyScope = assetModule.createAssetScope("busy-policy-scope");
+
+    try {
+        const busyLease = assetModule.retainLoadedAsset(busyHandle.asset as Object, busyScope);
+        assert.ok(busyLease);
+
+        const bundleGraph = assetModule.dumpBundleGraph();
+        const idleInfo = bundleGraph.find((item) => item.bundleName === "idle-bundle-policy");
+        const manualInfo = bundleGraph.find((item) => item.bundleName === "manual-bundle-policy");
+        const persistentInfo = bundleGraph.find((item) => item.bundleName === "persistent-bundle-policy");
+        const resourcesInfo = bundleGraph.find((item) => item.bundleName === "resources");
+        const busyInfo = bundleGraph.find((item) => item.bundleName === "busy-bundle-policy");
+
+        assert.ok(idleInfo);
+        assert.ok(manualInfo);
+        assert.ok(persistentInfo);
+        assert.ok(resourcesInfo);
+        assert.ok(busyInfo);
+
+        assert.equal(idleInfo!.policy, FLBundleReleasePolicy.IdleUnload);
+        assert.equal(idleInfo!.isUnloadable, true);
+        assert.deepEqual(idleInfo!.activeAssetKeys, ["bundle::idle-bundle-policy:"]);
+        assert.deepEqual(idleInfo!.retainedAssetKeys, []);
+        assert.equal(manualInfo!.policy, FLBundleReleasePolicy.ManualOnly);
+        assert.equal(manualInfo!.isUnloadable, true);
+        assert.deepEqual(manualInfo!.activeAssetKeys, ["bundle::manual-bundle-policy:"]);
+        assert.deepEqual(manualInfo!.retainedAssetKeys, []);
+        assert.equal(persistentInfo!.policy, FLBundleReleasePolicy.Persistent);
+        assert.equal(persistentInfo!.isUnloadable, false);
+        assert.deepEqual(persistentInfo!.activeAssetKeys, ["bundle::persistent-bundle-policy:"]);
+        assert.deepEqual(persistentInfo!.retainedAssetKeys, []);
+        assert.equal(resourcesInfo!.policy, FLBundleReleasePolicy.Persistent);
+        assert.equal(resourcesInfo!.isUnloadable, false);
+        assert.deepEqual(resourcesInfo!.activeAssetKeys, ["bundle::resources:"]);
+        assert.deepEqual(resourcesInfo!.retainedAssetKeys, []);
+        assert.equal(busyInfo!.policy, FLBundleReleasePolicy.IdleUnload);
+        assert.equal(busyInfo!.isUnloadable, false);
+        assert.deepEqual(busyInfo!.activeAssetKeys, [
+            "asset:busy-bundle-policy:hero:Object",
+            "bundle::busy-bundle-policy:"
+        ]);
+        assert.deepEqual(busyInfo!.retainedAssetKeys, ["asset:busy-bundle-policy:hero:Object"]);
+
+        assert.deepEqual(assetModule.releaseUnusedBundles(), [
+            "idle-bundle-policy",
+            "manual-bundle-policy"
+        ]);
+
+        assert.equal(assetModule.getAsset("idle-bundle-policy"), null);
+        assert.equal(assetModule.getAsset("manual-bundle-policy"), null);
+        assert.equal(assetModule.getAsset("persistent-bundle-policy"), persistentBundle);
+        assert.equal(assetModule.getAsset("resources"), resourcesBundle);
+        assert.equal(assetModule.getAsset("busy-bundle-policy"), busyBundle);
+    } finally {
+        busyScope.dispose();
+        busyHandle?.clear();
+    }
+}
+
+async function testAssetModuleReleaseUnusedBundlesSkipsBundlesWithActiveCachedAssets(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+
+    const bundleAsset = { id: "cached-policy-bundle-asset" };
+    const heroAsset = { id: "cached-policy-hero-asset" };
+
+    assetHelper.setBundleResult("cached-policy-bundle", FLAssetHandle.create(bundleAsset, 0, null));
+    assetHelper.setAssetResult("cached-policy-bundle", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    await assetModule.loadBundleAsync("cached-policy-bundle");
+    const handle = await assetModule.loadAssetAsync("cached-policy-bundle", "hero", Object);
+
+    try {
+        const bundleInfo = assetModule.getBundleRecordInfo("cached-policy-bundle");
+        assert.ok(bundleInfo);
+        assert.equal(bundleInfo!.policy, FLBundleReleasePolicy.IdleUnload);
+        assert.equal(bundleInfo!.isUnloadable, false);
+        assert.deepEqual(bundleInfo!.activeAssetKeys, [
+            "asset:cached-policy-bundle:hero:Object",
+            "bundle::cached-policy-bundle:"
+        ]);
+        assert.deepEqual(bundleInfo!.retainedAssetKeys, []);
+
+        assert.deepEqual(assetModule.releaseUnusedBundles(), []);
+        assert.deepEqual(assetModule.releaseUnusedBundles(true), []);
+        assert.equal(assetModule.getAsset("cached-policy-bundle"), bundleAsset);
+        assert.deepEqual(releaseBackend.operations, []);
+    } finally {
+        handle?.clear();
+    }
+}
+
+async function testAssetModuleRuntimeAssetReleaseCallbackRunsOnceAfterIdleSweep(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "runtime-parent-bundle" };
+    const parentAsset = { id: "runtime-parent-asset" };
+    const runtimeAsset = { id: "runtime-child-asset" };
+    const originalDateNow = Date.now;
+    let now = 80_000;
+    let releasedCount = 0;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setBundleResult("runtime-parent", FLAssetHandle.create(bundleAsset, 0, null));
+        assetHelper.setAssetResult("runtime-parent", "hero", FLAssetHandle.create(parentAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setReleaseBackend(releaseBackend);
+        assetModule.setAssetIdleReleaseSeconds(1);
+
+        await assetModule.loadBundleAsync("runtime-parent");
+        const parentHandle = await assetModule.loadAssetAsync("runtime-parent", "hero", Object);
+        const runtimeScope = assetModule.createAssetScope("runtime-child-scope");
+
+        try {
+            const runtimeKey = assetModule.registerRuntimeAsset("runtime-child", runtimeAsset, {
+                assetType: Object,
+                onReleased: () => {
+                    releasedCount++;
+                },
+                parentAssetOrKey: parentHandle.asset as Object
+            });
+
+            const runtimeLease = assetModule.retainLoadedAsset(runtimeKey, runtimeScope);
+            assert.ok(runtimeLease);
+
+            const parentInfo = assetModule.getAssetRecordInfo("asset:runtime-parent:hero:Object");
+            assert.ok(parentInfo);
+            assert.equal(parentInfo!.refCount, 1);
+
+            assert.equal(runtimeLease!.release(), true);
+            assert.equal(releasedCount, 0);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:runtime-parent-asset",
+                "retainBundle:runtime-parent:runtime-parent-bundle",
+                "retainAsset:runtime-child-asset"
+            ]);
+
+            now += 2_000;
+            assetModule.update(0, 0);
+
+            const runtimeInfo = assetModule.getAssetRecordInfo("runtime::runtime-child:Object");
+            assert.ok(runtimeInfo);
+            assert.equal(runtimeInfo!.asset, null);
+            assert.equal(runtimeInfo!.state, FLAssetRecordState.Released);
+
+            const releasedParentInfo = assetModule.getAssetRecordInfo("asset:runtime-parent:hero:Object");
+            assert.ok(releasedParentInfo);
+            assert.equal(releasedParentInfo!.refCount, 0);
+            assert.equal(releasedCount, 1);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:runtime-parent-asset",
+                "retainBundle:runtime-parent:runtime-parent-bundle",
+                "retainAsset:runtime-child-asset",
+                "releaseAsset:runtime-child-asset"
+            ]);
+
+            now += 2_000;
+            assetModule.update(0, 0);
+            assert.equal(releasedCount, 1);
+            assert.deepEqual(releaseBackend.operations, [
+                "retainAsset:runtime-parent-asset",
+                "retainBundle:runtime-parent:runtime-parent-bundle",
+                "retainAsset:runtime-child-asset",
+                "releaseAsset:runtime-child-asset",
+                "releaseAsset:runtime-parent-asset"
+            ]);
+        } finally {
+            parentHandle?.clear();
+            runtimeScope.dispose();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleGetScopeInfoReturnsOwnedAssetKeys(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const prefabAsset = { id: "scope-ui-main" };
+    const textureAsset = { id: "scope-icon" };
+
+    assetHelper.setPrefabResult("bundle-ui", "ui/main", FLAssetHandle.create(prefabAsset, 0, null));
+    assetHelper.setAssetResult("bundle-ui", "icon", FLAssetHandle.create(textureAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+
+    const prefabHandle = await assetModule.loadPrefabAsync("bundle-ui", "ui/main");
+    const textureHandle = await assetModule.loadAssetAsync("bundle-ui", "icon", Object);
+    const scope = assetModule.createAssetScope("debug-scope");
+
+    try {
+        const prefabLease = assetModule.retainLoadedAsset(prefabHandle.asset as Object, scope);
+        const textureLease = assetModule.retainLoadedAsset(textureHandle.asset as Object, scope);
+        assert.ok(prefabLease);
+        assert.ok(textureLease);
+
+        const scopeInfo = assetModule.getScopeInfo(scope.id);
+        assert.ok(scopeInfo);
+        assert.equal(scopeInfo!.id, scope.id);
+        assert.equal(scopeInfo!.name, "debug-scope");
+        assert.equal(scopeInfo!.isDisposed, false);
+        assert.deepEqual(scopeInfo!.assetKeys, [
+            "asset:bundle-ui:icon:Object",
+            "prefab:bundle-ui:ui/main:"
+        ]);
+    } finally {
+        scope.dispose();
+        prefabHandle?.clear();
+        textureHandle?.clear();
+    }
+}
+
+async function testAssetModuleDumpAssetGraphIncludesParentLinks(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const helper = new CocosAssetHelper({ assetModule });
+    const originalLoadRemote = assetManager.loadRemote;
+    const remoteImageAsset = new ImageAsset() as ImageAsset & { id?: string };
+    remoteImageAsset.id = "remote-dump-image";
+
+    assetModule.setReleaseBackend(releaseBackend);
+    (assetManager as typeof assetManager & {
+        loadRemote: (url: string, options: unknown, onComplete?: (error: Error | null, asset: ImageAsset) => void) => void;
+    }).loadRemote = (_url: string, options: unknown, onComplete?: (error: Error | null, asset: ImageAsset) => void): void => {
+        const callback = typeof options === "function" ? options : onComplete;
+        callback?.(null, remoteImageAsset);
+    };
+
+    try {
+        assetModule.addLoadAssetAgentHelper(helper as any);
+        await helper.loadRemoteSpriteFrameAsync("https://cdn.example.com/dump-avatar.png");
+
+        const assetGraph = assetModule.dumpAssetGraph();
+        const derived = assetGraph.find((item) => item.assetKey === "runtime::remote-sprite-frame:https://cdn.example.com/dump-avatar.png:SpriteFrame");
+        const parent = assetGraph.find((item) => item.assetKey === "remote::https://cdn.example.com/dump-avatar.png:");
+
+        assert.ok(derived);
+        assert.ok(parent);
+        assert.deepEqual(derived!.parentAssetKeys, ["remote::https://cdn.example.com/dump-avatar.png:"]);
+        assert.equal(parent!.asset, remoteImageAsset);
+    } finally {
+        (assetManager as typeof assetManager & {
+            loadRemote: typeof assetManager.loadRemote;
+        }).loadRemote = originalLoadRemote;
+    }
+}
+
+async function testAssetModuleDumpBundleGraphReturnsSortedBundleInfo(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const bundleA = { id: "bundle-a-asset" };
+    const bundleB = { id: "bundle-b-asset" };
+
+    assetHelper.setBundleResult("z-bundle", FLAssetHandle.create(bundleA, 0, null));
+    assetHelper.setBundleResult("a-bundle", FLAssetHandle.create(bundleB, 0, null));
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+
+    await assetModule.loadBundleAsync("z-bundle");
+    await assetModule.loadBundleAsync("a-bundle");
+
+    const bundleGraph = assetModule.dumpBundleGraph();
+    assert.deepEqual(bundleGraph.map((item) => item.bundleName), ["a-bundle", "z-bundle"]);
+
+    const aBundle = bundleGraph.find((item) => item.bundleName === "a-bundle");
+    const zBundle = bundleGraph.find((item) => item.bundleName === "z-bundle");
+    assert.ok(aBundle);
+    assert.ok(zBundle);
+    assert.deepEqual(aBundle!.assetKeys, ["bundle::a-bundle:"]);
+    assert.deepEqual(aBundle!.activeAssetKeys, ["bundle::a-bundle:"]);
+    assert.deepEqual(aBundle!.retainedAssetKeys, []);
+    assert.deepEqual(zBundle!.assetKeys, ["bundle::z-bundle:"]);
+    assert.deepEqual(zBundle!.activeAssetKeys, ["bundle::z-bundle:"]);
+    assert.deepEqual(zBundle!.retainedAssetKeys, []);
+}
+
+async function testAssetModuleDumpDiagnosticsSnapshotAggregatesState(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const bundleAsset = { id: "bundle-diagnostics" };
+    const heroAsset = { id: "hero-diagnostics" };
+
+    assetHelper.setBundleResult("bundle-diagnostics", FLAssetHandle.create(bundleAsset, 0, null));
+    assetHelper.setAssetResult("bundle-diagnostics", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+    assetModule.setAssetIdleReleaseSeconds(5);
+
+    await assetModule.loadBundleAsync("bundle-diagnostics");
+    const handle = await assetModule.loadAssetAsync("bundle-diagnostics", "hero", Object);
+    const scope = assetModule.createAssetScope("diagnostics-scope");
+
+    try {
+        const lease = assetModule.retainLoadedAsset(handle.asset as Object, scope);
+        assert.ok(lease);
+        assert.equal(lease!.release(), true);
+
+        const snapshot = assetModule.dumpDiagnosticsSnapshot();
+
+        assert.equal(snapshot.assetGraph.length, 2);
+        assert.equal(snapshot.bundleGraph.length, 1);
+        assert.equal(snapshot.scopeInfos.length, 1);
+        assert.deepEqual(snapshot.scopeInfos.map((item) => item.id), [scope.id]);
+        assert.deepEqual(snapshot.backendRetainedIdleAssetKeys, ["asset:bundle-diagnostics:hero:Object"]);
+        assert.deepEqual(snapshot.unloadBlockedBundleNames, ["bundle-diagnostics"]);
+        assert.equal(snapshot.retentionConfig.defaultIncludeReleasedHistory, true);
+        assert.equal(snapshot.retentionConfig.releasedHistoryRetentionSeconds, null);
+        assert.equal(snapshot.retentionConfig.maxReleasedHistoryCount, null);
+        assert.equal(snapshot.summary.assetCount, 2);
+        assert.equal(snapshot.summary.currentRecordCount, 2);
+        assert.equal(snapshot.summary.historyRecordCount, 0);
+        assert.equal(snapshot.summary.activeAssetCount, 2);
+        assert.equal(snapshot.summary.retainedAssetCount, 0);
+        assert.equal(snapshot.summary.idleAssetCount, 2);
+        assert.equal(snapshot.summary.backendRetainedAssetCount, 1);
+        assert.equal(snapshot.summary.backendRetainedIdleAssetCount, 1);
+        assert.equal(snapshot.summary.bundleCount, 1);
+        assert.equal(snapshot.summary.loadedBundleCount, 1);
+        assert.equal(snapshot.summary.unloadableBundleCount, 0);
+        assert.equal(snapshot.summary.scopeCount, 1);
+        const heroInfo = snapshot.assetGraph.find((item) => item.assetKey === "asset:bundle-diagnostics:hero:Object");
+        assert.ok(heroInfo);
+        assert.equal(heroInfo!.isHistoryRecord, false);
+        assert.equal(heroInfo!.releasedAt, null);
+    } finally {
+        scope.dispose();
+        handle?.clear();
+    }
+}
+
+async function testAssetModuleReleasedHistoryRetentionWindowPrunesExpiredRecords(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const originalDateNow = Date.now;
+    let now = 100_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-history-window", "hero", FLAssetHandle.create({ id: "hero-history-window" }, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setAssetIdleReleaseSeconds(1);
+        assetModule.setDiagnosticsReleasedHistoryRetentionSeconds(3);
+
+        const handle = await assetModule.loadAssetAsync("bundle-history-window", "hero", Object);
+        try {
+            now += 2_000;
+            assetModule.update(0, 0);
+
+            const releasedInfo = assetModule.getAssetRecordInfo("asset:bundle-history-window:hero:Object");
+            assert.ok(releasedInfo);
+            assert.equal(releasedInfo!.isHistoryRecord, true);
+
+            now += 4_000;
+            assetModule.update(0, 0);
+
+            const prunedInfo = assetModule.getAssetRecordInfo("asset:bundle-history-window:hero:Object");
+            assert.equal(prunedInfo, null);
+        } finally {
+            handle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleReleasedHistoryMaxCountPrunesOldestRecords(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const originalDateNow = Date.now;
+    let now = 200_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-history-count", "hero-a", FLAssetHandle.create({ id: "hero-history-a" }, 0, null), Object);
+        assetHelper.setAssetResult("bundle-history-count", "hero-b", FLAssetHandle.create({ id: "hero-history-b" }, 0, null), Object);
+        assetHelper.setAssetResult("bundle-history-count", "hero-c", FLAssetHandle.create({ id: "hero-history-c" }, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setAssetIdleReleaseSeconds(1);
+        assetModule.setDiagnosticsMaxReleasedHistoryCount(2);
+
+        const handleA = await assetModule.loadAssetAsync("bundle-history-count", "hero-a", Object);
+        now += 2_000;
+        assetModule.update(0, 0);
+
+        const handleB = await assetModule.loadAssetAsync("bundle-history-count", "hero-b", Object);
+        now += 2_000;
+        assetModule.update(0, 0);
+
+        const handleC = await assetModule.loadAssetAsync("bundle-history-count", "hero-c", Object);
+        now += 2_000;
+        assetModule.update(0, 0);
+
+        try {
+            assert.equal(assetModule.getAssetRecordInfo("asset:bundle-history-count:hero-a:Object"), null);
+            assert.ok(assetModule.getAssetRecordInfo("asset:bundle-history-count:hero-b:Object"));
+            assert.ok(assetModule.getAssetRecordInfo("asset:bundle-history-count:hero-c:Object"));
+
+            const snapshot = assetModule.dumpDiagnosticsSnapshot();
+            assert.equal(snapshot.summary.historyRecordCount, 2);
+            assert.equal(snapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-history-count:hero-a:Object"), false);
+            assert.equal(snapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-history-count:hero-b:Object"), true);
+            assert.equal(snapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-history-count:hero-c:Object"), true);
+        } finally {
+            handleA?.clear();
+            handleB?.clear();
+            handleC?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleDefaultSnapshotRespectsDefaultIncludeReleasedHistoryConfig(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const originalDateNow = Date.now;
+    let now = 400_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-default-filter", "hero", FLAssetHandle.create({ id: "hero-default-filter" }, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setAssetIdleReleaseSeconds(1);
+
+        const handle = await assetModule.loadAssetAsync("bundle-default-filter", "hero", Object);
+        try {
+            now += 2_000;
+            assetModule.update(0, 0);
+
+            const defaultSnapshot = assetModule.dumpDiagnosticsSnapshot();
+            assert.equal(defaultSnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-default-filter:hero:Object"), true);
+            assert.ok(defaultSnapshot.historySummary);
+            assert.equal(defaultSnapshot.historySummary!.recordCount, 1);
+
+            assetModule.setDiagnosticsDefaultIncludeReleasedHistory(false);
+            const hiddenHistorySnapshot = assetModule.dumpDiagnosticsSnapshot();
+            assert.equal(hiddenHistorySnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-default-filter:hero:Object"), false);
+            assert.ok(hiddenHistorySnapshot.historySummary);
+            assert.equal(hiddenHistorySnapshot.historySummary!.recordCount, 1);
+
+            assetModule.setDiagnosticsDefaultIncludeReleasedHistory(true);
+            const restoredSnapshot = assetModule.dumpDiagnosticsSnapshot();
+            assert.equal(restoredSnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-default-filter:hero:Object"), true);
+        } finally {
+            handle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleDumpDiagnosticsSnapshotSupportsFilteredViews(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const originalDateNow = Date.now;
+    let now = 300_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-filter", "hero", FLAssetHandle.create({ id: "hero-filter" }, 0, null), Object);
+        assetHelper.setAssetResult("bundle-filter", "villain", FLAssetHandle.create({ id: "villain-filter" }, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setAssetIdleReleaseSeconds(1);
+
+        const heroHandle = await assetModule.loadAssetAsync("bundle-filter", "hero", Object);
+        const villainHandle = await assetModule.loadAssetAsync("bundle-filter", "villain", Object);
+        const scope = assetModule.createAssetScope("filter-scope");
+
+        try {
+            const villainLease = assetModule.retainLoadedAsset(villainHandle.asset as Object, scope);
+            assert.ok(villainLease);
+
+            now += 2_000;
+            assetModule.update(0, 0);
+
+            const defaultSnapshot = assetModule.dumpDiagnosticsSnapshot();
+            assert.equal(defaultSnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-filter:hero:Object"), true);
+            assert.ok(defaultSnapshot.historySummary);
+            assert.equal(defaultSnapshot.historySummary!.recordCount, 1);
+
+            const activeOnlySnapshot = assetModule.dumpDiagnosticsSnapshot({ activeOnly: true });
+            assert.equal(activeOnlySnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-filter:hero:Object"), false);
+            assert.equal(activeOnlySnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-filter:villain:Object"), true);
+            assert.equal(activeOnlySnapshot.summary.historyRecordCount, 0);
+            assert.equal(activeOnlySnapshot.bundleGraph[0].assetKeys.includes("asset:bundle-filter:hero:Object"), false);
+
+            const noHistorySnapshot = assetModule.dumpDiagnosticsSnapshot({
+                includeHistorySummary: false,
+                includeReleasedHistory: false
+            });
+            assert.equal(noHistorySnapshot.assetGraph.some((item) => item.assetKey === "asset:bundle-filter:hero:Object"), false);
+            assert.equal(noHistorySnapshot.historySummary, null);
+            assert.equal(noHistorySnapshot.summary.currentRecordCount, 1);
+        } finally {
+            scope.dispose();
+            heroHandle?.clear();
+            villainHandle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+function testAssetModuleDiagnosticsRetentionPublicApisUpdateConfig(): void {
+    const assetModule = new FLAssetModule();
+
+    const defaultConfig = assetModule.getDiagnosticsRetentionConfig();
+    assert.equal(defaultConfig.defaultIncludeReleasedHistory, true);
+    assert.equal(defaultConfig.releasedHistoryRetentionSeconds, null);
+    assert.equal(defaultConfig.maxReleasedHistoryCount, null);
+
+    assetModule.setDiagnosticsReleasedHistoryRetentionSeconds(15);
+    assetModule.setDiagnosticsMaxReleasedHistoryCount(8);
+    assetModule.setDiagnosticsDefaultIncludeReleasedHistory(false);
+
+    const updatedConfig = assetModule.getDiagnosticsRetentionConfig();
+    assert.equal(updatedConfig.defaultIncludeReleasedHistory, false);
+    assert.equal(updatedConfig.releasedHistoryRetentionSeconds, 15);
+    assert.equal(updatedConfig.maxReleasedHistoryCount, 8);
+
+    assetModule.setDiagnosticsReleasedHistoryRetentionSeconds(null);
+    assetModule.setDiagnosticsMaxReleasedHistoryCount(null);
+    assetModule.setDiagnosticsDefaultIncludeReleasedHistory(true);
+
+    const restoredConfig = assetModule.getDiagnosticsRetentionConfig();
+    assert.equal(restoredConfig.defaultIncludeReleasedHistory, true);
+    assert.equal(restoredConfig.releasedHistoryRetentionSeconds, null);
+    assert.equal(restoredConfig.maxReleasedHistoryCount, null);
+}
+
+async function testAssetModuleReplacedRuntimeAssetDoesNotResolveStaleObjectReference(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const oldRuntimeAsset = { id: "runtime-old-asset" };
+    const newRuntimeAsset = { id: "runtime-new-asset" };
+    const runtimeScope = assetModule.createAssetScope("runtime-replace-scope");
+
+    assetModule.setReleaseBackend(releaseBackend);
+
+    try {
+        const runtimeKey = assetModule.registerRuntimeAsset("runtime-replace", oldRuntimeAsset, {
+            assetType: Object
+        });
+        const runtimeLease = assetModule.retainLoadedAsset(runtimeKey, runtimeScope);
+        assert.ok(runtimeLease);
+
+        assetModule.registerRuntimeAsset("runtime-replace", newRuntimeAsset, {
+            assetType: Object
+        });
+
+        const runtimeInfo = assetModule.getAssetRecordInfo("runtime::runtime-replace:Object");
+        assert.ok(runtimeInfo);
+        assert.equal(runtimeInfo!.asset, newRuntimeAsset);
+        assert.equal(runtimeInfo!.refCount, 1);
+
+        assert.equal(assetModule.releaseAsset(oldRuntimeAsset, runtimeScope), false);
+
+        const afterOldReleaseInfo = assetModule.getAssetRecordInfo("runtime::runtime-replace:Object");
+        assert.ok(afterOldReleaseInfo);
+        assert.equal(afterOldReleaseInfo!.asset, newRuntimeAsset);
+        assert.equal(afterOldReleaseInfo!.refCount, 1);
+
+        assert.equal(assetModule.releaseAsset(newRuntimeAsset, runtimeScope), true);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:runtime-old-asset",
+            "releaseAsset:runtime-old-asset",
+            "retainAsset:runtime-new-asset",
+            "releaseAsset:runtime-new-asset"
+        ]);
+    } finally {
+        runtimeScope.dispose();
+    }
+}
+
+async function testCocosAssetHelperDebugApisProxyAssetModule(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const helper = new CocosAssetHelper({ assetModule });
+    const loadedAsset = { id: "helper-debug-asset" };
+
+    assetHelper.setAssetResult("ui", "portrait", FLAssetHandle.create(loadedAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+
+    const handle = await assetModule.loadAssetAsync("ui", "portrait", Object);
+    const scope = assetModule.createAssetScope("helper-debug-scope");
+    try {
+        const lease = helper.assignAssetToNode(handle.asset as Object, new FakeCocosNode("helper-debug-node") as any, {
+            scope
+        });
+        assert.ok(lease);
+
+        const assetInfo = helper.getAssetRecordInfo("asset:ui:portrait:Object");
+        const scopeInfo = helper.getScopeInfo(scope.id);
+        const assetGraph = helper.dumpAssetGraph();
+        const bundleGraph = helper.dumpBundleGraph();
+        const diagnosticsSnapshot = helper.dumpDiagnosticsSnapshot();
+        const retentionConfig = helper.getDiagnosticsRetentionConfig();
+
+        assert.ok(assetInfo);
+        assert.ok(scopeInfo);
+        assert.equal(assetInfo!.refCount, 1);
+        assert.deepEqual(scopeInfo!.assetKeys, ["asset:ui:portrait:Object"]);
+        assert.equal(retentionConfig.defaultIncludeReleasedHistory, true);
+        assert.equal(assetGraph.some((item) => item.assetKey === "asset:ui:portrait:Object"), true);
+        assert.equal(bundleGraph.some((item) => item.bundleName === "ui"), true);
+        assert.equal(diagnosticsSnapshot.assetGraph.some((item) => item.assetKey === "asset:ui:portrait:Object"), true);
+        assert.equal(diagnosticsSnapshot.bundleGraph.some((item) => item.bundleName === "ui"), true);
+        assert.equal(diagnosticsSnapshot.scopeInfos.some((item) => item.id === scope.id), true);
+        assert.equal(diagnosticsSnapshot.summary.retainedAssetCount, 1);
+    } finally {
+        scope.dispose();
+        handle?.clear();
+    }
+}
+
+function testCocosAssetHelperDiagnosticsRetentionApisProxyAssetModule(): void {
+    const assetModule = new FLAssetModule();
+    const helper = new CocosAssetHelper({ assetModule });
+
+    helper.setDiagnosticsReleasedHistoryRetentionSeconds(12);
+    helper.setDiagnosticsMaxReleasedHistoryCount(5);
+    helper.setDiagnosticsDefaultIncludeReleasedHistory(false);
+
+    const retentionConfig = helper.getDiagnosticsRetentionConfig();
+    assert.equal(retentionConfig.releasedHistoryRetentionSeconds, 12);
+    assert.equal(retentionConfig.maxReleasedHistoryCount, 5);
+    assert.equal(retentionConfig.defaultIncludeReleasedHistory, false);
+}
+
+async function testCocosAssetReleaseBackendUsesAssetRefCount(): Promise<void> {
+    const backend = new CocosAssetReleaseBackend();
+    let addRefCount = 0;
+    let decRefCount = 0;
+    const fakeAsset = {
+        isValid: true,
+        addRef(): void {
+            addRefCount++;
+        },
+        decRef(): void {
+            decRefCount++;
+        }
+    };
+
+    backend.retainAsset(fakeAsset);
+    backend.releaseAsset(fakeAsset);
+    backend.releaseAsset({ isValid: false, decRef(): void { decRefCount++; } });
+
+    assert.equal(addRefCount, 1);
+    assert.equal(decRefCount, 1);
+}
+
+async function testCocosAssetReleaseBackendSupportsBundleStrategies(): Promise<void> {
+    const originalRemoveBundle = (assetManager as { removeBundle?: (bundle: Object) => void }).removeBundle;
+    let removeBundleCount = 0;
+    (assetManager as { removeBundle?: (bundle: Object) => void }).removeBundle = (): void => {
+        removeBundleCount++;
+    };
+
+    try {
+        let releaseUnusedCount = 0;
+        let releaseAllCount = 0;
+
+        const unusedBackend = new CocosAssetReleaseBackend({ releaseBundleMode: "release-unused" });
+        unusedBackend.releaseBundle("battle", {
+            releaseUnusedAssets(): void {
+                releaseUnusedCount++;
+            }
+        });
+
+        const removeBackend = new CocosAssetReleaseBackend({ releaseBundleMode: "remove-bundle" });
+        removeBackend.releaseBundle("battle", {
+            releaseAll(): void {
+                releaseAllCount++;
+            }
+        });
+
+        const preservedResourcesBackend = new CocosAssetReleaseBackend({ releaseBundleMode: "release-all" });
+        preservedResourcesBackend.releaseBundle("resources", {
+            releaseAll(): void {
+                releaseAllCount += 100;
+            }
+        });
+
+        assert.equal(releaseUnusedCount, 1);
+        assert.equal(releaseAllCount, 1);
+        assert.equal(removeBundleCount, 1);
+    } finally {
+        if (originalRemoveBundle) {
+            (assetManager as { removeBundle?: (bundle: Object) => void }).removeBundle = originalRemoveBundle;
+        } else {
+            delete (assetManager as { removeBundle?: (bundle: Object) => void }).removeBundle;
+        }
+    }
+}
+
+async function testBootstrapCocosFrameworkInstallsDefaultAssetReleaseBackend(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        const context = bootstrapCocosFramework({
+            uiRoot: { setSiblingIndex(): void {} } as any,
+            entityRoot: {} as any,
+            uiConfigs: {},
+            entityPrefabs: {}
+        });
+
+        const backend = (context.assetModule as any)._releaseBackend;
+        assert.ok(backend instanceof CocosAssetReleaseBackend);
+        assert.ok(context.assetHelper instanceof CocosAssetHelper);
+        assert.equal(CocosAssetScopeComponent.defaultAssetHelper, context.assetHelper);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
+async function testCocosAssetHelperBindNodeScopeDisposesOnNodeDestroyed(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const loadedAsset = { id: "node-scope-asset" };
+    const helper = new CocosAssetHelper({ assetModule });
+    const node = new FakeCocosNode("avatar-node");
+
+    assetHelper.setAssetResult("ui", "avatar", FLAssetHandle.create(loadedAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    const handle = await assetModule.loadAssetAsync("ui", "avatar", Object);
+    try {
+        const scope = helper.bindNodeAssetScope(node as any);
+        assert.ok(scope);
+        assert.equal(helper.bindNodeAssetScope(node as any, false), scope);
+
+        const lease = helper.assignAssetToNode(handle.asset as Object, node as any);
+        assert.ok(lease);
+        assert.equal(lease!.isReleased, false);
+        assert.deepEqual(releaseBackend.operations, ["retainAsset:node-scope-asset"]);
+
+        node.destroy();
+
+        assert.equal(scope!.isDisposed, true);
+        assert.equal(lease!.isReleased, true);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:node-scope-asset",
+            "releaseAsset:node-scope-asset"
+        ]);
+    } finally {
+        handle?.clear();
+    }
+}
+
+async function testCocosAssetHelperAssignRenderAssetReleasesPreviousLease(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const assetA = { id: "sprite-frame-a" };
+    const assetB = { id: "sprite-frame-b" };
+    const helper = new CocosAssetHelper({ assetModule });
+    const node = new FakeCocosNode("portrait-node");
+    const sprite = { spriteFrame: null as Object | null };
+    node.setComponent(sprite as unknown as Record<string, unknown>);
+
+    assetHelper.setAssetResult("ui", "portrait-a", FLAssetHandle.create(assetA, 0, null), Object);
+    assetHelper.setAssetResult("ui", "portrait-b", FLAssetHandle.create(assetB, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    const handleA = await assetModule.loadAssetAsync("ui", "portrait-a", Object);
+    const handleB = await assetModule.loadAssetAsync("ui", "portrait-b", Object);
+    try {
+        const leaseA = helper.assignRenderAsset(handleA.asset as Object, node as any);
+        assert.ok(leaseA);
+        assert.equal(sprite.spriteFrame, assetA);
+        assert.deepEqual(releaseBackend.operations, ["retainAsset:sprite-frame-a"]);
+
+        const leaseB = helper.assignRenderAsset(handleB.asset as Object, node as any);
+        assert.ok(leaseB);
+        assert.equal(leaseA!.isReleased, true);
+        assert.equal(sprite.spriteFrame, assetB);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:sprite-frame-a",
+            "releaseAsset:sprite-frame-a",
+            "retainAsset:sprite-frame-b"
+        ]);
+
+        helper.assignRenderAsset(null, node as any);
+        assert.equal(leaseB!.isReleased, true);
+        assert.equal(sprite.spriteFrame, null);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:sprite-frame-a",
+            "releaseAsset:sprite-frame-a",
+            "retainAsset:sprite-frame-b",
+            "releaseAsset:sprite-frame-b"
+        ]);
+    } finally {
+        handleA?.clear();
+        handleB?.clear();
+    }
+}
+
+async function testCocosAssetHelperLoadRemoteSpriteFrameRegistersDerivedOwnership(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const helper = new CocosAssetHelper({ assetModule });
+    const originalLoadRemote = assetManager.loadRemote;
+    const originalDateNow = Date.now;
+    let now = 50_000;
+    const remoteImageAsset = new ImageAsset() as ImageAsset & { id?: string };
+    remoteImageAsset.id = "remote-image-asset";
+
+    Date.now = (): number => now;
+    assetModule.setReleaseBackend(releaseBackend);
+
+    (assetManager as typeof assetManager & {
+        loadRemote: (url: string, options: unknown, onComplete?: (error: Error | null, asset: ImageAsset) => void) => void;
+    }).loadRemote = (_url: string, options: unknown, onComplete?: (error: Error | null, asset: ImageAsset) => void): void => {
+        const callback = typeof options === "function" ? options : onComplete;
+        callback?.(null, remoteImageAsset);
+    };
+
+    try {
+        assetModule.addLoadAssetAgentHelper(helper as any);
+        assetModule.setAssetIdleReleaseSeconds(1);
+
+        const spriteFrame = await helper.loadRemoteSpriteFrameAsync("https://cdn.example.com/avatar.png");
+        assert.ok(spriteFrame instanceof SpriteFrame);
+
+        const spriteFrameAgain = await helper.loadRemoteSpriteFrameAsync("https://cdn.example.com/avatar.png");
+        assert.equal(spriteFrameAgain, spriteFrame);
+
+        const derivedInfo = assetModule.getAssetRecordInfo("runtime::remote-sprite-frame:https://cdn.example.com/avatar.png:SpriteFrame");
+        assert.ok(derivedInfo);
+        assert.deepEqual(derivedInfo!.parentAssetKeys, ["remote::https://cdn.example.com/avatar.png:"]);
+
+        const parentInfo = assetModule.getAssetRecordInfo("remote::https://cdn.example.com/avatar.png:");
+        assert.ok(parentInfo);
+        assert.equal(parentInfo!.refCount, 1);
+
+        const node = new FakeCocosNode("remote-avatar");
+        const sprite = { spriteFrame: null as Object | null };
+        node.setComponent(sprite as unknown as Record<string, unknown>);
+
+        const lease = helper.assignRenderAsset(spriteFrame, node as any);
+        assert.ok(lease);
+        assert.equal(sprite.spriteFrame, spriteFrame);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:remote-image-asset",
+            "retainAsset:unknown"
+        ]);
+
+        node.destroy();
+        assert.equal(lease!.isReleased, true);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:remote-image-asset",
+            "retainAsset:unknown"
+        ]);
+
+        now += 2_000;
+        assetModule.update(0, 0);
+
+        const releasedDerivedInfo = assetModule.getAssetRecordInfo("runtime::remote-sprite-frame:https://cdn.example.com/avatar.png:SpriteFrame");
+        assert.ok(releasedDerivedInfo);
+        assert.equal(releasedDerivedInfo!.asset, null);
+        assert.equal(releasedDerivedInfo!.state, FLAssetRecordState.Released);
+        assert.equal(releasedDerivedInfo!.isHistoryRecord, true);
+        assert.equal(typeof releasedDerivedInfo!.releasedAt, "number");
+
+        const releasedParentInfo = assetModule.getAssetRecordInfo("remote::https://cdn.example.com/avatar.png:");
+        assert.ok(releasedParentInfo);
+        assert.equal(releasedParentInfo!.refCount, 0);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:remote-image-asset",
+            "retainAsset:unknown",
+            "releaseAsset:unknown"
+        ]);
+
+        now += 2_000;
+        assetModule.update(0, 0);
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:remote-image-asset",
+            "retainAsset:unknown",
+            "releaseAsset:unknown",
+            "releaseAsset:remote-image-asset"
+        ]);
+    } finally {
+        Date.now = originalDateNow;
+        (assetManager as typeof assetManager & {
+            loadRemote: typeof assetManager.loadRemote;
+        }).loadRemote = originalLoadRemote;
+    }
+}
+
+async function testCocosAssetScopeComponentCachesAssetAndReleasesOnDestroy(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const helper = new CocosAssetHelper({ assetModule });
+    const node = new FakeCocosNode("scope-component-node");
+    const component = new CocosAssetScopeComponent();
+    const loadedAsset = { id: "component-cached-asset" };
+    let cachedScope: any = null;
+
+    component.node = node as any;
+    CocosAssetScopeComponent.setDefaultAssetHelper(helper);
+
+    assetHelper.setAssetResult("ui", "component-asset", FLAssetHandle.create(loadedAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(helper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    const handle = await assetModule.loadAssetAsync("ui", "component-asset", Object);
+    try {
+        const lease = component.cacheAsset(handle.asset as Object, "icon");
+        assert.ok(lease);
+        cachedScope = component.assetScope;
+        assert.equal(cachedScope?.isDisposed, false);
+        assert.equal(releaseBackend.operations.length, 1);
+        assert.match(releaseBackend.operations[0], /^retainAsset:/);
+
+        (component as any).onDestroy();
+
+        assert.equal(lease!.isReleased, true);
+        assert.equal(cachedScope?.isDisposed, true);
+        assert.equal(releaseBackend.operations.length, 2);
+        assert.match(releaseBackend.operations[0], /^retainAsset:/);
+        assert.match(releaseBackend.operations[1], /^releaseAsset:/);
+    } finally {
+        handle?.clear();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
+async function testCocosAssetScopeComponentDisposeScopeIsIdempotent(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const releaseBackend = new TestAssetReleaseBackend();
+    const helper = new CocosAssetHelper({ assetModule });
+    const node = new FakeCocosNode("scope-component-manual-node");
+    const component = new CocosAssetScopeComponent();
+    const loadedAsset = { id: "component-manual-asset" };
+
+    component.node = node as any;
+    component.setAssetHelper(helper);
+
+    assetHelper.setAssetResult("ui", "manual-component-asset", FLAssetHandle.create(loadedAsset, 0, null), Object);
+    assetModule.addLoadAssetAgentHelper(helper as any);
+    assetModule.setReleaseBackend(releaseBackend);
+
+    const handle = await assetModule.loadAssetAsync("ui", "manual-component-asset", Object);
+    try {
+        const lease = component.cacheAsset(handle.asset as Object, "icon");
+        assert.ok(lease);
+        assert.equal(component.assetScope?.isDisposed, false);
+
+        assert.equal(component.disposeScope(), true);
+        assert.equal(lease!.isReleased, true);
+        assert.equal(component.disposeScope(), false);
+
+        assert.deepEqual(releaseBackend.operations, [
+            "retainAsset:unknown",
+            "releaseAsset:unknown"
+        ]);
+    } finally {
+        handle?.clear();
+    }
+}
+
+async function testUnityAdapterMissingConfigThrowsFrameworkException(): Promise<void> {
+    const uiHelper = new UnityUICtrlHelper({}, () => ({}) as any);
+    const entityHelper = new UnityEntityHelper({}, () => ({}) as any);
+
+    assert.throws(() => {
+        uiHelper.getUICtrlShowConfig(1001);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Missing Unity UI config mapping/);
+        return true;
+    });
+
+    assert.throws(() => {
+        entityHelper.getConfigByAssetName("hero");
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Missing Unity entity config/);
+        return true;
+    });
+}
+
+async function testCocosAdapterMissingConfigThrowsFrameworkException(): Promise<void> {
+    const uiHelper = new CocosUICtrlHelper({});
+
+    assert.throws(() => {
+        uiHelper.getUICtrlShowConfig(1001);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Missing Cocos UI config mapping/);
+        return true;
+    });
+}
+
+async function testGodotAdapterMissingConfigThrowsFrameworkException(): Promise<void> {
+    const uiHelper = new GodotUICtrlHelper({}, () => ({}) as any);
+    const entityHelper = new GodotEntityHelper({}, () => ({}) as any);
+
+    assert.throws(() => {
+        uiHelper.getUICtrlShowConfig(1001);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Missing Godot UI config mapping/);
+        return true;
+    });
+
+    assert.throws(() => {
+        entityHelper.getConfigByAssetName("hero");
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Missing Godot entity config/);
+        return true;
+    });
+}
+
+async function testAdapterNetworkCodecInvalidPayloadThrowsFrameworkException(): Promise<void> {
+    const codecs = [
+        { codec: new CocosJsonNetworkCodec(), pattern: /Unsupported Cocos network payload type/ },
+        { codec: new UnityJsonNetworkCodec(), pattern: /Unsupported Unity network payload type/ },
+        { codec: new GodotJsonNetworkCodec(), pattern: /Unsupported Godot network payload type/ }
+    ];
+
+    for (const item of codecs) {
+        assert.throws(() => {
+            item.codec.decode(123 as unknown as any);
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, item.pattern);
+            return true;
+        });
+    }
+}
+
+async function testReferencePoolInvalidArgsThrowFrameworkException(): Promise<void> {
+    assert.throws(() => {
+        ReferencePool.release(null);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Reference is invalid/);
+        return true;
+    });
+
+    assert.throws(() => {
+        ReferencePool.getReferenceCollection(null as unknown as Constructor<any>);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /ReferenceType is invalid/);
+        return true;
+    });
+}
+
+async function testGenericVariableInvalidAccessThrowsFrameworkException(): Promise<void> {
+    const variable = new TestVariable();
+
+    assert.throws(() => {
+        void variable.type;
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Value is invalid/);
+        return true;
+    });
+
+    assert.throws(() => {
+        variable.toString();
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Value is invalid/);
+        return true;
+    });
+}
+
+async function testProtobufHandlersInvalidPayloadThrowFrameworkException(): Promise<void> {
+    const receiveHeaderHandler = new ProtobufMessageReceiveHeaderHandler();
+    const sendHandler = new ProtobufMessageSendHandler();
+    const sendStream = new NetSendStream();
+
+    assert.throws(() => {
+        receiveHeaderHandler.handler(123 as unknown as any);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Unsupported protobuf packet data type/);
+        return true;
+    });
+
+    sendStream.setNetData("invalid-body" as unknown as any);
+    assert.throws(() => {
+        sendHandler.handler(sendStream, {
+            messageId: 1001,
+            getRpcCallId: () => 1
+        } as NetRequestObject);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Protobuf message body must be binary data/);
+        return true;
+    });
+}
+
+async function testProtobufHelperMatchesCocosNamingConvention(): Promise<void> {
+    const helper = new ProtobufNetworkChannelHelper();
+    const pbJson = {
+        nested: {
+            MessageEnum: {
+                values: {
+                    CMD_CREATE_ACTOR_RQ: 1102,
+                    CMD_BAG_GOODS_LIST_PUSH: 1499
+                }
+            },
+            CreateActorRq: {
+                fields: {}
+            },
+            CreateActorRs: {
+                fields: {}
+            },
+            SyncBagGoodsListPushRs: {
+                fields: {}
+            }
+        }
+    } as any;
+
+    helper.initProtocol(pbJson);
+
+    assert.equal(helper.getMessageEnumNameByCmd(1102), "CMD_CREATE_ACTOR_RQ");
+    assert.equal(helper.getMessageNameByCmd(1102), "CreateActorRq");
+    assert.equal(helper.getMessageNameByCmd(1102, true), "CreateActorRs");
+    assert.equal(helper.getMessageNameByCmd(1499, true), "SyncBagGoodsListPushRs");
+    assert.equal(helper.resolveReceiveMessageType(1102, 1), NetMessageType.Response);
+    assert.equal(helper.resolveReceiveMessageType(1499, 0), NetMessageType.Push);
+    assert.equal(helper.resolveReceiveMessageType(1102, 0), NetMessageType.Unknown);
+}
+
+async function testProtobufHeaderHandlerParsesPacketFields(): Promise<void> {
+    const handler = new ProtobufMessageReceiveHeaderHandler();
+    const body = new Uint8Array([1, 2, 3, 4]);
+    const packet = createProtobufPacket(1102, 77, 901, body, true);
+
+    const result = handler.handler(packet);
+
+    assert.equal(result, true);
+    assert.equal(handler.isCompressed, true);
+    assert.equal(handler.msgLength, body.length);
+    assert.equal(handler.id, 1102);
+    assert.equal(handler.sequence, 77);
+    assert.equal(handler.rpcCallId, 77);
+    assert.equal(handler.errorCode, 901);
+    assert.deepEqual(Array.from(handler.bodyData as Uint8Array), Array.from(body));
+}
+
+async function testProtobufHelperDeserializeHeaderResolvesMessageTypeFromRealPacket(): Promise<void> {
+    const helper = new ProtobufNetworkChannelHelper();
+    const channel = new TestNetChannel(71, createMockNetChannelHelper(), 100);
+    const pbJson = {
+        nested: {
+            MessageEnum: {
+                values: {
+                    CMD_CREATE_ACTOR_RQ: 1102,
+                    CMD_BAG_GOODS_LIST_PUSH: 1499
+                }
+            },
+            CreateActorRq: { fields: {} },
+            CreateActorRs: { fields: {} },
+            SyncBagGoodsListPushRs: { fields: {} }
+        }
+    } as any;
+
+    helper.init(channel);
+    helper.initProtocol(pbJson);
+
+    const responsePacket = createProtobufPacket(1102, 5, 0, new Uint8Array());
+    const pushPacket = createProtobufPacket(1499, 0, 0, new Uint8Array());
+
+    assert.equal(helper.deserializeMessageHeader(responsePacket), true);
+    assert.equal(channel.messageReceiveHeaderHandler.messageType, NetMessageType.Response);
+    assert.equal(channel.messageReceiveHeaderHandler.sequence, 5);
+
+    assert.equal(helper.deserializeMessageHeader(pushPacket), true);
+    assert.equal(channel.messageReceiveHeaderHandler.messageType, NetMessageType.Push);
+    assert.equal(channel.messageReceiveHeaderHandler.sequence, 0);
+}
+
+async function testProtobufHelperDeserializeMessageBodyBackfillsHeaderErrorCode(): Promise<void> {
+    const helper = new ProtobufNetworkChannelHelper();
+    const channel = new TestNetChannel(72, createMockNetChannelHelper(), 100);
+    const pbJson = {
+        nested: {
+            MessageEnum: {
+                values: {
+                    CMD_CREATE_ACTOR_RQ: 1102
+                }
+            },
+            CreateActorRq: {
+                fields: {
+                    name: { type: "string", id: 1 }
+                }
+            },
+            CreateActorRs: {
+                fields: {
+                    actorId: { type: "uint32", id: 1 }
+                }
+            }
+        }
+    } as any;
+
+    helper.init(channel);
+    helper.initProtocol(pbJson);
+
+    const body = new Uint8Array([8, 123]);
+    const responseObject = NetResponseObject.create();
+    responseObject.messageId = 1102;
+    responseObject.setErrorCode(404);
+
+    try {
+        const result = helper.deserializeMessageBody(body, responseObject);
+        assert.equal(result, true);
+        assert.deepEqual(responseObject.messageData, { actorId: 123, errorCode: 404 });
+    } finally {
+        ReferencePool.release(responseObject);
+    }
+}
+
+async function testProtobufHelperDeserializeMessageBodyKeepsBodyErrorCode(): Promise<void> {
+    const helper = new ProtobufNetworkChannelHelper();
+    const channel = new TestNetChannel(73, createMockNetChannelHelper(), 100);
+    const pbJson = {
+        nested: {
+            MessageEnum: {
+                values: {
+                    CMD_CREATE_ACTOR_RQ: 1102
+                }
+            },
+            CreateActorRq: {
+                fields: {
+                    name: { type: "string", id: 1 }
+                }
+            },
+            CreateActorRs: {
+                fields: {
+                    actorId: { type: "uint32", id: 1 },
+                    errorCode: { type: "uint32", id: 2 }
+                }
+            }
+        }
+    } as any;
+
+    helper.init(channel);
+    helper.initProtocol(pbJson);
+
+    const body = new Uint8Array([8, 123, 16, 7]);
+    const responseObject = NetResponseObject.create();
+    responseObject.messageId = 1102;
+    responseObject.setErrorCode(404);
+
+    try {
+        const result = helper.deserializeMessageBody(body, responseObject);
+        assert.equal(result, true);
+        assert.deepEqual(responseObject.messageData, { actorId: 123, errorCode: 7 });
+    } finally {
+        ReferencePool.release(responseObject);
+    }
+}
+
+async function testProtobufSendHandlerWritesLegacyCompatibleHeader(): Promise<void> {
+    const sendHandler = new ProtobufMessageSendHandler();
+    const sendStream = new NetSendStream();
+    const body = new Uint8Array([8, 1, 18, 3]);
+    sendStream.setNetData(body);
+
+    const result = sendHandler.handler(sendStream, {
+        getRpcCallId: () => 33,
+        messageId: 1102
+    } as NetRequestObject);
+
+    const packet = new Uint8Array(sendStream.getNetData() as ArrayBuffer);
+    const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+
+    assert.equal(result, true);
+    assert.equal(view.getUint8(0), 0);
+    assert.equal(view.getInt32(1, false), body.length);
+    assert.equal(view.getInt16(5, false), 1102);
+    assert.equal(view.getInt32(7, false), 33);
+    assert.equal(view.getInt32(11, false), 0);
+    assert.deepEqual(Array.from(packet.slice(15)), Array.from(body));
+}
+
+async function testProtobufHelperDeserializeMessageBodyThrowsWhenResponseTypeMissing(): Promise<void> {
+    const helper = new ProtobufNetworkChannelHelper();
+    const channel = new TestNetChannel(74, createMockNetChannelHelper(), 100);
+    const pbJson = {
+        nested: {
+            MessageEnum: {
+                values: {
+                    CMD_CREATE_ACTOR_RQ: 1102
+                }
+            },
+            CreateActorRq: {
+                fields: {}
+            }
+        }
+    } as any;
+
+    helper.init(channel);
+    helper.initProtocol(pbJson);
+
+    const responseObject = NetResponseObject.create();
+    responseObject.messageId = 1102;
+
+    try {
+        assert.throws(() => {
+            helper.deserializeMessageBody(new Uint8Array(), responseObject);
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, /Can not find protobuf message type CreateActorRs/);
+            return true;
+        });
+    } finally {
+        ReferencePool.release(responseObject);
+    }
+}
+
+async function testTypeNamePairInvalidArgsThrowFrameworkException(): Promise<void> {
+    assert.throws(() => {
+        new TypeNamePair(null as unknown as Constructor<any>);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /type is null/);
+        return true;
+    });
+
+    const pair = new TypeNamePair(TestVariable as unknown as Constructor<any>);
+    (pair as any)._type = null;
+    assert.throws(() => {
+        pair.toString();
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /Type is invalid/);
+        return true;
+    });
+}
+
+async function testAsyncTaskQueueInvalidConcurrencyThrowsFrameworkException(): Promise<void> {
+    const queue = FLAsyncTaskQueue.create("invalid-concurrency");
+    try {
+        assert.throws(() => {
+            queue.maxConcurrentTasks = 0;
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, /maxConcurrentTasks must be greater than 0/);
+            return true;
+        });
+    } finally {
+        ReferencePool.release(queue);
+    }
+}
+
+async function testMessageDecoratorInvalidDescriptorThrowsFrameworkException(): Promise<void> {
+    const decorator = message(1001);
+    assert.throws(() => {
+        decorator({}, "brokenMethod", { value: 123 } as TypedPropertyDescriptor<any>);
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /message decorator can only be applied to methods/);
+        return true;
+    });
+}
+
+async function testCheckSuperCallThrowsFrameworkException(): Promise<void> {
+    class BaseClass {
+        public execute(): void {
+        }
+    }
+
+    class ChildClass extends BaseClass {
+        public override execute(): void {
+        }
+    }
+
+    const descriptor = Object.getOwnPropertyDescriptor(ChildClass.prototype, "execute");
+    assert.ok(descriptor);
+    CheckSuperCall(ChildClass.prototype, "execute", descriptor);
+    Object.defineProperty(ChildClass.prototype, "execute", descriptor);
+
+    assert.throws(() => {
+        new ChildClass().execute();
+    }, (error: unknown) => {
+        assert.ok(error instanceof FlFrameworkException);
+        assert.match((error as Error).message, /super\.execute\(\) must be called/);
+        return true;
+    });
+}
+
 async function testUnityAssetHelperSupportsPartialBridgeHooks(): Promise<void> {
     const helper = new UnityAssetHelper({
         bridge: {
@@ -2919,8 +6077,88 @@ async function testUnityAssetHelperSupportsPartialBridgeHooks(): Promise<void> {
 
     await assert.rejects(async () => {
         await helper.loadBundleAsync("ui");
-    }, /UnityAssetHelper 缺少 bundle 桥接实现: ui\/ui/);
+    }, /UnityAssetHelper .* ui\/ui/);
 }
+
+async function testUnityAssetReleaseBackendSupportsPartialBridgeHooks(): Promise<void> {
+    const operations: string[] = [];
+    const backend = new UnityAssetReleaseBackend({
+        bridge: {
+            retainAsset(asset) {
+                operations.push(`retainAsset:${(asset as { id?: string }).id ?? "unknown"}`);
+            },
+            releaseBundle(bundleName) {
+                operations.push(`releaseBundle:${bundleName}`);
+            }
+        }
+    });
+
+    backend.retainAsset({ id: "unity-hero" });
+    backend.releaseAsset({ id: "unity-hero" });
+    backend.retainBundle("ui", { id: "ui-bundle" });
+    backend.releaseBundle("ui", { id: "ui-bundle" });
+
+    assert.deepEqual(operations, [
+        "retainAsset:unity-hero",
+        "releaseBundle:ui"
+    ]);
+}
+
+async function testBindUnityFrameworkAdaptersInstallsAssetReleaseBackend(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const assetHelper = new UnityAssetHelper({ bridge: {} });
+        const uiHelper = new UnityUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new UnityEntityHelper({}, () => ({}) as any);
+        const backend = new UnityAssetReleaseBackend();
+
+        bindUnityFrameworkAdapters({
+            assetHelper,
+            assetReleaseBackend: backend,
+            entityHelper,
+            uiCtrlHelper: uiHelper
+        });
+
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
+            _releaseBackend?: IAssetReleaseBackend;
+        };
+        assert.equal(assetModule._releaseBackend, backend);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testBootstrapCocosFrameworkRejectsDuplicateBootstrapWithoutShutdown(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        bootstrapCocosFramework({
+            uiRoot: { setSiblingIndex(): void {} } as any,
+            entityRoot: {} as any,
+            uiConfigs: {},
+            entityPrefabs: {}
+        });
+
+        assert.throws(() => {
+            bootstrapCocosFramework({
+                uiRoot: { setSiblingIndex(): void {} } as any,
+                entityRoot: {} as any,
+                uiConfigs: {},
+                entityPrefabs: {}
+            });
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, /Re-bootstrap requires FLFrameworkLaunch\.shutdown\(\) first/);
+            return true;
+        });
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
 
 async function testGodotAssetHelperSupportsMissingBridgeMessageFactory(): Promise<void> {
     const helper = new GodotAssetHelper({
@@ -2933,6 +6171,183 @@ async function testGodotAssetHelperSupportsMissingBridgeMessageFactory(): Promis
     await assert.rejects(async () => {
         await helper.loadPrefabAsync("ui", "main/window");
     }, /custom missing prefab/);
+}
+
+async function testGodotAssetReleaseBackendSupportsBridgeAndBindOptions(): Promise<void> {
+    const operations: string[] = [];
+    const directBackend = new GodotAssetReleaseBackend({
+        retainAsset(asset) {
+            operations.push(`retainAsset:${(asset as { id?: string }).id ?? "unknown"}`);
+        },
+        releaseAsset(asset) {
+            operations.push(`releaseAsset:${(asset as { id?: string }).id ?? "unknown"}`);
+        },
+        retainBundle(bundleName) {
+            operations.push(`retainBundle:${bundleName}`);
+        },
+        releaseBundle(bundleName) {
+            operations.push(`releaseBundle:${bundleName}`);
+        }
+    });
+
+    directBackend.retainAsset({ id: "godot-hero" });
+    directBackend.releaseAsset({ id: "godot-hero" });
+    directBackend.retainBundle("battle", { id: "battle-bundle" });
+    directBackend.releaseBundle("battle", { id: "battle-bundle" });
+
+    assert.deepEqual(operations, [
+        "retainAsset:godot-hero",
+        "releaseAsset:godot-hero",
+        "retainBundle:battle",
+        "releaseBundle:battle"
+    ]);
+
+    FLFrameworkLaunch.shutdown();
+    try {
+        const assetHelper = new GodotAssetHelper({ bridge: {} });
+        const uiHelper = new GodotUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new GodotEntityHelper({}, () => ({}) as any);
+
+        bindGodotFrameworkAdapters({
+            assetHelper,
+            assetReleaseBackendOptions: {
+                bridge: {
+                    releaseAsset() {
+                    }
+                }
+            },
+            entityHelper,
+            uiCtrlHelper: uiHelper
+        });
+
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
+            _releaseBackend?: IAssetReleaseBackend;
+        };
+        assert.ok(assetModule._releaseBackend instanceof GodotAssetReleaseBackend);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testBindGodotFrameworkAdaptersWiresFrameworkModules(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const assetHelper = new GodotAssetHelper({ bridge: {} });
+        const uiHelper = new GodotUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new GodotEntityHelper({}, () => ({}) as any);
+        const backend = new GodotAssetReleaseBackend();
+
+        bindGodotFrameworkAdapters({
+            assetHelper,
+            assetReleaseBackend: backend,
+            entityHelper,
+            uiCtrlHelper: uiHelper
+        });
+
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
+            _assetHelper?: unknown;
+            _releaseBackend?: IAssetReleaseBackend;
+        };
+        const uiModule = FLFrameworkLaunch.getModule(UIModule) as UIModule & {
+            _assetManager?: unknown;
+            _objectPoolManager?: unknown;
+            _uiCtrlHelper?: unknown;
+        };
+        const entityModule = FLFrameworkLaunch.getModule(EntityModule) as EntityModule & {
+            _assetManager?: unknown;
+            _entityHelper?: unknown;
+            _objectPoolManager?: unknown;
+        };
+        const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
+
+        assert.equal(assetModule._assetHelper, assetHelper);
+        assert.equal(assetModule._releaseBackend, backend);
+        assert.equal(uiModule._assetManager, assetModule);
+        assert.equal(uiModule._objectPoolManager, objectPoolModule);
+        assert.equal(uiModule._uiCtrlHelper, uiHelper);
+        assert.equal(entityModule._assetManager, assetModule);
+        assert.equal(entityModule._objectPoolManager, objectPoolModule);
+        assert.equal(entityModule._entityHelper, entityHelper);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testCreateGodotNetworkChannelRegistersInNetworkModule(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const channel = createGodotNetworkChannel(301, createMockNetChannelHelper(), 3456);
+        const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
+
+        assert.equal(channel, networkModule.getNetChannel(301));
+        assert.equal(networkModule.channelCount, 1);
+
+        assert.throws(() => {
+            createGodotNetworkChannel(301, createMockNetChannelHelper(), 3456);
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, /NetChannel 301 already exists/);
+            return true;
+        });
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testGodotUIGroupHelperStoresDepthAndCallsHook(): Promise<void> {
+    const depthCalls: string[] = [];
+    const hostRoot = { id: "godot-ui-root" };
+    const helper = new GodotUIGroupHelper({
+        hostRoot,
+        setDepth(depth, root) {
+            depthCalls.push(`${depth}:${(root as { id?: string } | undefined)?.id ?? "none"}`);
+        }
+    });
+
+    helper.setDepth(12);
+
+    assert.equal(helper.depth, 12);
+    assert.deepEqual(depthCalls, ["12:godot-ui-root"]);
+}
+
+async function testGodotUICtrlHelperReparentsCreatedCtrlToHostRoot(): Promise<void> {
+    const reparentCalls: Array<Object | null> = [];
+    const hostRoot = { id: "ui-root" };
+    const handle = {
+        reparent(parent: Object | null) {
+            reparentCalls.push(parent);
+        }
+    };
+    const helper = new GodotUICtrlHelper({}, () => handle);
+    const uiGroup = {
+        groupHelper: new GodotUIGroupHelper({ hostRoot })
+    } as any;
+
+    const ctrl = helper.createUICtrl(handle, uiGroup, {}, { prefabPath: "ui/main/window" } as any);
+
+    assert.equal((ctrl as { uiHandler?: Object }).uiHandler, handle);
+    assert.deepEqual(reparentCalls, [hostRoot]);
+}
+
+async function testGodotEntityHelperReparentsCreatedEntityToHostRoot(): Promise<void> {
+    const reparentCalls: Array<Object | null> = [];
+    const hostRoot = { id: "entity-root" };
+    const handle = {
+        reparent(parent: Object | null) {
+            reparentCalls.push(parent);
+        }
+    };
+    const helper = new GodotEntityHelper({}, () => handle);
+    const entityGroup = {
+        helper: new GodotEntityGroupHelper(hostRoot)
+    } as any;
+
+    const entity = helper.createEntity(handle, entityGroup, {}, { entityAssetName: "hero" } as any);
+
+    assert.equal((entity as { handle?: Object }).handle, handle);
+    assert.deepEqual(reparentCalls, [hostRoot]);
 }
 
 async function testLocalizationDestroyClearsLanguageChangedSubscribers(): Promise<void> {
@@ -3059,28 +6474,48 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "network close emits precise error codes", run: testNetworkCloseErrorCodes },
         { name: "network state tracks lifecycle transitions", run: testNetworkStateTransitions },
         { name: "network module exposes channel state by id", run: testNetworkModuleStateLookup },
+        { name: "network module reconnect policy reconnects remote close", run: testNetworkModuleReconnectPolicyReconnectsRemoteClose },
+        { name: "network module reconnect policy skips manual close", run: testNetworkModuleReconnectPolicySkipsManualClose },
+        { name: "network module cancel reconnect stops queued retry", run: testNetworkModuleCancelReconnectStopsQueuedRetry },
+        { name: "network module cancel reconnect stops inflight retry", run: testNetworkModuleCancelReconnectStopsInFlightReconnect },
         { name: "rpc timeout rejects pending async request", run: testRpcTimeoutRejects },
+        { name: "send uses notify metadata", run: testSendUsesNotifyMetadata },
+        { name: "send async uses request metadata", run: testSendAsyncUsesRequestMetadata },
+        { name: "cancelable rpc can be cancelled explicitly", run: testCancelableRpcCanBeCancelledExplicitly },
+        { name: "rpc timeout cleans pending request", run: testRpcTimeoutCleansPendingRequest },
         { name: "pending rpc rejects when channel closes", run: testPendingRpcRejectedOnClose },
+        { name: "explicit response resolves pending rpc", run: testExplicitResponseResolvesPendingRpc },
+        { name: "rpc header error rejects pending rpc", run: testRpcHeaderErrorRejectsPendingRpc },
+        { name: "rpc body error rejects pending rpc", run: testRpcBodyErrorRejectsPendingRpc },
+        { name: "legacy rpcCallId response still resolves pending rpc", run: testLegacyRpcCallIdResponseStillResolvesPendingRpc },
+        { name: "push message does not resolve pending rpc", run: testPushMessageDoesNotResolvePendingRpc },
         { name: "heartbeat timeout closes active channel", run: testHeartbeatTimeoutClosesChannel },
         { name: "duplicate connect call returns false while connecting", run: testDuplicateConnectReturnsFalse },
         { name: "active close does not emit network error", run: testActiveCloseDoesNotEmitNetworkError },
+        { name: "manual close ignores late socket close event", run: testManualCloseIgnoresLateSocketCloseEvent },
+        { name: "manual close ignores late socket error event", run: testManualCloseIgnoresLateSocketErrorEvent },
         { name: "close releases pending send requests", run: testCloseReleasesPendingSendRequests },
         { name: "network channel send counters track queue and success", run: testNetChannelSendCountersTrackQueueAndSuccess },
+        { name: "websocket closed send releases request once", run: testWebSocketChannelClosedSendReleasesRequestOnce },
         { name: "deserialize failure releases response object", run: testDeserializeFailureReleasesResponseObject },
         { name: "unregistered message fails before enqueue", run: testUnregisteredMessageFailsBeforeEnqueue },
         { name: "object pool lookup matches type and name consistently", run: testObjectPoolTypeNamePairLookup },
         { name: "ui open failure rolls back pooled instance", run: testUiRollbackOnOpenFailure },
         { name: "entity show failure rolls back pooled instance", run: testEntityRollbackOnShowFailure },
         { name: "ui create context includes show config", run: testUiCreateContextIncludesShowConfig },
+        { name: "ui open rejects duplicate id", run: testUiOpenRejectsDuplicateId },
+        { name: "ui open rejects duplicate loading id", run: testUiOpenRejectsDuplicateLoadingId },
         { name: "entity uses prefab load config for bundle and path", run: testEntityUsesPrefabLoadConfigForBundleAndPath },
         { name: "entity uses mapped cache key for instance pool", run: testEntityUsesMappedCacheKeyForInstancePool },
         { name: "event pool default handler works and releases args", run: testEventPoolDefaultHandlerAndReleaseWithoutSubscribers },
         { name: "event pool queued events continue after no-handler error", run: testEventPoolQueuedEventsContinueAfterNoHandlerError },
         { name: "ui destroy drains recycle queue", run: testUiDestroyDrainsRecycleQueue },
+        { name: "ui asset scopes separate instance and session lifecycle", run: testUiAssetScopesSeparateInstanceAndSessionLifecycle },
         { name: "ui close failure still recycles ctrl", run: testUiCloseFailureStillRecyclesCtrl },
         { name: "ui close all continues after failure", run: testUiCloseAllContinuesAfterFailure },
         { name: "ui destroy continues after close failure", run: testUiDestroyContinuesAfterCloseFailure },
         { name: "entity destroy drains recycle queue", run: testEntityDestroyDrainsRecycleQueue },
+        { name: "entity asset scopes separate instance and session lifecycle", run: testEntityAssetScopesSeparateInstanceAndSessionLifecycle },
         { name: "entity hide failure still recycles entity", run: testEntityHideFailureStillRecyclesEntity },
         { name: "entity hide all continues after failure", run: testEntityHideAllContinuesAfterFailure },
         { name: "entity destroy continues after hide failure", run: testEntityDestroyContinuesAfterHideFailure },
@@ -3088,6 +6523,8 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "async queue create resets pooled state", run: testAsyncQueueCreateResetsPooledState },
         { name: "async task data clear resets internal links", run: testAsyncTaskDataClearResetsInternalLinks },
         { name: "mvvm manual dispose cleans subscription indexes", run: testMvvmManualDisposeCleansSubscriptionIndexes },
+        { name: "mvvm subscribe array element requires array property", run: testMvvmSubscribeArrayElementRequiresArrayProperty },
+        { name: "linked list invalid operations throw framework exception", run: testLinkedListInvalidOperationsThrowFrameworkException },
         { name: "object pool keeps explicit zero configs", run: testObjectPoolKeepsExplicitZeroConfigs },
         { name: "event pool handler error does not interrupt other handlers", run: testEventPoolHandlerErrorDoesNotInterruptOtherHandlers },
         { name: "framework multimap remove last value keeps structure valid", run: testFrameworkMultiMapRemoveLastValueKeepsStructureValid },
@@ -3128,11 +6565,76 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework exports cocos adapter namespace", run: testFrameworkExportsCocosAdapterNamespace },
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
+        { name: "singleton stores instances per type", run: testSingletonStoresInstancesPerType },
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },
         { name: "asset module failed load does not delete other scoped cache", run: testAssetModuleFailedLoadDoesNotDeleteOtherScopedCache },
         { name: "asset module destroy clears cache and helper", run: testAssetModuleDestroyClearsCacheAndHelper },
+        { name: "bootstrap cocos framework rejects duplicate bootstrap without shutdown", run: testBootstrapCocosFrameworkRejectsDuplicateBootstrapWithoutShutdown },
+        { name: "asset module destroy flushes asset and bundle backend release", run: testAssetModuleDestroyFlushesAssetAndBundleBackendRelease },
+        { name: "asset module ownership retain and release updates record info", run: testAssetModuleOwnershipRetainAndReleaseUpdatesRecordInfo },
+        { name: "asset module scope dispose releases tracked leases", run: testAssetModuleScopeDisposeReleasesTrackedLeases },
+        { name: "asset module multiple scopes share reference boundary", run: testAssetModuleMultipleScopesShareReferenceBoundary },
+        { name: "asset module idle sweep clears unused asset cache", run: testAssetModuleIdleSweepClearsUnusedAssetCache },
+        { name: "asset module idle window keeps backend retain until sweep", run: testAssetModuleIdleWindowKeepsBackendRetainUntilSweep },
+        { name: "asset module idle sweep clears unused bundle cache", run: testAssetModuleIdleSweepClearsUnusedBundleCache },
+        { name: "asset module bundle release waits for idle window", run: testAssetModuleBundleReleaseWaitsForIdleWindow },
+        { name: "asset module bundle default policy uses idle unload by default", run: testAssetModuleBundleDefaultPolicyUsesIdleUnloadByDefault },
+        { name: "asset module resources bundle policy always persistent", run: testAssetModuleResourcesBundlePolicyAlwaysPersistent },
+        { name: "asset module persistent bundle does not auto unload", run: testAssetModulePersistentBundleDoesNotAutoUnload },
+        { name: "asset module manual only bundle can release manually but not automatically", run: testAssetModuleManualOnlyBundleCanReleaseManuallyButNotAutomatically },
+        { name: "asset module release bundle blocks active references", run: testAssetModuleReleaseBundleBlocksActiveReferences },
+        { name: "asset module release bundle blocks active cached assets", run: testAssetModuleReleaseBundleBlocksActiveCachedAssets },
+        { name: "asset module release unused bundles respects policy and dump graph fields", run: testAssetModuleReleaseUnusedBundlesRespectsPolicyAndDumpGraphFields },
+        { name: "asset module release unused bundles skips bundles with active cached assets", run: testAssetModuleReleaseUnusedBundlesSkipsBundlesWithActiveCachedAssets },
+        { name: "asset module runtime asset release callback runs once after idle sweep", run: testAssetModuleRuntimeAssetReleaseCallbackRunsOnceAfterIdleSweep },
+        { name: "asset module replaced runtime asset does not resolve stale object reference", run: testAssetModuleReplacedRuntimeAssetDoesNotResolveStaleObjectReference },
+        { name: "asset module get scope info returns owned asset keys", run: testAssetModuleGetScopeInfoReturnsOwnedAssetKeys },
+        { name: "asset module dump asset graph includes parent links", run: testAssetModuleDumpAssetGraphIncludesParentLinks },
+        { name: "asset module dump bundle graph returns sorted bundle info", run: testAssetModuleDumpBundleGraphReturnsSortedBundleInfo },
+        { name: "asset module dump diagnostics snapshot aggregates state", run: testAssetModuleDumpDiagnosticsSnapshotAggregatesState },
+        { name: "asset module released history retention window prunes expired records", run: testAssetModuleReleasedHistoryRetentionWindowPrunesExpiredRecords },
+        { name: "asset module released history max count prunes oldest records", run: testAssetModuleReleasedHistoryMaxCountPrunesOldestRecords },
+        { name: "asset module default snapshot respects default include released history config", run: testAssetModuleDefaultSnapshotRespectsDefaultIncludeReleasedHistoryConfig },
+        { name: "asset module dump diagnostics snapshot supports filtered views", run: testAssetModuleDumpDiagnosticsSnapshotSupportsFilteredViews },
+        { name: "asset module diagnostics retention public apis update config", run: testAssetModuleDiagnosticsRetentionPublicApisUpdateConfig },
+        { name: "cocos asset helper debug apis proxy asset module", run: testCocosAssetHelperDebugApisProxyAssetModule },
+        { name: "cocos asset helper diagnostics retention apis proxy asset module", run: testCocosAssetHelperDiagnosticsRetentionApisProxyAssetModule },
+        { name: "cocos asset release backend uses asset ref count", run: testCocosAssetReleaseBackendUsesAssetRefCount },
+        { name: "cocos asset release backend supports bundle strategies", run: testCocosAssetReleaseBackendSupportsBundleStrategies },
+        { name: "bootstrap cocos framework installs default asset release backend", run: testBootstrapCocosFrameworkInstallsDefaultAssetReleaseBackend },
+        { name: "cocos asset helper node scope disposes on node destroyed", run: testCocosAssetHelperBindNodeScopeDisposesOnNodeDestroyed },
+        { name: "cocos asset helper assign render asset releases previous lease", run: testCocosAssetHelperAssignRenderAssetReleasesPreviousLease },
+        { name: "cocos asset helper load remote sprite frame registers derived ownership", run: testCocosAssetHelperLoadRemoteSpriteFrameRegistersDerivedOwnership },
+        { name: "cocos asset scope component caches asset and releases on destroy", run: testCocosAssetScopeComponentCachesAssetAndReleasesOnDestroy },
+        { name: "cocos asset scope component manual dispose is idempotent", run: testCocosAssetScopeComponentDisposeScopeIsIdempotent },
+        { name: "unity adapter missing config throws framework exception", run: testUnityAdapterMissingConfigThrowsFrameworkException },
+        { name: "cocos adapter missing config throws framework exception", run: testCocosAdapterMissingConfigThrowsFrameworkException },
         { name: "unity asset helper supports partial bridge hooks", run: testUnityAssetHelperSupportsPartialBridgeHooks },
+        { name: "unity asset release backend supports partial bridge hooks", run: testUnityAssetReleaseBackendSupportsPartialBridgeHooks },
+        { name: "bind unity framework adapters installs asset release backend", run: testBindUnityFrameworkAdaptersInstallsAssetReleaseBackend },
+        { name: "godot adapter missing config throws framework exception", run: testGodotAdapterMissingConfigThrowsFrameworkException },
+        { name: "adapter network codec invalid payload throws framework exception", run: testAdapterNetworkCodecInvalidPayloadThrowsFrameworkException },
+        { name: "reference pool invalid args throw framework exception", run: testReferencePoolInvalidArgsThrowFrameworkException },
+        { name: "generic variable invalid access throws framework exception", run: testGenericVariableInvalidAccessThrowsFrameworkException },
+        { name: "protobuf handlers invalid payload throw framework exception", run: testProtobufHandlersInvalidPayloadThrowFrameworkException },
+        { name: "protobuf helper matches cocos naming convention", run: testProtobufHelperMatchesCocosNamingConvention },
+        { name: "protobuf header handler parses packet fields", run: testProtobufHeaderHandlerParsesPacketFields },
+        { name: "protobuf helper deserialize header resolves message type from real packet", run: testProtobufHelperDeserializeHeaderResolvesMessageTypeFromRealPacket },
+        { name: "protobuf helper deserialize message body backfills header error code", run: testProtobufHelperDeserializeMessageBodyBackfillsHeaderErrorCode },
+        { name: "protobuf helper deserialize message body keeps body error code", run: testProtobufHelperDeserializeMessageBodyKeepsBodyErrorCode },
+        { name: "protobuf send handler writes legacy compatible header", run: testProtobufSendHandlerWritesLegacyCompatibleHeader },
+        { name: "protobuf helper deserialize message body throws when response type missing", run: testProtobufHelperDeserializeMessageBodyThrowsWhenResponseTypeMissing },
+        { name: "type name pair invalid args throw framework exception", run: testTypeNamePairInvalidArgsThrowFrameworkException },
+        { name: "async task queue invalid concurrency throws framework exception", run: testAsyncTaskQueueInvalidConcurrencyThrowsFrameworkException },
+        { name: "message decorator invalid descriptor throws framework exception", run: testMessageDecoratorInvalidDescriptorThrowsFrameworkException },
+        { name: "check super call throws framework exception", run: testCheckSuperCallThrowsFrameworkException },
         { name: "godot asset helper supports missing bridge message factory", run: testGodotAssetHelperSupportsMissingBridgeMessageFactory },
+        { name: "godot asset release backend supports bridge and bind options", run: testGodotAssetReleaseBackendSupportsBridgeAndBindOptions },
+        { name: "bind godot framework adapters wires framework modules", run: testBindGodotFrameworkAdaptersWiresFrameworkModules },
+        { name: "create godot network channel registers in network module", run: testCreateGodotNetworkChannelRegistersInNetworkModule },
+        { name: "godot ui group helper stores depth and calls hook", run: testGodotUIGroupHelperStoresDepthAndCallsHook },
+        { name: "godot ui ctrl helper reparents created ctrl to host root", run: testGodotUICtrlHelperReparentsCreatedCtrlToHostRoot },
+        { name: "godot entity helper reparents created entity to host root", run: testGodotEntityHelperReparentsCreatedEntityToHostRoot },
         { name: "localization destroy clears language changed subscribers", run: testLocalizationDestroyClearsLanguageChangedSubscribers },
         { name: "browser localization storage ignores invalid language values", run: testBrowserLocalizationStorageIgnoresInvalidLanguageValues },
         { name: "localization restore ignores invalid stored language", run: testLocalizationRestoreIgnoresInvalidStoredLanguage },

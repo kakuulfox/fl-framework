@@ -7,9 +7,10 @@
  * @Description: UI module.
  */
 
-import { FLLoadAssetCallbacks } from "../asset/fl-load-asset-callbacks";
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
+import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
+import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
@@ -37,8 +38,8 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     private readonly _uiGroupMap: Map<string, UIGroup>;
     private readonly _uiCtrlBeingLoadedMap: Map<number, string>;
     private readonly _uiCtrlToReleaseOnLoadSet: Set<number>;
+    private readonly _uiCtrlSessionScopeMap: Map<IUICtrl, IAssetScope>;
     private readonly _recycleQueue: Queue<IUICtrl>;
-    private readonly _loadAssetCallbacks: FLLoadAssetCallbacks;
     private _objectPoolManager: IObjectPoolModule;
     private _assetManager: IFLAssetModule;
     private _instancePool: IObjectPool<UICtrlInstanceObject>;
@@ -56,6 +57,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         this._uiGroupMap = new Map();
         this._uiCtrlBeingLoadedMap = new Map();
         this._uiCtrlToReleaseOnLoadSet = new Set();
+        this._uiCtrlSessionScopeMap = new Map();
         this._recycleQueue = new Queue();
         this._objectPoolManager = null;
         this._assetManager = null;
@@ -171,24 +173,15 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     public override destroy(): void {
         this._isShutdown = true;
-        let destroyError: unknown = null;
+        const errorCollector = new FLErrorCollector();
         try {
-            this.closeAllLoadedUICtrls();
-        } catch (error) {
-            destroyError = error;
-        }
-
-        try {
-            this.closeAllLoadingUICtrls();
-        } catch (error) {
-            destroyError ??= error;
-        }
-
-        try {
-            this.drainRecycleQueue();
-        } catch (error) {
-            destroyError ??= error;
+            errorCollector.run(() => this.closeAllLoadedUICtrls());
+            errorCollector.run(() => this.closeAllLoadingUICtrls());
+            errorCollector.run(() => this.drainRecycleQueue());
         } finally {
+            for (const scope of this._uiCtrlSessionScopeMap.values()) {
+                this.disposeAssetScopeSafely(scope);
+            }
             this._openUICtrlSuccessEventHandler.clear();
             this._openUICtrlFailureEventHandler.clear();
             this._openUICtrlUpdateEventHandler.clear();
@@ -197,12 +190,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             this._uiGroupMap.clear();
             this._uiCtrlBeingLoadedMap.clear();
             this._uiCtrlToReleaseOnLoadSet.clear();
+            this._uiCtrlSessionScopeMap.clear();
             this._recycleQueue.clear();
         }
-
-        if (destroyError != null) {
-            throw destroyError;
-        }
+        errorCollector.throwIfAny();
     }
 
     /**
@@ -441,6 +432,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
+        this.ensureUICtrlCanOpen(UIID);
         const uiCtrlAssetName = showConfig.prefabPath;
         const bundleName = showConfig.bundleName;
         if (!uiCtrlAssetName) {
@@ -490,6 +482,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
+        this.ensureUICtrlCanOpen(UIID);
         const uiCtrlAssetName = showConfig.prefabPath;
         const bundleName = showConfig.bundleName;
         if (!uiCtrlAssetName) {
@@ -560,6 +553,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         } catch (error) {
             closeError = error;
         } finally {
+            this.disposeUICtrlSessionScope(uiCtrl);
             uiGroup.refresh();
             if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
                 const closeUICtrlCompleteEventArgs = CloseUICtrlCompleteEventArgs.create(uiCtrl.UIID, uiCtrl.uiCtrlAssetName, uiGroup, userData);
@@ -579,21 +573,14 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     */
     closeAllLoadedUICtrls(userData?: Object): void {
         const uiCtrlList = this.getAllLoadedUICtrls();
-        let closeError: unknown = null;
+        const errorCollector = new FLErrorCollector();
         for (const uiCtrl of uiCtrlList) {
             if (!this.hasUICtrl(uiCtrl.UIID)) {
                 continue;
             }
-            try {
-                this.closeUICtrl(uiCtrl, userData);
-            } catch (error) {
-                closeError ??= error;
-            }
+            errorCollector.run(() => this.closeUICtrl(uiCtrl, userData));
         }
-
-        if (closeError != null) {
-            throw closeError;
-        }
+        errorCollector.throwIfAny();
     }
 
     /**
@@ -670,8 +657,22 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
-        const uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, this._uiCtrlHelper.instantiateUICtrl(asset), this._uiCtrlHelper);
-        this._instancePool.register(uiCtrlInstanceObject, true);
+        let uiCtrlInstanceObject: UICtrlInstanceObject | null = null;
+        let instanceScope: IAssetScope | null = null;
+        try {
+            instanceScope = this.createAssetScopeSafely(`ui-instance:${assetName}`);
+            this.retainLoadedAssetSafely(asset, instanceScope);
+            uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, this._uiCtrlHelper.instantiateUICtrl(asset), this._uiCtrlHelper, instanceScope);
+            this._instancePool.register(uiCtrlInstanceObject, true);
+        } catch (error) {
+            this.disposeAssetScopeSafely(instanceScope);
+            ReferencePool.release(openUICtrlInfo);
+            throw error;
+        }
+        if (!uiCtrlInstanceObject) {
+            ReferencePool.release(openUICtrlInfo);
+            throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
+        }
         let uiCtrl = this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
         ReferencePool.release(openUICtrlInfo);
         return uiCtrl;
@@ -728,11 +729,16 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     internalOpenUICtrl(UIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUIForm: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl {
         let uiCtrl: IUICtrl = null;
+        let sessionScope: IAssetScope | null = null;
         try {
             const context = this.buildUICtrlCreateContext(UIID, uiFormAssetName, showConfig);
             uiCtrl = this._uiCtrlHelper.createUICtrl(uiFormInstance, uiGroup, userData, context);
             if (!uiCtrl) {
                 throw new FlFrameworkException(`Create ui ctrl ${uiFormAssetName} failed.`);
+            }
+            sessionScope = this.createAssetScopeSafely(`ui-session:${UIID}:${uiFormAssetName}`);
+            if (sessionScope) {
+                this._uiCtrlSessionScopeMap.set(uiCtrl, sessionScope);
             }
             uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUIForm, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
@@ -745,6 +751,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             }
             return uiCtrl;
         } catch (error) {
+            this.disposeUICtrlSessionScope(uiCtrl, sessionScope);
             this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
                 const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUIForm, error.toString(), userData);
@@ -783,6 +790,16 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
     }
 
+    private ensureUICtrlCanOpen(UIID: number): void {
+        if (this.hasUICtrl(UIID)) {
+            throw new FlFrameworkException(`UI ctrl ${UIID} is already exist.`);
+        }
+
+        if (this.isLoadingUICtrl(UIID)) {
+            throw new FlFrameworkException(`UI ctrl ${UIID} is loading.`);
+        }
+    }
+
     private rollbackFailedUICtrlOpen(uiGroup: UIGroup, uiCtrl: IUICtrl | null, uiFormInstance: Object, userData: Object): void {
         if (uiCtrl) {
             try {
@@ -814,28 +831,61 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
      * Drain the recycle queue and ensure onRecycle/unspawn is not skipped.
      */
     private drainRecycleQueue(): void {
-        let recycleError: unknown = null;
+        const errorCollector = new FLErrorCollector();
         while (this._recycleQueue.size > 0) {
             const uiCtrl = this._recycleQueue.dequeue();
             if (!uiCtrl) {
                 continue;
             }
-            try {
-                uiCtrl.onRecycle();
-            } catch (error) {
-                recycleError ??= error;
-            } finally {
-                try {
-                    this._instancePool?.unspawn(uiCtrl.uiHandler);
-                } catch (error) {
-                    recycleError ??= error;
-                }
-            }
+            errorCollector.run(() => uiCtrl.onRecycle());
+            errorCollector.run(() => this._instancePool?.unspawn(uiCtrl.uiHandler));
+        }
+        errorCollector.throwIfAny();
+    }
+
+    private createAssetScopeSafely(name: string): IAssetScope | null {
+        const assetManager = this._assetManager as IFLAssetModule & {
+            createAssetScope?: (scopeName: string) => IAssetScope;
+        };
+        if (typeof assetManager?.createAssetScope !== "function") {
+            return null;
         }
 
-        if (recycleError != null) {
-            throw recycleError;
+        return assetManager.createAssetScope(name);
+    }
+
+    private retainLoadedAssetSafely(asset: Object, scope: IAssetScope | null): void {
+        if (!asset || !scope) {
+            return;
         }
+
+        const assetManager = this._assetManager as IFLAssetModule & {
+            retainLoadedAsset?: (assetOrKey: Object | string, scopeOrId: IAssetScope | string) => unknown;
+        };
+        if (typeof assetManager?.retainLoadedAsset !== "function") {
+            return;
+        }
+
+        assetManager.retainLoadedAsset(asset, scope);
+    }
+
+    private disposeAssetScopeSafely(scope: IAssetScope | null | undefined): void {
+        if (!scope || scope.isDisposed) {
+            return;
+        }
+
+        scope.dispose();
+    }
+
+    private disposeUICtrlSessionScope(uiCtrl: IUICtrl | null | undefined, fallbackScope?: IAssetScope | null): void {
+        if (!uiCtrl) {
+            this.disposeAssetScopeSafely(fallbackScope ?? null);
+            return;
+        }
+
+        const sessionScope = this._uiCtrlSessionScopeMap.get(uiCtrl) ?? fallbackScope ?? null;
+        this._uiCtrlSessionScopeMap.delete(uiCtrl);
+        this.disposeAssetScopeSafely(sessionScope);
     }
 
 }

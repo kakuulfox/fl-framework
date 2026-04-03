@@ -1,16 +1,17 @@
-/*
+﻿/*
  * @Author: Feeling
  * @Date: 2025-07-17 10:52:55
  * @LastEditTime: 2025-07-31 14:24:04
  * @LastEditors: Feeling
  * @FilePath: \fl-framework\src\network\impl\network-module.ts
- * @Description: 
+ * @Description: 网络模块实现。
  */
 
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../../base/data-struct/type";
 import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../../base/framework/fl-framework-module";
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
+import { NetChannelCloseSource } from "../enum/net-channel-close-source";
 import { NetChannelState } from "../enum/net-channel-state";
 import { NetworkErrorCodeEnum } from "../enum/network-error-code-enum";
 import { NetworkClosedEventArgs } from "../event-args/network-closed-event-args";
@@ -19,24 +20,52 @@ import { NetworkErrorEventArgs } from "../event-args/network-error-event-args";
 import { NetworkMissHeartBeatEventArgs } from "../event-args/network-miss-heartbeat-event-args";
 import { INetChannel } from "../interface/i-net-channel";
 import { INetChannelHelper } from "../interface/i-net-channel-helper";
-
+import { INetworkReconnectContext } from "../interface/i-network-reconnect-context";
+import { INetworkReconnectPolicy } from "../interface/i-network-reconnect-policy";
 import { INetworkModule } from "../interface/i-network-module";
 import { NetChannelBase } from "./net-channel-base";
 import { WebSocketChannel } from "./websocket/websocket-channel";
+
+type PendingReconnectRecord = {
+    attempt: number;
+    generation: number;
+    isConnecting: boolean;
+    remainingDelaySeconds: number;
+};
+
+type ChannelErrorSnapshot = {
+    errorCode: NetworkErrorCodeEnum | null;
+    errorMsg: string | null;
+};
 
 
 
 export class NetworkModule extends FLFrameworkModule implements INetworkModule {
 
     private readonly _channelMap: Map<number, NetChannelBase> = new Map();
+    private readonly _pendingReconnectMap: Map<number, PendingReconnectRecord> = new Map();
+    private readonly _channelErrorMap: Map<number, ChannelErrorSnapshot> = new Map();
+    private readonly _reconnectGenerationMap: Map<number, number> = new Map();
 
     private _networkConnectedEventHandler: FCEventHandler<NetworkConnectedEventArgs>;
     private _networkClosedEventHandler: FCEventHandler<NetworkClosedEventArgs>;
     private _networkMissHeartBeatEventHandler: FCEventHandler<NetworkMissHeartBeatEventArgs>;
     private _networkErrorEventHandler: FCEventHandler<NetworkErrorEventArgs>;
+    private _reconnectPolicy: INetworkReconnectPolicy | null = null;
 
     get channelCount(): number {
         return this._channelMap.size;
+    }
+
+    get reconnectPolicy(): INetworkReconnectPolicy | null {
+        return this._reconnectPolicy;
+    }
+
+    set reconnectPolicy(value: INetworkReconnectPolicy | null) {
+        this._reconnectPolicy = value;
+        if (!value) {
+            this._pendingReconnectMap.clear();
+        }
     }
 
     constructor() {
@@ -54,7 +83,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         remove: (value: FLEventHandler<NetworkConnectedEventArgs>) => {
             this._networkConnectedEventHandler.unsubscribe(value);
         }
-    };;
+    };
     networkClosedEvent: FLEventHandlerType<NetworkClosedEventArgs> = {
         add: (value: FLEventHandler<NetworkClosedEventArgs>) => {
             this._networkClosedEventHandler.subscribe(value);
@@ -84,6 +113,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         this._channelMap.forEach(channel => {
             channel.update(elapseSeconds, realElapseSec);
         });
+        this._updateReconnects(realElapseSec);
     }
 
     public override destroy(): void {
@@ -99,6 +129,9 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             channel.destroy(true);
         });
         this._channelMap.clear();
+        this._pendingReconnectMap.clear();
+        this._channelErrorMap.clear();
+        this._reconnectGenerationMap.clear();
         this._networkConnectedEventHandler.clear();
         this._networkClosedEventHandler.clear();
         this._networkMissHeartBeatEventHandler.clear();
@@ -109,7 +142,11 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         return this._channelMap.has(channelId);
     }
     getNetChannel(channelId: number): INetChannel {
-        return this._channelMap.get(channelId);
+        const channel = this._channelMap.get(channelId);
+        if (!channel) {
+            throw new FlFrameworkException(`NetChannel ${channelId} does not exist.`);
+        }
+        return channel;
     }
     getNetChannelState(channelId: number): NetChannelState | null {
         return this._channelMap.get(channelId)?.state ?? null;
@@ -142,6 +179,9 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             channel.onNetChannelError = null;
             channel.destroy(true);
         }
+        this._pendingReconnectMap.delete(channelId);
+        this._channelErrorMap.delete(channelId);
+        this._reconnectGenerationMap.delete(channelId);
         return this._channelMap.delete(channelId);
     }
     createNetChannel(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): INetChannel {
@@ -155,7 +195,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             throw new FlFrameworkException(`NetChannel ${channelId} already exists.`);
         }
 
-        let channel = new WebSocketChannel(channelId, networkChannelHelper, rpcTimeout);
+        let channel = this.createNetChannelInstance(channelId, networkChannelHelper, rpcTimeout);
         channel.onNetChannelConnected = this._onNetChannelConnected.bind(this);
         channel.onNetChannelClosed = this._onNetChannelClosed.bind(this);
         channel.onNetChannelMissedHeartBeat = this._onNetChannelMissedHeartBeat.bind(this);
@@ -164,13 +204,42 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         return channel;
     }
 
+    cancelReconnect(channelId: number): boolean {
+        const channel = this._channelMap.get(channelId);
+        const hasPendingReconnect = this._pendingReconnectMap.delete(channelId);
+        const nextGeneration = (this._reconnectGenerationMap.get(channelId) ?? 0) + 1;
+        this._reconnectGenerationMap.set(channelId, nextGeneration);
+
+        if (channel?.isConnecting) {
+            channel.close();
+            return true;
+        }
+
+        return hasPendingReconnect;
+    }
+
+    /**
+     * 创建底层网络通道实例。
+     * 子类可覆写该方法，用于在测试或特定运行时注入自定义通道。
+     * @param channelId 通道编号。
+     * @param networkChannelHelper 通道辅助器。
+     * @param rpcTimeout RPC 超时时间。
+     * @returns 网络通道实例。
+     */
+    protected createNetChannelInstance(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): NetChannelBase {
+        return new WebSocketChannel(channelId, networkChannelHelper, rpcTimeout);
+    }
+
     private _onNetChannelConnected(channel: NetChannelBase) {
+        this._pendingReconnectMap.delete(channel.channelId);
+        this._channelErrorMap.delete(channel.channelId);
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
 
     private _onNetChannelClosed(channel: NetChannelBase) {
+        this._scheduleReconnect(channel);
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -183,9 +252,123 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     }
 
     private _onNetChannelError(channel: NetChannelBase, errorCode: NetworkErrorCodeEnum, errorMsg: string) {
+        this._channelErrorMap.set(channel.channelId, {
+            errorCode,
+            errorMsg: errorMsg ?? null
+        });
         const eventArgs = NetworkErrorEventArgs.create(channel, errorCode, errorMsg);
         this._networkErrorEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
+    }
+
+    private _updateReconnects(realElapseSec: number): void {
+        if (!this._reconnectPolicy || this._pendingReconnectMap.size <= 0) {
+            return;
+        }
+
+        for (const [channelId, record] of Array.from(this._pendingReconnectMap.entries())) {
+            if (record.isConnecting) {
+                continue;
+            }
+
+            record.remainingDelaySeconds -= realElapseSec;
+            if (record.remainingDelaySeconds > 0) {
+                continue;
+            }
+
+            void this._tryReconnect(channelId, record);
+        }
+    }
+
+    private async _tryReconnect(channelId: number, record: PendingReconnectRecord): Promise<void> {
+        const channel = this._channelMap.get(channelId);
+        if (!channel) {
+            this._pendingReconnectMap.delete(channelId);
+            return;
+        }
+
+        if (!channel.lastConnectAddress) {
+            this._pendingReconnectMap.delete(channelId);
+            return;
+        }
+
+        record.isConnecting = true;
+
+        try {
+            const result = await channel.connect(channel.lastConnectAddress, channel.lastConnectProtocols ?? undefined);
+            const currentRecord = this._pendingReconnectMap.get(channelId);
+            if (currentRecord !== record || currentRecord?.generation !== record.generation) {
+                if (result) {
+                    channel.close();
+                }
+                return;
+            }
+
+            if (result) {
+                return;
+            }
+
+            currentRecord.isConnecting = false;
+            this._scheduleReconnect(channel, currentRecord.attempt + 1);
+        } catch (error) {
+            const currentRecord = this._pendingReconnectMap.get(channelId);
+            if (currentRecord !== record) {
+                return;
+            }
+
+            currentRecord.isConnecting = false;
+            this._channelErrorMap.set(channelId, {
+                errorCode: NetworkErrorCodeEnum.ConnectError,
+                errorMsg: error instanceof Error ? error.message : String(error)
+            });
+            this._scheduleReconnect(channel, currentRecord.attempt + 1);
+        }
+    }
+
+    private _scheduleReconnect(channel: NetChannelBase, attempt?: number): void {
+        if (!this._reconnectPolicy) {
+            this._pendingReconnectMap.delete(channel.channelId);
+            return;
+        }
+
+        if (channel.lastCloseSource === NetChannelCloseSource.Manual) {
+            this._pendingReconnectMap.delete(channel.channelId);
+            return;
+        }
+
+        if (!channel.lastConnectAddress) {
+            this._pendingReconnectMap.delete(channel.channelId);
+            return;
+        }
+
+        const nextAttempt = Math.max(1, attempt ?? (this._pendingReconnectMap.get(channel.channelId)?.attempt ?? 0) + 1);
+        const context = this._createReconnectContext(channel, nextAttempt);
+        if (!this._reconnectPolicy.shouldReconnect(context)) {
+            this._pendingReconnectMap.delete(channel.channelId);
+            return;
+        }
+
+        const delay = Math.max(0, this._reconnectPolicy.getReconnectDelaySeconds(context) || 0);
+        this._pendingReconnectMap.set(channel.channelId, {
+            attempt: nextAttempt,
+            generation: this._reconnectGenerationMap.get(channel.channelId) ?? 0,
+            isConnecting: false,
+            remainingDelaySeconds: delay
+        });
+    }
+
+    private _createReconnectContext(channel: NetChannelBase, attempt: number): INetworkReconnectContext {
+        const lastError = this._channelErrorMap.get(channel.channelId);
+        return {
+            address: channel.lastConnectAddress,
+            attempt,
+            channel,
+            channelId: channel.channelId,
+            closeSource: channel.lastCloseSource,
+            lastErrorCode: lastError?.errorCode ?? null,
+            lastErrorMessage: lastError?.errorMsg ?? null,
+            protocols: channel.lastConnectProtocols
+        };
     }
 
 }

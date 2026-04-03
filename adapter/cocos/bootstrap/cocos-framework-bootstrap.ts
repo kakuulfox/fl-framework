@@ -1,5 +1,8 @@
 ﻿import { Component, Node } from "cc";
+import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { asset, Entity, FLFrameworkLaunch, net, objectPool, ui } from "../../../src/fl-framework-core";
+import { CocosAssetReleaseBackend, CocosAssetReleaseBackendOptions } from "../asset/cocos-asset-release-backend";
+import { CocosAssetScopeComponent } from "../asset/cocos-asset-scope-component";
 import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from "../asset/cocos-asset-helper";
 import { CocosEntityGroupHelper } from "../entity/cocos-entity-group-helper";
 import { CocosEntityHelper, EntityPrefabRegistry } from "../entity/cocos-entity-helper";
@@ -38,6 +41,12 @@ export interface CocosFrameworkBootstrapOptions {
     /** 统一资源地址解析器。 */
     assetAddressResolver?: CocosAssetAddressResolver;
 
+    /** 自定义资源释放后端。传入 `null` 表示禁用默认 Cocos 引用计数后端。 */
+    assetReleaseBackend?: asset.IAssetReleaseBackend | null;
+
+    /** 默认 Cocos 资源释放后端配置。 */
+    assetReleaseBackendOptions?: CocosAssetReleaseBackendOptions;
+
     /** 默认 UI 分组名称。 */
     uiGroupName?: string;
 
@@ -54,6 +63,9 @@ export interface CocosFrameworkBootstrapOptions {
 export interface CocosFrameworkContext {
     /** 资源模块。 */
     assetModule: asset.FLAssetModule;
+
+    /** Cocos 资源辅助器。 */
+    assetHelper: CocosAssetHelper;
 
     /** 对象池模块。 */
     objectPoolModule: objectPool.FLObjectPoolModule;
@@ -79,35 +91,61 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
     const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
+    const rawAssetModule = assetModule as any;
+    const hasBootstrappedState = uiModule.uiGroupCount > 0
+        || entityModule.entityGroupCount > 0
+        || networkModule.channelCount > 0
+        || !!rawAssetModule._assetHelper;
 
-    assetModule.addLoadAssetAgentHelper(new CocosAssetHelper({
+    if (hasBootstrappedState) {
+        throw new FlFrameworkException("Cocos framework has already been bootstrapped. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.");
+    }
+
+    const assetReleaseBackend = options.assetReleaseBackend === undefined
+        ? new CocosAssetReleaseBackend(options.assetReleaseBackendOptions)
+        : options.assetReleaseBackend;
+    assetModule.setReleaseBackend(assetReleaseBackend);
+
+    const assetHelper = new CocosAssetHelper({
         bundleResolver: options.bundleResolver,
-        addressResolver: options.assetAddressResolver
-    }));
+        addressResolver: options.assetAddressResolver,
+        assetModule
+    });
+    assetModule.addLoadAssetAgentHelper(assetHelper);
+    CocosAssetScopeComponent.setDefaultAssetHelper(assetHelper);
 
     uiModule.setObjectPoolModule(objectPoolModule);
     uiModule.setAssetModule(assetModule);
     uiModule.setUICtrlHelper(new CocosUICtrlHelper(options.uiConfigs));
-    uiModule.addUIGroup(options.uiGroupName ?? "UI", new CocosUIGroupHelper(options.uiRoot), 0);
-    uiModule.addUIGroup(options.popupGroupName ?? "Popup", new CocosUIGroupHelper(options.uiRoot), 100);
+    if (!uiModule.addUIGroup(options.uiGroupName ?? "UI", new CocosUIGroupHelper(options.uiRoot), 0)) {
+        throw new FlFrameworkException(`Cocos UI group ${options.uiGroupName ?? "UI"} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
+    if (!uiModule.addUIGroup(options.popupGroupName ?? "Popup", new CocosUIGroupHelper(options.uiRoot), 100)) {
+        throw new FlFrameworkException(`Cocos UI group ${options.popupGroupName ?? "Popup"} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
 
     entityModule.setObjectPoolManager(objectPoolModule);
     entityModule.setFLAssetManager(assetModule);
     entityModule.setEntityHelper(new CocosEntityHelper(options.entityPrefabs));
-    entityModule.addEntityGroup(options.entityGroupName ?? "Entity", 60, 64, 120, 0, new CocosEntityGroupHelper(options.entityRoot));
+    if (!entityModule.addEntityGroup(options.entityGroupName ?? "Entity", 60, 64, 120, 0, new CocosEntityGroupHelper(options.entityRoot))) {
+        throw new FlFrameworkException(`Cocos entity group ${options.entityGroupName ?? "Entity"} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
 
     const networkChannelId = options.networkChannelId ?? 1;
     const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
-    if (!networkModule.hasNetChannel(networkChannelId)) {
-        networkModule.createNetChannel(
-            networkChannelId,
-            new CocosNetworkChannelHelper(options.networkCodec),
-            networkRpcTimeout
-        );
+    if (networkModule.hasNetChannel(networkChannelId)) {
+        throw new FlFrameworkException(`Cocos network channel ${networkChannelId} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
     }
+
+    networkModule.createNetChannel(
+        networkChannelId,
+        new CocosNetworkChannelHelper(options.networkCodec),
+        networkRpcTimeout
+    );
 
     return {
         assetModule,
+        assetHelper,
         objectPoolModule,
         uiModule,
         entityModule,
@@ -144,4 +182,3 @@ export class CocosFrameworkDriver extends Component {
         FLFrameworkLaunch.shutdown();
     }
 }
-

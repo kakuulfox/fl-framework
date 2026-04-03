@@ -1,31 +1,22 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 16:01:23
- * @LastEditTime: 2025-03-25 16:37:10
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\ui-ctrl-instance-object.ts
- * @Description: 
-*/
-
+﻿import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
 import { FLObjectBase } from "../object-pool/fl-object-base";
-
 import { IUICtrlHelper } from "./i-ui-ctrl-helper";
 
 export class UICtrlInstanceObject extends FLObjectBase {
-
-    /**对应游戏引擎资源数据，例如cocos引擎中是cc.Asset */
     private _uiCtrlAsset: Object;
     private _uiCtrlHelper: IUICtrlHelper;
+    private _instanceScope: IAssetScope | null;
 
     constructor() {
         super();
         this._uiCtrlAsset = null;
         this._uiCtrlHelper = null;
+        this._instanceScope = null;
     }
 
-    static create(name: string, uiCtrlAsset: Object, uiCtrlInstance: Object, uiCtrlHelper: IUICtrlHelper): UICtrlInstanceObject {
+    static create(name: string, uiCtrlAsset: Object, uiCtrlInstance: Object, uiCtrlHelper: IUICtrlHelper, instanceScope?: IAssetScope | null): UICtrlInstanceObject {
         if (!uiCtrlAsset) {
             throw new FlFrameworkException("UICtrlInstanceObject uiCtrlAsset is invalid.");
         }
@@ -36,6 +27,7 @@ export class UICtrlInstanceObject extends FLObjectBase {
         uiCtrlInstanceObject.init(uiCtrlInstance, name);
         uiCtrlInstanceObject._uiCtrlAsset = uiCtrlAsset;
         uiCtrlInstanceObject._uiCtrlHelper = uiCtrlHelper;
+        uiCtrlInstanceObject._instanceScope = instanceScope ?? null;
         return uiCtrlInstanceObject;
     }
 
@@ -43,10 +35,14 @@ export class UICtrlInstanceObject extends FLObjectBase {
         super.clear();
         this._uiCtrlAsset = null;
         this._uiCtrlHelper = null;
+        this._instanceScope = null;
     }
 
     override release(isShutdowns: boolean): void {
+        void isShutdowns;
+        const instanceScope = this._instanceScope;
+        this._instanceScope = null;
+        instanceScope?.dispose();
         this._uiCtrlHelper?.releaseUICtrl(this._uiCtrlAsset, this.target);
     }
-
 }

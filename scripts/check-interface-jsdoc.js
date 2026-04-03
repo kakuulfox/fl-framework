@@ -3,7 +3,10 @@ const path = require("path");
 const ts = require("typescript");
 
 const rootDir = path.resolve(__dirname, "..");
-const srcDir = path.join(rootDir, "src");
+const sourceDirs = [
+    path.join(rootDir, "src"),
+    path.join(rootDir, "adapter")
+];
 const allowExtensions = new Set([".ts", ".tsx"]);
 const ignoredSuffixes = [".d.ts"];
 
@@ -103,6 +106,10 @@ function needsReturnsTag(node, sourceFile) {
  * @param {string[]} files
  */
 function collectSourceFiles(dir, files) {
+    if (!fs.existsSync(dir)) {
+        return;
+    }
+
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const fullPath = path.join(dir, entry.name);
         if (entry.isDirectory()) {
@@ -139,6 +146,24 @@ function createIssue(sourceFile, node, message) {
 }
 
 /**
+ * Formats the member name for diagnostics output.
+ * @param {ts.TypeElement} member
+ * @param {ts.SourceFile} sourceFile
+ * @returns {string}
+ */
+function getMemberName(member, sourceFile) {
+    if (ts.isIndexSignatureDeclaration(member)) {
+        return "[indexSignature]";
+    }
+
+    if (member.name && ts.isIdentifier(member.name)) {
+        return member.name.text;
+    }
+
+    return member.name ? member.name.getText(sourceFile) : "<unknown>";
+}
+
+/**
  * Validates interface-level and member-level JSDoc.
  * @param {ts.SourceFile} sourceFile
  * @returns {Array<{file: string, line: number, message: string}>}
@@ -158,11 +183,7 @@ function validateSourceFile(sourceFile) {
             }
 
             for (const member of node.members) {
-                const memberName = member.name && ts.isIdentifier(member.name)
-                    ? member.name.text
-                    : member.name
-                        ? member.name.getText(sourceFile)
-                        : "<unknown>";
+                const memberName = getMemberName(member, sourceFile);
 
                 if (!hasJSDoc(member)) {
                     issues.push(createIssue(sourceFile, member, `Interface member "${interfaceName}.${memberName}" is missing JSDoc.`));
@@ -208,7 +229,9 @@ function validateSourceFile(sourceFile) {
 
 function main() {
     const files = [];
-    collectSourceFiles(srcDir, files);
+    for (const sourceDir of sourceDirs) {
+        collectSourceFiles(sourceDir, files);
+    }
 
     const issues = [];
     for (const filePath of files) {

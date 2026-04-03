@@ -1,6 +1,8 @@
-import * as protobufjs from "protobufjs";
+﻿import * as protobufjs from "protobufjs";
+import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 import { BaseNetworkChannelHelper } from "../../adapter/index";
 import { NetDataType } from "../../enum/net-enum";
+import { NetMessageType } from "../../enum/net-message-type";
 import { INetChannel } from "../../interface/i-net-channel";
 import { IResponseMessage } from "../../interface/message/i-response-message";
 import { NetRequestObject } from "../../adapter/index";
@@ -13,8 +15,11 @@ import { ProtobufMessageSendHandler } from "./protobuf-message-send-handler";
 type ProtobufLookup = protobufjs.Type | protobufjs.Enum;
 
 /**
- * protobuf 网络通道辅助器。
- * 负责在 protobuf 消息定义和框架网络通道之间建立命令号与消息体的映射关系。
+ * Protobuf 网络通道辅助器。
+ * 负责在 protobuf 消息定义和框架网络通道之间建立命令号、消息类型与消息体的映射关系。
+ *
+ * 当前默认兼容 Cocos 项目常见的 `MessageEnum + CMD_XXX_RQ/RS/PUSH` 命名规则，
+ * 并继续兼容旧包头里的 `rpcCallId` 字段。
  */
 export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     private readonly _lookupMap: Record<string, ProtobufLookup> = {};
@@ -60,7 +65,7 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     }
 
     override serializeMessage(sendStream: NetSendStream, request: NetRequestObject): boolean {
-        const cmd = request.messageId as number;
+        const cmd = Number(request.messageId);
         const messageType = this.getMessageType(this.getMessageNameByCmd(cmd));
         const buffer = messageType.encode(request.message as unknown as Record<string, unknown>).finish();
         sendStream.setNetData(buffer);
@@ -68,12 +73,19 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     }
 
     override deserializeMessageHeader(data: NetDataType): boolean {
-        return this._channel.messageReceiveHeaderHandler?.handler(data) ?? false;
+        const result = this._channel.messageReceiveHeaderHandler?.handler(data) ?? false;
+        if (!result || !this._channel.messageReceiveHeaderHandler) {
+            return result;
+        }
+
+        const headerHandler = this._channel.messageReceiveHeaderHandler;
+        headerHandler.messageType = this.resolveReceiveMessageType(Number(headerHandler.id), headerHandler.sequence);
+        return true;
     }
 
     override deserializeMessageBody(data: NetDataType, responseObject: NetResponseObject): boolean {
         const bodyData = this.toUint8Array(data);
-        const messageType = this.getMessageType(this.getMessageNameByCmd(responseObject.messageId, true));
+        const messageType = this.getMessageType(this.getMessageNameByCmd(Number(responseObject.messageId), true));
         const decoded = messageType.decode(bodyData);
         const message = messageType.toObject(decoded, {
             longs: String,
@@ -90,7 +102,7 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     /**
      * 根据消息枚举名查询对应命令号。
      * @param key protobuf 中定义的消息枚举名。
-     * @returns 对应命令号，未初始化或不存在时返回 0。
+     * @returns 对应命令号；未初始化或不存在时返回 `0`。
      */
     getMessageCmd(key: string): number {
         if (!this._isInit) {
@@ -100,22 +112,41 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     }
 
     /**
-     * 根据命令号查询 protobuf 消息名。
+     * 根据命令号推导 protobuf 消息类型名。
      * @param cmd 消息命令号。
      * @param isResponse 是否按响应消息规则推导。
-     * @returns protobuf 消息类型名，未找到时返回空字符串。
+     * @returns protobuf 消息类型名；未找到时返回空字符串。
      */
     getMessageNameByCmd(cmd: number, isResponse = false): string {
         if (!this._isInit) {
             return "";
         }
 
-        const enumName = this._cmdToMessageNameMap[cmd];
+        const enumName = this.getMessageEnumNameByCmd(cmd);
         return enumName ? this.getMessageNameByCmdEnum(enumName, isResponse) : "";
     }
 
     /**
-     * 根据消息枚举项名称推导 protobuf 消息类型名。
+     * 根据命令号查询原始消息枚举名。
+     * @param cmd 消息命令号。
+     * @returns `MessageEnum` 中定义的枚举名；未找到时返回空字符串。
+     */
+    getMessageEnumNameByCmd(cmd: number): string {
+        if (!this._isInit) {
+            return "";
+        }
+
+        return this._cmdToMessageNameMap[cmd] ?? "";
+    }
+
+    /**
+     * 根据消息枚举名称推导 protobuf 消息类型名。
+     *
+     * 默认规则：
+     * - `CMD_CREATE_ACTOR_RQ -> CreateActorRq`
+     * - `CMD_CREATE_ACTOR_RQ` 的响应类型推导为 `CreateActorRs`
+     * - `CMD_XXX_PUSH` 推导为 `Sync...Rs`
+     *
      * @param key 枚举项名称。
      * @param isResponse 是否按响应消息规则推导。
      * @returns protobuf 消息类型名。
@@ -145,14 +176,47 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
         return apiName;
     }
 
+    /**
+     * 根据 protobuf 命令号和序号推导接收消息语义。
+     * 兼容当前项目的生成规则：
+     * - `CMD_XXX_PUSH -> Push`
+     * - 非 push 且 `sequence > 0` 时视为 `Response`
+     * - 其余情况回退为 `Unknown`，交由上层继续判断
+     *
+     * @param cmd 消息命令号。
+     * @param sequence 消息序号。
+     * @returns 推导后的消息语义类型。
+     */
+    resolveReceiveMessageType(cmd: number, sequence: number): NetMessageType {
+        const enumName = this.getMessageEnumNameByCmd(cmd);
+        if (this.isPushMessageEnum(enumName)) {
+            return NetMessageType.Push;
+        }
+
+        if (sequence > 0) {
+            return NetMessageType.Response;
+        }
+
+        return NetMessageType.Unknown;
+    }
+
+    /**
+     * 判断消息枚举名是否为服务端推送。
+     * @param enumName `MessageEnum` 中定义的枚举名。
+     * @returns 是否是以 `_PUSH` 结尾的推送消息。
+     */
+    isPushMessageEnum(enumName: string): boolean {
+        return !!enumName && enumName.endsWith("_PUSH");
+    }
+
     private getMessageType(name: string): protobufjs.Type {
         if (!name) {
-            throw new Error("Protobuf message name is invalid.");
+            throw new FlFrameworkException("Protobuf message name is invalid.");
         }
 
         const messageType = this._lookupMap[name];
         if (!messageType || !(messageType instanceof protobufjs.Type)) {
-            throw new Error(`Can not find protobuf message type ${name}.`);
+            throw new FlFrameworkException(`Can not find protobuf message type ${name}.`);
         }
 
         return messageType;
@@ -168,6 +232,6 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
         if (data instanceof ArrayBuffer) {
             return new Uint8Array(data);
         }
-        throw new Error("Unsupported protobuf body data type.");
+        throw new FlFrameworkException("Unsupported protobuf body data type.");
     }
 }

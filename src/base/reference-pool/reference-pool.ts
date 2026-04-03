@@ -3,6 +3,7 @@ import { ReferenceCollection } from "./reference-collection";
 import { IReference } from "./i-reference";
 import { ReferencePoolInfo } from "./reference-pool-info";
 import { Constructor } from "../data-struct/type";
+import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 
 /*
  * @Author: Feeling
@@ -76,7 +77,7 @@ export class ReferencePool {
      */
     static release(reference: IReference): void {
         if (!reference) {
-            throw new Error("Reference is invalid.");
+            throw new FlFrameworkException("Reference is invalid.");
         }
         const type = <Constructor<IReference>>reference.constructor;
         this.getReferenceCollection(type).release(reference, this.enableStrictCheck);
@@ -122,11 +123,11 @@ export class ReferencePool {
             return;
         }
         if (!type) {
-            throw new Error("ReferenceType is invalid.");
+            throw new FlFrameworkException("ReferenceType is invalid.");
         }
         // 检查 type 是否为函数（构造函数）
         if (typeof type !== 'function') {
-            throw new Error("ReferenceType is not a valid constructor function.");
+            throw new FlFrameworkException("ReferenceType is not a valid constructor function.");
         }
 
     }
@@ -137,7 +138,7 @@ export class ReferencePool {
      */
     static getReferenceCollection<T extends IReference>(type: Constructor<T>) {
         if (!type) {
-            throw new Error("ReferenceType is invalid.");
+            throw new FlFrameworkException("ReferenceType is invalid.");
         }
         let referenceCollection = <ReferenceCollection<Constructor<T>>>this._referenceMap.get(type);
         if (!referenceCollection) {

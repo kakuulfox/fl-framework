@@ -87,6 +87,16 @@ Existing documentation locations:
 - `docs/public-api-compatibility-policy.md`: public API compatibility policy
 - `docs/localization-compatibility-note.md`: localization spelling compatibility note
 
+## Examples
+
+Repository-hosted engine integration examples now live under `examples/`.
+
+Current example baseline:
+
+- `examples/unity/puerts-start-template`: Unity + Puerts host-project baseline copied into the repository for ongoing `fl-framework` integration work
+
+The example directory intentionally excludes generated Unity folders such as `Library` and `Logs`, so the project stays versionable and can be opened locally after Unity regenerates those caches.
+
 ## Protobuf Extension
 
 Built-in protobuf network support is provided under `src/network/extensions/protobuf`.

@@ -9,19 +9,24 @@ import { Constructor } from "../data-struct/type";
  * @Description: 
 */
 export class FLSingleton<T>{
-
     private static _instance: any = undefined;
+    private static readonly _instanceMap: Map<Constructor<any>, any> = new Map();
 
     public static Instance<T>(c: Constructor<T>, ...data: any[]): T {
-
-        if (this._instance == undefined) {
-            this._instance = new c(...data);
+        let instance = this._instanceMap.get(c) as T | undefined;
+        if (instance === undefined) {
+            instance = new c(...data);
+            this._instanceMap.set(c, instance);
         }
 
-        return this._instance;
+        this._instance = instance;
+        return instance;
     }
 
-    public static getInstance<T>(): T {
+    public static getInstance<T>(c?: Constructor<T>): T {
+        if (c) {
+            return this._instanceMap.get(c);
+        }
         return this._instance;
     }
 }

@@ -10,13 +10,11 @@ const gulp = require('gulp')
 const rollup = require('rollup')
 const { nodeResolve } = require('@rollup/plugin-node-resolve');
 const ts = require('gulp-typescript');
-const rename = require("gulp-rename");
-const uglify = require('gulp-uglify-es').default;
+const terser = require('terser');
 const fs = require('fs');
 const tsProject = ts.createProject('tsconfig.json', {
     declaration: true
 });
-const inject = require('gulp-inject-string');
 const { spawn } = require('child_process');
 const path = require('path');
 
@@ -155,13 +153,25 @@ const onwarn = warning => {
 
 gulp.task('buildJs', () => {
     removeDirectory("./build");
-    // return tsProject.src().pipe(tsProject())
-    // // .js.pipe(inject.replace('var flui;', ''))
-    // // .pipe(inject.prepend('window.flui = {};\nwindow.flgenui = window.flui;\n'))
-    // // .pipe(inject.replace('var __extends', 'window.__extends'))
-    // .pipe(gulp.dest('./build'));
+    return new Promise(function (resolve, reject) {
+        const tscBin = path.join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
+        const child = spawn(process.execPath, [tscBin, "-p", "tsconfig.json", "--outDir", "build"], {
+            stdio: "inherit",
+            cwd: process.cwd(),
+            shell: false
+        });
 
-    return tsProject.src().pipe(tsProject()).pipe(gulp.dest('./build'));
+        child.on("exit", function (code) {
+            if (code === 0) {
+                resolve();
+                return;
+            }
+
+            reject(new Error(`tsc exited with code ${code}`));
+        });
+
+        child.on("error", reject);
+    });
 })
 
 gulp.task("cleanLegacyArtifacts", function (done) {
@@ -207,15 +217,26 @@ gulp.task("rollup", async function () {
 });
 
 gulp.task("uglify", function () {
-    return gulp.src("fl-framework.mjs", {
-        base: resolveProfileDistDir(),
-        cwd: resolveProfileDistDir()
-    })
-        .pipe(rename({
-            suffix: '.min'
-        }))
-        .pipe(uglify( /* options */ ))
-        .pipe(gulp.dest(resolveProfileDistDir()));
+    return new Promise(async function (resolve, reject) {
+        try {
+            const distDir = resolveProfileDistDir();
+            const sourceFilePath = path.join(distDir, "fl-framework.mjs");
+            const targetFilePath = path.join(distDir, "fl-framework.min.mjs");
+            const sourceCode = fs.readFileSync(sourceFilePath, "utf8");
+            const result = await terser.minify(sourceCode, {
+                module: true
+            });
+
+            if (!result || typeof result.code !== "string") {
+                throw new Error("Terser minify result is invalid.");
+            }
+
+            fs.writeFileSync(targetFilePath, result.code, "utf8");
+            resolve();
+        } catch (error) {
+            reject(error);
+        }
+    });
 });
 
 gulp.task('buildDts', function () {

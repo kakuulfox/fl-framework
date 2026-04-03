@@ -9,6 +9,7 @@
 
 import { Queue } from "../../util/queue";
 import { Constructor } from "../data-struct/type";
+import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { IReference } from "./i-reference";
 import { ReferencePool } from "./reference-pool";
 
@@ -63,9 +64,9 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
 
     acquire(type?: T): InstanceType<T> {
         if (type && type != this._referenceType) {
-            throw new Error("Invalid reference type.");
+            throw new FlFrameworkException("Invalid reference type.");
         } else if (!type && !this._referenceType) {
-            throw new Error("Reference type is invalid.");
+            throw new FlFrameworkException("Reference type is invalid.");
         }
         if (!type) {
             type = this._referenceType;
@@ -93,7 +94,7 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
         if (this._referenceQueue) {
             if (this._referenceQueue.contains(reference)) {
                 if (enableStrictCheck) {
-                    throw new Error("The reference has been repeat released.");
+                    throw new FlFrameworkException("The reference has been repeat released.");
                 }
                 return;
             }
@@ -110,9 +111,9 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
 
     add(count: number, type?: T): void {
         if (type && type != this._referenceType) {
-            throw new Error("Invalid reference type.");
+            throw new FlFrameworkException("Invalid reference type.");
         } else if (!type && !this._referenceType) {
-            throw new Error("Reference type is invalid.");
+            throw new FlFrameworkException("Reference type is invalid.");
         }
 
         if (!type) {

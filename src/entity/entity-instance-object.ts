@@ -1,4 +1,4 @@
-
+import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../base/index";
 import { FLObjectBase } from "../object-pool/index";
@@ -16,14 +16,16 @@ export class EntityInstanceObject extends FLObjectBase {
 
     private _entityAsset: Object;
     private _entityHelper: IEntityHelper;
+    private _instanceScope: IAssetScope | null;
 
     constructor() {
         super();
         this._entityAsset = null;
         this._entityHelper = null;
+        this._instanceScope = null;
     }
 
-    static create(name: string, entityAsset: Object, entityInstance: Object, entityHelper: IEntityHelper): EntityInstanceObject {
+    static create(name: string, entityAsset: Object, entityInstance: Object, entityHelper: IEntityHelper, instanceScope?: IAssetScope | null): EntityInstanceObject {
         if (!entityAsset) {
             throw new FlFrameworkException("EntityInstanceObject entityAsset is invalid.");
         }
@@ -34,10 +36,15 @@ export class EntityInstanceObject extends FLObjectBase {
         instanceObject.init(entityInstance, name);
         instanceObject._entityAsset = entityAsset;
         instanceObject._entityHelper = entityHelper;
+        instanceObject._instanceScope = instanceScope ?? null;
         return instanceObject;
     }
 
     override release(isShutdowns: boolean): void {
+        void isShutdowns;
+        const instanceScope = this._instanceScope;
+        this._instanceScope = null;
+        instanceScope?.dispose();
         this._entityHelper.releaseEntity(this._entityAsset, this.target);
     }
 
@@ -45,6 +52,7 @@ export class EntityInstanceObject extends FLObjectBase {
         super.clear();
         this._entityAsset = null;
         this._entityHelper = null;
+        this._instanceScope = null;
     }
 
 }

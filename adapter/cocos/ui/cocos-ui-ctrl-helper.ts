@@ -1,50 +1,50 @@
-﻿import { instantiate, Node, Prefab } from "cc";
+import { instantiate, Node, Prefab } from "cc";
+import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { ui } from "../../../src/fl-framework-core";
 import { CocosUICtrl } from "./cocos-ui-ctrl";
 
 /**
- * UI 显示配置注册表。
+ * Cocos UI 显示配置注册表。
  */
 export interface UIShowConfigRegistry {
     /**
-     * UI 编号。
+     * UI 显示配置及其可选控制器扩展。
      */
     [uiid: number]: ui.UIShowConfig & {
-        /** UI 控制器组件类型。 */
+        /** 可选控制器组件类型。 */
         component?: typeof CocosUICtrl;
 
-        /** 自定义控制器工厂。 */
+        /** 可选自定义控制器创建工厂。 */
         ctrlFactory?: (node: Node, uiGroup: ui.IUIGroup, userData: Object) => ui.IUICtrl;
     };
 }
 
 /**
- * Cocos UI 控制器辅助器。
- * 负责实例化 prefab、创建控制器并返回给框架。
+ * Cocos UI controller helper.
  */
 export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     /**
-     * @param _registry UI 配置注册表。
+     * @param _registry UI config registry.
      */
     constructor(private readonly _registry: UIShowConfigRegistry) {
     }
 
     /**
-     * 实例化 UI 资源。
-     * @param uiCtrlAssetName UI 资源对象。
-     * @returns 实例化后的节点对象。
+     * Instantiate a UI prefab.
+     * @param uiCtrlAssetName UI prefab asset.
+     * @returns Instantiated node.
      */
     instantiateUICtrl(uiCtrlAssetName: Object): Object {
         return instantiate(uiCtrlAssetName as Prefab);
     }
 
     /**
-     * 创建 UI 控制器实例。
-     * @param uiCtrlInstance UI 实例对象。
-     * @param uiGroup UI 分组。
-     * @param userData 用户数据。
-     * @param context 创建上下文。
-     * @returns UI 控制器实例。
+     * Create a UI controller instance.
+     * @param uiCtrlInstance UI instance object.
+     * @param uiGroup UI group.
+     * @param userData User data.
+     * @param context Creation context.
+     * @returns Created UI controller.
      */
     createUICtrl(uiCtrlInstance: Object, uiGroup: ui.IUIGroup, userData: Object, context?: ui.IUICtrlCreateContext): ui.IUICtrl {
         const node = uiCtrlInstance as Node;
@@ -57,9 +57,9 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * 释放 UI 控制器实例。
-     * @param uiCtrlAsset UI 资源对象。
-     * @param uiCtrlInstance UI 实例对象。
+     * Release a UI controller instance.
+     * @param uiCtrlAsset UI asset object.
+     * @param uiCtrlInstance UI instance object.
      */
     releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void {
         void uiCtrlAsset;
@@ -72,14 +72,14 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * 获取 UI 显示配置。
-     * @param UIID UI 编号。
-     * @returns UI 显示配置。
+     * Resolve a show config by UI id.
+     * @param UIID UI identifier.
+     * @returns UI show config.
      */
     getUICtrlShowConfig(UIID: number): ui.UIShowConfig {
         const config = this._registry[UIID];
         if (!config) {
-            throw new Error(`Missing UI show config for UIID ${UIID}.`);
+            throw new FlFrameworkException(`Missing Cocos UI config mapping for UIID ${UIID}.`);
         }
 
         return {
@@ -89,9 +89,9 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * 根据创建上下文解析注册配置。
-     * @param context 控制器创建上下文。
-     * @returns 命中的 UI 配置。
+     * Resolve a registry item from the creation context.
+     * @param context Controller creation context.
+     * @returns Matched UI config or `null`.
      */
     private resolveConfig(context?: ui.IUICtrlCreateContext): UIShowConfigRegistry[number] | null {
         if (!context) {
@@ -102,10 +102,10 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * 解析或挂载控制器组件。
-     * @param node UI 节点。
-     * @param componentType 指定的组件类型。
-     * @returns UI 控制器实例。
+     * Resolve or attach a controller component.
+     * @param node UI node.
+     * @param componentType Explicit component type.
+     * @returns UI controller instance.
      */
     private resolveCtrlComponent(node: Node, componentType?: typeof CocosUICtrl): ui.IUICtrl {
         if (componentType) {

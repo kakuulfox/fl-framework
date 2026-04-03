@@ -1,6 +1,46 @@
 class Asset {}
 
+class ImageAsset extends Asset {}
+
 class Prefab extends Asset {}
+
+class Texture2D extends Asset {
+    constructor() {
+        super();
+        this.image = null;
+        this.destroyed = false;
+    }
+
+    destroy() {
+        this.destroyed = true;
+    }
+}
+
+class SpriteFrame extends Asset {
+    constructor() {
+        super();
+        this.texture = null;
+        this.destroyed = false;
+    }
+
+    destroy() {
+        this.destroyed = true;
+    }
+
+    static createWithImage(imageAsset) {
+        const texture = new Texture2D();
+        texture.image = imageAsset;
+        const spriteFrame = new SpriteFrame();
+        spriteFrame.texture = texture;
+        return spriteFrame;
+    }
+}
+
+class Sprite {
+    constructor() {
+        this.spriteFrame = null;
+    }
+}
 
 class Node {
     constructor(name = "") {
@@ -15,6 +55,10 @@ class Node {
         this.children.push(child);
     }
 
+    once(_eventName, callback) {
+        this._destroyCallback = callback;
+    }
+
     removeFromParent() {
         if (!this.parent) {
             return;
@@ -26,7 +70,18 @@ class Node {
         }
         this.parent = null;
     }
+
+    destroy() {
+        if (typeof this._destroyCallback === "function") {
+            const callback = this._destroyCallback;
+            this._destroyCallback = null;
+            callback();
+        }
+    }
 }
+Node.EventType = {
+    NODE_DESTROYED: "node-destroyed"
+};
 
 class Component {
     constructor() {
@@ -88,8 +143,12 @@ module.exports = {
     assetManager,
     Bundle,
     Component,
+    ImageAsset,
     instantiate,
     Node,
     Prefab,
+    Sprite,
+    SpriteFrame,
+    Texture2D,
     resources
 };
