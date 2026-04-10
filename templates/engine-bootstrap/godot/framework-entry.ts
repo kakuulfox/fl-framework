@@ -1,20 +1,19 @@
-﻿import {
-    Entity,
-    FLFrameworkLaunch,
+import {
     GodotAssetHelper,
     GodotEntityHelper,
+    GodotFrameworkDriver,
     GodotUICtrlHelper,
     asset,
     godotAdapter,
     localization,
     net,
     objectPool,
-    ui,
     type GodotAssetAddressResolver,
     type GodotAssetBridge,
     type GodotEntityHandle,
     type GodotEntityPrefabRegistry,
     type GodotFrameworkAdapterOptions,
+    type GodotFrameworkContext as DriverGodotFrameworkContext,
     type GodotNetworkCodec,
     type GodotUIHandle,
     type GodotUIShowConfigRegistry
@@ -91,6 +90,9 @@ export interface GodotFrameworkContext {
     /** 实体辅助器。 */
     entityHelper: GodotEntityHelper;
 
+    /** 框架驱动器。 */
+    driver: GodotFrameworkDriver;
+
     /** 资源模块。 */
     assetModule: asset.FLAssetModule;
 
@@ -98,14 +100,16 @@ export interface GodotFrameworkContext {
     objectPoolModule: objectPool.FLObjectPoolModule;
 
     /** UI 模块。 */
-    uiModule: ui.UIModule;
+    uiModule: DriverGodotFrameworkContext["uiModule"];
 
     /** 实体模块。 */
-    entityModule: Entity.EntityModule;
+    entityModule: DriverGodotFrameworkContext["entityModule"];
 
     /** 网络模块。 */
-    networkModule: net.NetworkModule;
+    networkModule: DriverGodotFrameworkContext["networkModule"];
 }
+
+let frameworkDriver: GodotFrameworkDriver | null = null;
 
 /**
  * 创建 Godot UI 配置表示例。
@@ -185,6 +189,8 @@ export class GodotAssetBridgeStub implements GodotAssetBridge {
  * @returns 启动完成后的上下文。
  */
 export function bootstrapGodotFramework(host: GodotFrameworkHost): GodotFrameworkContext {
+    frameworkDriver = frameworkDriver ?? new GodotFrameworkDriver();
+
     const assetHelper = new godotAdapter.GodotAssetHelper({
         bridge: host.assetBridge,
         addressResolver: host.assetAddressResolver
@@ -198,49 +204,33 @@ export function bootstrapGodotFramework(host: GodotFrameworkHost): GodotFramewor
         entityHelper,
         localizationHelper: host.localizationHelper
     };
-    godotAdapter.bindGodotFrameworkAdapters(bindOptions);
-
-    const assetModule = FLFrameworkLaunch.getModule(asset.FLAssetModule);
-    const objectPoolModule = FLFrameworkLaunch.getModule(objectPool.FLObjectPoolModule);
-    const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
-    const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
-    const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
-
-    ensureUIGroup(
-        uiModule,
-        host.uiGroupName ?? "UI",
-        new godotAdapter.GodotUIGroupHelper(host.uiRoot),
-        0
-    );
-    ensureUIGroup(
-        uiModule,
-        host.popupGroupName ?? "Popup",
-        new godotAdapter.GodotUIGroupHelper(host.popupRoot ?? host.uiRoot),
-        100
-    );
-    ensureEntityGroup(
-        entityModule,
-        host.entityGroupName ?? "Entity",
-        new godotAdapter.GodotEntityGroupHelper(host.entityRoot)
-    );
-
-    const networkChannelId = host.networkChannelId ?? 1;
-    if ((host.networkHelper != null || host.networkCodec != null) && !networkModule.hasNetChannel(networkChannelId)) {
-        const helper = host.networkHelper ?? new godotAdapter.GodotNetworkChannelHelper(
-            host.networkCodec ?? new godotAdapter.GodotJsonNetworkCodec()
-        );
-        godotAdapter.createGodotNetworkChannel(networkChannelId, helper, host.networkRpcTimeout ?? 10000);
-    }
+    const context = frameworkDriver.bootstrap({
+        ...bindOptions,
+        uiGroupName: host.uiGroupName ?? "UI",
+        popupGroupName: host.popupGroupName ?? "Popup",
+        entityGroupName: host.entityGroupName ?? "Entity",
+        uiGroupOptions: { hostRoot: host.uiRoot },
+        popupGroupOptions: { hostRoot: host.popupRoot ?? host.uiRoot },
+        entityGroupRoot: host.entityRoot,
+        networkChannelId: host.networkChannelId,
+        networkRpcTimeout: host.networkRpcTimeout,
+        networkChannelHelper: host.networkHelper ?? (
+            host.networkCodec != null
+                ? new godotAdapter.GodotNetworkChannelHelper(host.networkCodec)
+                : undefined
+        )
+    });
 
     return {
         assetHelper,
         uiCtrlHelper,
         entityHelper,
-        assetModule,
-        objectPoolModule,
-        uiModule,
-        entityModule,
-        networkModule
+        driver: frameworkDriver,
+        assetModule: context.assetModule,
+        objectPoolModule: context.objectPoolModule,
+        uiModule: context.uiModule,
+        entityModule: context.entityModule,
+        networkModule: context.networkModule
     };
 }
 
@@ -249,46 +239,16 @@ export function bootstrapGodotFramework(host: GodotFrameworkHost): GodotFramewor
  * @param deltaTime 帧间隔时间，单位秒。
  */
 export function updateGodotFramework(deltaTime: number): void {
-    FLFrameworkLaunch.update(deltaTime, deltaTime);
+    frameworkDriver?.update(deltaTime);
 }
 
 /**
  * 在 Godot 场景销毁或宿主退出时调用。
  */
 export function shutdownGodotFramework(): void {
-    FLFrameworkLaunch.shutdown();
-}
-
-/**
- * 确保 UI 分组存在。
- * @param uiModule UI 模块实例。
- * @param groupName 分组名称。
- * @param groupHelper 分组帮助器。
- * @param depth 分组深度。
- */
-function ensureUIGroup(
-    uiModule: ui.UIModule,
-    groupName: string,
-    groupHelper: ui.IUIGroupHelper,
-    depth: number
-): void {
-    if (!uiModule.hasUIGroup(groupName)) {
-        uiModule.addUIGroup(groupName, groupHelper, depth);
-    }
-}
-
-/**
- * 确保实体分组存在。
- * @param entityModule 实体模块实例。
- * @param groupName 分组名称。
- * @param groupHelper 分组帮助器。
- */
-function ensureEntityGroup(
-    entityModule: Entity.EntityModule,
-    groupName: string,
-    groupHelper: Entity.IEntityGroupHelper
-): void {
-    if (!entityModule.hasEntityGroup(groupName)) {
-        entityModule.addEntityGroup(groupName, 60, 64, 120, 0, groupHelper);
+    try {
+        frameworkDriver?.shutdown();
+    } finally {
+        frameworkDriver = null;
     }
 }

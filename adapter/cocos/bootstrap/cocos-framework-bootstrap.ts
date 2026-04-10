@@ -7,6 +7,7 @@ import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from
 import { CocosEntityGroupHelper } from "../entity/cocos-entity-group-helper";
 import { CocosEntityHelper, EntityPrefabRegistry } from "../entity/cocos-entity-helper";
 import { CocosNetworkChannelHelper, NetworkCodec } from "../network/cocos-network-channel-helper";
+import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions } from "../ui/cocos-ui-freeze-backend";
 import { CocosUICtrlHelper, UIShowConfigRegistry } from "../ui/cocos-ui-ctrl-helper";
 import { CocosUIGroupHelper } from "../ui/cocos-ui-group-helper";
 
@@ -14,8 +15,26 @@ import { CocosUIGroupHelper } from "../ui/cocos-ui-group-helper";
  * Cocos 框架启动参数。
  */
 export interface CocosFrameworkBootstrapOptions {
-    /** UI 根节点。 */
+    /** 兼容旧版的 UI 根节点，等同于 PageRoot。 */
     uiRoot: Node;
+
+    /** Page 层根节点。未传入时默认复用 `uiRoot`。 */
+    pageRoot?: Node;
+
+    /** HUD 层根节点。未传入时默认复用 `pageRoot`。 */
+    hudRoot?: Node;
+
+    /** 弹窗根节点。未传入时默认复用 `pageRoot`。 */
+    popupRoot?: Node;
+
+    /** Overlay 层根节点。未传入时默认复用 `popupRoot`。 */
+    overlayRoot?: Node;
+
+    /** Toast 层根节点。未传入时默认复用 `overlayRoot`。 */
+    toastRoot?: Node;
+
+    /** Freeze 替身根节点。未传入时由 Cocos freeze backend 挂到 `overlayRoot` 之下。 */
+    uiFreezeRoot?: Node;
 
     /** 实体根节点。 */
     entityRoot: Node;
@@ -47,11 +66,29 @@ export interface CocosFrameworkBootstrapOptions {
     /** 默认 Cocos 资源释放后端配置。 */
     assetReleaseBackendOptions?: CocosAssetReleaseBackendOptions;
 
-    /** 默认 UI 分组名称。 */
+    /** 自定义 UI freeze 后端。传入 `null` 表示禁用默认 Cocos freeze backend。 */
+    uiFreezeBackend?: ui.IUIFreezeBackend | null;
+
+    /** 默认 Cocos UI freeze 后端配置。 */
+    uiFreezeBackendOptions?: CocosUIFreezeBackendOptions;
+
+    /** 兼容旧版的默认 UI 分组名称，等同于 Page 组。 */
     uiGroupName?: string;
+
+    /** 默认 Page 分组名称。 */
+    pageGroupName?: string;
+
+    /** 默认 HUD 分组名称。 */
+    hudGroupName?: string;
 
     /** 默认弹窗分组名称。 */
     popupGroupName?: string;
+
+    /** 默认 Overlay 分组名称。 */
+    overlayGroupName?: string;
+
+    /** 默认 Toast 分组名称。 */
+    toastGroupName?: string;
 
     /** 默认实体分组名称。 */
     entityGroupName?: string;
@@ -91,14 +128,36 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
     const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
-    const rawAssetModule = assetModule as any;
+    const pageRoot = options.pageRoot ?? options.uiRoot;
+    const hudRoot = options.hudRoot ?? pageRoot;
+    const popupRoot = options.popupRoot ?? pageRoot;
+    const overlayRoot = options.overlayRoot ?? popupRoot;
+    const toastRoot = options.toastRoot ?? overlayRoot;
+    const pageGroupName = options.pageGroupName ?? options.uiGroupName ?? "Page";
+    const hudGroupName = options.hudGroupName ?? "HUD";
+    const popupGroupName = options.popupGroupName ?? "Popup";
+    const overlayGroupName = options.overlayGroupName ?? "Overlay";
+    const toastGroupName = options.toastGroupName ?? "Toast";
+    const entityGroupName = options.entityGroupName ?? "Entity";
     const hasBootstrappedState = uiModule.uiGroupCount > 0
         || entityModule.entityGroupCount > 0
         || networkModule.channelCount > 0
-        || !!rawAssetModule._assetHelper;
+        || assetModule.hasLoadAssetAgentHelper();
 
     if (hasBootstrappedState) {
         throw new FlFrameworkException("Cocos framework has already been bootstrapped. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.");
+    }
+
+    const uiGroupDefinitions = [
+        { name: pageGroupName, root: pageRoot, depth: 0 },
+        { name: hudGroupName, root: hudRoot, depth: 100 },
+        { name: popupGroupName, root: popupRoot, depth: 200 },
+        { name: overlayGroupName, root: overlayRoot, depth: 300 },
+        { name: toastGroupName, root: toastRoot, depth: 400 }
+    ];
+    const uniqueGroupNames = new Set(uiGroupDefinitions.map((item) => item.name));
+    if (uniqueGroupNames.size !== uiGroupDefinitions.length) {
+        throw new FlFrameworkException("Cocos UI group names must be unique across Page, HUD, Popup, Overlay and Toast layers.");
     }
 
     const assetReleaseBackend = options.assetReleaseBackend === undefined
@@ -112,23 +171,31 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         assetModule
     });
     assetModule.addLoadAssetAgentHelper(assetHelper);
-    CocosAssetScopeComponent.setDefaultAssetHelper(assetHelper);
 
     uiModule.setObjectPoolModule(objectPoolModule);
     uiModule.setAssetModule(assetModule);
     uiModule.setUICtrlHelper(new CocosUICtrlHelper(options.uiConfigs));
-    if (!uiModule.addUIGroup(options.uiGroupName ?? "UI", new CocosUIGroupHelper(options.uiRoot), 0)) {
-        throw new FlFrameworkException(`Cocos UI group ${options.uiGroupName ?? "UI"} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
-    }
-    if (!uiModule.addUIGroup(options.popupGroupName ?? "Popup", new CocosUIGroupHelper(options.uiRoot), 100)) {
-        throw new FlFrameworkException(`Cocos UI group ${options.popupGroupName ?? "Popup"} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    const uiFreezeBackend = options.uiFreezeBackend === undefined
+        ? new CocosUIFreezeBackend({
+            hostParent: options.uiFreezeBackendOptions?.hostParent ?? overlayRoot,
+            freezeRoot: options.uiFreezeRoot ?? options.uiFreezeBackendOptions?.freezeRoot ?? null,
+            freezeRootName: options.uiFreezeBackendOptions?.freezeRootName,
+            displayFactory: options.uiFreezeBackendOptions?.displayFactory,
+            destroyDisplayNodeOnRelease: options.uiFreezeBackendOptions?.destroyDisplayNodeOnRelease
+        })
+        : options.uiFreezeBackend;
+    uiModule.setFreezeBackend(uiFreezeBackend);
+    for (const group of uiGroupDefinitions) {
+        if (!uiModule.addUIGroup(group.name, new CocosUIGroupHelper(group.root), group.depth)) {
+            throw new FlFrameworkException(`Cocos UI group ${group.name} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+        }
     }
 
     entityModule.setObjectPoolManager(objectPoolModule);
     entityModule.setFLAssetManager(assetModule);
     entityModule.setEntityHelper(new CocosEntityHelper(options.entityPrefabs));
-    if (!entityModule.addEntityGroup(options.entityGroupName ?? "Entity", 60, 64, 120, 0, new CocosEntityGroupHelper(options.entityRoot))) {
-        throw new FlFrameworkException(`Cocos entity group ${options.entityGroupName ?? "Entity"} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    if (!entityModule.addEntityGroup(entityGroupName, 60, 64, 120, 0, new CocosEntityGroupHelper(options.entityRoot))) {
+        throw new FlFrameworkException(`Cocos entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
     }
 
     const networkChannelId = options.networkChannelId ?? 1;
@@ -142,6 +209,7 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         new CocosNetworkChannelHelper(options.networkCodec),
         networkRpcTimeout
     );
+    CocosAssetScopeComponent.setDefaultAssetHelper(assetHelper);
 
     return {
         assetModule,

@@ -1,4 +1,5 @@
 ﻿import { Constructor } from "../base/data-struct/type";
+import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { FLBundleReleasePolicy } from "./enum/fl-bundle-release-policy";
@@ -82,39 +83,52 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     public override destroy(): void {
-        for (const scope of Array.from(this._assetScopeMap.values())) {
-            scope.dispose();
+        const errorCollector = new FLErrorCollector();
+        try {
+            for (const scope of Array.from(this._assetScopeMap.values())) {
+                errorCollector.run(() => scope.dispose());
+            }
+
+            errorCollector.run(() => this.flushDestroyReleases());
+
+            for (const record of this._assetRecordMap.values()) {
+                errorCollector.run(() => record.markReleased());
+            }
+
+            for (const assetKey of Array.from(this._assetDependencyMap.keys())) {
+                errorCollector.run(() => this.cleanupRuntimeAssetBinding(assetKey));
+            }
+            for (const assetKey of Array.from(this._assetReleaseCallbackMap.keys())) {
+                errorCollector.run(() => this.runAssetReleaseCallbacks(assetKey));
+            }
+        } finally {
+            this._assetCache.clear();
+            this._assetAliasCache.clear();
+            this._assetAliasSourceMap.clear();
+            this._assetRecordMap.clear();
+            this._bundleRecordMap.clear();
+            this._assetScopeMap.clear();
+            this._assetLeaseMap.clear();
+            this._assetDependencyMap.clear();
+            this._assetReleaseCallbackMap.clear();
+            this._bundleReleasePolicyMap.clear();
+            this._assetHelper = null;
+            this._releaseBackend = new EmptyAssetReleaseBackend();
+            this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+            this._assetIdleReleaseSeconds = 0;
+            this._bundleIdleReleaseSeconds = 0;
+            this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         }
 
-        this.flushDestroyReleases();
+        errorCollector.throwIfAny();
+    }
 
-        for (const record of this._assetRecordMap.values()) {
-            record.markReleased();
-        }
-
-        for (const assetKey of Array.from(this._assetDependencyMap.keys())) {
-            this.cleanupRuntimeAssetBinding(assetKey);
-        }
-        for (const assetKey of Array.from(this._assetReleaseCallbackMap.keys())) {
-            this.runAssetReleaseCallbacks(assetKey);
-        }
-
-        this._assetCache.clear();
-        this._assetAliasCache.clear();
-        this._assetAliasSourceMap.clear();
-        this._assetRecordMap.clear();
-        this._bundleRecordMap.clear();
-        this._assetScopeMap.clear();
-        this._assetLeaseMap.clear();
-        this._assetDependencyMap.clear();
-        this._assetReleaseCallbackMap.clear();
-        this._bundleReleasePolicyMap.clear();
-        this._assetHelper = null;
-        this._releaseBackend = new EmptyAssetReleaseBackend();
-        this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
-        this._assetIdleReleaseSeconds = 0;
-        this._bundleIdleReleaseSeconds = 0;
-        this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
+    /**
+     * 判断当前资源模块是否已绑定资源加载辅助器。
+     * @returns 已绑定时返回 `true`。
+     */
+    hasLoadAssetAgentHelper(): boolean {
+        return this._assetHelper != null;
     }
 
     /**

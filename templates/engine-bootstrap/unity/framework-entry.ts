@@ -1,20 +1,19 @@
-﻿import {
-    Entity,
-    FLFrameworkLaunch,
+import {
     UnityAssetHelper,
     UnityEntityHelper,
+    UnityFrameworkDriver,
     UnityUICtrlHelper,
     asset,
     localization,
     net,
     objectPool,
-    ui,
     unityAdapter,
     type UnityAssetAddressResolver,
     type UnityAssetBridge,
     type UnityEntityHandle,
     type UnityEntityPrefabRegistry,
     type UnityFrameworkAdapterOptions,
+    type UnityFrameworkContext as DriverUnityFrameworkContext,
     type UnityNetworkCodec,
     type UnityUIHandle,
     type UnityUIShowConfigRegistry
@@ -91,6 +90,9 @@ export interface UnityFrameworkContext {
     /** 实体辅助器。 */
     entityHelper: UnityEntityHelper;
 
+    /** 框架驱动器。 */
+    driver: UnityFrameworkDriver;
+
     /** 资源模块。 */
     assetModule: asset.FLAssetModule;
 
@@ -98,14 +100,16 @@ export interface UnityFrameworkContext {
     objectPoolModule: objectPool.FLObjectPoolModule;
 
     /** UI 模块。 */
-    uiModule: ui.UIModule;
+    uiModule: DriverUnityFrameworkContext["uiModule"];
 
     /** 实体模块。 */
-    entityModule: Entity.EntityModule;
+    entityModule: DriverUnityFrameworkContext["entityModule"];
 
     /** 网络模块。 */
-    networkModule: net.NetworkModule;
+    networkModule: DriverUnityFrameworkContext["networkModule"];
 }
+
+let frameworkDriver: UnityFrameworkDriver | null = null;
 
 /**
  * 创建 Unity UI 配置表示例。
@@ -185,6 +189,8 @@ export class UnityAssetBridgeStub implements UnityAssetBridge {
  * @returns 启动完成后的上下文。
  */
 export function bootstrapUnityFramework(host: UnityFrameworkHost): UnityFrameworkContext {
+    frameworkDriver = frameworkDriver ?? new UnityFrameworkDriver();
+
     const assetHelper = new unityAdapter.UnityAssetHelper({
         bridge: host.assetBridge,
         addressResolver: host.assetAddressResolver
@@ -198,49 +204,33 @@ export function bootstrapUnityFramework(host: UnityFrameworkHost): UnityFramewor
         entityHelper,
         localizationHelper: host.localizationHelper
     };
-    unityAdapter.bindUnityFrameworkAdapters(bindOptions);
-
-    const assetModule = FLFrameworkLaunch.getModule(asset.FLAssetModule);
-    const objectPoolModule = FLFrameworkLaunch.getModule(objectPool.FLObjectPoolModule);
-    const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
-    const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
-    const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
-
-    ensureUIGroup(
-        uiModule,
-        host.uiGroupName ?? "UI",
-        new unityAdapter.UnityUIGroupHelper(host.uiRoot),
-        0
-    );
-    ensureUIGroup(
-        uiModule,
-        host.popupGroupName ?? "Popup",
-        new unityAdapter.UnityUIGroupHelper(host.popupRoot ?? host.uiRoot),
-        100
-    );
-    ensureEntityGroup(
-        entityModule,
-        host.entityGroupName ?? "Entity",
-        new unityAdapter.UnityEntityGroupHelper(host.entityRoot)
-    );
-
-    const networkChannelId = host.networkChannelId ?? 1;
-    if ((host.networkHelper != null || host.networkCodec != null) && !networkModule.hasNetChannel(networkChannelId)) {
-        const helper = host.networkHelper ?? new unityAdapter.UnityNetworkChannelHelper(
-            host.networkCodec ?? new unityAdapter.UnityJsonNetworkCodec()
-        );
-        unityAdapter.createUnityNetworkChannel(networkChannelId, helper, host.networkRpcTimeout ?? 10000);
-    }
+    const context = frameworkDriver.bootstrap({
+        ...bindOptions,
+        uiGroupName: host.uiGroupName ?? "UI",
+        popupGroupName: host.popupGroupName ?? "Popup",
+        entityGroupName: host.entityGroupName ?? "Entity",
+        uiGroupOptions: { hostRoot: host.uiRoot },
+        popupGroupOptions: { hostRoot: host.popupRoot ?? host.uiRoot },
+        entityGroupRoot: host.entityRoot,
+        networkChannelId: host.networkChannelId,
+        networkRpcTimeout: host.networkRpcTimeout,
+        networkChannelHelper: host.networkHelper ?? (
+            host.networkCodec != null
+                ? new unityAdapter.UnityNetworkChannelHelper(host.networkCodec)
+                : undefined
+        )
+    });
 
     return {
         assetHelper,
         uiCtrlHelper,
         entityHelper,
-        assetModule,
-        objectPoolModule,
-        uiModule,
-        entityModule,
-        networkModule
+        driver: frameworkDriver,
+        assetModule: context.assetModule,
+        objectPoolModule: context.objectPoolModule,
+        uiModule: context.uiModule,
+        entityModule: context.entityModule,
+        networkModule: context.networkModule
     };
 }
 
@@ -249,46 +239,16 @@ export function bootstrapUnityFramework(host: UnityFrameworkHost): UnityFramewor
  * @param deltaTime 帧间隔时间，单位秒。
  */
 export function updateUnityFramework(deltaTime: number): void {
-    FLFrameworkLaunch.update(deltaTime, deltaTime);
+    frameworkDriver?.update(deltaTime);
 }
 
 /**
  * 在 Unity 宿主退出或场景销毁时调用。
  */
 export function shutdownUnityFramework(): void {
-    FLFrameworkLaunch.shutdown();
-}
-
-/**
- * 确保 UI 分组存在。
- * @param uiModule UI 模块实例。
- * @param groupName 分组名称。
- * @param groupHelper 分组帮助器。
- * @param depth 分组深度。
- */
-function ensureUIGroup(
-    uiModule: ui.UIModule,
-    groupName: string,
-    groupHelper: ui.IUIGroupHelper,
-    depth: number
-): void {
-    if (!uiModule.hasUIGroup(groupName)) {
-        uiModule.addUIGroup(groupName, groupHelper, depth);
-    }
-}
-
-/**
- * 确保实体分组存在。
- * @param entityModule 实体模块实例。
- * @param groupName 分组名称。
- * @param groupHelper 分组帮助器。
- */
-function ensureEntityGroup(
-    entityModule: Entity.EntityModule,
-    groupName: string,
-    groupHelper: Entity.IEntityGroupHelper
-): void {
-    if (!entityModule.hasEntityGroup(groupName)) {
-        entityModule.addEntityGroup(groupName, 60, 64, 120, 0, groupHelper);
+    try {
+        frameworkDriver?.shutdown();
+    } finally {
+        frameworkDriver = null;
     }
 }

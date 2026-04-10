@@ -9,6 +9,7 @@
 const gulp = require('gulp')
 const rollup = require('rollup')
 const { nodeResolve } = require('@rollup/plugin-node-resolve');
+const commonjs = require('@rollup/plugin-commonjs');
 const ts = require('gulp-typescript');
 const terser = require('terser');
 const fs = require('fs');
@@ -50,6 +51,14 @@ function resolveRootDistDir() {
 
 function resolveProfileDistDir() {
     return path.join("dist", "profiles", FRAMEWORK_PROFILE);
+}
+
+function resolveRootDistRuntimeDir() {
+    return path.join(resolveRootDistDir(), "runtime");
+}
+
+function resolveProfileDistRuntimeDir() {
+    return path.join(resolveProfileDistDir(), "runtime");
 }
 
 function resolveRootDistTypesDir() {
@@ -112,6 +121,31 @@ function copyDirectoryRecursive(sourceDir, targetDir) {
     }
 }
 
+function copyDirectoryRecursiveAll(sourceDir, targetDir) {
+    if (!fs.existsSync(sourceDir)) {
+        return;
+    }
+
+    const stat = fs.statSync(sourceDir);
+    if (!stat.isDirectory()) {
+        return;
+    }
+
+    ensureDirectory(targetDir);
+
+    for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+        const sourcePath = path.join(sourceDir, entry.name);
+        const targetPath = path.join(targetDir, entry.name);
+
+        if (entry.isDirectory()) {
+            copyDirectoryRecursiveAll(sourcePath, targetPath);
+            continue;
+        }
+
+        fs.copyFileSync(sourcePath, targetPath);
+    }
+}
+
 function createDistRootDeclaration(targetDir) {
     const entryDeclaration = toPosixPath(resolveEntryFile().replace(/^src\//, "./types/src/").replace(/\.ts$/, ""));
     const content = [
@@ -124,17 +158,83 @@ function createDistRootDeclaration(targetDir) {
     fs.writeFileSync(path.join(targetDir, "fl-framework.d.ts"), content, "utf8");
 }
 
+function createBundledDeclaration(entryFile, targetFilePath) {
+    const tempConfigPath = path.join(process.cwd(), `tsconfig.temp.${FRAMEWORK_PROFILE}.dts.json`);
+    const outFileRelativePath = toPosixPath(path.relative(process.cwd(), targetFilePath));
+    const config = {
+        extends: "./tsconfig.json",
+        compilerOptions: {
+            declaration: true,
+            emitDeclarationOnly: true,
+            outFile: outFileRelativePath,
+            module: "system",
+            rootDir: ".",
+            outDir: "./build-dts-temp"
+        },
+        files: [entryFile]
+    };
+
+    fs.writeFileSync(tempConfigPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+
+    return new Promise((resolve, reject) => {
+        const tscBin = path.join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
+        const child = spawn(process.execPath, [tscBin, "-p", tempConfigPath], {
+            stdio: "inherit",
+            cwd: process.cwd(),
+            shell: false
+        });
+
+        const cleanup = () => {
+            removeFileIfExists(tempConfigPath);
+            removeDirectory(path.join(process.cwd(), "build-dts-temp"));
+        };
+
+        child.on("exit", code => {
+            if (code !== 0) {
+                cleanup();
+                reject(new Error(`tsc declaration bundle exited with code ${code}`));
+                return;
+            }
+
+            try {
+                const entryModuleId = toPosixPath(entryFile.replace(/\.ts$/, ""));
+                const bundledDeclaration = fs.readFileSync(targetFilePath, "utf8");
+                const wrappedDeclaration = [
+                    bundledDeclaration.trimEnd(),
+                    "",
+                    `declare module "fl-framework" {`,
+                    `    export * from "${entryModuleId}";`,
+                    `}`,
+                    ""
+                ].join("\n");
+
+                fs.writeFileSync(targetFilePath, wrappedDeclaration, "utf8");
+                cleanup();
+                resolve();
+            } catch (error) {
+                cleanup();
+                reject(error);
+            }
+        });
+
+        child.on("error", error => {
+            cleanup();
+            reject(error);
+        });
+    });
+}
+
 function syncProfileArtifactsToRootDist() {
     const profileDistDir = resolveProfileDistDir();
     const rootDistDir = resolveRootDistDir();
 
     ensureDirectory(rootDistDir);
     removeDirectory(resolveRootDistTypesDir());
+    removeDirectory(resolveRootDistRuntimeDir());
 
     copyFileToDirectory(path.join(profileDistDir, "fl-framework.mjs"), rootDistDir);
     copyFileToDirectory(path.join(profileDistDir, "fl-framework.min.mjs"), rootDistDir);
     copyFileToDirectory(path.join(profileDistDir, "fl-framework.d.ts"), rootDistDir);
-    copyDirectoryRecursive(resolveProfileDistTypesDir(), resolveRootDistTypesDir());
 }
 
 function removeFileIfExists(filePath) {
@@ -190,6 +290,7 @@ gulp.task("cleanLegacyArtifacts", function (done) {
     }
 
     removeDirectory(resolveRootDistTypesDir());
+    removeDirectory(resolveRootDistRuntimeDir());
     removeDirectory(resolveProfileDistDir());
 
     done();
@@ -198,19 +299,21 @@ gulp.task("cleanLegacyArtifacts", function (done) {
 gulp.task("rollup", async function () {
     ensureDirectory(resolveProfileDistDir());
 
-    const subTask = await rollup.rollup({
+    const bundle = await rollup.rollup({
         input: resolveBuildJsEntry(),
-        external: ['cc', 'cc/env', 'protobufjs'],
+        external: ['cc', 'cc/env'],
         plugins: [
             nodeResolve({
                 preferBuiltins: false
-            })
-        ]
+            }),
+            commonjs()
+        ],
+        onwarn
     });
-    await subTask.write({
+
+    await bundle.write({
         file: path.join(resolveProfileDistDir(), 'fl-framework.mjs'),
         format: 'esm',
-        // format: 'cjs',
         extend: true,
         name: 'flui',
     });
@@ -240,17 +343,13 @@ gulp.task("uglify", function () {
 });
 
 gulp.task('buildDts', function () {
-    return new Promise(function (resolve, reject) {
+    return new Promise(async function (resolve, reject) {
         try {
             const profileDistDir = resolveProfileDistDir();
-            const profileDistTypesDir = resolveProfileDistTypesDir();
-            removeDirectory(profileDistTypesDir);
             ensureDirectory(profileDistDir);
+            removeDirectory(resolveProfileDistTypesDir());
 
-            copyDirectoryRecursive(path.join("build", "src"), path.join(profileDistTypesDir, "src"));
-            copyDirectoryRecursive(path.join("build", "adapter"), path.join(profileDistTypesDir, "adapter"));
-
-            createDistRootDeclaration(profileDistDir);
+            await createBundledDeclaration(resolveEntryFile(), path.join(profileDistDir, "fl-framework.d.ts"));
             syncProfileArtifactsToRootDist();
             resolve();
         } catch (error) {
@@ -364,8 +463,7 @@ gulp.task("copy", () => {
     return gulp.src([
         'dist/fl-framework.mjs',
         'dist/fl-framework.min.mjs',
-        'dist/fl-framework.d.ts',
-        'dist/types/**/*'
+        'dist/fl-framework.d.ts'
     ], { allowEmpty: true })
         .pipe(gulp.dest('../SmallMonster/assets/libs/fl-framework/'))
 });
@@ -374,8 +472,7 @@ gulp.task("copy-cc", () => {
     return gulp.src([
         'dist/fl-framework.mjs',
         'dist/fl-framework.min.mjs',
-        'dist/fl-framework.d.ts',
-        'dist/types/**/*'
+        'dist/fl-framework.d.ts'
     ], { allowEmpty: true })
         .pipe(gulp.dest('../fl-framework-demo/assets/framework/lib/'))
 });

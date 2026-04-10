@@ -24,14 +24,65 @@ import { OpenUICtrlSuccessEventArgs } from "./event-args/open-ui-ctrl-success-ev
 import { OpenUICtrlUpdateEventArgs } from "./event-args/open-ui-ctrl-update-event-args";
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUICtrlCreateContext, IUICtrlHelper } from "./i-ui-ctrl-helper";
+import { IUIFreezeBackend } from "./i-ui-freeze-backend";
 import { IUIGroup } from "./i-ui-group";
 import { IUIGroupHelper } from "./i-ui-group-helper";
-import { IUIModule } from "./i-ui-module";
+import { IUIModule, OpenUICtrlOptions } from "./i-ui-module";
 import { OpenUICtrlInfo } from "./open-ui-ctrl-info";
 import { UICtrlInstanceObject } from "./ui-ctrl-instance-object";
 import { UIGroup } from "./ui-group";
-import { UIShowConfig } from "./ui-show-config";
+import { UIFreezeCoordinator } from "./ui-freeze-coordinator";
+import { UIModalCoordinator } from "./ui-modal-coordinator";
+import {
+    normalizeUIShowConfig,
+    resolveDefaultPauseCoveredUIForm,
+    resolveUILayerName,
+    UIClosePolicy,
+    UILayerName,
+    UIMaskPolicy,
+    UIModalPolicy,
+    UIShowConfig
+} from "./ui-show-config";
 
+/**
+ * UI 打开参数解析结果。
+ */
+interface ResolvedOpenUICtrlOptions {
+    /**
+     * 目标 UI 分组。
+     */
+    uiGroup: UIGroup;
+
+    /**
+     * 透传用户数据。
+     */
+    userData: Object;
+
+    /**
+     * 是否暂停被覆盖界面。
+     */
+    pauseCoveredUIForm: boolean;
+
+    /**
+     * 运行时归一化后的 UI 显示配置。
+     */
+    showConfig: UIShowConfig;
+}
+
+/**
+ * 已应用到单个 UI 的 modal 状态。
+ */
+interface AppliedUIModalState {
+    /**
+     * 当前 UI 是否被上层 modal 覆盖。
+     */
+    coveredByModal: boolean;
+
+    /**
+     * 当前 UI 是否暂停了重特效。
+     */
+    heavyEffectsSuspended: boolean;
+}
 
 export class UIModule extends FLFrameworkModule implements IUIModule {
 
@@ -39,9 +90,15 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     private readonly _uiCtrlBeingLoadedMap: Map<number, string>;
     private readonly _uiCtrlToReleaseOnLoadSet: Set<number>;
     private readonly _uiCtrlSessionScopeMap: Map<IUICtrl, IAssetScope>;
+    private readonly _uiCtrlRuntimeConfigMap: Map<IUICtrl, UIShowConfig>;
+    private readonly _uiCtrlAppliedModalStateMap: Map<IUICtrl, AppliedUIModalState>;
+    private readonly _modalPauseBaselineMap: Map<string, boolean>;
     private readonly _recycleQueue: Queue<IUICtrl>;
+    private readonly _freezeCoordinator: UIFreezeCoordinator;
+    private readonly _modalCoordinator: UIModalCoordinator;
     private _objectPoolManager: IObjectPoolModule;
     private _assetManager: IFLAssetModule;
+    private _uiFreezeBackend: IUIFreezeBackend | null;
     private _instancePool: IObjectPool<UICtrlInstanceObject>;
     private _uiCtrlHelper: IUICtrlHelper;
     private _isShutdown: boolean;
@@ -58,9 +115,22 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         this._uiCtrlBeingLoadedMap = new Map();
         this._uiCtrlToReleaseOnLoadSet = new Set();
         this._uiCtrlSessionScopeMap = new Map();
+        this._uiCtrlRuntimeConfigMap = new Map();
+        this._uiCtrlAppliedModalStateMap = new Map();
+        this._modalPauseBaselineMap = new Map();
         this._recycleQueue = new Queue();
+        this._freezeCoordinator = new UIFreezeCoordinator({
+            onSessionActivated: (uiCtrl, session) => {
+                this.notifyFreezeSessionStarted(uiCtrl, session);
+            },
+            onSessionReleased: (uiCtrl, session) => {
+                this.notifyFreezeSessionEnded(uiCtrl, session);
+            }
+        });
+        this._modalCoordinator = new UIModalCoordinator();
         this._objectPoolManager = null;
         this._assetManager = null;
+        this._uiFreezeBackend = null;
         this._uiCtrlHelper = null;
         this._instancePool = null;
         this._isShutdown = false;
@@ -182,6 +252,8 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             for (const scope of this._uiCtrlSessionScopeMap.values()) {
                 this.disposeAssetScopeSafely(scope);
             }
+            this._freezeCoordinator.releaseAll();
+            this.restoreModalPausedGroups();
             this._openUICtrlSuccessEventHandler.clear();
             this._openUICtrlFailureEventHandler.clear();
             this._openUICtrlUpdateEventHandler.clear();
@@ -191,6 +263,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             this._uiCtrlBeingLoadedMap.clear();
             this._uiCtrlToReleaseOnLoadSet.clear();
             this._uiCtrlSessionScopeMap.clear();
+            this._uiCtrlRuntimeConfigMap.clear();
+            this._uiCtrlAppliedModalStateMap.clear();
+            this._uiFreezeBackend = null;
+            this._modalPauseBaselineMap.clear();
             this._recycleQueue.clear();
         }
         errorCollector.throwIfAny();
@@ -217,6 +293,31 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         this._assetManager = assetManager;
     }
+
+    /**
+     * 设置 UI freeze 后端。
+     * @param backend freeze 后端实例，传入 `null` 表示禁用该能力。
+     */
+    setFreezeBackend(backend: IUIFreezeBackend | null): void {
+        if (this._uiFreezeBackend === backend) {
+            return;
+        }
+
+        this._freezeCoordinator.releaseAll();
+        this._uiFreezeBackend = backend ?? null;
+        if (this._uiGroupMap.size > 0) {
+            this.refreshModalState();
+        }
+    }
+
+    /**
+     * 获取当前 UI freeze 后端。
+     * @returns 已注入的 freeze 后端。
+     */
+    getFreezeBackend(): IUIFreezeBackend | null {
+        return this._uiFreezeBackend;
+    }
+
     /**
      * 设置界面控制器辅助器。
      * @param uiCtrlHelper 界面控制器辅助器。
@@ -413,12 +514,21 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     /**
      * 打开指定的界面控制器。
      * @param UIID 界面唯一编号。
-     * @param uiGroupName 界面组名称。
-     * @param userData 传递给界面控制器的用户数据。
-     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+     * @param options 基于 layer 的打开选项。
      * @returns 打开的界面控制器序列号。
     */
-    openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number {
+    openUICtrl(UIID: number, options?: OpenUICtrlOptions): number;
+
+    /**
+     * 打开指定的界面控制器。
+     * @param UIID 界面唯一编号。
+     * @param uiGroupName 界面组名称。
+     * @param userData 旧签名下透传给界面控制器的用户数据。
+     * @param pauseCoveredUIForm 旧签名下是否暂停被覆盖界面。
+     * @returns 打开的界面控制器序列号。
+    */
+    openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+    openUICtrl(UIID: number, uiGroupNameOrOptions?: string | OpenUICtrlOptions, userData?: Object, pauseCoveredUIForm?: boolean): number {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -433,25 +543,19 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
         this.ensureUICtrlCanOpen(UIID);
-        const uiCtrlAssetName = showConfig.prefabPath;
-        const bundleName = showConfig.bundleName;
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUIForm);
+        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
+        const bundleName = openOptions.showConfig.bundleName;
         if (!uiCtrlAssetName) {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
-        if (!uiGroupName) {
-            throw new FlFrameworkException("UI group name is invalid.");
-        }
-        const uiGroup = <UIGroup>this.getUIGroup(uiGroupName);
-        if (!uiGroup) {
-            throw new FlFrameworkException(`UI group ${uiGroupName} is not exist.`);
-        }
         // bundleName = bundleName || "resources";
-        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`
+        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
             this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
-                let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData, showConfig);
+                const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
                 if (handle.isSucceed) {
                     //加载回调需要提供一个加载耗时
                     this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
@@ -461,13 +565,40 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             });
 
         } else {
-            this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData, showConfig);
+            this.internalOpenUICtrl(
+                UIID,
+                assetPath,
+                openOptions.uiGroup,
+                uiCtrlInstanceObject.target,
+                openOptions.pauseCoveredUIForm,
+                false,
+                0,
+                openOptions.userData,
+                openOptions.showConfig
+            );
         }
         return UIID;
 
     }
 
-    async openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl> {
+    /**
+     * 异步打开指定的界面控制器。
+     * @param UIID 界面唯一编号。
+     * @param options 基于 layer 的打开选项。
+     * @returns 打开的界面控制器实例。
+     */
+    openUICtrlAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+
+    /**
+     * 异步打开指定的界面控制器。
+     * @param UIID 界面唯一编号。
+     * @param uiGroupName 界面组名称。
+     * @param userData 旧签名下透传给界面控制器的用户数据。
+     * @param pauseCoveredUIForm 旧签名下是否暂停被覆盖界面。
+     * @returns 打开的界面控制器实例。
+     */
+    openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl>;
+    async openUICtrlAsync(UIID: number, uiGroupNameOrOptions?: string | OpenUICtrlOptions, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl> {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -483,25 +614,19 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
         this.ensureUICtrlCanOpen(UIID);
-        const uiCtrlAssetName = showConfig.prefabPath;
-        const bundleName = showConfig.bundleName;
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUIForm);
+        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
+        const bundleName = openOptions.showConfig.bundleName;
         if (!uiCtrlAssetName) {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
-        if (!uiGroupName) {
-            throw new FlFrameworkException("UI group name is invalid.");
-        }
-        const uiGroup = <UIGroup>this.getUIGroup(uiGroupName);
-        if (!uiGroup) {
-            throw new FlFrameworkException(`UI group ${uiGroupName} is not exist.`);
-        }
         // bundleName = bundleName || "resources";
-        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`
+        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            let handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
-            let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData, showConfig);
+            const handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
+            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
             if (handle.isSucceed) {
                 //加载回调需要提供一个加载耗时
                 const uiCtrl = this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
@@ -514,7 +639,17 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle.status}.`);
 
         } else {
-            return this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData, showConfig);
+            return this.internalOpenUICtrl(
+                UIID,
+                assetPath,
+                openOptions.uiGroup,
+                uiCtrlInstanceObject.target,
+                openOptions.pauseCoveredUIForm,
+                false,
+                0,
+                openOptions.userData,
+                openOptions.showConfig
+            );
         }
     }
 
@@ -547,6 +682,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException(`UI group is not exist.`);
         }
         uiGroup.removeUICtrl(uiCtrl);
+        this._freezeCoordinator.releaseForUICtrl(uiCtrl);
         let closeError: unknown = null;
         try {
             uiCtrl.onClose(this._isShutdown, userData);
@@ -554,7 +690,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             closeError = error;
         } finally {
             this.disposeUICtrlSessionScope(uiCtrl);
+            this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
+            this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
             uiGroup.refresh();
+            this.refreshModalState();
             if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
                 const closeUICtrlCompleteEventArgs = CloseUICtrlCompleteEventArgs.create(uiCtrl.UIID, uiCtrl.uiCtrlAssetName, uiGroup, userData);
                 this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
@@ -611,6 +750,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         uiGroup.activeUICtrl(uiCtrl, userData);
         uiGroup.refresh();
         uiCtrl.onActive(userData);
+        this.refreshModalState();
     }
     /**
      * 设置界面实例是否被加锁。
@@ -673,9 +813,11 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             ReferencePool.release(openUICtrlInfo);
             throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
         }
-        let uiCtrl = this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
-        ReferencePool.release(openUICtrlInfo);
-        return uiCtrl;
+        try {
+            return this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
+        } finally {
+            ReferencePool.release(openUICtrlInfo);
+        }
     }
 
     loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): IUICtrl | null {
@@ -740,10 +882,17 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             if (sessionScope) {
                 this._uiCtrlSessionScopeMap.set(uiCtrl, sessionScope);
             }
+            this._uiCtrlRuntimeConfigMap.set(uiCtrl, {
+                ...normalizeUIShowConfig(showConfig ?? contextToShowConfig(context), {
+                    defaultPauseCoveredUIForm: pauseCoveredUIForm
+                }),
+                defaultPauseCoveredUIForm: pauseCoveredUIForm
+            });
             uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUIForm, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
             uiCtrl.onShow(userData);
             uiGroup.refresh();
+            this.refreshModalState();
             if (!this._openUICtrlSuccessEventHandler.isEmpty) {
                 const openUICtrlSuccessEventArgs = OpenUICtrlSuccessEventArgs.create(uiCtrl, duration, userData);
                 this._openUICtrlSuccessEventHandler.fire(this, openUICtrlSuccessEventArgs);
@@ -752,6 +901,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             return uiCtrl;
         } catch (error) {
             this.disposeUICtrlSessionScope(uiCtrl, sessionScope);
+            if (uiCtrl) {
+                this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
+                this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            }
             this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
                 const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUIForm, error.toString(), userData);
@@ -762,23 +915,99 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
     }
 
+    private resolveOpenUICtrlOptions(
+        showConfig: UIShowConfig,
+        uiGroupNameOrOptions?: string | OpenUICtrlOptions,
+        legacyUserData?: Object,
+        legacyPauseCoveredUIForm?: boolean
+    ): ResolvedOpenUICtrlOptions {
+        const normalizedShowConfig = normalizeUIShowConfig(showConfig);
+        if (typeof uiGroupNameOrOptions === "string") {
+            const resolvedShowConfig = {
+                ...normalizedShowConfig,
+                defaultPauseCoveredUIForm: legacyPauseCoveredUIForm ?? resolveDefaultPauseCoveredUIForm(normalizedShowConfig)
+            };
+            return {
+                uiGroup: this.getRequiredUIGroup(uiGroupNameOrOptions),
+                userData: legacyUserData,
+                pauseCoveredUIForm: resolvedShowConfig.defaultPauseCoveredUIForm ?? false,
+                showConfig: resolvedShowConfig
+            };
+        }
+
+        const options = uiGroupNameOrOptions ?? {};
+        const resolvedShowConfig = normalizeUIShowConfig(showConfig, {
+            layer: options.targetLayer,
+            maskPolicy: options.maskPolicyOverride,
+            modalPolicy: options.modalPolicyOverride,
+            closePolicy: options.closePolicyOverride,
+            defaultPauseCoveredUIForm: options.pauseCoveredUIForm
+        });
+        const resolvedLayer = resolvedShowConfig.layer;
+        const resolvedGroupName = options.uiGroupName ?? this.inferUIGroupNameByLayer(resolvedLayer);
+        return {
+            uiGroup: this.getRequiredUIGroup(resolvedGroupName, resolvedLayer),
+            userData: options.userData,
+            pauseCoveredUIForm: resolvedShowConfig.defaultPauseCoveredUIForm ?? false,
+            showConfig: resolvedShowConfig
+        };
+    }
+
+    private inferUIGroupNameByLayer(layer?: UILayerName): string {
+        if (!layer) {
+            return null;
+        }
+
+        return layer;
+    }
+
+    private getRequiredUIGroup(uiGroupName?: string | null, layer?: UILayerName): UIGroup {
+        if (!uiGroupName) {
+            throw new FlFrameworkException("UI group name is invalid. Pass uiGroupName explicitly or configure UIShowConfig.layer/uiKind.");
+        }
+
+        const uiGroup = <UIGroup>this.getUIGroup(uiGroupName);
+        if (!uiGroup) {
+            if (layer) {
+                throw new FlFrameworkException(`UI group inferred from layer ${layer} is not exist.`);
+            }
+
+            throw new FlFrameworkException(`UI group ${uiGroupName} is not exist.`);
+        }
+
+        return uiGroup;
+    }
+
     private buildUICtrlCreateContext(UIID: number, uiFormAssetName: string, showConfig?: UIShowConfig | null): IUICtrlCreateContext {
         if (showConfig) {
+            const resolvedShowConfig = normalizeUIShowConfig(showConfig);
             return {
                 UIID,
                 uiCtrlAssetName: uiFormAssetName,
-                bundleName: showConfig.bundleName || "resources",
-                prefabPath: showConfig.prefabPath || uiFormAssetName
+                bundleName: resolvedShowConfig.bundleName || "resources",
+                prefabPath: resolvedShowConfig.prefabPath || uiFormAssetName,
+                uiKind: resolvedShowConfig.uiKind,
+                layer: resolveUILayerName(resolvedShowConfig.layer, resolvedShowConfig.uiKind),
+                maskPolicy: cloneMaskPolicy(resolvedShowConfig.maskPolicy),
+                modalPolicy: cloneModalPolicy(resolvedShowConfig.modalPolicy),
+                closePolicy: cloneClosePolicy(resolvedShowConfig.closePolicy),
+                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined
             };
         }
 
         try {
-            const resolvedShowConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
+            const resolvedShowConfig = normalizeUIShowConfig(this._uiCtrlHelper.getUICtrlShowConfig(UIID));
             return {
                 UIID,
                 uiCtrlAssetName: uiFormAssetName,
                 bundleName: resolvedShowConfig?.bundleName || "resources",
-                prefabPath: resolvedShowConfig?.prefabPath || uiFormAssetName
+                prefabPath: resolvedShowConfig?.prefabPath || uiFormAssetName,
+                uiKind: resolvedShowConfig?.uiKind,
+                layer: resolveUILayerName(resolvedShowConfig?.layer, resolvedShowConfig?.uiKind),
+                maskPolicy: cloneMaskPolicy(resolvedShowConfig?.maskPolicy),
+                modalPolicy: cloneModalPolicy(resolvedShowConfig?.modalPolicy),
+                closePolicy: cloneClosePolicy(resolvedShowConfig?.closePolicy),
+                runtimeFeatures: resolvedShowConfig?.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined
             };
         } catch {
             return {
@@ -787,6 +1016,156 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                 bundleName: "resources",
                 prefabPath: uiFormAssetName
             };
+        }
+    }
+
+    private refreshModalState(): void {
+        const layerStateMap = this._modalCoordinator.buildLayerState(this._uiGroupMap.values(), (uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl));
+        for (const uiGroup of this._uiGroupMap.values()) {
+            const layer = this.resolveLayerForGroup(uiGroup);
+            const layerState = layer ? layerStateMap.get(layer) : undefined;
+            this.applyModalPauseToGroup(uiGroup, Boolean(layerState?.isPausedByModal));
+        }
+
+        const loadedUICtrls = this.getAllLoadedUICtrls();
+        const aliveUICtrlSet = new Set<IUICtrl>(loadedUICtrls);
+        for (const uiCtrl of loadedUICtrls) {
+            const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+            const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
+            const layerState = layer ? layerStateMap.get(layer) : undefined;
+            const nextState: AppliedUIModalState = {
+                coveredByModal: Boolean(layerState?.isCoveredByModal),
+                heavyEffectsSuspended: Boolean(layerState?.isHeavyEffectsSuspended)
+            };
+            const previousState = this._uiCtrlAppliedModalStateMap.get(uiCtrl) ?? {
+                coveredByModal: false,
+                heavyEffectsSuspended: false
+            };
+
+            if (!previousState.coveredByModal && nextState.coveredByModal) {
+                uiCtrl.onCoveredByModal?.(layerState);
+            } else if (previousState.coveredByModal && !nextState.coveredByModal) {
+                uiCtrl.onUncoveredByModal?.(layerState);
+            }
+
+            if (!previousState.heavyEffectsSuspended && nextState.heavyEffectsSuspended) {
+                uiCtrl.onSuspendHeavyEffects?.();
+            } else if (previousState.heavyEffectsSuspended && !nextState.heavyEffectsSuspended) {
+                uiCtrl.onResumeHeavyEffects?.();
+            }
+
+            if (nextState.coveredByModal || nextState.heavyEffectsSuspended) {
+                this._uiCtrlAppliedModalStateMap.set(uiCtrl, nextState);
+            } else {
+                this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            }
+        }
+
+        for (const uiCtrl of [...this._uiCtrlAppliedModalStateMap.keys()]) {
+            if (!aliveUICtrlSet.has(uiCtrl)) {
+                this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            }
+        }
+
+        this._freezeCoordinator.reconcile(
+            loadedUICtrls,
+            layerStateMap,
+            (uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl),
+            this._uiFreezeBackend
+        );
+    }
+
+    private notifyFreezeSessionStarted(uiCtrl: IUICtrl, session: unknown): void {
+        try {
+            uiCtrl.onFreezeStart?.(session);
+        } catch {
+        }
+    }
+
+    private notifyFreezeSessionEnded(uiCtrl: IUICtrl, session: unknown): void {
+        try {
+            uiCtrl.onFreezeEnd?.(session);
+        } catch {
+        }
+    }
+
+    private resolveRuntimeShowConfig(uiCtrl: IUICtrl): UIShowConfig | null {
+        if (!uiCtrl) {
+            return null;
+        }
+
+        const runtimeConfig = this._uiCtrlRuntimeConfigMap.get(uiCtrl);
+        if (runtimeConfig) {
+            return runtimeConfig;
+        }
+
+        try {
+            return normalizeUIShowConfig(this._uiCtrlHelper.getUICtrlShowConfig(uiCtrl.UIID));
+        } catch {
+            return null;
+        }
+    }
+
+    private resolveLayerForGroup(uiGroup: UIGroup): UILayerName | undefined {
+        if (!uiGroup) {
+            return undefined;
+        }
+
+        const currentUICtrl = uiGroup.currentUICtrl;
+        const currentShowConfig = currentUICtrl ? this.resolveRuntimeShowConfig(currentUICtrl) : null;
+        const resolvedFromCtrl = currentUICtrl
+            ? resolveUILayerName(currentShowConfig?.layer, currentShowConfig?.uiKind)
+            : undefined;
+        return resolvedFromCtrl ?? this.tryParseLayerName(uiGroup.name);
+    }
+
+    private applyModalPauseToGroup(uiGroup: UIGroup, shouldPause: boolean): void {
+        const groupName = uiGroup.name;
+        if (shouldPause) {
+            if (!this._modalPauseBaselineMap.has(groupName)) {
+                this._modalPauseBaselineMap.set(groupName, uiGroup.pause);
+            }
+            if (!uiGroup.pause) {
+                uiGroup.pause = true;
+            }
+            return;
+        }
+
+        if (!this._modalPauseBaselineMap.has(groupName)) {
+            return;
+        }
+
+        const baselinePause = this._modalPauseBaselineMap.get(groupName) ?? false;
+        this._modalPauseBaselineMap.delete(groupName);
+        if (uiGroup.pause !== baselinePause) {
+            uiGroup.pause = baselinePause;
+        }
+    }
+
+    private restoreModalPausedGroups(): void {
+        for (const [groupName, baselinePause] of this._modalPauseBaselineMap) {
+            const uiGroup = this._uiGroupMap.get(groupName);
+            if (uiGroup && uiGroup.pause !== baselinePause) {
+                uiGroup.pause = baselinePause;
+            }
+        }
+        this._modalPauseBaselineMap.clear();
+    }
+
+    private tryParseLayerName(name?: string | null): UILayerName | undefined {
+        if (!name) {
+            return undefined;
+        }
+
+        switch (name) {
+            case "Page":
+            case "HUD":
+            case "Popup":
+            case "Overlay":
+            case "Toast":
+                return name;
+            default:
+                return undefined;
         }
     }
 
@@ -888,4 +1267,34 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         this.disposeAssetScopeSafely(sessionScope);
     }
 
+}
+
+function cloneMaskPolicy(policy?: UIMaskPolicy): UIMaskPolicy | undefined {
+    return policy ? { ...policy } : undefined;
+}
+
+function cloneModalPolicy(policy?: UIModalPolicy): UIModalPolicy | undefined {
+    return policy
+        ? {
+            ...policy,
+            affectLayers: policy.affectLayers ? [...policy.affectLayers] : undefined
+        }
+        : undefined;
+}
+
+function cloneClosePolicy(policy?: UIClosePolicy): UIClosePolicy | undefined {
+    return policy ? { ...policy } : undefined;
+}
+
+function contextToShowConfig(context: IUICtrlCreateContext): UIShowConfig {
+    return normalizeUIShowConfig({
+        bundleName: context.bundleName || "resources",
+        prefabPath: context.prefabPath || context.uiCtrlAssetName,
+        uiKind: context.uiKind,
+        layer: context.layer,
+        maskPolicy: cloneMaskPolicy(context.maskPolicy),
+        modalPolicy: cloneModalPolicy(context.modalPolicy),
+        closePolicy: cloneClosePolicy(context.closePolicy),
+        runtimeFeatures: context.runtimeFeatures ? { ...context.runtimeFeatures } : undefined
+    });
 }

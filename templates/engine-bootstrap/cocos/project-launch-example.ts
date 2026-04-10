@@ -1,7 +1,8 @@
 ﻿import { _decorator, Component, Node } from "cc";
 import {
     FLFrameworkLaunch,
-    cocosAdapter,
+    bootstrapCocosFramework,
+    JsonNetworkCodec,
     type INetChannel,
     type CocosAssetAddressResolver,
     type CocosBundleResolver,
@@ -59,7 +60,7 @@ export class ProjectFrameworkLaunchExample extends Component {
     protected start(): void {
         this.bootstrapBuiltinManagers();
         this.bootstrapCustomManagers();
-        this._context = cocosAdapter.bootstrapCocosFramework(this.buildBootstrapOptions());
+        this._context = bootstrapCocosFramework(this.buildBootstrapOptions());
         this.initializeGameFlow();
     }
 
@@ -91,7 +92,7 @@ export class ProjectFrameworkLaunchExample extends Component {
             entityPrefabs: this.createEntityPrefabs(),
             networkChannelId: 1,
             networkRpcTimeout: 10000,
-            networkCodec: new cocosAdapter.JsonNetworkCodec(),
+            networkCodec: new JsonNetworkCodec(),
             bundleResolver: this.createBundleResolver(),
             assetAddressResolver: this.createAssetAddressResolver(),
             uiGroupName: "UI",

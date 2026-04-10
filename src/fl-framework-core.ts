@@ -28,3 +28,7 @@ export * as helper from "./helper/index";
 
 export * as mvvm from "./mvvm/index";
 export * as task from "./task/index";
+export * as taskInfra from "./task/task-infra";
+
+export { FsmModule } from "./fsm/fsm-module";
+export { ProcedureModule } from "./procedure/procedure-module";

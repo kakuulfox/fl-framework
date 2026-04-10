@@ -1,5 +1,5 @@
 ﻿# FL-Framework 架构总览与接手文档
-> 更新时间：2026-04-03
+> 更新时间：2026-04-07
 > 适用场景：给新的 AI、新电脑或新的维护同学快速接手 `fl-framework`
 
 ## 1. 文档目的
@@ -12,6 +12,7 @@
 - 后续优化方向
 
 建议搭配阅读：
+- [project-ai-handoff-entry.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-ai-handoff-entry.zh-CN.md)
 - [project-usage-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-usage-guide.zh-CN.md)
 - [framework-maintenance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-maintenance.zh-CN.md)
 - [cocos-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-baseline.zh-CN.md)
@@ -46,7 +47,7 @@
 如果在新对话中交给另一个 AI，建议先发这句：
 
 ```txt
-请先完整阅读 docs/framework-handoff.zh-CN.md，再继续优化 fl-framework。
+请先完整阅读 docs/project-ai-handoff-entry.zh-CN.md 和 docs/framework-handoff.zh-CN.md，再继续优化 fl-framework。
 ```
 
 ## 2. 一句话定位
@@ -83,6 +84,7 @@ import { xxx } from "fl-framework";
 - 提供项目侧可直接使用的通用能力
 - 核心逻辑不直接依赖具体引擎
 - 将引擎差异下沉到 helper / adapter
+- `task` 当前仍保留宽边界导出；基础任务设施已新增 `taskInfra` 作为更清晰的公开别名
 
 ### 3.3 适配器层
 目录：`adapter/common`、`adapter/cocos`、`adapter/unity`、`adapter/godot`
@@ -103,6 +105,10 @@ import { xxx } from "fl-framework";
 - `src/entries/fl-framework.godot.ts`
 - `src/entries/fl-framework.all.ts`
 - `src/fl-framework.ts`：当前默认指向 cocos 入口
+
+补充说明：
+- 默认入口继续指向 Cocos profile 是兼容策略，不代表项目侧应依赖 `src/entries/*`
+- `profile` 是构建产物治理概念，项目侧源码导入方式仍应保持 `import { xxx } from "fl-framework"`
 
 ## 4. 为什么坚持单入口导出
 这是当前仓库最重要的设计约束之一。
@@ -140,7 +146,7 @@ import { xxx } from "fl-framework";
 - `getScopeInfo / dumpAssetGraph / dumpBundleGraph / dumpDiagnosticsSnapshot` 调试接口
 
 ### 5.2 Unity / Godot
-当前已具备适配器结构和基础网络/资源桥，但工程级验证深度仍弱于 Cocos。
+当前已具备完整适配器骨架、bootstrap 入口、driver 生命周期封装，以及基础网络/资源桥，但工程级验证深度仍弱于 Cocos。
 
 结论：
 - 继续以 Cocos 链路为主验证
@@ -160,6 +166,8 @@ import { xxx } from "fl-framework";
 - Unity 已新增 `UnityAssetReleaseBackend`
 - Godot 已新增 `GodotAssetReleaseBackend`
 - `bindUnityFrameworkAdapters / bindGodotFrameworkAdapters` 已支持安装资源释放后端
+- 已新增 `bootstrapUnityFramework / bootstrapGodotFramework`
+- 已新增 `UnityFrameworkDriver / GodotFrameworkDriver`
 - 这意味着 Unity / Godot 现在不再只有“加载桥接”，也已经具备 ownership -> 宿主 release 的标准注入点
 
 补充现状（2026-04-03）：
@@ -169,6 +177,8 @@ import { xxx } from "fl-framework";
 - 已新增阻塞记录模板：`docs/runtime-validation-blocker-template.zh-CN.md`
 - 已确认 Unity `puerts` 官方示例工程 `projects/1_Start_Template` 可以作为 Unity 首轮验证底座
 - 已新增 Unity 接入准备方案：`docs/unity-puerts-demo-integration-plan.zh-CN.md`
+- 已新增首份 Unity 示例验证报告：`docs/unity-runtime-validation-report-2026-04-08.zh-CN.md`
+- Unity 示例工程已切到 `UnityFrameworkDriver + bootstrapUnityFramework` 的新接入方式
 - 新计划中 `TODO-S1 / TODO-G1 / TODO-G2` 已完成
 - 当前真正未闭环的事项只剩：
   - `TODO-S2`：首份 Unity 真实项目验证报告
@@ -176,9 +186,10 @@ import { xxx } from "fl-framework";
   - `TODO-C1`：把验证结论回流到 `framework-gap-backlog`
   - `TODO-C2`：按验证结论更新本 handoff
 - 当前状态修正为：
-  - Unity 侧已经不再是“完全没有项目输入”，而是“已有可执行验证底座，但仍需完成最小接入改造”
+  - Unity 侧已经不再是“完全没有项目输入”，而是“已有可执行验证底座，并已完成首轮最小接入收敛”
+  - 当前还不能直接宣称 Unity 运行态已完全验证；现阶段更准确的结论是“仓库侧自动化链路通过，Unity Editor 场景运行证据待补”
   - Godot 侧仍缺少真实项目输入
-  - 因此当前主要阻塞已从“Unity / Godot 都没有项目输入”，收敛为“Unity 需要完成接入实施，Godot 仍需项目输入”
+  - 因此当前主要阻塞已从“Unity / Godot 都没有项目输入”，收敛为“Unity 需要继续做真实运行验证，Godot 仍需项目输入”
 
 ## 6. 网络层现状
 当前网络层已经具备：
@@ -224,10 +235,10 @@ import { xxx } from "fl-framework";
 3. 再看 [adapter-real-project-validation-follow-up-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-spec.zh-CN.md) 和 [adapter-real-project-validation-follow-up-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-plan.zh-CN.md)
 4. 然后按这个顺序继续：
    - 如果没有 Unity / Godot 项目路径，先使用 [runtime-validation-blocker-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-blocker-template.zh-CN.md) 记录阻塞
-   - 如果有 Unity 项目路径，先看 [unity-puerts-demo-integration-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-puerts-demo-integration-plan.zh-CN.md)，按最小改造方案完成接入，再执行 `TODO-S2`
+   - 如果有 Unity 项目路径，先看 [unity-puerts-demo-integration-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-puerts-demo-integration-plan.zh-CN.md)，在现有 `driver + bootstrap` 接入骨架上继续完成真实验证，再执行 `TODO-S2`
    - 如果有 Godot 项目路径，执行 `TODO-S3`
    - 验证结束后执行 `TODO-C1`
    - 如结论变化明显，再执行 `TODO-C2`
 
 ## 9. 当前一句话结论
-旧计划已经闭环，新的 follow-up 计划已经建立并完成治理侧收口；当前 Unity 侧已经有 `puerts` 示例工程可作为首轮验证底座，接下来应先按 Unity 接入方案完成最小改造并产出验证报告，Godot 侧仍等待真实项目输入。
+旧计划已经闭环，新的 follow-up 计划也已完成治理侧收口；当前 Unity 侧已经有 `puerts` 示例工程并完成了 `driver + bootstrap` 首轮接入，下一步应继续产出真实验证报告，Godot 侧仍等待真实项目输入。

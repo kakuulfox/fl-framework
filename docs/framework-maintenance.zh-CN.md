@@ -1,5 +1,5 @@
 ﻿# FL-Framework 架构与维护文档
-> 更新时间：2026-04-01
+> 更新时间：2026-04-07
 > 适用对象：框架维护者、开发者、接手的新 AI
 
 ## 1. 文档目标
@@ -49,6 +49,7 @@
 职责：
 - 暴露引擎无关的公共能力
 - 通过 helper / interface 把引擎差异留在边界层
+- `task` 当前仍保留宽边界兼容导出；基础任务设施已新增 `taskInfra` 作为更清晰的公开别名
 
 ### 2.3 适配器层
 目录：
@@ -101,6 +102,10 @@ import { xxx } from "fl-framework/src/xxx";
 - 公开模块命名空间
 - 作为适配器和项目层共享的核心入口
 
+补充：
+- `taskInfra` 已作为任务基础设施别名导出，用于承载 `FLAsyncTaskQueue`、`TaskPool`、`ITaskAgent` 等底层能力
+- 建议新示例与新项目优先用 `taskInfra` 表达基础设施语义，继续保留 `task` 做兼容
+
 ### 4.2 profile 导出
 当前支持：
 - `core`
@@ -110,6 +115,11 @@ import { xxx } from "fl-framework/src/xxx";
 - `all`
 
 由 `gulpfile.js` 按 `FRAMEWORK_PROFILE` 选择入口文件。
+
+补充：
+- 默认 `src/fl-framework.ts` 当前仍绑定 Cocos profile，这是兼容策略
+- `profile` 是构建产物概念，不是项目组源码深路径导入概念
+- 项目组源码导入方式仍应保持 `import { xxx } from "fl-framework"`
 
 ### 4.3 当前边界现状
 项目侧导入模型已经统一。
@@ -122,6 +132,11 @@ import { asset, net, ui } from "../../src/fl-framework-core";
 这说明：
 - 对外契约已经统一
 - 仓库内部边界仍有继续收敛空间
+
+当前补充状态：
+- 适配器对外导出面已经收敛到显式 facade 白名单
+- Unity / Godot 已统一补齐 `bootstrap + driver` 生命周期入口
+- 示例与项目侧应继续坚持只从 `fl-framework` 单入口消费，不依赖源码深路径
 
 ## 5. 构建链路
 当前标准构建命令：
@@ -184,6 +199,10 @@ node scripts/run-gulp-build.js cocos
 - 当前不再对 `src/ui` / `src/entity` 做整文件豁免，避免真实乱码被构建链漏检
 - 除 replacement character 外，已补充常见 UTF-8 错码中文片段检测，避免“看起来是中文、实际是乱码”的注释漏检
 - `docs/api` 属于生成产物，不参与构建前置乱码检查，避免旧产物阻塞新一轮构建
+- `examples` 已纳入源码检查范围，但 `examples/**/library` 与 `examples/**/Library` 这类引擎缓存目录已排除，不作为源码乱码治理目标
+
+补充阅读：
+- [source-encoding-maintenance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/source-encoding-maintenance.zh-CN.md)
 
 ### 6.3 适配器导出检查
 脚本：
@@ -240,10 +259,13 @@ node scripts/run-gulp-build.js cocos
 状态判断：
 - 架构层已对齐
 - profile 构建已打通
+- 已具备 `bootstrapUnityFramework / bootstrapGodotFramework`
+- 已具备 `UnityFrameworkDriver / GodotFrameworkDriver`
 - 工程级接入验证还不够
 
 维护建议：
 - 不要把“功能表面差不多”误判为“已经完全可用”
+- 新项目或新示例优先走 `bootstrap + driver`，不要再回到手动 `bind + update + shutdown`
 - 仍需结合真实宿主工程继续收口
 
 ## 9. 当前最值得继续优化的点

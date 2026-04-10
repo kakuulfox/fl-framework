@@ -40,6 +40,19 @@ import { xxx } from "fl-framework";
 对项目有价值的内容应通过根入口导出；
 纯内部桥接细节即使在仓库内有导出，也不建议作为项目长期依赖契约。
 
+### 2.4 适配器聚合命名空间使用显式白名单
+`cocosAdapter`、`unityAdapter`、`godotAdapter` 应保持同一治理风格：
+- 使用显式列举的 facade
+- 不使用 `...module` 式批量展开作为长期公开契约
+- 新增公开能力时必须同步补回归测试
+
+这样做的目的不是减少能力，而是避免某个内部文件新增 runtime 导出后，被无意间自动暴露给项目侧。
+
+补充约束：
+- `cocosAdapter` 这类聚合对象只适合承载“可直接调用”的函数型桥接能力
+- 不应作为基类继承入口或类实例化入口
+- 业务侧如果需要 `extends` / `new`，应直接从根入口导入对应类
+
 ## 3. 当前稳定公开入口
 
 ### 3.1 核心层公开入口
@@ -61,6 +74,7 @@ import { xxx } from "fl-framework";
 ### 3.2 Cocos 适配层公开入口
 项目侧可稳定使用：
 - `bootstrapCocosFramework`
+- `LogicalAssetAddressResolver`
 - `CocosFrameworkDriver`
 - `CocosAssetHelper`
 - `CocosAssetReleaseBackend`
@@ -73,9 +87,17 @@ import { xxx } from "fl-framework";
 - `JsonNetworkCodec`
 - 聚合命名空间 `cocosAdapter`
 
+其中：
+- `CocosFrameworkDriver / CocosUICtrl / CocosEntity / CocosAssetScopeComponent` 推荐直接导入使用
+- `cocosAdapter` 仅推荐用于 `bootstrapCocosFramework`、遮罩辅助、返回键关闭扫描等函数型能力
+
 ### 3.3 Unity 适配层公开入口
 项目侧可稳定使用：
 - `bindUnityFrameworkAdapters`
+- `bootstrapUnityFramework`
+- `createUnityNetworkChannel`
+- `LogicalAssetAddressResolver`
+- `DefaultUnityAssetAddressResolver`
 - `UnityAssetHelper`
 - `UnityAssetReleaseBackend`
 - `UnityUICtrlHelper`
@@ -83,16 +105,21 @@ import { xxx } from "fl-framework";
 - `UnityEntityHelper`
 - `UnityEntityGroupHelper`
 - `UnityNetworkChannelHelper`
-- `createUnityNetworkChannel`
 - 聚合命名空间 `unityAdapter`
 
 说明：
 - 这些入口代表“可接入能力面”
 - 不代表项目侧可以跳过 bridge / resolver / socket lifecycle 实现
+- `UnityFrameworkDriver / UnityUICtrl / UnityEntity / UnityJsonNetworkCodec` 这类构造器或类入口应直接从根入口导入
+- `unityAdapter` 仅用于 `bind / bootstrap / createNetworkChannel` 这类函数型能力
 
 ### 3.4 Godot 适配层公开入口
 项目侧可稳定使用：
 - `bindGodotFrameworkAdapters`
+- `bootstrapGodotFramework`
+- `createGodotNetworkChannel`
+- `LogicalAssetAddressResolver`
+- `DefaultGodotAssetAddressResolver`
 - `GodotAssetHelper`
 - `GodotAssetReleaseBackend`
 - `GodotUICtrlHelper`
@@ -100,8 +127,11 @@ import { xxx } from "fl-framework";
 - `GodotEntityHelper`
 - `GodotEntityGroupHelper`
 - `GodotNetworkChannelHelper`
-- `createGodotNetworkChannel`
 - 聚合命名空间 `godotAdapter`
+
+说明：
+- `GodotFrameworkDriver / GodotUICtrl / GodotEntity / GodotJsonNetworkCodec` 这类构造器或类入口应直接从根入口导入
+- `godotAdapter` 仅用于 `bind / bootstrap / createNetworkChannel` 这类函数型能力
 
 ## 4. 当前不建议项目侧直接依赖的内容
 
@@ -126,17 +156,21 @@ Cocos 使用的是“一键完成装配”的 bootstrap 语义：
 - 项目按约定提供 root、registry、codec、resolver
 
 ### 5.2 Unity / Godot
-Unity / Godot 当前使用的是“绑定现有 helper”的装配语义：
-- `bindUnityFrameworkAdapters(options)`
-- `bindGodotFrameworkAdapters(options)`
+Unity / Godot 当前同时支持两种装配语义：
+- 轻量绑定：
+  - `bindUnityFrameworkAdapters(options)`
+  - `bindGodotFrameworkAdapters(options)`
+- 完整 bootstrap：
+  - `bootstrapUnityFramework(options)`
+  - `bootstrapGodotFramework(options)`
 
 适合：
-- 项目侧自行实现宿主 bridge / resolver / helper
-- 框架只负责把这些 helper 绑定到统一模块入口上
+- 项目侧已有自己的分组 / 生命周期接入时，继续使用 `bind*`
+- 新项目希望一次完成 helper 绑定、默认分组创建和可选网络通道创建时，使用 `bootstrap*Framework`
 
 当前结论：
-- 三者语义不同，但都属于稳定公开入口
-- 后续收口重点是把“文档和使用预期”说清楚，而不是强行把三者改成完全相同的函数形态
+- 三者已经都具备“完整启动入口”能力
+- `bind*` 保留为兼容入口，不应删除
 
 ## 6. 推荐导入示例
 
@@ -147,17 +181,32 @@ import { FLFrameworkLaunch, asset, ui, Entity, net } from "fl-framework";
 
 ### 6.2 Cocos
 ```ts
-import { bootstrapCocosFramework, CocosFrameworkDriver, cocosAdapter } from "fl-framework";
+import {
+  bootstrapCocosFramework,
+  CocosFrameworkDriver,
+  closeTopmostResponsiveCocosUI,
+  ensureMaskNode
+} from "fl-framework";
 ```
 
 ### 6.3 Unity
 ```ts
-import { bindUnityFrameworkAdapters, unityAdapter } from "fl-framework";
+import {
+  bindUnityFrameworkAdapters,
+  bootstrapUnityFramework,
+  createUnityNetworkChannel,
+  UnityFrameworkDriver
+} from "fl-framework";
 ```
 
 ### 6.4 Godot
 ```ts
-import { bindGodotFrameworkAdapters, godotAdapter } from "fl-framework";
+import {
+  bindGodotFrameworkAdapters,
+  bootstrapGodotFramework,
+  createGodotNetworkChannel,
+  GodotFrameworkDriver
+} from "fl-framework";
 ```
 
 ## 7. 后续治理原则

@@ -14,6 +14,8 @@
 - Entity 创建与分组挂载
 - 网络通道帮助器与默认 JSON 编解码
 - 启动绑定入口 `bindGodotFrameworkAdapters`
+- 完整启动入口 `bootstrapGodotFramework`
+- 生命周期驱动器 `GodotFrameworkDriver`
 
 适合以下接入形态：
 
@@ -48,10 +50,10 @@ Godot 项目里的真实资源地址可以是：
 2. 按项目规范实现自己的 `GodotAssetAddressResolver`
 3. 实现 `GodotAssetBridge`，把真实资源加载流程接进来
 4. 如需接入框架资源释放机制，实现 `GodotAssetReleaseBackend` 的 bridge hooks
-5. 用 `GodotAssetHelper`、`GodotUICtrlHelper`、`GodotEntityHelper` 调用 `bindGodotFrameworkAdapters`
-6. 在 `bindGodotFrameworkAdapters` 中传入 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
-7. 按项目需要手动补 `UI / Popup / Entity` 分组
-8. 最后接入网络帮助器和宿主 socket 生命周期
+5. 如果项目已有自己的宿主装配流程，用 `bindGodotFrameworkAdapters`
+6. 如果项目希望一次完成默认分组与可选网络通道创建，用 `bootstrapGodotFramework`
+7. 在 `bindGodotFrameworkAdapters / bootstrapGodotFramework` 中传入 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
+8. 用 `GodotFrameworkDriver` 或宿主自己的包装层接入 `update / shutdown`
 
 ## 资源释放说明
 
@@ -90,6 +92,7 @@ import { xxx } from "fl-framework";
 - `GodotNetworkChannelHelper`
 - `GodotJsonNetworkCodec`
 - `createGodotNetworkChannel`
+- `GodotFrameworkDriver`
 
 默认 JSON codec 只适合联调和原型期验证。
 

@@ -13,6 +13,7 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
     private _group: ui.IUIGroup = null;
     private _pauseCoveredUICtrl = false;
     private _depthInGroup = 0;
+    private _createContext: ui.IUICtrlCreateContext | null = null;
 
     /** 获取 UI 编号。 */
     get UIID(): number {
@@ -42,6 +43,28 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
     /** 获取是否在被覆盖时暂停。 */
     get pauseCoverdUICtrl(): boolean {
         return this._pauseCoveredUICtrl;
+    }
+
+    /**
+     * Runtime creation context resolved by the framework.
+     */
+    protected get createContext(): ui.IUICtrlCreateContext | null {
+        return this._createContext;
+    }
+
+    /**
+     * Read-only runtime creation context for host-level integrations.
+     */
+    public get runtimeCreateContext(): ui.IUICtrlCreateContext | null {
+        return this._createContext;
+    }
+
+    /**
+     * Bind runtime creation context for subclasses that need protocol data.
+     * @param context Resolved runtime creation context.
+     */
+    public setCreateContext(context?: ui.IUICtrlCreateContext): void {
+        this._createContext = context ?? null;
     }
 
     /**
@@ -107,6 +130,34 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
 
     /** 取消覆盖时回调。 */
     onUncover(): void {
+    }
+
+    /** 被跨组 modal 覆盖时回调。 */
+    onCoveredByModal(reason?: unknown): void {
+        void reason;
+    }
+
+    /** 跨组 modal 解除覆盖时回调。 */
+    onUncoveredByModal(reason?: unknown): void {
+        void reason;
+    }
+
+    /** 需要暂停重特效时回调。 */
+    onSuspendHeavyEffects(): void {
+    }
+
+    /** 允许恢复重特效时回调。 */
+    onResumeHeavyEffects(): void {
+    }
+
+    /** 进入 freeze 会话时回调。 */
+    onFreezeStart(reason?: unknown): void {
+        void reason;
+    }
+
+    /** 退出 freeze 会话时回调。 */
+    onFreezeEnd(reason?: unknown): void {
+        void reason;
     }
 
     /**

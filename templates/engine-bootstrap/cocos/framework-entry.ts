@@ -1,7 +1,8 @@
 ﻿import { _decorator, Component, Node } from "cc";
 import {
     FLFrameworkLaunch,
-    cocosAdapter,
+    bootstrapCocosFramework,
+    JsonNetworkCodec,
     type CocosAssetAddressResolver,
     type CocosBundleResolver,
     type CocosFrameworkBootstrapOptions,
@@ -42,7 +43,7 @@ export class FrameworkEntry extends Component {
      * 场景启动时完成框架装配。
      */
     protected start(): void {
-        this._context = cocosAdapter.bootstrapCocosFramework(this.buildBootstrapOptions());
+        this._context = bootstrapCocosFramework(this.buildBootstrapOptions());
     }
 
     /**
@@ -116,7 +117,7 @@ export class FrameworkEntry extends Component {
      * @returns 网络编解码器；如果暂时不启用网络，可返回 `undefined`。
      */
     protected createNetworkCodec(): CocosFrameworkBootstrapOptions["networkCodec"] | undefined {
-        return new cocosAdapter.JsonNetworkCodec();
+        return new JsonNetworkCodec();
     }
 
     /**

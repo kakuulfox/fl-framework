@@ -29,6 +29,7 @@ import { TaskBase as BaseTaskPoolTaskBase } from "../../src/base/task-pool/task-
 import { StartTaskStatus } from "../../src/base/task-pool/start-task-status";
 import { ITaskAgent } from "../../src/base/task-pool/i-task-agent";
 import { EntityModule } from "../../src/entity/entity-module";
+import { ShowEntityInfo } from "../../src/entity/show-entity-info";
 import { createMVVM } from "../../src/mvvm/mvvm";
 import { HttpCodeEnum } from "../../src/http/http-enum";
 import { HttpModule } from "../../src/http/http-module";
@@ -53,6 +54,7 @@ import { NetMessageType } from "../../src/network/enum/net-message-type";
 import { NetworkErrorCodeEnum } from "../../src/network/enum/network-error-code-enum";
 import { NetChannelBase } from "../../src/network/impl/net-channel-base";
 import { NetMessageCMDHandler } from "../../src/network/impl/net-message-cmd-handler";
+import { NetMessageHandler } from "../../src/network/impl/net-message-handler";
 import { NetworkModule } from "../../src/network/impl/network-module";
 import { NetRequestObject } from "../../src/network/impl/net-request-object";
 import { NetRpcResponseError } from "../../src/network/impl/net-rpc-response-error";
@@ -72,23 +74,30 @@ import { TaskManager } from "../../src/task/task-module";
 import { TaskBase as FrameworkTaskBase } from "../../src/task/task-base";
 import { TaskStatus } from "../../src/task/task-status";
 import { UIModule } from "../../src/ui/ui-module";
+import { OpenUICtrlInfo } from "../../src/ui/open-ui-ctrl-info";
 import { FLZip } from "../../src/helper/fl-zip";
 import { assetManager, ImageAsset, SpriteFrame } from "cc";
 import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
 import { CocosAssetHelper } from "../../adapter/cocos/asset/cocos-asset-helper";
 import { CocosAssetScopeComponent } from "../../adapter/cocos/asset/cocos-asset-scope-component";
 import { bootstrapCocosFramework } from "../../adapter/cocos/bootstrap/cocos-framework-bootstrap";
+import {
+    closeTopmostResponsiveCocosUI,
+    findTopmostResponsiveCocosUI,
+    resolveCocosUIClosePolicy
+} from "../../adapter/cocos/ui/cocos-ui-close-helper";
+import { CocosUIFreezeBackend } from "../../adapter/cocos/ui/cocos-ui-freeze-backend";
 import { CocosUICtrlHelper } from "../../adapter/cocos/ui/cocos-ui-ctrl-helper";
 import { JsonNetworkCodec as CocosJsonNetworkCodec } from "../../adapter/cocos/network/cocos-network-channel-helper";
 import { UnityAssetReleaseBackend } from "../../adapter/unity/asset/unity-asset-release-backend";
 import { UnityAssetHelper } from "../../adapter/unity/asset/unity-asset-helper";
-import { bindUnityFrameworkAdapters } from "../../adapter/unity/bootstrap/unity-framework-bootstrap";
+import { bindUnityFrameworkAdapters, bootstrapUnityFramework, UnityFrameworkDriver } from "../../adapter/unity/bootstrap/unity-framework-bootstrap";
 import { UnityEntityHelper } from "../../adapter/unity/entity/unity-entity-helper";
 import { UnityJsonNetworkCodec } from "../../adapter/unity/network/unity-network-channel-helper";
 import { UnityUICtrlHelper } from "../../adapter/unity/ui/unity-ui-ctrl-helper";
 import { GodotAssetReleaseBackend } from "../../adapter/godot/asset/godot-asset-release-backend";
 import { GodotAssetHelper } from "../../adapter/godot/asset/godot-asset-helper";
-import { bindGodotFrameworkAdapters } from "../../adapter/godot/bootstrap/godot-framework-bootstrap";
+import { bindGodotFrameworkAdapters, bootstrapGodotFramework, GodotFrameworkDriver } from "../../adapter/godot/bootstrap/godot-framework-bootstrap";
 import { GodotEntityGroupHelper } from "../../adapter/godot/entity/godot-entity-group-helper";
 import { GodotEntityHelper } from "../../adapter/godot/entity/godot-entity-helper";
 import { GodotJsonNetworkCodec } from "../../adapter/godot/network/godot-network-channel-helper";
@@ -394,6 +403,16 @@ class DummyProcedureB extends ProcedureBase {
     public override onUpdate(_fsm: IFsm<ProcedureModule>, _elapseSeconds: number, _realElapseSeconds: number): void {}
 }
 
+class ThrowOnDestroyProcedure extends ProcedureBase {
+    public override onDestroy(_fsm: IFsm<ProcedureModule>): void {
+        throw new Error("procedure destroy failure");
+    }
+    public override onEnter(_fsm: IFsm<ProcedureModule>): void {}
+    public override onExit(_fsm: IFsm<ProcedureModule>, _isShutdown: boolean): void {}
+    public override onInit(_fsm: IFsm<ProcedureModule>): void {}
+    public override onUpdate(_fsm: IFsm<ProcedureModule>, _elapseSeconds: number, _realElapseSeconds: number): void {}
+}
+
 class ThrowOnDestroyFsmModule extends FsmModule {
     public override destroyFsm<T>(_fsm: IFsm<T>): boolean;
     public override destroyFsm<T>(_type: Constructor<T>, _name?: string): boolean;
@@ -646,6 +665,28 @@ class LaunchTrackingDestroyModule extends FLFrameworkModule {
 
     public override destroy(): void {
         LaunchTrackingDestroyModule.destroyCount++;
+    }
+}
+
+class LaunchThrowingInitModule extends FLFrameworkModule {
+    public static constructorCount = 0;
+    public static initCount = 0;
+    public static destroyCount = 0;
+
+    constructor() {
+        super();
+        LaunchThrowingInitModule.constructorCount++;
+    }
+
+    public override init(): void {
+        LaunchThrowingInitModule.initCount++;
+        throw new Error("launch init failure");
+    }
+
+    public override update(_elapseSeconds: number, _realElapseSec: number): void {}
+
+    public override destroy(): void {
+        LaunchThrowingInitModule.destroyCount++;
     }
 }
 
@@ -1754,6 +1795,42 @@ async function testPushMessageDoesNotResolvePendingRpc(): Promise<void> {
     }, /Network channel closed/);
 }
 
+async function testLateRpcResponseWithoutPendingRequestIsIgnored(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(5301, createMockNetChannelHelper(), 100);
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const businessMessages: unknown[] = [];
+    const lateResponseHandler = {
+        onMessage(payload: unknown): void {
+            businessMessages.push(payload);
+        }
+    };
+    NetMessageHandler.addMessageHandler(9901, lateResponseHandler, lateResponseHandler.onMessage);
+
+    const pending = channel.sendAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest();
+    assert.ok(request);
+    const sequence = request.getSequence();
+
+    channel.update(0, 0);
+    channel.enqueueResponse(9001, { ok: true }, sequence, NetMessageType.Response);
+    channel.update(0, 0);
+
+    const result = await pending;
+    assert.deepEqual(result, { ok: true });
+    assert.equal(channel.getPendingRpcCount(), 0);
+
+    channel.enqueueResponse(9901, { stale: true }, sequence, NetMessageType.Response);
+    channel.update(0, 0);
+
+    assert.equal(channel.getPendingRpcCount(), 0);
+    assert.deepEqual(businessMessages, []);
+
+    channel.close();
+}
+
 async function testHeartbeatTimeoutClosesChannel(): Promise<void> {
     const channel = new TestNetChannel(6, createMockNetChannelHelper(), 100);
     const missedCounts: number[] = [];
@@ -1857,6 +1934,126 @@ async function testManualCloseIgnoresLateSocketCloseEvent(): Promise<void> {
         assert.equal(channel.lastCloseSource, NetChannelCloseSource.Manual);
     } finally {
         (globalThis as any).WebSocket = previousWebSocket;
+    }
+}
+
+class ModalTrackingUICtrl {
+    private _depthInGroup = 0;
+    private _uiGroup: unknown = null;
+    private readonly _uiHandler: Object;
+    private _uiId = 0;
+    private _uiCtrlAssetName = "";
+    private _pauseCovered = false;
+
+    public pauseCount = 0;
+    public resumeCount = 0;
+    public coverCount = 0;
+    public uncoverCount = 0;
+    public coveredByModalCount = 0;
+    public uncoveredByModalCount = 0;
+    public suspendHeavyEffectsCount = 0;
+    public resumeHeavyEffectsCount = 0;
+    public freezeStartCount = 0;
+    public freezeEndCount = 0;
+    public readonly lifecycleEvents: string[] = [];
+
+    constructor(uiHandler: Object) {
+        this._uiHandler = uiHandler;
+    }
+
+    get UIID(): number {
+        return this._uiId;
+    }
+
+    get uiCtrlAssetName(): string {
+        return this._uiCtrlAssetName;
+    }
+
+    get uiHandler(): Object {
+        return this._uiHandler;
+    }
+
+    get uiGroup(): unknown {
+        return this._uiGroup;
+    }
+
+    get depthInGroup(): number {
+        return this._depthInGroup;
+    }
+
+    get pauseCoverdUICtrl(): boolean {
+        return this._pauseCovered;
+    }
+
+    onInit(UIID: number, uiCtrlAssetName: string, uiGroup: unknown, pauseCoveredUIForm: boolean): void {
+        this._uiId = UIID;
+        this._uiCtrlAssetName = uiCtrlAssetName;
+        this._uiGroup = uiGroup;
+        this._pauseCovered = pauseCoveredUIForm;
+    }
+
+    onShow(): void {}
+    onRecycle(): void {}
+    onClose(): void {}
+
+    onPause(): void {
+        this.pauseCount++;
+    }
+
+    onResume(): void {
+        this.resumeCount++;
+    }
+
+    onCover(): void {
+        this.coverCount++;
+    }
+
+    onUncover(): void {
+        this.uncoverCount++;
+    }
+
+    onActive(userData?: Object): void {
+        void userData;
+    }
+
+    onUpdate(elapseSeconds: number, realElapseSec: number): void {
+        void elapseSeconds;
+        void realElapseSec;
+    }
+
+    onDepthChanged(uiGroupDepth: number, depthInGroup: number): void {
+        void uiGroupDepth;
+        this._depthInGroup = depthInGroup;
+    }
+
+    onCoveredByModal(): void {
+        this.lifecycleEvents.push("coveredByModal");
+        this.coveredByModalCount++;
+    }
+
+    onUncoveredByModal(): void {
+        this.lifecycleEvents.push("uncoveredByModal");
+        this.uncoveredByModalCount++;
+    }
+
+    onSuspendHeavyEffects(): void {
+        this.lifecycleEvents.push("suspendHeavyEffects");
+        this.suspendHeavyEffectsCount++;
+    }
+
+    onResumeHeavyEffects(): void {
+        this.lifecycleEvents.push("resumeHeavyEffects");
+        this.resumeHeavyEffectsCount++;
+    }
+
+    onFreezeStart(): void {
+        this.lifecycleEvents.push("freezeStart");
+        this.freezeStartCount++;
+    }
+
+    onFreezeEnd(): void {
+        this.lifecycleEvents.push("freezeEnd");
+        this.freezeEndCount++;
     }
 }
 
@@ -2100,6 +2297,7 @@ async function testObjectPoolTypeNamePairLookup(): Promise<void> {
 }
 
 async function testUiRollbackOnOpenFailure(): Promise<void> {
+    ReferencePool.clearAll();
     const objectPoolModule = new FLObjectPoolModule();
     const uiModule = new UIModule();
     const released: Array<{ asset: Object; instance: Object }> = [];
@@ -2148,9 +2346,12 @@ async function testUiRollbackOnOpenFailure(): Promise<void> {
     assert.equal(released.length, 1);
     assert.equal(released[0].asset, asset);
     assert.equal(released[0].instance, createdInstance);
+    const info = ReferencePool.getAllReferencePoolInfos().find(item => item.referenceType === OpenUICtrlInfo);
+    assert.equal(info?.usingReferenceCount ?? 0, 0);
 }
 
 async function testEntityRollbackOnShowFailure(): Promise<void> {
+    ReferencePool.clearAll();
     const objectPoolModule = new FLObjectPoolModule();
     const entityModule = new EntityModule();
     const released: Array<{ asset: Object; instance: Object }> = [];
@@ -2198,12 +2399,21 @@ async function testEntityRollbackOnShowFailure(): Promise<void> {
     assert.equal(released.length, 1);
     assert.equal(released[0].asset, asset);
     assert.equal(released[0].instance, createdInstance);
+    const info = ReferencePool.getAllReferencePoolInfos().find(item => item.referenceType === ShowEntityInfo);
+    assert.equal(info?.usingReferenceCount ?? 0, 0);
 }
 
 async function testUiCreateContextIncludesShowConfig(): Promise<void> {
     const objectPoolModule = new FLObjectPoolModule();
     const uiModule = new UIModule();
-    const capturedContexts: Array<{ UIID: number; uiCtrlAssetName: string; bundleName: string; prefabPath: string }> = [];
+    const capturedContexts: Array<{
+        UIID: number;
+        uiCtrlAssetName: string;
+        bundleName: string;
+        prefabPath: string;
+        uiKind?: string;
+        layer?: string;
+    }> = [];
     const userData = { source: "ui-context-case" };
 
     const assetModule = {
@@ -2226,13 +2436,15 @@ async function testUiCreateContextIncludesShowConfig(): Promise<void> {
                     UIID: context.UIID,
                     uiCtrlAssetName: context.uiCtrlAssetName,
                     bundleName: context.bundleName,
-                    prefabPath: context.prefabPath
+                    prefabPath: context.prefabPath,
+                    uiKind: context.uiKind,
+                    layer: context.layer
                 });
             }
             return new CountingUICtrl(instance);
         },
-        getUICtrlShowConfig(UIID: number): { bundleName: string; prefabPath: string } {
-            return { bundleName: "ui-bundle", prefabPath: `panel/ui-${UIID}` };
+        getUICtrlShowConfig(UIID: number): { bundleName: string; prefabPath: string; uiKind: "page"; layer: "Page" } {
+            return { bundleName: "ui-bundle", prefabPath: `panel/ui-${UIID}`, uiKind: "page", layer: "Page" };
         },
         instantiateUICtrl(asset: Object): Object {
             return { key: (asset as any).name };
@@ -2243,21 +2455,823 @@ async function testUiCreateContextIncludesShowConfig(): Promise<void> {
     uiModule.setObjectPoolModule(objectPoolModule);
     uiModule.setAssetModule(assetModule as any);
     uiModule.setUICtrlHelper(uiCtrlHelper as any);
-    uiModule.addUIGroup("default", { setDepth(): void {} } as any);
+    uiModule.addUIGroup("Page", { setDepth(): void {} } as any);
 
-    uiModule.openUICtrl(3401, "default", userData);
+    uiModule.openUICtrl(3401, { userData });
 
     assert.equal(capturedContexts.length, 1);
     assert.deepEqual(capturedContexts[0], {
         UIID: 3401,
         uiCtrlAssetName: "ui-bundle_panel/ui-3401",
         bundleName: "ui-bundle",
-        prefabPath: "panel/ui-3401"
+        prefabPath: "panel/ui-3401",
+        uiKind: "page",
+        layer: "Page"
     });
     assert.equal(uiModule.hasUICtrl(3401), true);
 
     uiModule.closeUICtrl(3401);
     uiModule.update(0, 0);
+}
+
+async function testUiOpenOptionsInferUiGroupFromUiKindAndPauseDefault(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    let capturedGroupName = "";
+    let capturedPauseCovered = false;
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object): any {
+            return {
+                _depthInGroup: 0,
+                _uiGroup: null,
+                _uiHandler: instance,
+                _uiId: 0,
+                _uiCtrlAssetName: "",
+                _pauseCovered: false,
+                get UIID(): number { return this._uiId; },
+                get uiCtrlAssetName(): string { return this._uiCtrlAssetName; },
+                get uiHandler(): Object { return this._uiHandler; },
+                get uiGroup(): unknown { return this._uiGroup; },
+                get depthInGroup(): number { return this._depthInGroup; },
+                get pauseCoverdUICtrl(): boolean { return this._pauseCovered; },
+                onInit(UIID: number, uiCtrlAssetName: string, uiGroup: unknown, pauseCoveredUIForm: boolean): void {
+                    this._uiId = UIID;
+                    this._uiCtrlAssetName = uiCtrlAssetName;
+                    this._uiGroup = uiGroup;
+                    this._pauseCovered = pauseCoveredUIForm;
+                    capturedGroupName = (uiGroup as { name: string }).name;
+                    capturedPauseCovered = pauseCoveredUIForm;
+                },
+                onShow(): void {},
+                onRecycle(): void {},
+                onClose(): void {},
+                onPause(): void {},
+                onResume(): void {},
+                onCover(): void {},
+                onUncover(): void {},
+                onActive(userData?: Object): void { void userData; },
+                onUpdate(elapseSeconds: number, realElapseSec: number): void { void elapseSeconds; void realElapseSec; },
+                onDepthChanged(uiGroupDepth: number, depthInGroup: number): void {
+                    void uiGroupDepth;
+                    this._depthInGroup = depthInGroup;
+                }
+            };
+        },
+        getUICtrlShowConfig(): { bundleName: string; prefabPath: string; uiKind: "popup"; defaultPauseCoveredUIForm: true } {
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/popup-default",
+                uiKind: "popup",
+                defaultPauseCoveredUIForm: true
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("Popup", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(3402);
+
+    assert.equal(capturedGroupName, "Popup");
+    assert.equal(capturedPauseCovered, true);
+    assert.equal(uiModule.hasUICtrl(3402), true);
+
+    uiModule.closeUICtrl(3402);
+    uiModule.update(0, 0);
+}
+
+async function testUiOpenOptionsMergeRuntimePoliciesIntoCreateContext(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    let capturedContext: any = null;
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object, _uiGroup: unknown, _userData: Object, context?: any): ModalTrackingUICtrl {
+            capturedContext = context ? JSON.parse(JSON.stringify(context)) : null;
+            return new ModalTrackingUICtrl(instance);
+        },
+        getUICtrlShowConfig(): any {
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/popup-override",
+                uiKind: "popup",
+                maskPolicy: {
+                    opacity: 160
+                },
+                modalPolicy: {
+                    enabled: true,
+                    affectLayers: ["Page", "HUD"],
+                    pauseBelow: true,
+                    suspendHeavyEffectsBelow: true
+                },
+                closePolicy: {
+                    closeOnMaskTap: false
+                }
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("Overlay", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(3403, {
+        targetLayer: "Overlay",
+        maskPolicyOverride: {
+            color: "#112233",
+            opacity: 99
+        },
+        modalPolicyOverride: {
+            affectLayers: ["Page"],
+            pauseBelow: false
+        },
+        closePolicyOverride: {
+            closeOnMaskTap: true
+        }
+    });
+
+    const ctrl = uiModule.getUICtrl(3403) as ModalTrackingUICtrl;
+    assert.ok(capturedContext);
+    assert.equal(capturedContext.layer, "Overlay");
+    assert.equal(capturedContext.uiKind, "popup");
+    assert.equal(capturedContext.maskPolicy.enabled, true);
+    assert.equal(capturedContext.maskPolicy.opacity, 99);
+    assert.equal(capturedContext.maskPolicy.color, "#112233");
+    assert.equal(capturedContext.modalPolicy.enabled, true);
+    assert.deepEqual(capturedContext.modalPolicy.affectLayers, ["Page"]);
+    assert.equal(capturedContext.modalPolicy.pauseBelow, false);
+    assert.equal(capturedContext.closePolicy.closeOnMaskTap, true);
+    assert.equal(ctrl.pauseCoverdUICtrl, false);
+
+    uiModule.closeUICtrl(3403);
+    uiModule.update(0, 0);
+}
+
+async function testUiOpenAppliesDefaultOverlayAndToastRuntimePolicies(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const capturedContexts = new Map<number, any>();
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object, _uiGroup: unknown, _userData: Object, context?: any): ModalTrackingUICtrl {
+            if (context) {
+                capturedContexts.set(context.UIID, JSON.parse(JSON.stringify(context)));
+            }
+            return new ModalTrackingUICtrl(instance);
+        },
+        getUICtrlShowConfig(uiid: number): any {
+            if (uiid === 3404) {
+                return {
+                    bundleName: "ui-bundle",
+                    prefabPath: "panel/overlay-defaults",
+                    uiKind: "overlay"
+                };
+            }
+
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/toast-defaults",
+                uiKind: "toast"
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("Overlay", { setDepth(): void {} } as any);
+    uiModule.addUIGroup("Toast", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(3404);
+    uiModule.openUICtrl(3405);
+
+    const overlayContext = capturedContexts.get(3404);
+    const toastContext = capturedContexts.get(3405);
+
+    assert.ok(overlayContext);
+    assert.equal(overlayContext.layer, "Overlay");
+    assert.equal(overlayContext.uiKind, "overlay");
+    assert.equal(overlayContext.maskPolicy.enabled, true);
+    assert.equal(overlayContext.modalPolicy.enabled, true);
+    assert.deepEqual(overlayContext.modalPolicy.affectLayers, ["Page", "HUD", "Popup"]);
+    assert.equal(overlayContext.modalPolicy.pauseBelow, true);
+    assert.equal(overlayContext.closePolicy.closeOnBackKey, true);
+    assert.equal(overlayContext.closePolicy.closeOnEscapeKey, true);
+
+    assert.ok(toastContext);
+    assert.equal(toastContext.layer, "Toast");
+    assert.equal(toastContext.uiKind, "toast");
+    assert.equal(toastContext.maskPolicy, undefined);
+    assert.equal(toastContext.modalPolicy.enabled, false);
+    assert.deepEqual(toastContext.modalPolicy.affectLayers, []);
+    assert.equal(toastContext.closePolicy.closeOnBackKey, false);
+    assert.equal(toastContext.closePolicy.closeOnEscapeKey, false);
+    assert.equal(toastContext.runtimeFeatures.consumeInput, false);
+
+    uiModule.closeUICtrl(3404);
+    uiModule.closeUICtrl(3405);
+    uiModule.update(0, 0);
+}
+
+async function testResolveCocosUIClosePolicyPrefersRuntimeContext(): Promise<void> {
+    const runtimeUiCtrl = {
+        UIID: 34031,
+        runtimeCreateContext: {
+            closePolicy: {
+                closeOnBackKey: true,
+                closeOnEscapeKey: false
+            }
+        }
+    } as any;
+
+    const resolved = resolveCocosUIClosePolicy(runtimeUiCtrl, {
+        34031: {
+            closePolicy: {
+                closeOnBackKey: false,
+                closeOnEscapeKey: true
+            }
+        }
+    });
+
+    assert.ok(resolved);
+    assert.equal(resolved.closeOnBackKey, true);
+    assert.equal(resolved.closeOnEscapeKey, false);
+
+    resolved.closeOnBackKey = false;
+    assert.equal(runtimeUiCtrl.runtimeCreateContext.closePolicy.closeOnBackKey, true);
+}
+
+async function testCloseTopmostResponsiveCocosUIRespectsPriorityAndTrigger(): Promise<void> {
+    const overlayCtrl = {
+        UIID: 34041,
+        runtimeCreateContext: {
+            closePolicy: {
+                closeOnBackKey: true,
+                closeOnEscapeKey: true
+            }
+        }
+    } as any;
+    const popupCtrl = {
+        UIID: 34042
+    } as any;
+    const pageCtrl = {
+        UIID: 34043,
+        runtimeCreateContext: {
+            closePolicy: {
+                closeOnBackKey: true,
+                closeOnEscapeKey: false
+            }
+        }
+    } as any;
+
+    const currentCtrls = new Map<string, any>([
+        ["Overlay", overlayCtrl],
+        ["Popup", popupCtrl],
+        ["Page", pageCtrl]
+    ]);
+    const closeOperations: Array<{ uiCtrl: any; userData: Object | undefined }> = [];
+    const uiModule = {
+        hasUIGroup(groupName: string): boolean {
+            return currentCtrls.has(groupName);
+        },
+        getUIGroup(groupName: string): { currentUICtrl: any } {
+            return {
+                currentUICtrl: currentCtrls.get(groupName) ?? null
+            };
+        },
+        closeUICtrl(uiCtrl: any, userData?: Object): void {
+            closeOperations.push({
+                uiCtrl,
+                userData
+            });
+        }
+    };
+    const registry = {
+        34042: {
+            closePolicy: {
+                closeOnBackKey: true,
+                closeOnEscapeKey: true
+            }
+        }
+    };
+
+    const overlayHit = findTopmostResponsiveCocosUI({
+        uiModule: uiModule as any,
+        groupScanOrder: ["Overlay", "Popup", "Page"],
+        trigger: "back",
+        uiConfigRegistry: registry
+    });
+    assert.ok(overlayHit);
+    assert.equal(overlayHit.groupName, "Overlay");
+    assert.equal(overlayHit.uiCtrl, overlayCtrl);
+
+    const closedOverlay = closeTopmostResponsiveCocosUI({
+        uiModule: uiModule as any,
+        groupScanOrder: ["Overlay", "Popup", "Page"],
+        trigger: "back",
+        uiConfigRegistry: registry,
+        closeUserData: {
+            source: "test",
+            trigger: "back"
+        }
+    });
+    assert.equal(closedOverlay, true);
+    assert.equal(closeOperations.length, 1);
+    assert.equal(closeOperations[0].uiCtrl, overlayCtrl);
+    assert.deepEqual(closeOperations[0].userData, {
+        source: "test",
+        trigger: "back"
+    });
+
+    currentCtrls.set("Overlay", null);
+    const popupHit = findTopmostResponsiveCocosUI({
+        uiModule: uiModule as any,
+        groupScanOrder: ["Overlay", "Popup", "Page"],
+        trigger: "escape",
+        uiConfigRegistry: registry
+    });
+    assert.ok(popupHit);
+    assert.equal(popupHit.groupName, "Popup");
+    assert.equal(popupHit.uiCtrl, popupCtrl);
+
+    currentCtrls.set("Popup", null);
+    const pageEscapeHit = findTopmostResponsiveCocosUI({
+        uiModule: uiModule as any,
+        groupScanOrder: ["Overlay", "Popup", "Page"],
+        trigger: "escape",
+        uiConfigRegistry: registry
+    });
+    assert.equal(pageEscapeHit, null);
+}
+
+async function testUiModalCoordinatorPausesCoveredPageByPopup(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const createdCtrls = new Map<number, ModalTrackingUICtrl>();
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object, _uiGroup: unknown, _userData: Object, context?: any): ModalTrackingUICtrl {
+            const ctrl = new ModalTrackingUICtrl(instance);
+            if (context?.UIID) {
+                createdCtrls.set(context.UIID, ctrl);
+            }
+            return ctrl;
+        },
+        getUICtrlShowConfig(UIID: number): any {
+            if (UIID === 4101) {
+                return {
+                    bundleName: "ui-bundle",
+                    prefabPath: "panel/page-main",
+                    uiKind: "page",
+                    layer: "Page"
+                };
+            }
+
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/popup-main",
+                uiKind: "popup",
+                layer: "Popup",
+                modalPolicy: {
+                    enabled: true,
+                    affectLayers: ["Page"],
+                    pauseBelow: true,
+                    suspendHeavyEffectsBelow: true
+                },
+                closePolicy: {
+                    closeOnMaskTap: true
+                },
+                defaultPauseCoveredUIForm: true
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("Page", { setDepth(): void {} } as any);
+    uiModule.addUIGroup("Popup", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(4101);
+    uiModule.openUICtrl(4102);
+
+    const pageCtrl = createdCtrls.get(4101);
+    assert.ok(pageCtrl);
+    assert.equal((uiModule.getUIGroup("Page") as any).pause, true);
+    assert.equal(pageCtrl!.pauseCount, 1);
+    assert.equal(pageCtrl!.coverCount, 1);
+    assert.equal(pageCtrl!.coveredByModalCount, 1);
+    assert.equal(pageCtrl!.suspendHeavyEffectsCount, 1);
+    const resumeCountBeforeClose = pageCtrl!.resumeCount;
+    const uncoverCountBeforeClose = pageCtrl!.uncoverCount;
+
+    uiModule.closeUICtrl(4102);
+    uiModule.update(0, 0);
+
+    assert.equal((uiModule.getUIGroup("Page") as any).pause, false);
+    assert.equal(pageCtrl!.resumeCount, resumeCountBeforeClose + 1);
+    assert.equal(pageCtrl!.uncoverCount, uncoverCountBeforeClose + 1);
+    assert.equal(pageCtrl!.uncoveredByModalCount, 1);
+    assert.equal(pageCtrl!.resumeHeavyEffectsCount, 1);
+
+    uiModule.closeUICtrl(4101);
+    uiModule.update(0, 0);
+}
+
+async function testUiFreezeCoordinatorCreatesAndReleasesPageSession(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const createdCtrls = new Map<number, ModalTrackingUICtrl>();
+    const createRequests: Array<{ sessionKey: string; uiCtrl: ModalTrackingUICtrl }> = [];
+    const releasedSessions: string[] = [];
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object, _uiGroup: unknown, _userData: Object, context?: any): ModalTrackingUICtrl {
+            const ctrl = new ModalTrackingUICtrl(instance);
+            if (context?.UIID) {
+                createdCtrls.set(context.UIID, ctrl);
+            }
+            return ctrl;
+        },
+        getUICtrlShowConfig(UIID: number): any {
+            if (UIID === 4111) {
+                return {
+                    bundleName: "ui-bundle",
+                    prefabPath: "panel/page-freeze",
+                    uiKind: "page",
+                    layer: "Page"
+                };
+            }
+
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/popup-freeze",
+                uiKind: "popup",
+                layer: "Popup",
+                modalPolicy: {
+                    enabled: true,
+                    affectLayers: ["Page"],
+                    pauseBelow: true,
+                    suspendHeavyEffectsBelow: true,
+                    freezeBelow: true
+                }
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.setFreezeBackend({
+        getCapability(): any {
+            return {
+                supported: true,
+                mode: "screenshot"
+            };
+        },
+        createSession(request: any): any {
+            createRequests.push({
+                sessionKey: request.sessionKey,
+                uiCtrl: request.uiCtrl
+            });
+            return {
+                sessionKey: request.sessionKey,
+                mode: "screenshot",
+                uiCtrl: request.uiCtrl,
+                targetLayer: request.targetLayer
+            };
+        },
+        releaseSession(session: any): void {
+            releasedSessions.push(session.sessionKey);
+        }
+    } as any);
+    uiModule.addUIGroup("Page", { setDepth(): void {} } as any);
+    uiModule.addUIGroup("Popup", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(4111);
+    assert.equal(createRequests.length, 0);
+
+    uiModule.openUICtrl(4112);
+
+    const pageCtrl = createdCtrls.get(4111);
+    assert.ok(pageCtrl);
+    assert.equal(createRequests.length, 1);
+    assert.equal(createRequests[0].uiCtrl, pageCtrl);
+    assert.match(createRequests[0].sessionKey, /^4111:Page:Popup$/);
+    assert.equal(pageCtrl!.coveredByModalCount, 1);
+    assert.equal(pageCtrl!.suspendHeavyEffectsCount, 1);
+    assert.equal(pageCtrl!.freezeStartCount, 1);
+    assert.deepEqual(pageCtrl!.lifecycleEvents, [
+        "coveredByModal",
+        "suspendHeavyEffects",
+        "freezeStart"
+    ]);
+
+    uiModule.closeUICtrl(4112);
+    uiModule.update(0, 0);
+
+    assert.deepEqual(releasedSessions, [createRequests[0].sessionKey]);
+    assert.equal(pageCtrl!.uncoveredByModalCount, 1);
+    assert.equal(pageCtrl!.resumeHeavyEffectsCount, 1);
+    assert.equal(pageCtrl!.freezeEndCount, 1);
+    assert.deepEqual(pageCtrl!.lifecycleEvents, [
+        "coveredByModal",
+        "suspendHeavyEffects",
+        "freezeStart",
+        "uncoveredByModal",
+        "resumeHeavyEffects",
+        "freezeEnd"
+    ]);
+
+    uiModule.closeUICtrl(4111);
+    uiModule.update(0, 0);
+}
+
+async function testUiFreezeCoordinatorFallsBackWhenBackendCreateFails(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const createdCtrls = new Map<number, ModalTrackingUICtrl>();
+    let createAttemptCount = 0;
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object, _uiGroup: unknown, _userData: Object, context?: any): ModalTrackingUICtrl {
+            const ctrl = new ModalTrackingUICtrl(instance);
+            if (context?.UIID) {
+                createdCtrls.set(context.UIID, ctrl);
+            }
+            return ctrl;
+        },
+        getUICtrlShowConfig(UIID: number): any {
+            if (UIID === 4121) {
+                return {
+                    bundleName: "ui-bundle",
+                    prefabPath: "panel/page-freeze-fallback",
+                    uiKind: "page",
+                    layer: "Page"
+                };
+            }
+
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/popup-freeze-fallback",
+                uiKind: "popup",
+                layer: "Popup",
+                modalPolicy: {
+                    enabled: true,
+                    affectLayers: ["Page"],
+                    pauseBelow: true,
+                    suspendHeavyEffectsBelow: true,
+                    freezeBelow: true
+                }
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.setFreezeBackend({
+        getCapability(): any {
+            return {
+                supported: true,
+                mode: "screenshot"
+            };
+        },
+        createSession(): any {
+            createAttemptCount++;
+            throw new Error("freeze backend failure");
+        },
+        releaseSession(): void {}
+    } as any);
+    uiModule.addUIGroup("Page", { setDepth(): void {} } as any);
+    uiModule.addUIGroup("Popup", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(4121);
+    uiModule.openUICtrl(4122);
+
+    const pageCtrl = createdCtrls.get(4121);
+    assert.ok(pageCtrl);
+    assert.equal(createAttemptCount, 1);
+    assert.equal((uiModule.getUIGroup("Page") as any).pause, true);
+    assert.equal(pageCtrl!.pauseCount, 1);
+    assert.equal(pageCtrl!.coveredByModalCount, 1);
+    assert.equal(pageCtrl!.suspendHeavyEffectsCount, 1);
+    assert.equal(pageCtrl!.freezeStartCount, 0);
+    assert.equal(pageCtrl!.freezeEndCount, 0);
+
+    uiModule.closeUICtrl(4122);
+    uiModule.update(0, 0);
+
+    assert.equal((uiModule.getUIGroup("Page") as any).pause, false);
+    assert.equal(pageCtrl!.uncoveredByModalCount, 1);
+    assert.equal(pageCtrl!.resumeHeavyEffectsCount, 1);
+
+    uiModule.closeUICtrl(4121);
+    uiModule.update(0, 0);
+}
+
+async function testUiFreezeCoordinatorReleasesSessionBeforeClosingFrozenPage(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const createdCtrls = new Map<number, ModalTrackingUICtrl>();
+    const releasedSessions: string[] = [];
+
+    const assetModule = {
+        loadPrefab(bundleName: string | null, assetName: string, callback: (handle: any) => void): void {
+            void bundleName;
+            callback({
+                asset: { name: assetName },
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object, _uiGroup: unknown, _userData: Object, context?: any): ModalTrackingUICtrl {
+            const ctrl = new ModalTrackingUICtrl(instance);
+            if (context?.UIID) {
+                createdCtrls.set(context.UIID, ctrl);
+            }
+            return ctrl;
+        },
+        getUICtrlShowConfig(UIID: number): any {
+            if (UIID === 4131) {
+                return {
+                    bundleName: "ui-bundle",
+                    prefabPath: "panel/page-freeze-close",
+                    uiKind: "page",
+                    layer: "Page"
+                };
+            }
+
+            return {
+                bundleName: "ui-bundle",
+                prefabPath: "panel/popup-freeze-close",
+                uiKind: "popup",
+                layer: "Popup",
+                modalPolicy: {
+                    enabled: true,
+                    affectLayers: ["Page"],
+                    pauseBelow: true,
+                    suspendHeavyEffectsBelow: true,
+                    freezeBelow: true
+                }
+            };
+        },
+        instantiateUICtrl(asset: Object): Object {
+            return { key: (asset as any).name };
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.setFreezeBackend({
+        getCapability(): any {
+            return {
+                supported: true,
+                mode: "screenshot"
+            };
+        },
+        createSession(request: any): any {
+            return {
+                sessionKey: request.sessionKey,
+                mode: "screenshot",
+                uiCtrl: request.uiCtrl,
+                targetLayer: request.targetLayer
+            };
+        },
+        releaseSession(session: any): void {
+            releasedSessions.push(session.sessionKey);
+        }
+    } as any);
+    uiModule.addUIGroup("Page", { setDepth(): void {} } as any);
+    uiModule.addUIGroup("Popup", { setDepth(): void {} } as any);
+
+    uiModule.openUICtrl(4131);
+    uiModule.openUICtrl(4132);
+
+    const pageCtrl = createdCtrls.get(4131);
+    assert.ok(pageCtrl);
+    assert.equal(pageCtrl!.freezeStartCount, 1);
+    assert.equal(pageCtrl!.freezeEndCount, 0);
+
+    uiModule.closeUICtrl(4131);
+    uiModule.update(0, 0);
+
+    assert.equal(releasedSessions.length, 1);
+    assert.equal(pageCtrl!.freezeEndCount, 1);
+    assert.equal(pageCtrl!.freezeStartCount, 1);
 }
 
 async function testUiOpenRejectsDuplicateId(): Promise<void> {
@@ -3610,6 +4624,31 @@ async function testProcedureInvalidReinitializeKeepsExistingFsm(): Promise<void>
     assert.equal(procedureModule.currentProcedure instanceof DummyProcedureA, true);
 }
 
+async function testProcedureReinitializeDestroyFailureClearsRemovedFsmState(): Promise<void> {
+    ReferencePool.clearAll();
+
+    const fsmModule = new FsmModule();
+    const procedureModule = new ProcedureModule();
+
+    procedureModule.initialize(fsmModule, new ThrowOnDestroyProcedure());
+    procedureModule.startProcedure(ThrowOnDestroyProcedure);
+
+    assert.throws(() => {
+        procedureModule.initialize(fsmModule, new DummyProcedureB());
+    }, /procedure destroy failure/);
+
+    assert.equal(fsmModule.count, 0);
+    assert.throws(() => {
+        procedureModule.startProcedure(DummyProcedureB);
+    }, /initialize procedure first/);
+    assert.throws(() => {
+        void procedureModule.currentProcedure;
+    }, /initialize procedure first/);
+
+    const info = ReferencePool.getAllReferencePoolInfos().find(item => item.referenceType === Fsm);
+    assert.equal(info?.usingReferenceCount ?? 0, 0);
+}
+
 async function testProcedureDestroyFailureStillResetsInternalState(): Promise<void> {
     const fsmModule = new ThrowOnDestroyFsmModule();
     const procedureModule = new ProcedureModule();
@@ -3661,6 +4700,31 @@ async function testFrameworkLaunchShutdownContinuesAfterModuleFailure(): Promise
 
     FLFrameworkLaunch.getModule(LaunchTrackingDestroyModule);
     assert.equal(LaunchTrackingDestroyModule.constructorCount, 2);
+    FLFrameworkLaunch.shutdown();
+}
+
+async function testFrameworkLaunchCreateModuleRollsBackOnInitFailure(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    LaunchThrowingInitModule.constructorCount = 0;
+    LaunchThrowingInitModule.initCount = 0;
+    LaunchThrowingInitModule.destroyCount = 0;
+
+    assert.throws(() => {
+        FLFrameworkLaunch.getModule(LaunchThrowingInitModule);
+    }, /launch init failure/);
+
+    assert.equal(LaunchThrowingInitModule.constructorCount, 1);
+    assert.equal(LaunchThrowingInitModule.initCount, 1);
+    assert.equal(LaunchThrowingInitModule.destroyCount, 1);
+
+    assert.throws(() => {
+        FLFrameworkLaunch.getModule(LaunchThrowingInitModule);
+    }, /launch init failure/);
+
+    assert.equal(LaunchThrowingInitModule.constructorCount, 2);
+    assert.equal(LaunchThrowingInitModule.initCount, 2);
+    assert.equal(LaunchThrowingInitModule.destroyCount, 2);
+
     FLFrameworkLaunch.shutdown();
 }
 
@@ -3884,6 +4948,22 @@ async function testTaskManagerDestroyContinuesAfterCancelFailure(): Promise<void
     assert.equal(taskManager.count, 0);
 }
 
+async function testTaskManagerInitRequiresEmptyManager(): Promise<void> {
+    const taskManager = new TaskManager();
+    const task = taskManager.createTask(TaskManagerDummyTask);
+
+    try {
+        assert.throws(() => {
+            taskManager.init();
+        }, /must be empty before init/);
+
+        assert.equal(taskManager.count, 1);
+        assert.equal(task.status, TaskStatus.Waiting);
+    } finally {
+        taskManager.destroy();
+    }
+}
+
 async function testFrameworkExportsTaskNamespace(): Promise<void> {
     assert.ok(frameworkExports.task);
     assert.equal(typeof frameworkExports.task.TaskManager, "function");
@@ -3892,28 +4972,64 @@ async function testFrameworkExportsTaskNamespace(): Promise<void> {
     assert.equal(typeof frameworkExports.task.FLAsyncTaskChain, "function");
 }
 
+async function testFrameworkExportsTaskInfraNamespace(): Promise<void> {
+    assert.ok((frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra);
+    assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.TaskPool, "function");
+    assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.FLAsyncTaskQueue, "function");
+    assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.FLAsyncTaskChain, "function");
+    assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.AgentTaskBase, "function");
+}
+
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.ok((frameworkExports as any).cocosAdapter);
     assert.equal(typeof (frameworkExports as any).cocosAdapter.bootstrapCocosFramework, "function");
-    assert.equal(typeof (frameworkExports as any).cocosAdapter.CocosAssetHelper, "function");
-    assert.equal(typeof (frameworkExports as any).cocosAdapter.CocosAssetReleaseBackend, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.resolveCocosUIClosePolicy, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.findTopmostResponsiveCocosUI, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.closeTopmostResponsiveCocosUI, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.ensureMaskNode, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.applyMaskVisual, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.bindMaskClose, "function");
     assert.equal(typeof (frameworkExports as any).LogicalAssetAddressResolver, "function");
+    assert.equal(typeof (frameworkExports as any).CocosFrameworkDriver, "function");
+    assert.equal(typeof (frameworkExports as any).CocosAssetHelper, "function");
+    assert.equal(typeof (frameworkExports as any).CocosAssetReleaseBackend, "function");
+    assert.equal(typeof (frameworkExports as any).CocosUICtrl, "function");
+    assert.equal(typeof (frameworkExports as any).CocosEntity, "function");
+    assert.equal(typeof (frameworkExports as any).JsonNetworkCodec, "function");
 }
 
 async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
     assert.ok((unityFrameworkExports as any).unityAdapter);
     assert.equal(typeof (unityFrameworkExports as any).unityAdapter.bindUnityFrameworkAdapters, "function");
-    assert.equal(typeof (unityFrameworkExports as any).unityAdapter.UnityAssetHelper, "function");
-    assert.equal(typeof (unityFrameworkExports as any).unityAdapter.UnityAssetReleaseBackend, "function");
+    assert.equal(typeof (unityFrameworkExports as any).unityAdapter.bootstrapUnityFramework, "function");
+    assert.equal(typeof (unityFrameworkExports as any).unityAdapter.createUnityNetworkChannel, "function");
     assert.equal(typeof (unityFrameworkExports as any).LogicalAssetAddressResolver, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityFrameworkDriver, "function");
+    assert.equal(typeof (unityFrameworkExports as any).DefaultUnityAssetAddressResolver, "function");
+    assert.equal(typeof (unityFrameworkExports as any).ConfigurableUnityAssetBridge, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityAssetHelper, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityAssetReleaseBackend, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityUICtrl, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityEntity, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityNetworkChannelHelper, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityJsonNetworkCodec, "function");
 }
 
 async function testFrameworkExportsGodotAdapterNamespace(): Promise<void> {
     assert.ok((godotFrameworkExports as any).godotAdapter);
     assert.equal(typeof (godotFrameworkExports as any).godotAdapter.bindGodotFrameworkAdapters, "function");
-    assert.equal(typeof (godotFrameworkExports as any).godotAdapter.GodotAssetHelper, "function");
-    assert.equal(typeof (godotFrameworkExports as any).godotAdapter.GodotAssetReleaseBackend, "function");
+    assert.equal(typeof (godotFrameworkExports as any).godotAdapter.bootstrapGodotFramework, "function");
+    assert.equal(typeof (godotFrameworkExports as any).godotAdapter.createGodotNetworkChannel, "function");
     assert.equal(typeof (godotFrameworkExports as any).LogicalAssetAddressResolver, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotFrameworkDriver, "function");
+    assert.equal(typeof (godotFrameworkExports as any).DefaultGodotAssetAddressResolver, "function");
+    assert.equal(typeof (godotFrameworkExports as any).ConfigurableGodotAssetBridge, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotAssetHelper, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotAssetReleaseBackend, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotUICtrl, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotEntity, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotNetworkChannelHelper, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotJsonNetworkCodec, "function");
 }
 
 async function testAssetModuleScopedCacheSeparatesBundles(): Promise<void> {
@@ -3977,8 +5093,10 @@ async function testAssetModuleDestroyClearsCacheAndHelper(): Promise<void> {
     const assetHelper = new FakeAssetHelper();
     const cachedAsset = { id: "asset-before-destroy" };
 
+    assert.equal(assetModule.hasLoadAssetAgentHelper(), false);
     assetHelper.setAssetResult("bundle-a", "hero", FLAssetHandle.create(cachedAsset, 0, null), Object);
     assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assert.equal(assetModule.hasLoadAssetAgentHelper(), true);
 
     const handle = await assetModule.loadAssetAsync("bundle-a", "hero", Object);
     try {
@@ -3989,6 +5107,7 @@ async function testAssetModuleDestroyClearsCacheAndHelper(): Promise<void> {
 
     assetModule.destroy();
 
+    assert.equal(assetModule.hasLoadAssetAgentHelper(), false);
     assert.equal(assetModule.getAsset("bundle-a", "hero", Object), null);
     assert.throws(() => {
         assetModule.loadBundle("bundle-a", () => {});
@@ -4750,6 +5869,34 @@ async function testAssetModuleReleaseUnusedBundlesSkipsBundlesWithActiveCachedAs
     } finally {
         handle?.clear();
     }
+}
+
+async function testAssetModuleDestroyFailureStillClearsInternalState(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const runtimeAsset = { id: "runtime-destroy-failure" };
+    let callbackCount = 0;
+
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.registerRuntimeAsset("runtime/destroy-failure", runtimeAsset, {
+        onReleased: (): void => {
+            callbackCount++;
+            throw new Error("runtime release callback failure");
+        }
+    });
+
+    assert.equal(assetModule.hasLoadAssetAgentHelper(), true);
+    assert.equal(assetModule.getAsset("runtime/destroy-failure"), runtimeAsset);
+
+    assert.throws(() => {
+        assetModule.destroy();
+    }, /runtime release callback failure/);
+
+    assert.equal(callbackCount, 1);
+    assert.equal(assetModule.hasLoadAssetAgentHelper(), false);
+    assert.equal(assetModule.getAsset("runtime/destroy-failure"), null);
+    assert.deepEqual(assetModule.dumpAssetGraph(), []);
+    assert.deepEqual(assetModule.dumpBundleGraph(), []);
 }
 
 async function testAssetModuleRuntimeAssetReleaseCallbackRunsOnceAfterIdleSweep(): Promise<void> {
@@ -6129,6 +7276,221 @@ async function testBindUnityFrameworkAdaptersInstallsAssetReleaseBackend(): Prom
     }
 }
 
+async function testBootstrapCocosFrameworkCreatesCommercialUiGroups(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        const context = bootstrapCocosFramework({
+            uiRoot: { setSiblingIndex(): void {} } as any,
+            hudRoot: { setSiblingIndex(): void {} } as any,
+            popupRoot: { setSiblingIndex(): void {} } as any,
+            overlayRoot: { setSiblingIndex(): void {} } as any,
+            toastRoot: { setSiblingIndex(): void {} } as any,
+            entityRoot: {} as any,
+            uiConfigs: {},
+            entityPrefabs: {}
+        });
+
+        assert.equal(context.uiModule.uiGroupCount, 5);
+        assert.equal(context.uiModule.hasUIGroup("Page"), true);
+        assert.equal(context.uiModule.hasUIGroup("HUD"), true);
+        assert.equal(context.uiModule.hasUIGroup("Popup"), true);
+        assert.equal(context.uiModule.hasUIGroup("Overlay"), true);
+        assert.equal(context.uiModule.hasUIGroup("Toast"), true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
+async function testCocosUiFreezeBackendCreatesHostAndRestoresTargetNode(): Promise<void> {
+    const createFakeNode = (name: string) => {
+        const node = {
+            active: true,
+            children: [] as any[],
+            destroyed: false,
+            name,
+            parent: null as any,
+            destroy(): void {
+                this.destroyed = true;
+            },
+            removeFromParent(): void {
+                if (Array.isArray(this.parent?.children)) {
+                    const index = this.parent.children.indexOf(this);
+                    if (index >= 0) {
+                        this.parent.children.splice(index, 1);
+                    }
+                }
+                this.parent = null;
+            },
+            setParent(parent: any): void {
+                this.removeFromParent();
+                this.parent = parent;
+                if (Array.isArray(parent?.children)) {
+                    parent.children.push(this);
+                }
+            }
+        };
+        return node;
+    };
+    const overlayRoot = createFakeNode("OverlayRoot");
+    const freezeRoot = createFakeNode("FreezeRoot");
+    freezeRoot.setParent(overlayRoot);
+    const targetNode = createFakeNode("PageNode");
+    let releaseCount = 0;
+
+    const backend = new CocosUIFreezeBackend({
+        freezeRoot: freezeRoot as any,
+        hostParent: overlayRoot as any,
+        displayFactory(request) {
+            return {
+                displayNode: createFakeNode(`Freeze:${request.sessionKey}`) as any,
+                release() {
+                    releaseCount++;
+                }
+            };
+        }
+    });
+
+    const fakeCtrl = {
+        UIID: 5101,
+        uiHandler: targetNode
+    } as any;
+    const request = {
+        sessionKey: "5101:Page:Popup",
+        uiCtrl: fakeCtrl,
+        targetLayer: "Page",
+        sourceLayers: ["Popup"]
+    } as any;
+
+    const capability = backend.getCapability(request);
+    assert.equal(capability.supported, true);
+    assert.equal(capability.mode, "screenshot");
+
+    const session = backend.createSession(request) as any;
+    assert.ok(session);
+    assert.ok(backend.freezeRoot);
+    assert.equal((backend.freezeRoot as any).parent, overlayRoot);
+    assert.equal(targetNode.active, false);
+    assert.equal(session.displayNode.parent, backend.freezeRoot);
+
+    backend.releaseSession(session);
+
+    assert.equal(releaseCount, 1);
+    assert.equal(targetNode.active, true);
+    assert.equal(session.displayNode.parent, null);
+}
+
+async function testBootstrapCocosFrameworkInstallsDefaultUiFreezeBackend(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        const context = bootstrapCocosFramework({
+            uiRoot: { setSiblingIndex(): void {} } as any,
+            overlayRoot: { setSiblingIndex(): void {} } as any,
+            entityRoot: {} as any,
+            uiConfigs: {},
+            entityPrefabs: {}
+        });
+
+        assert.ok(context.uiModule.getFreezeBackend() instanceof CocosUIFreezeBackend);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
+async function testBootstrapCocosFrameworkAllowsDisablingDefaultUiFreezeBackend(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        const context = bootstrapCocosFramework({
+            uiRoot: { setSiblingIndex(): void {} } as any,
+            entityRoot: {} as any,
+            uiConfigs: {},
+            entityPrefabs: {},
+            uiFreezeBackend: null
+        });
+
+        assert.equal(context.uiModule.getFreezeBackend(), null);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
+async function testBootstrapUnityFrameworkWiresFrameworkModulesAndGroups(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const uiRoot = { id: "unity-ui-root" };
+        const popupRoot = { id: "unity-popup-root" };
+        const entityRoot = { id: "unity-entity-root" };
+        const assetHelper = new UnityAssetHelper({ bridge: {} });
+        const uiHelper = new UnityUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new UnityEntityHelper({}, () => ({}) as any);
+
+        const context = bootstrapUnityFramework({
+            assetHelper,
+            entityHelper,
+            uiCtrlHelper: uiHelper,
+            uiGroupOptions: { hostRoot: uiRoot },
+            popupGroupOptions: { hostRoot: popupRoot },
+            entityGroupRoot: entityRoot,
+            networkChannelHelper: createMockNetChannelHelper(),
+            networkChannelId: 201,
+            networkRpcTimeout: 3456
+        });
+
+        assert.equal(context.assetModule.hasLoadAssetAgentHelper(), true);
+        assert.equal(context.uiModule.uiGroupCount, 2);
+        assert.equal(context.entityModule.entityGroupCount, 1);
+        assert.equal(context.networkModule.channelCount, 1);
+        assert.equal((context.uiModule.getUIGroup("UI") as any).groupHelper.hostRoot, uiRoot);
+        assert.equal((context.uiModule.getUIGroup("Popup") as any).groupHelper.hostRoot, popupRoot);
+        assert.equal((context.entityModule.getEntityGroup("Entity") as any).helper.hostRoot, entityRoot);
+        assert.equal(context.networkModule.getNetChannel(201) != null, true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testUnityFrameworkDriverBootstrapsUpdatesAndShutsDown(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const driver = new UnityFrameworkDriver();
+        const assetHelper = new UnityAssetHelper({ bridge: {} });
+        const uiHelper = new UnityUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new UnityEntityHelper({}, () => ({}) as any);
+        const context = driver.bootstrap({
+            assetHelper,
+            entityHelper,
+            uiCtrlHelper: uiHelper
+        });
+
+        LaunchTrackingUpdateModule.updateCount = 0;
+        LaunchTrackingDestroyModule.destroyCount = 0;
+        FLFrameworkLaunch.getModule(LaunchTrackingUpdateModule);
+        FLFrameworkLaunch.getModule(LaunchTrackingDestroyModule);
+
+        driver.update(0.25);
+        assert.equal(driver.hasBootstrapped, true);
+        assert.equal(driver.context, context);
+        assert.equal(LaunchTrackingUpdateModule.updateCount, 1);
+
+        driver.shutdown();
+        assert.equal(driver.hasBootstrapped, false);
+        assert.equal(driver.context, null);
+        assert.equal(LaunchTrackingDestroyModule.destroyCount, 1);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
 async function testBootstrapCocosFrameworkRejectsDuplicateBootstrapWithoutShutdown(): Promise<void> {
     FLFrameworkLaunch.shutdown();
     CocosAssetScopeComponent.setDefaultAssetHelper(null);
@@ -6153,6 +7515,42 @@ async function testBootstrapCocosFrameworkRejectsDuplicateBootstrapWithoutShutdo
             assert.match((error as Error).message, /Re-bootstrap requires FLFrameworkLaunch\.shutdown\(\) first/);
             return true;
         });
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
+async function testBootstrapCocosFrameworkRejectsDuplicateUiGroupNamesWithoutDirtyState(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        assert.throws(() => {
+            bootstrapCocosFramework({
+                uiRoot: { setSiblingIndex(): void {} } as any,
+                entityRoot: {} as any,
+                uiConfigs: {},
+                entityPrefabs: {},
+                uiGroupName: "Main",
+                popupGroupName: "Main"
+            });
+        }, (error: unknown) => {
+            assert.ok(error instanceof FlFrameworkException);
+            assert.match((error as Error).message, /must be unique/);
+            return true;
+        });
+
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule);
+        const uiModule = FLFrameworkLaunch.getModule(UIModule);
+        const entityModule = FLFrameworkLaunch.getModule(EntityModule);
+        const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
+
+        assert.equal(assetModule.hasLoadAssetAgentHelper(), false);
+        assert.equal(uiModule.uiGroupCount, 0);
+        assert.equal(entityModule.entityGroupCount, 0);
+        assert.equal(networkModule.channelCount, 0);
+        assert.equal(CocosAssetScopeComponent.defaultAssetHelper, null);
     } finally {
         FLFrameworkLaunch.shutdown();
         CocosAssetScopeComponent.setDefaultAssetHelper(null);
@@ -6229,6 +7627,75 @@ async function testGodotAssetReleaseBackendSupportsBridgeAndBindOptions(): Promi
     }
 }
 
+async function testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const uiRoot = { id: "godot-ui-root" };
+        const popupRoot = { id: "godot-popup-root" };
+        const entityRoot = { id: "godot-entity-root" };
+        const assetHelper = new GodotAssetHelper({ bridge: {} });
+        const uiHelper = new GodotUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new GodotEntityHelper({}, () => ({}) as any);
+
+        const context = bootstrapGodotFramework({
+            assetHelper,
+            entityHelper,
+            uiCtrlHelper: uiHelper,
+            uiGroupOptions: { hostRoot: uiRoot },
+            popupGroupOptions: { hostRoot: popupRoot },
+            entityGroupRoot: entityRoot,
+            networkChannelHelper: createMockNetChannelHelper(),
+            networkChannelId: 301,
+            networkRpcTimeout: 4567
+        });
+
+        assert.equal(context.assetModule.hasLoadAssetAgentHelper(), true);
+        assert.equal(context.uiModule.uiGroupCount, 2);
+        assert.equal(context.entityModule.entityGroupCount, 1);
+        assert.equal(context.networkModule.channelCount, 1);
+        assert.equal((context.uiModule.getUIGroup("UI") as any).groupHelper.hostRoot, uiRoot);
+        assert.equal((context.uiModule.getUIGroup("Popup") as any).groupHelper.hostRoot, popupRoot);
+        assert.equal((context.entityModule.getEntityGroup("Entity") as any).helper.hostRoot, entityRoot);
+        assert.equal(context.networkModule.getNetChannel(301) != null, true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testGodotFrameworkDriverBootstrapsUpdatesAndShutsDown(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const driver = new GodotFrameworkDriver();
+        const assetHelper = new GodotAssetHelper({ bridge: {} });
+        const uiHelper = new GodotUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new GodotEntityHelper({}, () => ({}) as any);
+        const context = driver.bootstrap({
+            assetHelper,
+            entityHelper,
+            uiCtrlHelper: uiHelper
+        });
+
+        LaunchTrackingUpdateModule.updateCount = 0;
+        LaunchTrackingDestroyModule.destroyCount = 0;
+        FLFrameworkLaunch.getModule(LaunchTrackingUpdateModule);
+        FLFrameworkLaunch.getModule(LaunchTrackingDestroyModule);
+
+        driver.update(0.25);
+        assert.equal(driver.hasBootstrapped, true);
+        assert.equal(driver.context, context);
+        assert.equal(LaunchTrackingUpdateModule.updateCount, 1);
+
+        driver.shutdown();
+        assert.equal(driver.hasBootstrapped, false);
+        assert.equal(driver.context, null);
+        assert.equal(LaunchTrackingDestroyModule.destroyCount, 1);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
 async function testBindGodotFrameworkAdaptersWiresFrameworkModules(): Promise<void> {
     FLFrameworkLaunch.shutdown();
 
@@ -6246,7 +7713,6 @@ async function testBindGodotFrameworkAdaptersWiresFrameworkModules(): Promise<vo
         });
 
         const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
-            _assetHelper?: unknown;
             _releaseBackend?: IAssetReleaseBackend;
         };
         const uiModule = FLFrameworkLaunch.getModule(UIModule) as UIModule & {
@@ -6261,7 +7727,7 @@ async function testBindGodotFrameworkAdaptersWiresFrameworkModules(): Promise<vo
         };
         const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
 
-        assert.equal(assetModule._assetHelper, assetHelper);
+        assert.equal(assetModule.hasLoadAssetAgentHelper(), true);
         assert.equal(assetModule._releaseBackend, backend);
         assert.equal(uiModule._assetManager, assetModule);
         assert.equal(uiModule._objectPoolManager, objectPoolModule);
@@ -6489,6 +7955,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "rpc body error rejects pending rpc", run: testRpcBodyErrorRejectsPendingRpc },
         { name: "legacy rpcCallId response still resolves pending rpc", run: testLegacyRpcCallIdResponseStillResolvesPendingRpc },
         { name: "push message does not resolve pending rpc", run: testPushMessageDoesNotResolvePendingRpc },
+        { name: "late rpc response without pending request is ignored", run: testLateRpcResponseWithoutPendingRequestIsIgnored },
         { name: "heartbeat timeout closes active channel", run: testHeartbeatTimeoutClosesChannel },
         { name: "duplicate connect call returns false while connecting", run: testDuplicateConnectReturnsFalse },
         { name: "active close does not emit network error", run: testActiveCloseDoesNotEmitNetworkError },
@@ -6503,6 +7970,15 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "ui open failure rolls back pooled instance", run: testUiRollbackOnOpenFailure },
         { name: "entity show failure rolls back pooled instance", run: testEntityRollbackOnShowFailure },
         { name: "ui create context includes show config", run: testUiCreateContextIncludesShowConfig },
+        { name: "ui open options infer ui group from ui kind and pause default", run: testUiOpenOptionsInferUiGroupFromUiKindAndPauseDefault },
+        { name: "ui open options merge runtime policies into create context", run: testUiOpenOptionsMergeRuntimePoliciesIntoCreateContext },
+        { name: "ui open applies default overlay and toast runtime policies", run: testUiOpenAppliesDefaultOverlayAndToastRuntimePolicies },
+        { name: "resolve cocos ui close policy prefers runtime context", run: testResolveCocosUIClosePolicyPrefersRuntimeContext },
+        { name: "close topmost responsive cocos ui respects priority and trigger", run: testCloseTopmostResponsiveCocosUIRespectsPriorityAndTrigger },
+        { name: "ui modal coordinator pauses covered page by popup", run: testUiModalCoordinatorPausesCoveredPageByPopup },
+        { name: "ui freeze coordinator creates and releases page session", run: testUiFreezeCoordinatorCreatesAndReleasesPageSession },
+        { name: "ui freeze coordinator falls back when backend create fails", run: testUiFreezeCoordinatorFallsBackWhenBackendCreateFails },
+        { name: "ui freeze coordinator releases session before closing frozen page", run: testUiFreezeCoordinatorReleasesSessionBeforeClosingFrozenPage },
         { name: "ui open rejects duplicate id", run: testUiOpenRejectsDuplicateId },
         { name: "ui open rejects duplicate loading id", run: testUiOpenRejectsDuplicateLoadingId },
         { name: "entity uses prefab load config for bundle and path", run: testEntityUsesPrefabLoadConfigForBundleAndPath },
@@ -6547,9 +8023,11 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "procedure current access requires running state", run: testProcedureCurrentAccessRequiresRunningState },
         { name: "procedure initialize requires procedures", run: testProcedureInitializeRequiresProcedures },
         { name: "procedure invalid reinitialize keeps existing fsm", run: testProcedureInvalidReinitializeKeepsExistingFsm },
+        { name: "procedure reinitialize destroy failure clears removed fsm state", run: testProcedureReinitializeDestroyFailureClearsRemovedFsmState },
         { name: "procedure destroy failure still resets internal state", run: testProcedureDestroyFailureStillResetsInternalState },
         { name: "framework launch update continues after module failure", run: testFrameworkLaunchUpdateContinuesAfterModuleFailure },
         { name: "framework launch shutdown continues after module failure", run: testFrameworkLaunchShutdownContinuesAfterModuleFailure },
+        { name: "framework launch create module rolls back on init failure", run: testFrameworkLaunchCreateModuleRollsBackOnInitFailure },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },
@@ -6561,7 +8039,9 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "task manager update continues after task failure", run: testTaskManagerUpdateContinuesAfterTaskFailure },
         { name: "task manager cancel all continues after cancel failure", run: testTaskManagerCancelAllContinuesAfterCancelFailure },
         { name: "task manager destroy continues after cancel failure", run: testTaskManagerDestroyContinuesAfterCancelFailure },
+        { name: "task manager init requires empty manager", run: testTaskManagerInitRequiresEmptyManager },
         { name: "framework exports task namespace", run: testFrameworkExportsTaskNamespace },
+        { name: "framework exports taskInfra namespace", run: testFrameworkExportsTaskInfraNamespace },
         { name: "framework exports cocos adapter namespace", run: testFrameworkExportsCocosAdapterNamespace },
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
@@ -6569,8 +8049,12 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },
         { name: "asset module failed load does not delete other scoped cache", run: testAssetModuleFailedLoadDoesNotDeleteOtherScopedCache },
         { name: "asset module destroy clears cache and helper", run: testAssetModuleDestroyClearsCacheAndHelper },
+        { name: "bootstrap unity framework wires framework modules and groups", run: testBootstrapUnityFrameworkWiresFrameworkModulesAndGroups },
+        { name: "unity framework driver bootstraps updates and shuts down", run: testUnityFrameworkDriverBootstrapsUpdatesAndShutsDown },
         { name: "bootstrap cocos framework rejects duplicate bootstrap without shutdown", run: testBootstrapCocosFrameworkRejectsDuplicateBootstrapWithoutShutdown },
+        { name: "bootstrap cocos framework rejects duplicate ui group names without dirty state", run: testBootstrapCocosFrameworkRejectsDuplicateUiGroupNamesWithoutDirtyState },
         { name: "asset module destroy flushes asset and bundle backend release", run: testAssetModuleDestroyFlushesAssetAndBundleBackendRelease },
+        { name: "asset module destroy failure still clears internal state", run: testAssetModuleDestroyFailureStillClearsInternalState },
         { name: "asset module ownership retain and release updates record info", run: testAssetModuleOwnershipRetainAndReleaseUpdatesRecordInfo },
         { name: "asset module scope dispose releases tracked leases", run: testAssetModuleScopeDisposeReleasesTrackedLeases },
         { name: "asset module multiple scopes share reference boundary", run: testAssetModuleMultipleScopesShareReferenceBoundary },
@@ -6602,6 +8086,10 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "cocos asset release backend uses asset ref count", run: testCocosAssetReleaseBackendUsesAssetRefCount },
         { name: "cocos asset release backend supports bundle strategies", run: testCocosAssetReleaseBackendSupportsBundleStrategies },
         { name: "bootstrap cocos framework installs default asset release backend", run: testBootstrapCocosFrameworkInstallsDefaultAssetReleaseBackend },
+        { name: "bootstrap cocos framework creates commercial ui groups", run: testBootstrapCocosFrameworkCreatesCommercialUiGroups },
+        { name: "cocos ui freeze backend creates host and restores target node", run: testCocosUiFreezeBackendCreatesHostAndRestoresTargetNode },
+        { name: "bootstrap cocos framework installs default ui freeze backend", run: testBootstrapCocosFrameworkInstallsDefaultUiFreezeBackend },
+        { name: "bootstrap cocos framework allows disabling default ui freeze backend", run: testBootstrapCocosFrameworkAllowsDisablingDefaultUiFreezeBackend },
         { name: "cocos asset helper node scope disposes on node destroyed", run: testCocosAssetHelperBindNodeScopeDisposesOnNodeDestroyed },
         { name: "cocos asset helper assign render asset releases previous lease", run: testCocosAssetHelperAssignRenderAssetReleasesPreviousLease },
         { name: "cocos asset helper load remote sprite frame registers derived ownership", run: testCocosAssetHelperLoadRemoteSpriteFrameRegistersDerivedOwnership },
@@ -6630,6 +8118,8 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "check super call throws framework exception", run: testCheckSuperCallThrowsFrameworkException },
         { name: "godot asset helper supports missing bridge message factory", run: testGodotAssetHelperSupportsMissingBridgeMessageFactory },
         { name: "godot asset release backend supports bridge and bind options", run: testGodotAssetReleaseBackendSupportsBridgeAndBindOptions },
+        { name: "bootstrap godot framework wires framework modules and groups", run: testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups },
+        { name: "godot framework driver bootstraps updates and shuts down", run: testGodotFrameworkDriverBootstrapsUpdatesAndShutsDown },
         { name: "bind godot framework adapters wires framework modules", run: testBindGodotFrameworkAdaptersWiresFrameworkModules },
         { name: "create godot network channel registers in network module", run: testCreateGodotNetworkChannelRegistersInNetworkModule },
         { name: "godot ui group helper stores depth and calls hook", run: testGodotUIGroupHelperStoresDepthAndCallsHook },

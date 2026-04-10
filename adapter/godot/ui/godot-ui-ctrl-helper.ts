@@ -63,7 +63,19 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
         }
         return {
             bundleName: config.bundleName,
-            prefabPath: config.prefabPath
+            prefabPath: config.prefabPath,
+            uiKind: config.uiKind,
+            layer: config.layer,
+            maskPolicy: config.maskPolicy ? { ...config.maskPolicy } : undefined,
+            modalPolicy: config.modalPolicy
+                ? {
+                    ...config.modalPolicy,
+                    affectLayers: config.modalPolicy.affectLayers ? [...config.modalPolicy.affectLayers] : undefined
+                }
+                : undefined,
+            closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
+            runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
+            defaultPauseCoveredUIForm: config.defaultPauseCoveredUIForm
         };
     }
 

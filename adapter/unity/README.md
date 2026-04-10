@@ -14,6 +14,8 @@
 - Entity 创建与分组挂载
 - 网络通道帮助器与默认 JSON 编解码
 - 启动绑定入口 `bindUnityFrameworkAdapters`
+- 完整启动入口 `bootstrapUnityFramework`
+- 生命周期驱动器 `UnityFrameworkDriver`
 
 它适合以下宿主形态：
 
@@ -49,10 +51,10 @@ Unity 项目里真实资源地址可以是：
 2. 按项目规范实现自己的 `UnityAssetAddressResolver`
 3. 实现 `UnityAssetBridge`，把 Addressables / AssetBundle / Resources 的真实加载流程接进来
 4. 如需接入框架资源释放机制，实现 `UnityAssetReleaseBackend` 的 bridge hooks
-5. 用 `UnityAssetHelper`、`UnityUICtrlHelper`、`UnityEntityHelper` 调用 `bindUnityFrameworkAdapters`
-6. 在 `bindUnityFrameworkAdapters` 中传入 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
-7. 按项目需要手动补 `UI / Popup / Entity` 分组
-8. 最后再按协议接入网络帮助器
+5. 如果项目已有自己的宿主装配流程，用 `bindUnityFrameworkAdapters`
+6. 如果项目希望一次完成默认分组与可选网络通道创建，用 `bootstrapUnityFramework`
+7. 在 `bindUnityFrameworkAdapters / bootstrapUnityFramework` 中传入 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
+8. 用 `UnityFrameworkDriver` 或宿主自己的包装层接入 `update / shutdown`
 
 ## 资源释放说明
 
@@ -91,6 +93,7 @@ import { xxx } from "fl-framework";
 - `UnityNetworkChannelHelper`
 - `UnityJsonNetworkCodec`
 - `createUnityNetworkChannel`
+- `UnityFrameworkDriver`
 
 其中默认 JSON codec 只适合联调和基础验证。
 

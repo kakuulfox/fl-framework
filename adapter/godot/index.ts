@@ -1,33 +1,87 @@
-﻿import * as godotAsset from "./asset/godot-asset-helper";
-import * as godotAssetReleaseBackend from "./asset/godot-asset-release-backend";
-import * as godotBootstrap from "./bootstrap/godot-framework-bootstrap";
-import * as godotEntity from "./entity/godot-entity";
-import * as godotEntityGroup from "./entity/godot-entity-group-helper";
-import * as godotEntityHelper from "./entity/godot-entity-helper";
-import * as godotNetworkBootstrap from "./network/godot-network-bootstrap";
-import * as godotNetworkHelper from "./network/godot-network-channel-helper";
-import * as godotUI from "./ui/godot-ui-ctrl";
-import * as godotUIGroup from "./ui/godot-ui-group-helper";
-import * as godotUIHelper from "./ui/godot-ui-ctrl-helper";
+import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
+import {
+    ConfigurableGodotAssetBridge,
+    DefaultGodotAssetAddressResolver,
+    GodotAssetAddressResolver,
+    GodotAssetBridge,
+    GodotAssetBridgeHooks,
+    GodotAssetHelper,
+    GodotAssetHelperOptions,
+    GodotMissingAssetBridgeContext,
+    GodotMissingAssetBridgeMessageFactory,
+    GodotResolvedAssetAddress
+} from "./asset/godot-asset-helper";
+import {
+    GodotAssetReleaseBackend,
+    GodotAssetReleaseBackendOptions,
+    GodotAssetReleaseBridge,
+    GodotAssetReleaseBridgeHooks
+} from "./asset/godot-asset-release-backend";
+import {
+    bindGodotFrameworkAdapters,
+    bootstrapGodotFramework,
+    GodotFrameworkDriver,
+    GodotFrameworkAdapterOptions,
+    GodotFrameworkBootstrapOptions,
+    GodotFrameworkContext
+} from "./bootstrap/godot-framework-bootstrap";
+import { GodotEntity, GodotEntityHandle } from "./entity/godot-entity";
+import { GodotEntityGroupHelper } from "./entity/godot-entity-group-helper";
+import { GodotEntityHelper, GodotEntityPrefabConfig, GodotEntityPrefabRegistry } from "./entity/godot-entity-helper";
+import { createGodotNetworkChannel } from "./network/godot-network-bootstrap";
+import {
+    GodotEncodedPacket,
+    GodotJsonNetworkCodec,
+    GodotNetworkChannelHelper,
+    GodotNetworkCodec
+} from "./network/godot-network-channel-helper";
+import { GodotUICtrl, GodotUIHandle } from "./ui/godot-ui-ctrl";
+import { GodotUICtrlHelper, GodotUIShowConfigRegistry } from "./ui/godot-ui-ctrl-helper";
+import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "./ui/godot-ui-group-helper";
 
 /**
- * Godot 适配器命名空间。
- * 供项目侧通过 `import { godotAdapter } from "fl-framework"` 统一访问宿主桥接能力。
+ * Godot adapter function facade.
+ * Keep only directly callable bridge functions here.
  */
 export const godotAdapter = {
-    ...godotAsset,
-    ...godotAssetReleaseBackend,
-    ...godotBootstrap,
-    ...godotEntity,
-    ...godotEntityGroup,
-    ...godotEntityHelper,
-    ...godotNetworkBootstrap,
-    ...godotNetworkHelper,
-    ...godotUI,
-    ...godotUIGroup,
-    ...godotUIHelper,
-    LogicalAssetAddressResolver
+    bindGodotFrameworkAdapters,
+    bootstrapGodotFramework,
+    createGodotNetworkChannel
+};
+
+export { LogicalAssetAddressResolver };
+
+export type {
+    GodotResolvedAssetAddress,
+    GodotAssetAddressResolver,
+    GodotAssetBridge,
+    GodotAssetBridgeHooks,
+    GodotMissingAssetBridgeContext,
+    GodotMissingAssetBridgeMessageFactory,
+    GodotAssetHelperOptions,
+    GodotAssetReleaseBridge,
+    GodotAssetReleaseBridgeHooks,
+    GodotAssetReleaseBackendOptions,
+    GodotFrameworkAdapterOptions,
+    GodotFrameworkBootstrapOptions,
+    GodotFrameworkContext,
+    GodotEntityHandle,
+    GodotEntityPrefabConfig,
+    GodotEntityPrefabRegistry,
+    GodotEncodedPacket,
+    GodotNetworkCodec,
+    GodotUIHandle,
+    GodotUIShowConfigRegistry,
+    GodotUIGroupHelperOptions
+};
+
+export {
+    asset,
+    objectPool,
+    ui,
+    Entity,
+    net
 };
 
 export * from "./bootstrap/godot-framework-bootstrap";

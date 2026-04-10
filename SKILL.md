@@ -1,0 +1,44 @@
+---
+name: fl-framework
+title: fl-framework
+tags: ["ospec", "project", "full"]
+---
+
+# fl-framework
+
+> 层级：第 1 层（项目根文档）
+
+## 项目概述
+
+- **项目**：fl-framework
+- **模式**：full
+- **状态**：已完成 OSpec 初始化
+- **简介**：引擎无关的 TypeScript 游戏框架核心，包含 Cocos、Unity、Godot 适配层、发布构建、API 文档与示例接入工程。
+
+## 技术栈
+
+- typescript
+- nodejs
+- gulp
+- typedoc
+- cocos
+- unity
+- godot
+- puerts
+
+## 项目架构
+
+OSpec 已初始化协议壳与基础项目知识文档，后续可随着仓库演进逐步补充更细化的架构说明。
+
+## 目录导航
+
+- 文档中心：[docs/SKILL.md](docs/SKILL.md)
+- 源码地图：[src/SKILL.md](src/SKILL.md)
+- 测试入口：[tests/SKILL.md](tests/SKILL.md)
+- AI 指南：[for-ai/ai-guide.md](for-ai/ai-guide.md)
+
+## 插件阻断
+
+- 开始推进 active change 前先读取 `.skillrc`。
+- 如果项目启用了 Stitch，且当前 change 激活了 `stitch_design_review`，先检查 `changes/active/<change>/artifacts/stitch/approval.json`。
+- 当 Stitch 审批缺失或状态不是 `approved` 时，视为 change 仍被阻断，先完成设计审核再继续。

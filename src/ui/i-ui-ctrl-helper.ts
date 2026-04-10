@@ -1,14 +1,22 @@
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUIGroup } from "./i-ui-group";
-import { UIShowConfig } from "./ui-show-config";
+import {
+    UIClosePolicy,
+    UIKind,
+    UILayerName,
+    UIMaskPolicy,
+    UIModalPolicy,
+    UIRuntimeFeatures,
+    UIShowConfig
+} from "./ui-show-config";
 
 /*
  * @Author: Feeling
  * @Date: 2025-03-25 09:41:00
- * @LastEditTime: 2026-03-27 00:00:00
+ * @LastEditTime: 2026-04-09
  * @LastEditors: Codex
  * @FilePath: \fl-framework\src\ui\i-ui-ctrl-helper.ts
- * @Description: 界面辅助器接口。
+ * @Description: UI controller helper interface.
  */
 
 /**
@@ -16,61 +24,88 @@ import { UIShowConfig } from "./ui-show-config";
  */
 export interface IUICtrlCreateContext {
     /**
-     * UI 控制器唯一编号。
+     * UI 运行时编号。
      */
     UIID: number;
 
     /**
-     * UI 控制器资源名（框架内部缓存键）。
+     * UI 运行时资源缓存键。
      */
     uiCtrlAssetName: string;
 
     /**
-     * 资源所属 bundle 名称。
+     * 资源所在 bundle 名称。
      */
     bundleName: string;
 
     /**
-     * 预制体路径。
+     * 资源 prefab 路径。
      */
     prefabPath: string;
+
+    /**
+     * 语义化 UI 类型。
+     */
+    uiKind?: UIKind;
+
+    /**
+     * 语义化 UI 层级。
+     */
+    layer?: UILayerName;
+
+    /**
+     * 运行时遮罩策略。
+     */
+    maskPolicy?: UIMaskPolicy;
+
+    /**
+     * 运行时 modal 策略。
+     */
+    modalPolicy?: UIModalPolicy;
+
+    /**
+     * 运行时关闭策略。
+     */
+    closePolicy?: UIClosePolicy;
+
+    /**
+     * 运行时特性开关。
+     */
+    runtimeFeatures?: UIRuntimeFeatures;
 }
 
 /**
- * 界面控制器辅助器接口。
+ * UI 控制器辅助器接口。
  */
 export interface IUICtrlHelper {
-
     /**
-     * 执行 instantiate 界面控制器。
-     * @param uiCtrlAssetName UI 控制器资源对象。
-     * @returns 创建后的实例对象。
+     * 根据已加载资产实例化宿主层 UI 对象。
+     * @param uiCtrlAsset 已加载 UI 资产。
+     * @returns 宿主层实例对象。
      */
-    instantiateUICtrl(uiCtrlAssetName: Object): Object;
+    instantiateUICtrl(uiCtrlAsset: Object): Object;
 
     /**
-     * 创建界面控制器。
-     * @param uiCtrlInstance 界面实例对象。
-     * @param uiGroup UI 分组。
-     * @param userData 用户自定义数据。
-     * @param context 创建上下文，包含 UIID 与资源信息。
-     * @returns 创建完成的界面控制器。
+     * 根据宿主实例创建框架 UI 控制器。
+     * @param uiCtrlInstance 宿主层 UI 实例。
+     * @param uiGroup 所属 UI 分组。
+     * @param userData 打开时透传数据。
+     * @param context 运行时创建上下文。
+     * @returns 创建出的 UI 控制器。
      */
     createUICtrl(uiCtrlInstance: Object, uiGroup: IUIGroup, userData: Object, context?: IUICtrlCreateContext): IUICtrl;
 
-
     /**
-     * 执行 release 界面控制器。
-     * @param uiCtrlAsset UI 控制器资源。
-     * @param uiCtrlInstance 界面实例对象。
+     * 释放 UI 控制器宿主对象。
+     * @param uiCtrlAsset 源 UI 资产。
+     * @param uiCtrlInstance 宿主层 UI 实例。
      */
     releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void;
 
-
     /**
-     * 获取界面显示配置。
-     * @param UIID 界面编号。
-     * @returns 界面显示配置对象。
+     * 根据 UIID 获取显示配置。
+     * @param UIID UI 运行时编号。
+     * @returns UI 显示配置。
      */
-    getUICtrlShowConfig(UIID: number): UIShowConfig
+    getUICtrlShowConfig(UIID: number): UIShowConfig;
 }

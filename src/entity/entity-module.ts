@@ -656,8 +656,11 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             throw new FlFrameworkException(`Create entity instance object ${assetName} failed.`);
         }
         showEntityInfo.entityGroup.registerEntityInstanceObject(entityInstanceObject, true);
-        this.internalShowEntity(showEntityInfo.entityId, showEntityInfo.entityAssetName || assetName, showEntityInfo.entityGroup, entityInstanceObject.target, true, duration, showEntityInfo.userData, showEntityInfo.prefabLoadConfig);
-        ReferencePool.release(showEntityInfo);
+        try {
+            this.internalShowEntity(showEntityInfo.entityId, showEntityInfo.entityAssetName || assetName, showEntityInfo.entityGroup, entityInstanceObject.target, true, duration, showEntityInfo.userData, showEntityInfo.prefabLoadConfig);
+        } finally {
+            ReferencePool.release(showEntityInfo);
+        }
     }
 
     loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): void {

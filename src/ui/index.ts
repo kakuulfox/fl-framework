@@ -8,6 +8,7 @@
  */
 export * from "./i-ui-ctrl";
 export * from "./i-ui-ctrl-helper";
+export * from "./i-ui-freeze-backend";
 export * from "./i-ui-module";
 export * from "./i-ui-group";
 export * from "./i-ui-group-helper";
@@ -15,6 +16,7 @@ export * from "./ui-show-config";
 export * from "./ui-ctrl-info";
 export * from "./ui-module";
 export * from "./ui-group";
+export * from "./ui-modal-coordinator";
 
 export * from "./event-args/close-ui-ctrl-complete-event-args";
 export * from "./event-args/open-ui-ctrl-dependency-asset-event-args";

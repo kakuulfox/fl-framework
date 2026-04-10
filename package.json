@@ -20,6 +20,7 @@
         "dist/fl-framework.mjs",
         "dist/fl-framework.min.mjs",
         "dist/fl-framework.d.ts",
+        "dist/runtime/**/*",
         "dist/types/**/*",
         "dist/profiles/**/*"
     ],
@@ -50,9 +51,11 @@
         "typescript": "^5.8.2"
     },
     "devDependencies": {
+        "@rollup/plugin-commonjs": "^29.0.2",
         "@rollup/plugin-node-resolve": "^16.0.3",
         "@types/lodash": "^4.14.150",
         "@types/node": "^14.0.1",
+        "dts-bundle-generator": "^9.5.1",
         "gulp": "^4.0.2",
         "gulp-inject-string": "^1.1.2",
         "gulp-rename": "^2.0.0",

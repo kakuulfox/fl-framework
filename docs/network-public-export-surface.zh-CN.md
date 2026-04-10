@@ -106,8 +106,6 @@ helper、codec、bootstrap 的公开价值，在于把这些语义安全接入�
 - `JsonNetworkCodec`
 - `NetworkCodec`
 - `EncodedPacket`
-- `cocosAdapter.CocosNetworkChannelHelper`
-- `cocosAdapter.JsonNetworkCodec`
 
 定位：
 - 这是当前最成熟、最接近真实项目的网络接入入口

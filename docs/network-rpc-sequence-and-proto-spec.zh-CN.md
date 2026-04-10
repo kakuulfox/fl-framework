@@ -188,6 +188,13 @@ import { net } from "fl-framework";
 
 即使其命令号与某个请求相关，也必须依赖消息类型与序号规则进行区分。
 
+补充约束：
+- `Push` 消息应显式标记为 `Push`
+- `Push` 消息的 `sequence` / `rpcCallId` 应为 `0`
+- 如果服务端错误地把一条消息标记为 `Response` 或兼容 `Unknown`，同时又携带了一个本地不存在的 `sequence`，当前框架会按“过期 RPC 响应”静默丢弃，而不会继续分发到业务 handler
+
+这是一条当前运行时已固化的兼容策略，项目协议侧应避免发送这类歧义消息。
+
 ## 8. 跨引擎要求
 这套规范必须满足跨引擎一致性：
 - Cocos / Unity / Godot 共享相同的 RPC 语义层
@@ -201,6 +208,7 @@ import { net } from "fl-framework";
 - `Response` 只会命中同通道内匹配的 pending request
 - `Push` 不会误命中 pending request
 - `seq` 与 `rpcCallId` 至少一者存在时，框架都能完成兼容解析
+- 过期 RPC 响应不会被错误地下沉到业务消息处理器
 
 ### 9.2 JSON 协议验收
 - 新协议 `seq` 可正常驱动 RPC 匹配

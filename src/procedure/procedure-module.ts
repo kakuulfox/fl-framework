@@ -114,8 +114,23 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
         }
         this.validateProcedures(procedures);
         if (this._fsmManager && this._procedureFsm) {
-            this._fsmManager.destroyFsm(this._procedureFsm);
-            this._procedureFsm = null;
+            const previousFsmManager = this._fsmManager;
+            const previousProcedureFsm = this._procedureFsm;
+            try {
+                previousFsmManager.destroyFsm(previousProcedureFsm);
+                this._procedureFsm = null;
+                this._fsmManager = null;
+            } catch (error) {
+                const registeredProcedureFsm = previousFsmManager.getFsm(this.constructor as Constructor<IProcedureModule>);
+                if (registeredProcedureFsm === previousProcedureFsm) {
+                    this._fsmManager = previousFsmManager;
+                    this._procedureFsm = previousProcedureFsm;
+                } else {
+                    this._fsmManager = null;
+                    this._procedureFsm = null;
+                }
+                throw error;
+            }
         }
         this._fsmManager = fsmManager;
         try {

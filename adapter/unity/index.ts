@@ -1,31 +1,87 @@
-﻿import * as unityAsset from "./asset/unity-asset-helper";
-import * as unityAssetReleaseBackend from "./asset/unity-asset-release-backend";
-import * as unityBootstrap from "./bootstrap/unity-framework-bootstrap";
-import * as unityEntity from "./entity/unity-entity";
-import * as unityEntityGroup from "./entity/unity-entity-group-helper";
-import * as unityEntityHelper from "./entity/unity-entity-helper";
-import * as unityNetworkBootstrap from "./network/unity-network-bootstrap";
-import * as unityNetworkHelper from "./network/unity-network-channel-helper";
-import * as unityUI from "./ui/unity-ui-ctrl";
-import * as unityUIGroup from "./ui/unity-ui-group-helper";
-import * as unityUIHelper from "./ui/unity-ui-ctrl-helper";
+import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
+import {
+    ConfigurableUnityAssetBridge,
+    DefaultUnityAssetAddressResolver,
+    UnityAssetAddressResolver,
+    UnityAssetBridge,
+    UnityAssetBridgeHooks,
+    UnityAssetHelper,
+    UnityAssetHelperOptions,
+    UnityMissingAssetBridgeContext,
+    UnityMissingAssetBridgeMessageFactory,
+    UnityResolvedAssetAddress
+} from "./asset/unity-asset-helper";
+import {
+    UnityAssetReleaseBackend,
+    UnityAssetReleaseBackendOptions,
+    UnityAssetReleaseBridge,
+    UnityAssetReleaseBridgeHooks
+} from "./asset/unity-asset-release-backend";
+import {
+    bindUnityFrameworkAdapters,
+    bootstrapUnityFramework,
+    UnityFrameworkDriver,
+    UnityFrameworkAdapterOptions,
+    UnityFrameworkBootstrapOptions,
+    UnityFrameworkContext
+} from "./bootstrap/unity-framework-bootstrap";
+import { UnityEntity, UnityEntityHandle } from "./entity/unity-entity";
+import { UnityEntityGroupHelper } from "./entity/unity-entity-group-helper";
+import { UnityEntityHelper, UnityEntityPrefabConfig, UnityEntityPrefabRegistry } from "./entity/unity-entity-helper";
+import { createUnityNetworkChannel } from "./network/unity-network-bootstrap";
+import {
+    UnityEncodedPacket,
+    UnityJsonNetworkCodec,
+    UnityNetworkChannelHelper,
+    UnityNetworkCodec
+} from "./network/unity-network-channel-helper";
+import { UnityUICtrl, UnityUIHandle } from "./ui/unity-ui-ctrl";
+import { UnityUICtrlHelper, UnityUIShowConfigRegistry } from "./ui/unity-ui-ctrl-helper";
+import { UnityUIGroupHelper, UnityUIGroupHelperOptions } from "./ui/unity-ui-group-helper";
 
 /**
- * Unity 适配器命名空间。 */
+ * Unity adapter function facade.
+ * Keep only directly callable bridge functions here.
+ */
 export const unityAdapter = {
-    ...unityAsset,
-    ...unityAssetReleaseBackend,
-    ...unityBootstrap,
-    ...unityEntity,
-    ...unityEntityGroup,
-    ...unityEntityHelper,
-    ...unityNetworkBootstrap,
-    ...unityNetworkHelper,
-    ...unityUI,
-    ...unityUIGroup,
-    ...unityUIHelper,
-    LogicalAssetAddressResolver
+    bindUnityFrameworkAdapters,
+    bootstrapUnityFramework,
+    createUnityNetworkChannel
+};
+
+export { LogicalAssetAddressResolver };
+
+export type {
+    UnityResolvedAssetAddress,
+    UnityAssetAddressResolver,
+    UnityAssetBridge,
+    UnityAssetBridgeHooks,
+    UnityMissingAssetBridgeContext,
+    UnityMissingAssetBridgeMessageFactory,
+    UnityAssetHelperOptions,
+    UnityAssetReleaseBridge,
+    UnityAssetReleaseBridgeHooks,
+    UnityAssetReleaseBackendOptions,
+    UnityFrameworkAdapterOptions,
+    UnityFrameworkBootstrapOptions,
+    UnityFrameworkContext,
+    UnityEntityHandle,
+    UnityEntityPrefabConfig,
+    UnityEntityPrefabRegistry,
+    UnityEncodedPacket,
+    UnityNetworkCodec,
+    UnityUIHandle,
+    UnityUIShowConfigRegistry,
+    UnityUIGroupHelperOptions
+};
+
+export {
+    asset,
+    objectPool,
+    ui,
+    Entity,
+    net
 };
 
 export * from "./bootstrap/unity-framework-bootstrap";

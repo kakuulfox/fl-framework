@@ -20,6 +20,13 @@ import { IFLLoadAssetAgentHelper } from "./i-fl-load-asset-agent-helper";
  */
 export interface IFLAssetModule {
     /**
+     * 判断当前资源模块是否已绑定资源加载辅助器。
+     * 适配层可据此确认资源模块是否已经完成宿主装配。
+     * @returns 已绑定时返回 `true`。
+     */
+    hasLoadAssetAgentHelper(): boolean;
+
+    /**
      * 获取当前资源诊断历史保留配置。
      * @returns 当前诊断历史保留配置快照。
      */

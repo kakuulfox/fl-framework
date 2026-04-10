@@ -7,9 +7,52 @@ import { OpenUICtrlSuccessEventArgs } from "./event-args/open-ui-ctrl-success-ev
 import { OpenUICtrlUpdateEventArgs } from "./event-args/open-ui-ctrl-update-event-args";
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUICtrlHelper } from "./i-ui-ctrl-helper";
+import { IUIFreezeBackend } from "./i-ui-freeze-backend";
 import { IUIGroup } from "./i-ui-group";
 import { IUIGroupHelper } from "./i-ui-group-helper";
 import { OpenUICtrlDependencyAssetEventArgs } from "./index";
+import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy } from "./ui-show-config";
+
+/**
+ * 基于 layer 驱动的 UI 打开选项。
+ */
+export interface OpenUICtrlOptions {
+    /**
+     * 显式 UI 分组名。
+     * 未传入时模块会尝试根据 `targetLayer` 与 `UIShowConfig.layer/uiKind` 推导。
+     */
+    uiGroupName?: string;
+
+    /**
+     * 透传给 UI 控制器的用户数据。
+     */
+    userData?: Object;
+
+    /**
+     * 覆盖默认的 pause-covered 策略。
+     */
+    pauseCoveredUIForm?: boolean;
+
+    /**
+     * 用于推导分组的显式目标层级。
+     */
+    targetLayer?: UILayerName;
+
+    /**
+     * 本次打开的遮罩策略覆盖项。
+     */
+    maskPolicyOverride?: Partial<UIMaskPolicy>;
+
+    /**
+     * 本次打开的 modal 策略覆盖项。
+     */
+    modalPolicyOverride?: Partial<UIModalPolicy>;
+
+    /**
+     * 本次打开的关闭策略覆盖项。
+     */
+    closePolicyOverride?: Partial<UIClosePolicy>;
+}
 
 /**
  * 界面模块接口。
@@ -95,6 +138,19 @@ export interface IUIModule {
      * @param assetManager 资源模块实例。
      */
     setAssetModule(assetManager: IFLAssetModule): void;
+
+    /**
+     * 设置 UI freeze 后端。
+     * 传入 `null` 表示禁用截图冻结后端，运行时应回退到常规 modal 行为。
+     * @param backend freeze 后端实例。
+     */
+    setFreezeBackend(backend: IUIFreezeBackend | null): void;
+
+    /**
+     * 获取当前 UI freeze 后端。
+     * @returns 当前已注入的 freeze 后端，未注入时返回 `null`。
+     */
+    getFreezeBackend(): IUIFreezeBackend | null;
 
     /**
      * 设置界面控制器辅助器。
@@ -227,12 +283,28 @@ export interface IUIModule {
     /**
      * 打开界面。
      * @param UIID 界面编号。
+     * @param options 打开选项，可用于按 layer 推导分组。
+     * @returns 界面编号。
+     */
+    openUICtrl(UIID: number, options?: OpenUICtrlOptions): number;
+
+    /**
+     * 打开界面。
+     * @param UIID 界面编号。
      * @param uiGroupName 界面组名称。
      * @param userData 透传业务数据。
      * @param pauseCoveredUIForm 是否暂停被覆盖界面。
      * @returns 界面编号。
      */
     openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+
+    /**
+     * 异步打开界面。
+     * @param UIID 界面编号。
+     * @param options 打开选项，可用于按 layer 推导分组。
+     * @returns 界面实例。
+     */
+    openUICtrlAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
 
     /**
      * 异步打开界面。

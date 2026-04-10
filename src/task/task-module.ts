@@ -209,6 +209,9 @@ export class TaskManager extends FLFrameworkModule implements ITaskModule {
      * 初始化任务模块内部状态。
      */
     public override init(): void {
+        if (this._taskList.count > 0) {
+            throw new FlFrameworkException("Task manager must be empty before init.");
+        }
         this._taskList.clear();
         this._serial = 0;
     }

@@ -6,6 +6,7 @@ const TARGETS = [
     "src",
     "adapter",
     "docs",
+    "examples",
     "templates",
     "scripts",
     "tests",
@@ -15,7 +16,9 @@ const IGNORE_DIRS = new Set([
     ".git",
     "node_modules",
     "dist",
-    "build"
+    "build",
+    "library",
+    "Library"
 ]);
 const TEXT_EXTENSIONS = new Set([
     ".ts",
@@ -62,7 +65,26 @@ const MOJIBAKE_SNIPPETS = [
     "褰撳墠",
     "榛樿",
     "缂栧彿",
-    "鍒楄〃"
+    "鍒楄〃",
+    "绀轰緥",
+    "褰撳墠",
+    "鍚姩",
+    "閰嶇疆",
+    "鐑洿",
+    "缃戠粶",
+    "鏍囧噯鍖",
+    "妯℃嫙",
+    "鍔犺浇",
+    "鎻℃墜",
+    "寮圭獥",
+    "鍥為€€",
+    "棰勭儹",
+    "椤圭洰",
+    "涓婁笅鏂",
+    "鏃堕棿",
+    "鍏抽棴",
+    "鏈",
+    "銆?"
 ];
 
 function isTextFile(filePath) {
