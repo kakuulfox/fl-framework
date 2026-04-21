@@ -14,6 +14,7 @@ tags: ["docs", "project", "planning", "api"]
 - 架构接手文档：[framework-handoff.zh-CN.md](framework-handoff.zh-CN.md)
 - 验证缺口台账：[framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
 - 架构复核结论：[architecture-review-2026-04-07.zh-CN.md](architecture-review-2026-04-07.zh-CN.md)
+- 框架本体优化审计：[framework-core-optimization-audit-2026-04-21.zh-CN.md](framework-core-optimization-audit-2026-04-21.zh-CN.md)
 - 商业 UI 第一批验证报告：[commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md](commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md)
 - Cocos 启动模板接入审计：[cocos-start-template-integration-audit.zh-CN.md](cocos-start-template-integration-audit.zh-CN.md)
 - 项目概览：[project/overview.md](project/overview.md)

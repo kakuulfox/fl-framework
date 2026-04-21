@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generated": "2026-04-21T05:57:56.291Z",
+  "generated": "2026-04-21T06:21:53.653Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
@@ -29,7 +29,7 @@
           "level": 2,
           "title": "文档导航",
           "start": 29,
-          "end": 1147
+          "end": 1269
         }
       }
     },
@@ -94,19 +94,19 @@
           "level": 2,
           "title": "项目架构",
           "start": 264,
-          "end": 438
+          "end": 579
         },
         "目录导航": {
           "level": 2,
           "title": "目录导航",
-          "start": 438,
-          "end": 779
+          "start": 579,
+          "end": 1050
         },
         "插件阻断": {
           "level": 2,
           "title": "插件阻断",
-          "start": 779,
-          "end": 1004
+          "start": 1050,
+          "end": 1275
         }
       }
     },
@@ -1108,13 +1108,13 @@
           "level": 2,
           "title": "目录导航",
           "start": 27,
-          "end": 112
+          "end": 279
         },
         "模块说明": {
           "level": 2,
           "title": "模块说明",
-          "start": 112,
-          "end": 691
+          "start": 279,
+          "end": 858
         }
       }
     },
@@ -1137,7 +1137,7 @@
           "level": 2,
           "title": "测试策略",
           "start": 9,
-          "end": 235
+          "end": 336
         }
       }
     }

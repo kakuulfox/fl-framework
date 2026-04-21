@@ -32,9 +32,12 @@ OSpec 已初始化协议壳与基础项目知识文档，后续可随着仓库�
 
 框架本体与 Cocos 启动模板的接入门禁为 `npm run check:cocos-template`，用于验证发布产物、import-map、本地包桥接、启动入口、Procedure、UI 配置和资源 prefab 是否闭环。
 
+框架本体后续优化方向以 `docs/framework-core-optimization-audit-2026-04-21.zh-CN.md` 为最新审计入口，重点关注 API 快照门禁、回归测试拆分、release profile 体积预算、运行时依赖治理和大模块内部拆分。
+
 ## 目录导航
 
 - 文档中心：[docs/SKILL.md](docs/SKILL.md)
+- 框架优化审计：[docs/framework-core-optimization-audit-2026-04-21.zh-CN.md](docs/framework-core-optimization-audit-2026-04-21.zh-CN.md)
 - 示例工程：[examples/SKILL.md](examples/SKILL.md)
 - Cocos 接入审计：[docs/cocos-start-template-integration-audit.zh-CN.md](docs/cocos-start-template-integration-audit.zh-CN.md)
 - 源码地图：[src/SKILL.md](src/SKILL.md)

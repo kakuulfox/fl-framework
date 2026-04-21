@@ -11,7 +11,10 @@ tags: ["src", "modules", "architecture"]
 ## 目录导航
 
 - 核心层：[core/SKILL.md](core/SKILL.md)
-- 模块层：`src/modules/<module>/SKILL.md`
+- 模块知识文档：`src/modules/<module>/SKILL.md`
+- 真实源码目录：`src/<module>`，例如 `src/asset`、`src/ui`、`src/network`
+
+`src/modules/*` 是 OSpec 知识索引目录，不是运行时代码目录。定位实现时优先进入真实源码目录，定位模块说明时再进入 `src/modules/<module>/SKILL.md`。
 
 ## 模块说明
 
