@@ -90,8 +90,8 @@ export const TEMPLATE_SPLASH_UI_ID = 10000;
 export const TEMPLATE_HOME_UI_ID = 10001;
 
 /**
- * 示例 Profiler HUD 编号。
- * 用于演示启动后默认可见的运行态指标窗口。
+ * 示例 Profiler 诊断窗口编号。
+ * 用于演示启动后默认可见、且高于业务 Overlay 的运行态指标窗口。
  */
 export const TEMPLATE_PROFILER_UI_ID = 15001;
 
@@ -205,8 +205,8 @@ export const TEMPLATE_UI_CONFIGS: UIShowConfigRegistry = {
     [TEMPLATE_PROFILER_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-profiler",
-        uiKind: "hud",
-        layer: "HUD",
+        uiKind: "toast",
+        layer: "Toast",
         runtimeFeatures: {
             allowStack: false,
             keepAliveWhenCovered: true,

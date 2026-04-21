@@ -6,7 +6,7 @@ import {
     Label,
     Node,
     UITransform,
-    Widget
+    view
 } from "cc";
 import { CocosUICtrl, FLFrameworkLaunch, RuntimeDiagnosticsModule, ui } from "fl-framework";
 import { TEMPLATE_DEBUG_UI_ID } from "../template-config";
@@ -15,9 +15,15 @@ const { ccclass } = _decorator;
 
 type RuntimeSnapshot = ReturnType<RuntimeDiagnosticsModule["captureSnapshot"]>;
 
+interface StageSize {
+    width: number;
+    height: number;
+}
+
 const REFRESH_INTERVAL_SECONDS = 0.5;
 const PANEL_WIDTH = 260;
 const PANEL_HEIGHT = 148;
+const PANEL_MARGIN = 24;
 const DETAIL_BUTTON_WIDTH = 72;
 const DETAIL_BUTTON_HEIGHT = 28;
 const HORIZONTAL_ALIGN_LEFT = 0;
@@ -86,12 +92,12 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
     private syncProfilerStructure(): void {
         this.node.getComponent(BlockInputEvents)?.destroy();
-        this.ensureRootTransform();
+        const stageSize = this.ensureRootTransform();
 
         const panelNode = this.ensureNode(this.node, "ProfilerPanel");
         panelNode.getComponent(BlockInputEvents) ?? panelNode.addComponent(BlockInputEvents);
         this._panelNode = panelNode;
-        this.configurePanelLayout(panelNode);
+        this.configurePanelLayout(panelNode, stageSize);
         this.drawPanel(panelNode);
 
         this.createLabel("TitleLabel", "Profiler", -108, 52, 132, 26, 18, new Color(255, 221, 147, 255), true);
@@ -102,35 +108,43 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         this._detailButtonNode = this.createDetailButton(panelNode);
     }
 
-    private ensureRootTransform(): void {
+    private ensureRootTransform(): StageSize {
         const transform = this.node.getComponent(UITransform) ?? this.node.addComponent(UITransform);
-        const parentSize = this.node.parent?.getComponent(UITransform)?.contentSize;
-        transform.setContentSize(parentSize?.width || 720, parentSize?.height || 1280);
-
-        const widget = this.node.getComponent(Widget) ?? this.node.addComponent(Widget);
-        widget.isAlignLeft = true;
-        widget.left = 0;
-        widget.isAlignRight = true;
-        widget.right = 0;
-        widget.isAlignTop = true;
-        widget.top = 0;
-        widget.isAlignBottom = true;
-        widget.bottom = 0;
-        widget.updateAlignment();
+        const stageSize = this.resolveStageSize();
+        transform.setContentSize(stageSize.width, stageSize.height);
+        this.node.setPosition(0, 0, 0);
+        return stageSize;
     }
 
-    private configurePanelLayout(panelNode: Node): void {
+    private configurePanelLayout(panelNode: Node, stageSize: StageSize): void {
         const transform = panelNode.getComponent(UITransform) ?? panelNode.addComponent(UITransform);
         transform.setContentSize(PANEL_WIDTH, PANEL_HEIGHT);
 
-        const widget = panelNode.getComponent(Widget) ?? panelNode.addComponent(Widget);
-        widget.isAlignLeft = true;
-        widget.left = 24;
-        widget.isAlignTop = true;
-        widget.top = 24;
-        widget.isAlignRight = false;
-        widget.isAlignBottom = false;
-        widget.updateAlignment();
+        panelNode.setPosition(
+            -stageSize.width / 2 + PANEL_WIDTH / 2 + PANEL_MARGIN,
+            stageSize.height / 2 - PANEL_HEIGHT / 2 - PANEL_MARGIN,
+            0
+        );
+        panelNode.setSiblingIndex(Math.max(0, this.node.children.length - 1));
+    }
+
+    private resolveStageSize(): StageSize {
+        const parentSize = this.node.parent?.getComponent(UITransform)?.contentSize;
+        if (parentSize && parentSize.width > 0 && parentSize.height > 0) {
+            return { width: parentSize.width, height: parentSize.height };
+        }
+
+        const designSize = view.getDesignResolutionSize();
+        if (designSize.width > 0 && designSize.height > 0) {
+            return { width: designSize.width, height: designSize.height };
+        }
+
+        const visibleSize = view.getVisibleSize();
+        if (visibleSize.width > 0 && visibleSize.height > 0) {
+            return { width: visibleSize.width, height: visibleSize.height };
+        }
+
+        return { width: 960, height: 640 };
     }
 
     private drawPanel(panelNode: Node): void {

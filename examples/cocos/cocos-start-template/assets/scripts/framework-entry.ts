@@ -66,10 +66,10 @@ const { ccclass } = _decorator;
 const STATUS_REFRESH_INTERVAL = 0.5;
 const DEBUG_DOCK_BUTTON_WIDTH = 108;
 const DEBUG_DOCK_BUTTON_HEIGHT = 36;
-const DEBUG_DOCK_PANEL_WIDTH = 292;
-const DEBUG_DOCK_PANEL_HEIGHT = 316;
-const QUICK_ACTION_BUTTON_WIDTH = 118;
-const QUICK_ACTION_BUTTON_HEIGHT = 40;
+const DEBUG_DOCK_PANEL_WIDTH = 264;
+const DEBUG_DOCK_PANEL_HEIGHT = 304;
+const QUICK_ACTION_BUTTON_WIDTH = 106;
+const QUICK_ACTION_BUTTON_HEIGHT = 36;
 
 interface QuickActionButtonConfig {
     name: string;
@@ -332,9 +332,9 @@ export class FrameworkEntry extends CocosFrameworkDriver {
         const dockNode = this.ensureChildNode(hudRoot, "FrameworkDebugDock", Layers.Enum.UI_2D);
         const widget = dockNode.getComponent(Widget) ?? dockNode.addComponent(Widget);
         widget.isAlignTop = true;
-        widget.top = 28;
+        widget.top = 24;
         widget.isAlignRight = true;
-        widget.right = 28;
+        widget.right = 56;
 
         const transform = dockNode.getComponent(UITransform) ?? dockNode.addComponent(UITransform);
         transform.setContentSize(DEBUG_DOCK_PANEL_WIDTH, DEBUG_DOCK_PANEL_HEIGHT + 52);
@@ -381,7 +381,7 @@ export class FrameworkEntry extends CocosFrameworkDriver {
         dockNode.addChild(panelNode);
         const panelTransform = panelNode.addComponent(UITransform);
         panelTransform.setContentSize(DEBUG_DOCK_PANEL_WIDTH, DEBUG_DOCK_PANEL_HEIGHT);
-        panelNode.setPosition(0, -186, 0);
+        panelNode.setPosition(0, -(DEBUG_DOCK_PANEL_HEIGHT / 2 + DEBUG_DOCK_BUTTON_HEIGHT / 2 + 10), 0);
         panelNode.addComponent(BlockInputEvents);
         this._debugDockPanelNode = panelNode;
         this._debugDockPanelNode.active = false;
@@ -502,12 +502,12 @@ export class FrameworkEntry extends CocosFrameworkDriver {
         this._statusPanelNode = statusNode;
 
         const statusTransform = statusNode.addComponent(UITransform);
-        statusTransform.setContentSize(DEBUG_DOCK_PANEL_WIDTH - 28, 96);
-        statusNode.setPosition(0, -100, 0);
+        statusTransform.setContentSize(DEBUG_DOCK_PANEL_WIDTH - 28, 86);
+        statusNode.setPosition(0, -104, 0);
         this.drawRoundedPanel(
             statusNode,
             DEBUG_DOCK_PANEL_WIDTH - 28,
-            96,
+            86,
             16,
             new Color(14, 26, 44, 255),
             new Color(54, 101, 173, 255),
@@ -521,11 +521,11 @@ export class FrameworkEntry extends CocosFrameworkDriver {
             0,
             0,
             DEBUG_DOCK_PANEL_WIDTH - 52,
-            76,
+            66,
             13,
             new Color(232, 238, 246, 255)
         );
-        label.lineHeight = 18;
+        label.lineHeight = 16;
         label.enableWrapText = true;
         return label;
     }
@@ -585,7 +585,7 @@ export class FrameworkEntry extends CocosFrameworkDriver {
 
         const transform = buttonNode.addComponent(UITransform);
         transform.setContentSize(QUICK_ACTION_BUTTON_WIDTH, QUICK_ACTION_BUTTON_HEIGHT);
-        buttonNode.setPosition(config.column === 0 ? -64 : 64, 38 - config.row * 50, 0);
+        buttonNode.setPosition(config.column === 0 ? -58 : 58, 48 - config.row * 44, 0);
         buttonNode.addComponent(BlockInputEvents);
 
         this.drawRoundedPanel(
