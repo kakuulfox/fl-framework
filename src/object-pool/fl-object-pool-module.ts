@@ -4,6 +4,7 @@ import { FlFrameworkException } from "../base/framework/core/fl-framework-except
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { FLObjectBase } from "./fl-object-base";
 import { IObjectPool } from "./i-object-pool";
+import { IObjectPoolDiagnosticsInfo, IObjectPoolDiagnosticsSnapshot } from "./i-object-pool-diagnostics-snapshot";
 import { IObjectPoolModule } from "./i-object-pool-module";
 import { ObjectPool } from "./object-pool";
 import { ObjectPoolBase } from "./object-pool-base";
@@ -162,6 +163,30 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         }
         return outList;
 
+    }
+
+    dumpDiagnosticsSnapshot(): IObjectPoolDiagnosticsSnapshot {
+        const pools: IObjectPoolDiagnosticsInfo[] = Array.from(this._objectPoolMap.values())
+            .map((objectPool) => ({
+                allowMultiSpawn: objectPool.allowMultiSpawn,
+                autoReleaseInterval: objectPool.autoReleaseInterval,
+                canReleaseCount: objectPool.canReleaseCount,
+                capacity: objectPool.capacity,
+                count: objectPool.count,
+                expiredTime: objectPool.expiredTime,
+                fullName: objectPool.fullName,
+                name: objectPool.name,
+                objectTypeName: objectPool.objectType.name,
+                priority: objectPool.priority
+            }))
+            .sort((a, b) => a.priority - b.priority || a.fullName.localeCompare(b.fullName));
+
+        return {
+            canReleaseObjectCount: pools.reduce((total, item) => total + item.canReleaseCount, 0),
+            objectCount: pools.reduce((total, item) => total + item.count, 0),
+            poolCount: pools.length,
+            pools
+        };
     }
 
     /**

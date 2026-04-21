@@ -15,6 +15,41 @@ import { FLFrameworkLinkedList } from "./framework/core/fl-framework-linkedlist"
 import { FLFrameworkModule } from "./framework/fl-framework-module";
 import { ReferencePool } from "./reference-pool/reference-pool";
 
+/**
+ * 框架模块诊断信息。
+ */
+export interface FLFrameworkModuleDiagnosticsInfo {
+    /**
+     * 模块类名。
+     */
+    readonly name: string;
+
+    /**
+     * 模块在当前轮询链中的顺序。
+     */
+    readonly order: number;
+
+    /**
+     * 模块优先级。
+     */
+    readonly priority: number;
+}
+
+/**
+ * 框架模块链诊断快照。
+ */
+export interface FLFrameworkDiagnosticsSnapshot {
+    /**
+     * 当前已创建模块数量。
+     */
+    readonly moduleCount: number;
+
+    /**
+     * 当前已创建模块列表。
+     */
+    readonly modules: FLFrameworkModuleDiagnosticsInfo[];
+}
+
 export class FLFrameworkLaunch {
     private static readonly _frameworkModuleList: FLFrameworkLinkedList<FLFrameworkModule> = new FLFrameworkLinkedList<FLFrameworkModule>();
 
@@ -71,13 +106,59 @@ export class FLFrameworkLaunch {
      * @returns 对应模块实例。
      */
     public static getModule<T extends FLFrameworkModule>(type: Constructor<T>): T {
+        const module = this.tryGetModule(type);
+        if (module) {
+            FLLogger.debug(`[framework] reuse module ${type.name}`);
+            return module;
+        }
+        return this.createModule(type);
+    }
+
+    /**
+     * 尝试获取指定类型模块，不存在时不会创建新模块。
+     * 诊断面板和调试工具应优先使用该接口，避免“探测状态”改变运行时状态。
+     * @param type 模块构造函数。
+     * @returns 已创建模块实例，不存在时返回 `null`。
+     */
+    public static tryGetModule<T extends FLFrameworkModule>(type: Constructor<T>): T | null {
         for (const module of this._frameworkModuleList) {
             if (module instanceof type) {
-                FLLogger.debug(`[framework] reuse module ${type.name}`);
                 return module as T;
             }
         }
-        return this.createModule(type);
+
+        return null;
+    }
+
+    /**
+     * 检查指定类型模块是否已经创建，不存在时不会创建新模块。
+     * @param type 模块构造函数。
+     * @returns 模块已创建时返回 `true`。
+     */
+    public static hasModule<T extends FLFrameworkModule>(type: Constructor<T>): boolean {
+        return this.tryGetModule(type) != null;
+    }
+
+    /**
+     * 导出当前框架模块链诊断快照。
+     * @returns 当前框架模块链的只读诊断数据。
+     */
+    public static dumpModuleDiagnosticsSnapshot(): FLFrameworkDiagnosticsSnapshot {
+        const modules: FLFrameworkModuleDiagnosticsInfo[] = [];
+        let order = 0;
+        for (const module of this._frameworkModuleList) {
+            modules.push({
+                name: module.constructor.name,
+                order,
+                priority: module.priority
+            });
+            order++;
+        }
+
+        return {
+            moduleCount: modules.length,
+            modules
+        };
     }
 
     /**

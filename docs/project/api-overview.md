@@ -36,6 +36,7 @@ import { xxx } from "fl-framework";
 - `task`
 - `taskInfra`
 - `localization`
+- `diagnostics`
 - `objectPool`
 - `mvvm`
 - `event`
@@ -82,6 +83,7 @@ import { xxx } from "fl-framework";
 - 本地化模块：[../api/module-localization.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-localization.md)
 - MVVM 模块：[../api/module-mvvm.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-mvvm.md)
 - 网络模块：[../api/module-network.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-network.md)
+- 运行时诊断模块：[../runtime-diagnostics-debug-module.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-debug-module.zh-CN.md)
 - 对象池模块：[../api/module-object-pool.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-object-pool.md)
 - 流程模块：[../api/module-procedure.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-procedure.md)
 - 任务模块：[../api/module-task.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-task.md)

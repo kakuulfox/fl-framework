@@ -554,6 +554,36 @@ declare module "src/base/framework/fl-framework-module" {
 declare module "src/base/fl-framework-launch" {
     import { Constructor } from "src/base/data-struct/type";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    /**
+     * 框架模块诊断信息。
+     */
+    export interface FLFrameworkModuleDiagnosticsInfo {
+        /**
+         * 模块类名。
+         */
+        readonly name: string;
+        /**
+         * 模块在当前轮询链中的顺序。
+         */
+        readonly order: number;
+        /**
+         * 模块优先级。
+         */
+        readonly priority: number;
+    }
+    /**
+     * 框架模块链诊断快照。
+     */
+    export interface FLFrameworkDiagnosticsSnapshot {
+        /**
+         * 当前已创建模块数量。
+         */
+        readonly moduleCount: number;
+        /**
+         * 当前已创建模块列表。
+         */
+        readonly modules: FLFrameworkModuleDiagnosticsInfo[];
+    }
     export class FLFrameworkLaunch {
         private static readonly _frameworkModuleList;
         /**
@@ -573,6 +603,24 @@ declare module "src/base/fl-framework-launch" {
          * @returns 对应模块实例。
          */
         static getModule<T extends FLFrameworkModule>(type: Constructor<T>): T;
+        /**
+         * 尝试获取指定类型模块，不存在时不会创建新模块。
+         * 诊断面板和调试工具应优先使用该接口，避免“探测状态”改变运行时状态。
+         * @param type 模块构造函数。
+         * @returns 已创建模块实例，不存在时返回 `null`。
+         */
+        static tryGetModule<T extends FLFrameworkModule>(type: Constructor<T>): T | null;
+        /**
+         * 检查指定类型模块是否已经创建，不存在时不会创建新模块。
+         * @param type 模块构造函数。
+         * @returns 模块已创建时返回 `true`。
+         */
+        static hasModule<T extends FLFrameworkModule>(type: Constructor<T>): boolean;
+        /**
+         * 导出当前框架模块链诊断快照。
+         * @returns 当前框架模块链的只读诊断数据。
+         */
+        static dumpModuleDiagnosticsSnapshot(): FLFrameworkDiagnosticsSnapshot;
         /**
          * 创建并初始化指定类型的框架模块。
          * 初始化失败时会回滚已插入的模块节点，避免残留半初始化状态。
@@ -5000,10 +5048,79 @@ declare module "src/object-pool/i-object-pool" {
         releaseAllUnused(): void;
     }
 }
+declare module "src/object-pool/i-object-pool-diagnostics-snapshot" {
+    /**
+     * 对象池诊断信息。
+     */
+    export interface IObjectPoolDiagnosticsInfo {
+        /**
+         * 对象池名称。
+         */
+        readonly name: string;
+        /**
+         * 对象池完整名称。
+         */
+        readonly fullName: string;
+        /**
+         * 对象类型名称。
+         */
+        readonly objectTypeName: string;
+        /**
+         * 当前对象总数。
+         */
+        readonly count: number;
+        /**
+         * 当前可释放对象数量。
+         */
+        readonly canReleaseCount: number;
+        /**
+         * 是否允许多次获取同一对象。
+         */
+        readonly allowMultiSpawn: boolean;
+        /**
+         * 自动释放间隔秒数。
+         */
+        readonly autoReleaseInterval: number;
+        /**
+         * 对象池容量。
+         */
+        readonly capacity: number;
+        /**
+         * 对象过期秒数。
+         */
+        readonly expiredTime: number;
+        /**
+         * 对象池优先级。
+         */
+        readonly priority: number;
+    }
+    /**
+     * 对象池模块诊断快照。
+     */
+    export interface IObjectPoolDiagnosticsSnapshot {
+        /**
+         * 当前对象池数量。
+         */
+        readonly poolCount: number;
+        /**
+         * 当前对象总数。
+         */
+        readonly objectCount: number;
+        /**
+         * 当前可释放对象总数。
+         */
+        readonly canReleaseObjectCount: number;
+        /**
+         * 对象池诊断列表。
+         */
+        readonly pools: IObjectPoolDiagnosticsInfo[];
+    }
+}
 declare module "src/object-pool/i-object-pool-module" {
     import { Constructor, Predicate } from "src/base/data-struct/type";
     import { IObjectPool } from "src/object-pool/i-object-pool";
     import { FLObjectBase } from "src/object-pool/fl-object-base";
+    import { IObjectPoolDiagnosticsSnapshot } from "src/object-pool/i-object-pool-diagnostics-snapshot";
     import { ObjectPoolBase } from "src/object-pool/object-pool-base";
     /**
      * 对象池模块接口。
@@ -5056,6 +5173,11 @@ declare module "src/object-pool/i-object-pool-module" {
          * @returns 对象池列表。
          */
         getAllObjectPools(outList?: ObjectPoolBase[], isSort?: boolean): ObjectPoolBase[];
+        /**
+         * 导出当前对象池模块诊断快照。
+         * @returns 对象池模块运行态诊断数据。
+         */
+        dumpDiagnosticsSnapshot(): IObjectPoolDiagnosticsSnapshot;
         /**
          * 创建单实例生成对象池。
          * @param objectType 对象类型构造函数。
@@ -5233,6 +5355,7 @@ declare module "src/object-pool/fl-object-pool-module" {
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLObjectBase } from "src/object-pool/fl-object-base";
     import { IObjectPool } from "src/object-pool/i-object-pool";
+    import { IObjectPoolDiagnosticsSnapshot } from "src/object-pool/i-object-pool-diagnostics-snapshot";
     import { IObjectPoolModule } from "src/object-pool/i-object-pool-module";
     import { ObjectPoolBase } from "src/object-pool/object-pool-base";
     export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPoolModule {
@@ -5297,6 +5420,7 @@ declare module "src/object-pool/fl-object-pool-module" {
          * @returns 返回包含所有对象池的数组。
         */
         getAllObjectPools(outList?: ObjectPoolBase[], isSort?: boolean): ObjectPoolBase[];
+        dumpDiagnosticsSnapshot(): IObjectPoolDiagnosticsSnapshot;
         /**
          * 创建一个单实例生成的对象池。单实例生成表示对象在同一时间只能被一个地方使用。
          * @template T - 对象池内对象的类型，需继承自 FLObjectBase。
@@ -5342,6 +5466,7 @@ declare module "src/object-pool/index" {
     export * from "src/object-pool/fl-object";
     export * from "src/object-pool/fl-object-info";
     export * from "src/object-pool/i-object-pool";
+    export * from "src/object-pool/i-object-pool-diagnostics-snapshot";
     export * from "src/object-pool/i-object-pool-module";
     export * from "src/object-pool/fl-object-pool-module";
     export * from "src/object-pool/object-pool";
@@ -5918,6 +6043,119 @@ declare module "src/ui/i-ui-ctrl-helper" {
         getUICtrlShowConfig(UIID: number): UIShowConfig;
     }
 }
+declare module "src/ui/i-ui-diagnostics-snapshot" {
+    /**
+     * UI 分组诊断信息。
+     */
+    export interface IUIDiagnosticsGroupInfo {
+        /**
+         * 分组名称。
+         */
+        readonly name: string;
+        /**
+         * 分组深度。
+         */
+        readonly depth: number;
+        /**
+         * 分组是否暂停。
+         */
+        readonly pause: boolean;
+        /**
+         * 分组内已加载 UI 数量。
+         */
+        readonly uiCtrlCount: number;
+        /**
+         * 当前栈顶 UI 编号。
+         */
+        readonly currentUIId: number | null;
+        /**
+         * 当前栈顶 UI 资源名。
+         */
+        readonly currentAssetName: string | null;
+    }
+    /**
+     * 已加载 UI 诊断信息。
+     */
+    export interface IUIDiagnosticsCtrlInfo {
+        /**
+         * UI 运行时编号。
+         */
+        readonly uiId: number;
+        /**
+         * UI 资源名。
+         */
+        readonly assetName: string;
+        /**
+         * 所属分组名称。
+         */
+        readonly groupName: string;
+        /**
+         * 组内深度。
+         */
+        readonly depthInGroup: number;
+        /**
+         * 同组覆盖时是否暂停下层 UI。
+         */
+        readonly pauseCoveredUICtrl: boolean;
+        /**
+         * 当前是否被同组栈覆盖。
+         */
+        readonly covered: boolean;
+        /**
+         * 当前是否被同组栈暂停。
+         */
+        readonly paused: boolean;
+        /**
+         * 当前是否被跨层 modal 覆盖。
+         */
+        readonly coveredByModal: boolean;
+        /**
+         * 当前是否被要求暂停重特效。
+         */
+        readonly heavyEffectsSuspended: boolean;
+    }
+    /**
+     * UI 模块诊断快照。
+     */
+    export interface IUIDiagnosticsSnapshot {
+        /**
+         * 当前 UI 分组数量。
+         */
+        readonly uiGroupCount: number;
+        /**
+         * 当前已加载 UI 数量。
+         */
+        readonly loadedUICtrlCount: number;
+        /**
+         * 当前正在加载的 UI 数量。
+         */
+        readonly loadingUICtrlCount: number;
+        /**
+         * 当前等待加载完成后立即关闭的 UI 数量。
+         */
+        readonly releaseOnLoadUICtrlCount: number;
+        /**
+         * 是否已注入 freeze 后端。
+         */
+        readonly freezeBackendReady: boolean;
+        /**
+         * 分组诊断列表。
+         */
+        readonly groups: IUIDiagnosticsGroupInfo[];
+        /**
+         * 已加载 UI 诊断列表。
+         */
+        readonly loadedUICtrls: IUIDiagnosticsCtrlInfo[];
+        /**
+         * 正在加载的 UI 编号列表。
+         */
+        readonly loadingUIIds: number[];
+        /**
+         * 等待加载完成后立即关闭的 UI 编号列表。
+         */
+        readonly releaseOnLoadUIIds: number[];
+    }
+}
 declare module "src/ui/ui-modal-coordinator" {
     import { IUICtrl } from "src/ui/i-ui-ctrl";
     import { IUIGroup } from "src/ui/i-ui-group";
@@ -6232,6 +6470,7 @@ declare module "src/ui/i-ui-module" {
     import { OpenUICtrlUpdateEventArgs } from "src/ui/event-args/open-ui-ctrl-update-event-args";
     import { IUICtrl } from "src/ui/i-ui-ctrl";
     import { IUICtrlHelper } from "src/ui/i-ui-ctrl-helper";
+    import { IUIDiagnosticsSnapshot } from "src/ui/i-ui-diagnostics-snapshot";
     import { IUIFreezeBackend } from "src/ui/i-ui-freeze-backend";
     import { IUIGroup } from "src/ui/i-ui-group";
     import { IUIGroupHelper } from "src/ui/i-ui-group-helper";
@@ -6437,6 +6676,11 @@ declare module "src/ui/i-ui-module" {
          * @returns 正在加载的界面编号列表。
          */
         getAllLoadingUICtrlUIIDs(outList?: number[]): number[];
+        /**
+         * 导出当前 UI 模块诊断快照。
+         * @returns UI 模块运行态诊断数据。
+         */
+        dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
         /**
          * 按资源名检查界面是否正在加载。
          * @param uiCtrlAssetName 界面资源名称。
@@ -6858,6 +7102,7 @@ declare module "src/ui/ui-module" {
     import { OpenUICtrlUpdateEventArgs } from "src/ui/event-args/open-ui-ctrl-update-event-args";
     import { IUICtrl } from "src/ui/i-ui-ctrl";
     import { IUICtrlHelper } from "src/ui/i-ui-ctrl-helper";
+    import { IUIDiagnosticsSnapshot } from "src/ui/i-ui-diagnostics-snapshot";
     import { IUIFreezeBackend } from "src/ui/i-ui-freeze-backend";
     import { IUIGroup } from "src/ui/i-ui-group";
     import { IUIGroupHelper } from "src/ui/i-ui-group-helper";
@@ -7005,6 +7250,7 @@ declare module "src/ui/ui-module" {
          * @return {number[]} 所有正在加载界面的序列编号。
         */
         getAllLoadingUICtrlUIIDs(outList?: number[]): number[];
+        dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
         /**
          * 检查界面是否正在加载。
          * 支持通过界面资源名或界面序列号查询。
@@ -7125,6 +7371,7 @@ declare module "src/ui/ui-module" {
 declare module "src/ui/index" {
     export * from "src/ui/i-ui-ctrl";
     export * from "src/ui/i-ui-ctrl-helper";
+    export * from "src/ui/i-ui-diagnostics-snapshot";
     export * from "src/ui/i-ui-freeze-backend";
     export * from "src/ui/i-ui-module";
     export * from "src/ui/i-ui-group";
@@ -7355,6 +7602,148 @@ declare module "src/entity/interface/i-entity" {
         onUpdate(elapseSeconds: number, realElapseSeconds: number): void;
     }
 }
+declare module "src/entity/entity-status" {
+    export const enum EntityStatus {
+        /**
+         * 未知状态。
+         */
+        Unknown = 0,
+        /**
+         * 即将初始化。
+         */
+        WillInit = 1,
+        /**
+         * 初始化完成。
+         */
+        Inited = 2,
+        /**
+         * 即将显示。
+         */
+        WillShow = 3,
+        /**
+         * 显示完成。
+         */
+        Showed = 4,
+        /**
+         * 即将隐藏。
+         */
+        WillHide = 5,
+        /**
+         * 隐藏完成。
+         */
+        Hidden = 6,
+        /**
+         * 即将回收。
+         */
+        WillRecycle = 7,
+        /**
+         * 回收完成。
+         */
+        Recycled = 8
+    }
+}
+declare module "src/entity/interface/i-entity-diagnostics-snapshot" {
+    import { EntityStatus } from "src/entity/entity-status";
+    /**
+     * 实体分组诊断信息。
+     */
+    export interface IEntityDiagnosticsGroupInfo {
+        /**
+         * 分组名称。
+         */
+        readonly name: string;
+        /**
+         * 当前已加载实体数量。
+         */
+        readonly entityCount: number;
+        /**
+         * 实例池自动释放间隔秒数。
+         */
+        readonly instanceAutoReleaseInterval: number;
+        /**
+         * 实例池容量。
+         */
+        readonly instanceCapacity: number;
+        /**
+         * 实例池对象过期秒数。
+         */
+        readonly instanceExpireTime: number;
+        /**
+         * 实例池优先级。
+         */
+        readonly instancePriority: number;
+    }
+    /**
+     * 已加载实体诊断信息。
+     */
+    export interface IEntityDiagnosticsInfo {
+        /**
+         * 实体编号。
+         */
+        readonly entityId: number;
+        /**
+         * 实体资源名。
+         */
+        readonly assetName: string;
+        /**
+         * 实体所属 bundle 名称。
+         */
+        readonly bundleName: string;
+        /**
+         * 所属实体分组名称。
+         */
+        readonly groupName: string;
+        /**
+         * 实体生命周期状态。
+         */
+        readonly status: EntityStatus;
+        /**
+         * 父实体编号。
+         */
+        readonly parentEntityId: number | null;
+        /**
+         * 子实体编号列表。
+         */
+        readonly childEntityIds: number[];
+    }
+    /**
+     * 实体模块诊断快照。
+     */
+    export interface IEntityDiagnosticsSnapshot {
+        /**
+         * 当前已加载实体数量。
+         */
+        readonly entityCount: number;
+        /**
+         * 当前实体分组数量。
+         */
+        readonly entityGroupCount: number;
+        /**
+         * 当前正在加载的实体数量。
+         */
+        readonly loadingEntityCount: number;
+        /**
+         * 当前等待加载完成后立即隐藏的实体数量。
+         */
+        readonly releaseOnLoadEntityCount: number;
+        /**
+         * 实体分组诊断列表。
+         */
+        readonly groups: IEntityDiagnosticsGroupInfo[];
+        /**
+         * 已加载实体诊断列表。
+         */
+        readonly entities: IEntityDiagnosticsInfo[];
+        /**
+         * 正在加载的实体编号列表。
+         */
+        readonly loadingEntityIds: number[];
+        /**
+         * 等待加载完成后立即隐藏的实体编号列表。
+         */
+        readonly releaseOnLoadEntityIds: number[];
+    }
+}
 declare module "src/entity/event-args/hide-entity-complete-event-args" {
     import { FlFrameworkEventArgs } from "src/base/framework/core/fl-framework-event-args";
     import { IEntityGroup } from "src/entity/interface/i-entity-group";
@@ -7565,6 +7954,7 @@ declare module "src/entity/interface/i-entity-module" {
     import { ShowEntitySuccessEventArgs } from "src/entity/event-args/show-entity-success-event-args";
     import { ShowEntityUpdateEventArgs } from "src/entity/event-args/show-entity-update-event-args";
     import { IEntity } from "src/entity/interface/i-entity";
+    import { IEntityDiagnosticsSnapshot } from "src/entity/interface/i-entity-diagnostics-snapshot";
     import { IEntityGroup } from "src/entity/interface/i-entity-group";
     import { IEntityGroupHelper } from "src/entity/interface/i-entity-group-helper";
     import { IEntityHelper } from "src/entity/interface/i-entity-helper";
@@ -7679,6 +8069,11 @@ declare module "src/entity/interface/i-entity-module" {
          * @returns 实体编号列表。
          */
         getAllLoadingEntityIds(outList?: number[]): number[];
+        /**
+         * 导出当前实体模块诊断快照。
+         * @returns 实体模块运行态诊断数据。
+         */
+        dumpDiagnosticsSnapshot(): IEntityDiagnosticsSnapshot;
         /**
          * 检查实体是否正在加载。
          * @param entityId 实体编号。
@@ -7879,46 +8274,6 @@ declare module "src/entity/entity-group" {
         setEntityInstancePriority(entityInstance: Object, priority: number): void;
     }
 }
-declare module "src/entity/entity-status" {
-    export const enum EntityStatus {
-        /**
-         * 未知状态。
-         */
-        Unknown = 0,
-        /**
-         * 即将初始化。
-         */
-        WillInit = 1,
-        /**
-         * 初始化完成。
-         */
-        Inited = 2,
-        /**
-         * 即将显示。
-         */
-        WillShow = 3,
-        /**
-         * 显示完成。
-         */
-        Showed = 4,
-        /**
-         * 即将隐藏。
-         */
-        WillHide = 5,
-        /**
-         * 隐藏完成。
-         */
-        Hidden = 6,
-        /**
-         * 即将回收。
-         */
-        WillRecycle = 7,
-        /**
-         * 回收完成。
-         */
-        Recycled = 8
-    }
-}
 declare module "src/entity/entity-info" {
     import { IReference } from "src/base/index";
     import { EntityStatus } from "src/entity/entity-status";
@@ -8012,6 +8367,7 @@ declare module "src/entity/entity-module" {
     import { ShowEntitySuccessEventArgs } from "src/entity/event-args/show-entity-success-event-args";
     import { ShowEntityUpdateEventArgs } from "src/entity/event-args/show-entity-update-event-args";
     import { IEntity } from "src/entity/interface/i-entity";
+    import { IEntityDiagnosticsSnapshot } from "src/entity/interface/i-entity-diagnostics-snapshot";
     import { IEntityGroup } from "src/entity/interface/i-entity-group";
     import { IEntityGroupHelper } from "src/entity/interface/i-entity-group-helper";
     import { IEntityHelper, IEntityPrefabLoadConfig } from "src/entity/interface/i-entity-helper";
@@ -8070,6 +8426,7 @@ declare module "src/entity/entity-module" {
         getEntities(entityAssetName: string, outList?: IEntity[]): IEntity[];
         getAllLoadedEntities(outList?: IEntity[]): IEntity[];
         getAllLoadingEntityIds(outList?: number[]): number[];
+        dumpDiagnosticsSnapshot(): IEntityDiagnosticsSnapshot;
         isLoadingEntity(entityId: number): boolean;
         isValidEntity(entity: IEntity): boolean;
         showEntity(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): void;
@@ -8121,6 +8478,7 @@ declare module "src/entity/event-args/index" {
 }
 declare module "src/entity/index" {
     export * from "src/entity/interface/i-entity";
+    export * from "src/entity/interface/i-entity-diagnostics-snapshot";
     export * from "src/entity/interface/i-entity-module";
     export * from "src/entity/interface/i-entity-group";
     export * from "src/entity/interface/i-entity-group-helper";
@@ -9588,6 +9946,139 @@ declare module "src/network/interface/i-network-reconnect-policy" {
         getReconnectDelaySeconds(context: INetworkReconnectContext): number;
     }
 }
+declare module "src/network/interface/i-network-diagnostics-snapshot" {
+    import { AddressFamily } from "src/network/enum/address-family";
+    import { NetChannelCloseSource } from "src/network/enum/net-channel-close-source";
+    import { NetChannelState } from "src/network/enum/net-channel-state";
+    import { NetworkErrorCodeEnum } from "src/network/enum/network-error-code-enum";
+    /**
+     * 网络通道待重连诊断信息。
+     */
+    export interface INetworkPendingReconnectInfo {
+        /**
+         * 通道编号。
+         */
+        readonly channelId: number;
+        /**
+         * 当前重连尝试次数。
+         */
+        readonly attempt: number;
+        /**
+         * 重连调度代际编号。
+         */
+        readonly generation: number;
+        /**
+         * 当前是否已经进入连接流程。
+         */
+        readonly isConnecting: boolean;
+        /**
+         * 剩余重连等待时间，单位秒。
+         */
+        readonly remainingDelaySeconds: number;
+    }
+    /**
+     * 网络通道诊断信息。
+     */
+    export interface INetworkChannelDiagnosticsInfo {
+        /**
+         * 通道编号。
+         */
+        readonly channelId: number;
+        /**
+         * 通道当前状态。
+         */
+        readonly state: NetChannelState;
+        /**
+         * 当前是否已连接。
+         */
+        readonly isConnected: boolean;
+        /**
+         * 当前是否正在连接。
+         */
+        readonly isConnecting: boolean;
+        /**
+         * 当前是否处于激活状态。
+         */
+        readonly active: boolean;
+        /**
+         * 网络地址族。
+         */
+        readonly addressFamily: AddressFamily;
+        /**
+         * 最近一次连接地址。
+         */
+        readonly lastConnectAddress: string | null;
+        /**
+         * 最近一次连接子协议。
+         */
+        readonly lastConnectProtocols: string | string[] | null;
+        /**
+         * 最近一次关闭来源。
+         */
+        readonly lastCloseSource: NetChannelCloseSource;
+        /**
+         * 成功发送消息数量。
+         */
+        readonly sendMsgCount: number;
+        /**
+         * 当前待发送消息数量。
+         */
+        readonly pendingSendMsgCount: number;
+        /**
+         * 已接收消息数量。
+         */
+        readonly receiveMsgCount: number;
+        /**
+         * 已丢失心跳数量。
+         */
+        readonly missedHeartBeatCount: number;
+        /**
+         * 心跳发送间隔，单位秒。
+         */
+        readonly heartBeatIntervalSeconds: number;
+        /**
+         * 心跳超时时间，单位秒。
+         */
+        readonly heartBeatTimeoutSeconds: number;
+        /**
+         * 最近一次错误码。
+         */
+        readonly lastErrorCode: NetworkErrorCodeEnum | null;
+        /**
+         * 最近一次错误信息。
+         */
+        readonly lastErrorMessage: string | null;
+        /**
+         * 当前待重连信息。
+         */
+        readonly pendingReconnect: INetworkPendingReconnectInfo | null;
+    }
+    /**
+     * 网络模块诊断快照。
+     */
+    export interface INetworkDiagnosticsSnapshot {
+        /**
+         * 当前网络通道数量。
+         */
+        readonly channelCount: number;
+        /**
+         * 当前是否启用自动重连策略。
+         */
+        readonly reconnectPolicyEnabled: boolean;
+        /**
+         * 当前待重连通道数量。
+         */
+        readonly pendingReconnectCount: number;
+        /**
+         * 网络通道诊断列表。
+         */
+        readonly channels: INetworkChannelDiagnosticsInfo[];
+        /**
+         * 待重连诊断列表。
+         */
+        readonly pendingReconnects: INetworkPendingReconnectInfo[];
+    }
+}
 declare module "src/network/event-args/network-closed-event-args" {
     import { GameEventArgs } from "src/event/game-event-args";
     import { INetChannel } from "src/network/interface/i-net-channel";
@@ -9684,6 +10175,7 @@ declare module "src/network/interface/i-network-module" {
     import { NetChannelState } from "src/network/enum/net-channel-state";
     import { INetChannel } from "src/network/interface/i-net-channel";
     import { INetChannelHelper } from "src/network/interface/i-net-channel-helper";
+    import { INetworkDiagnosticsSnapshot } from "src/network/interface/i-network-diagnostics-snapshot";
     import { INetworkReconnectPolicy } from "src/network/interface/i-network-reconnect-policy";
     /**
      * 网络模块接口，统一管理网络通道的创建、查询和事件分发。
@@ -9747,6 +10239,11 @@ declare module "src/network/interface/i-network-module" {
          * @returns 网络通道列表。
          */
         getAllNetChannel(outList?: INetChannel[]): INetChannel[];
+        /**
+         * 导出当前网络模块诊断快照。
+         * @returns 网络模块运行态诊断数据。
+         */
+        dumpDiagnosticsSnapshot(): INetworkDiagnosticsSnapshot;
         /**
          * 销毁指定通道。
          * @param channelId 通道编号。
@@ -10240,6 +10737,7 @@ declare module "src/network/impl/network-module" {
     import { NetworkMissHeartBeatEventArgs } from "src/network/event-args/network-miss-heartbeat-event-args";
     import { INetChannel } from "src/network/interface/i-net-channel";
     import { INetChannelHelper } from "src/network/interface/i-net-channel-helper";
+    import { INetworkDiagnosticsSnapshot } from "src/network/interface/i-network-diagnostics-snapshot";
     import { INetworkReconnectPolicy } from "src/network/interface/i-network-reconnect-policy";
     import { INetworkModule } from "src/network/interface/i-network-module";
     import { NetChannelBase } from "src/network/impl/net-channel-base";
@@ -10269,6 +10767,7 @@ declare module "src/network/impl/network-module" {
         getNetChannelState(channelId: number): NetChannelState | null;
         getNetChannelsByState(state: NetChannelState, outList?: INetChannel[]): INetChannel[];
         getAllNetChannel(outList?: INetChannel[]): INetChannel[];
+        dumpDiagnosticsSnapshot(): INetworkDiagnosticsSnapshot;
         destroyNetChannel(channelId: number): boolean;
         createNetChannel(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): INetChannel;
         cancelReconnect(channelId: number): boolean;
@@ -10289,6 +10788,7 @@ declare module "src/network/impl/network-module" {
         private _tryReconnect;
         private _scheduleReconnect;
         private _createReconnectContext;
+        private createPendingReconnectDiagnosticsInfo;
     }
 }
 declare module "src/network/decorator/net-decorator" {
@@ -10326,6 +10826,7 @@ declare module "src/network/index" {
     export * from "src/network/interface/message/i-response-message";
     export * from "src/network/interface/i-net-channel";
     export * from "src/network/interface/i-net-socket";
+    export * from "src/network/interface/i-network-diagnostics-snapshot";
     export * from "src/network/interface/i-network-module";
     export * as event from "src/network/event-args/index";
     export * from "src/network/event-args/index";
@@ -10795,6 +11296,314 @@ declare module "src/localization/index" {
     export * from "src/localization/sources/index";
     export * as storage from "src/localization/storage/index";
     export * from "src/localization/storage/index";
+}
+declare module "src/diagnostics/runtime-diagnostics-types" {
+    import { FLFrameworkDiagnosticsSnapshot } from "src/base/fl-framework-launch";
+    /**
+     * 运行时诊断问题级别。
+     */
+    export type RuntimeDiagnosticsSeverity = "info" | "warning" | "error";
+    /**
+     * 运行时诊断指标。
+     */
+    export interface RuntimeDiagnosticsMetric {
+        /**
+         * 指标名称。
+         */
+        readonly name: string;
+        /**
+         * 指标展示名称。
+         */
+        readonly label?: string;
+        /**
+         * 指标值。
+         */
+        readonly value: number | string | boolean | null;
+        /**
+         * 指标单位。
+         */
+        readonly unit?: string;
+        /**
+         * 指标标签。
+         */
+        readonly tags?: Readonly<Record<string, string>>;
+    }
+    /**
+     * 运行时诊断问题。
+     */
+    export interface RuntimeDiagnosticsIssue {
+        /**
+         * 问题编号。
+         */
+        readonly id: string;
+        /**
+         * 问题来源。
+         */
+        readonly source: string;
+        /**
+         * 问题级别。
+         */
+        readonly severity: RuntimeDiagnosticsSeverity;
+        /**
+         * 问题描述。
+         */
+        readonly message: string;
+        /**
+         * 捕获时间戳。
+         */
+        readonly timestamp: number;
+        /**
+         * 问题附加数据。
+         */
+        readonly details?: unknown;
+    }
+    /**
+     * 运行时诊断区块。
+     */
+    export interface RuntimeDiagnosticsSection<TData = unknown> {
+        /**
+         * 区块编号。
+         */
+        readonly id: string;
+        /**
+         * 区块标题。
+         */
+        readonly title: string;
+        /**
+         * 捕获时间戳。
+         */
+        readonly capturedAt: number;
+        /**
+         * 区块指标列表。
+         */
+        readonly metrics?: RuntimeDiagnosticsMetric[];
+        /**
+         * 区块详细数据。
+         */
+        readonly data?: TData;
+        /**
+         * 区块问题列表。
+         */
+        readonly issues?: RuntimeDiagnosticsIssue[];
+    }
+    /**
+     * 运行时内存诊断快照。
+     */
+    export interface RuntimeMemorySnapshot {
+        /**
+         * 当前运行时是否支持内存采样。
+         */
+        readonly supported: boolean;
+        /**
+         * 内存数据来源。
+         */
+        readonly source: "performance.memory" | "process.memoryUsage" | "unsupported";
+        /**
+         * 已使用 JavaScript 堆内存字节数。
+         */
+        readonly usedJSHeapSize?: number;
+        /**
+         * JavaScript 堆总字节数。
+         */
+        readonly totalJSHeapSize?: number;
+        /**
+         * JavaScript 堆上限字节数。
+         */
+        readonly jsHeapSizeLimit?: number;
+        /**
+         * Node 进程 RSS 字节数。
+         */
+        readonly rss?: number;
+        /**
+         * Node 堆总字节数。
+         */
+        readonly heapTotal?: number;
+        /**
+         * Node 堆已使用字节数。
+         */
+        readonly heapUsed?: number;
+        /**
+         * Node external 字节数。
+         */
+        readonly external?: number;
+        /**
+         * Node ArrayBuffer 字节数。
+         */
+        readonly arrayBuffers?: number;
+    }
+    /**
+     * 运行时诊断采集选项。
+     */
+    export interface RuntimeDiagnosticsCaptureOptions {
+        /**
+         * 资源区块是否只采集当前活跃记录。
+         */
+        readonly activeAssetsOnly?: boolean;
+        /**
+         * 资源区块是否包含已释放历史记录。
+         */
+        readonly includeAssetHistory?: boolean;
+    }
+    /**
+     * 运行时诊断采集上下文。
+     */
+    export interface RuntimeDiagnosticsCaptureContext {
+        /**
+         * 当前快照序号。
+         */
+        readonly sequence: number;
+        /**
+         * 当前捕获时间戳。
+         */
+        readonly capturedAt: number;
+        /**
+         * 诊断模块运行时长，单位毫秒。
+         */
+        readonly uptimeMs: number;
+        /**
+         * 归一化后的采集选项。
+         */
+        readonly options: Required<RuntimeDiagnosticsCaptureOptions>;
+    }
+    /**
+     * 运行时诊断总快照。
+     */
+    export interface RuntimeDiagnosticsSnapshot {
+        /**
+         * 当前快照序号。
+         */
+        readonly sequence: number;
+        /**
+         * 捕获时间戳。
+         */
+        readonly capturedAt: number;
+        /**
+         * 诊断模块运行时长，单位毫秒。
+         */
+        readonly uptimeMs: number;
+        /**
+         * 框架模块链快照。
+         */
+        readonly framework: FLFrameworkDiagnosticsSnapshot;
+        /**
+         * 内存诊断快照。
+         */
+        readonly memory: RuntimeMemorySnapshot;
+        /**
+         * 各 provider 输出的诊断区块。
+         */
+        readonly sections: RuntimeDiagnosticsSection[];
+        /**
+         * 全局问题列表。
+         */
+        readonly issues: RuntimeDiagnosticsIssue[];
+    }
+}
+declare module "src/diagnostics/i-runtime-diagnostics-provider" {
+    import { RuntimeDiagnosticsCaptureContext, RuntimeDiagnosticsSection } from "src/diagnostics/runtime-diagnostics-types";
+    /**
+     * 运行时诊断 provider。
+     */
+    export interface IRuntimeDiagnosticsProvider<TData = unknown> {
+        /**
+         * Provider 唯一编号。
+         */
+        readonly id: string;
+        /**
+         * Provider 展示标题。
+         */
+        readonly title?: string;
+        /**
+         * 捕获当前 provider 对应的诊断区块。
+         * @param context 当前采集上下文。
+         * @returns 诊断区块；返回 `null` 表示本次无输出。
+         */
+        capture(context: RuntimeDiagnosticsCaptureContext): RuntimeDiagnosticsSection<TData> | null | undefined;
+    }
+}
+declare module "src/diagnostics/i-runtime-diagnostics-module" {
+    import { IRuntimeDiagnosticsProvider } from "src/diagnostics/i-runtime-diagnostics-provider";
+    import { RuntimeDiagnosticsCaptureOptions, RuntimeDiagnosticsSnapshot } from "src/diagnostics/runtime-diagnostics-types";
+    /**
+     * 运行时诊断模块接口。
+     */
+    export interface IRuntimeDiagnosticsModule {
+        /**
+         * 获取当前已注册 provider 数量。
+         * @returns Provider 数量。
+         */
+        get providerCount(): number;
+        /**
+         * 注册诊断 provider。
+         * @param provider 诊断 provider。
+         * @returns 注册成功时返回 `true`，编号重复时返回 `false`。
+         */
+        registerProvider(provider: IRuntimeDiagnosticsProvider): boolean;
+        /**
+         * 注销诊断 provider。
+         * @param providerId Provider 编号。
+         * @returns 成功注销时返回 `true`。
+         */
+        unregisterProvider(providerId: string): boolean;
+        /**
+         * 获取全部 provider 编号。
+         * @param outList 输出列表，传入后会复用。
+         * @returns Provider 编号列表。
+         */
+        getProviderIds(outList?: string[]): string[];
+        /**
+         * 捕获当前运行时诊断总快照。
+         * @param options 采集选项。
+         * @returns 当前运行时诊断快照。
+         */
+        captureSnapshot(options?: RuntimeDiagnosticsCaptureOptions): RuntimeDiagnosticsSnapshot;
+    }
+}
+declare module "src/diagnostics/runtime-diagnostics-default-providers" {
+    import { IRuntimeDiagnosticsProvider } from "src/diagnostics/i-runtime-diagnostics-provider";
+    export function createFrameworkDiagnosticsProvider(): IRuntimeDiagnosticsProvider;
+    export function createAssetDiagnosticsProvider(): IRuntimeDiagnosticsProvider;
+    export function createUIDiagnosticsProvider(): IRuntimeDiagnosticsProvider;
+    export function createEntityDiagnosticsProvider(): IRuntimeDiagnosticsProvider;
+    export function createNetworkDiagnosticsProvider(): IRuntimeDiagnosticsProvider;
+    export function createObjectPoolDiagnosticsProvider(): IRuntimeDiagnosticsProvider;
+    export function createDefaultRuntimeDiagnosticsProviders(): IRuntimeDiagnosticsProvider[];
+}
+declare module "src/diagnostics/runtime-memory-sampler" {
+    import { RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
+    export function captureRuntimeMemorySnapshot(): RuntimeMemorySnapshot;
+}
+declare module "src/diagnostics/runtime-diagnostics-module" {
+    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { IRuntimeDiagnosticsModule } from "src/diagnostics/i-runtime-diagnostics-module";
+    import { IRuntimeDiagnosticsProvider } from "src/diagnostics/i-runtime-diagnostics-provider";
+    import { RuntimeDiagnosticsCaptureOptions, RuntimeDiagnosticsSnapshot } from "src/diagnostics/runtime-diagnostics-types";
+    /**
+     * 运行时诊断模块。
+     * 负责无副作用采集框架、资源、UI、实体、网络、对象池与内存等运行态快照。
+     */
+    export class RuntimeDiagnosticsModule extends FLFrameworkModule implements IRuntimeDiagnosticsModule {
+        private readonly _providerMap;
+        private _sequence;
+        private _startTime;
+        get providerCount(): number;
+        init(): void;
+        destroy(): void;
+        update(_elapseSeconds: number, _realElapseSec: number): void;
+        registerProvider(provider: IRuntimeDiagnosticsProvider): boolean;
+        unregisterProvider(providerId: string): boolean;
+        getProviderIds(outList?: string[]): string[];
+        captureSnapshot(options?: RuntimeDiagnosticsCaptureOptions): RuntimeDiagnosticsSnapshot;
+        private createProviderErrorIssue;
+    }
+}
+declare module "src/diagnostics/index" {
+    export * from "src/diagnostics/i-runtime-diagnostics-module";
+    export * from "src/diagnostics/i-runtime-diagnostics-provider";
+    export * from "src/diagnostics/runtime-diagnostics-default-providers";
+    export * from "src/diagnostics/runtime-diagnostics-module";
+    export * from "src/diagnostics/runtime-diagnostics-types";
+    export * from "src/diagnostics/runtime-memory-sampler";
 }
 declare module "src/helper/fl-i-zip-helper" {
     /**
@@ -11947,12 +12756,14 @@ declare module "src/fl-framework-core" {
     export * as http from "src/http/index";
     export * as net from "src/network/index";
     export * as localization from "src/localization/index";
+    export * as diagnostics from "src/diagnostics/index";
     export * as helper from "src/helper/index";
     export * as mvvm from "src/mvvm/index";
     export * as task from "src/task/index";
     export * as taskInfra from "src/task/task-infra";
     export { FsmModule } from "src/fsm/fsm-module";
     export { ProcedureModule } from "src/procedure/procedure-module";
+    export { RuntimeDiagnosticsModule } from "src/diagnostics/runtime-diagnostics-module";
 }
 /**
  * 模拟 C# 的 KeyValuePair 结构

@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-21T06:21:53.653Z",
+  "generated": "2026-04-21T08:06:24.815Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
-    "totalFiles": 22,
-    "totalModules": 22,
-    "totalSections": 148
+    "totalFiles": 23,
+    "totalModules": 23,
+    "totalSections": 153
   },
   "modules": {
     "docs": {
@@ -29,7 +29,7 @@
           "level": 2,
           "title": "文档导航",
           "start": 29,
-          "end": 1269
+          "end": 1455
         }
       }
     },
@@ -94,19 +94,19 @@
           "level": 2,
           "title": "项目架构",
           "start": 264,
-          "end": 579
+          "end": 606
         },
         "目录导航": {
           "level": 2,
           "title": "目录导航",
-          "start": 579,
-          "end": 1050
+          "start": 606,
+          "end": 1283
         },
         "插件阻断": {
           "level": 2,
           "title": "插件阻断",
-          "start": 1050,
-          "end": 1275
+          "start": 1283,
+          "end": 1508
         }
       }
     },
@@ -254,6 +254,48 @@
           "title": "关联文档",
           "start": 716,
           "end": 937
+        }
+      }
+    },
+    "diagnostics": {
+      "file": "src/modules/diagnostics/SKILL.md",
+      "title": "运行时诊断模块",
+      "tags": [
+        "src",
+        "diagnostics",
+        "runtime",
+        "debug"
+      ],
+      "sections": {
+        "运行时诊断模块": {
+          "level": 1,
+          "title": "运行时诊断模块",
+          "start": 1,
+          "end": 40
+        },
+        "职责": {
+          "level": 2,
+          "title": "职责",
+          "start": 40,
+          "end": 321
+        },
+        "关键文件": {
+          "level": 2,
+          "title": "关键文件",
+          "start": 321,
+          "end": 537
+        },
+        "使用入口": {
+          "level": 2,
+          "title": "使用入口",
+          "start": 537,
+          "end": 815
+        },
+        "注意事项": {
+          "level": 2,
+          "title": "注意事项",
+          "start": 815,
+          "end": 1014
         }
       }
     },
@@ -1108,13 +1150,13 @@
           "level": 2,
           "title": "目录导航",
           "start": 27,
-          "end": 279
+          "end": 348
         },
         "模块说明": {
           "level": 2,
           "title": "模块说明",
-          "start": 279,
-          "end": 858
+          "start": 348,
+          "end": 973
         }
       }
     },
@@ -1137,7 +1179,7 @@
           "level": 2,
           "title": "测试策略",
           "start": 9,
-          "end": 336
+          "end": 441
         }
       }
     }
@@ -1176,7 +1218,8 @@
       "core"
     ],
     "runtime": [
-      "core"
+      "core",
+      "diagnostics"
     ],
     "infrastructure": [
       "core"
@@ -1223,6 +1266,16 @@
     "base": [
       "base"
     ],
+    "src": [
+      "diagnostics",
+      "src"
+    ],
+    "diagnostics": [
+      "diagnostics"
+    ],
+    "debug": [
+      "diagnostics"
+    ],
     "entity": [
       "entity"
     ],
@@ -1264,9 +1317,6 @@
     ],
     "util": [
       "util"
-    ],
-    "src": [
-      "src"
     ],
     "modules": [
       "src"

@@ -1350,13 +1350,54 @@ class FLFrameworkLaunch {
      * @returns 对应模块实例。
      */
     static getModule(type) {
+        const module = this.tryGetModule(type);
+        if (module) {
+            FLLogger.debug(`[framework] reuse module ${type.name}`);
+            return module;
+        }
+        return this.createModule(type);
+    }
+    /**
+     * 尝试获取指定类型模块，不存在时不会创建新模块。
+     * 诊断面板和调试工具应优先使用该接口，避免“探测状态”改变运行时状态。
+     * @param type 模块构造函数。
+     * @returns 已创建模块实例，不存在时返回 `null`。
+     */
+    static tryGetModule(type) {
         for (const module of this._frameworkModuleList) {
             if (module instanceof type) {
-                FLLogger.debug(`[framework] reuse module ${type.name}`);
                 return module;
             }
         }
-        return this.createModule(type);
+        return null;
+    }
+    /**
+     * 检查指定类型模块是否已经创建，不存在时不会创建新模块。
+     * @param type 模块构造函数。
+     * @returns 模块已创建时返回 `true`。
+     */
+    static hasModule(type) {
+        return this.tryGetModule(type) != null;
+    }
+    /**
+     * 导出当前框架模块链诊断快照。
+     * @returns 当前框架模块链的只读诊断数据。
+     */
+    static dumpModuleDiagnosticsSnapshot() {
+        const modules = [];
+        let order = 0;
+        for (const module of this._frameworkModuleList) {
+            modules.push({
+                name: module.constructor.name,
+                order,
+                priority: module.priority
+            });
+            order++;
+        }
+        return {
+            moduleCount: modules.length,
+            modules
+        };
     }
     /**
      * 创建并初始化指定类型的框架模块。
@@ -3570,7 +3611,7 @@ class FsmModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$m = /*#__PURE__*/Object.freeze({
+var index$n = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FsmBase: FsmBase,
     FsmModule: FsmModule,
@@ -4128,7 +4169,7 @@ class EventModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$l = /*#__PURE__*/Object.freeze({
+var index$m = /*#__PURE__*/Object.freeze({
     __proto__: null,
     EventModule: EventModule,
     GameEventArgs: GameEventArgs
@@ -5771,7 +5812,7 @@ class LoadAssetAgentHelperUpdateEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-var index$k = /*#__PURE__*/Object.freeze({
+var index$l = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LoadAssetAgentHelperErrorEventArgs: LoadAssetAgentHelperErrorEventArgs,
     LoadAssetAgentHelperLoadCompleteEventArgs: LoadAssetAgentHelperLoadCompleteEventArgs,
@@ -5800,7 +5841,7 @@ var assetType = /*#__PURE__*/Object.freeze({
  * @Description:
 */
 
-var index$j = /*#__PURE__*/Object.freeze({
+var index$k = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FLAssetHandle: FLAssetHandle,
     FLAssetModule: FLAssetModule,
@@ -5808,7 +5849,7 @@ var index$j = /*#__PURE__*/Object.freeze({
     FLBaseHandle: FLBaseHandle,
     get FLBundleReleasePolicy () { return FLBundleReleasePolicy; },
     get FLLoadAssetProgressType () { return FLLoadAssetProgressType; },
-    event: index$k,
+    event: index$l,
     type: assetType
 });
 
@@ -6636,6 +6677,28 @@ class FLObjectPoolModule extends FLFrameworkModule {
         }
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const pools = Array.from(this._objectPoolMap.values())
+            .map((objectPool) => ({
+            allowMultiSpawn: objectPool.allowMultiSpawn,
+            autoReleaseInterval: objectPool.autoReleaseInterval,
+            canReleaseCount: objectPool.canReleaseCount,
+            capacity: objectPool.capacity,
+            count: objectPool.count,
+            expiredTime: objectPool.expiredTime,
+            fullName: objectPool.fullName,
+            name: objectPool.name,
+            objectTypeName: objectPool.objectType.name,
+            priority: objectPool.priority
+        }))
+            .sort((a, b) => a.priority - b.priority || a.fullName.localeCompare(b.fullName));
+        return {
+            canReleaseObjectCount: pools.reduce((total, item) => total + item.canReleaseCount, 0),
+            objectCount: pools.reduce((total, item) => total + item.count, 0),
+            poolCount: pools.length,
+            pools
+        };
+    }
     /**
      * 创建一个单实例生成的对象池。单实例生成表示对象在同一时间只能被一个地方使用。
      * @template T - 对象池内对象的类型，需继承自 FLObjectBase。
@@ -6757,7 +6820,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$i = /*#__PURE__*/Object.freeze({
+var index$j = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FLObject: FLObject,
     FLObjectBase: FLObjectBase,
@@ -8617,6 +8680,49 @@ class UIModule extends FLFrameworkModule {
         }
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const groups = [];
+        const loadedUICtrls = [];
+        for (const uiGroup of this._uiGroupMap.values()) {
+            const currentUICtrl = uiGroup.currentUICtrl;
+            groups.push({
+                currentAssetName: currentUICtrl?.uiCtrlAssetName ?? null,
+                currentUIId: currentUICtrl?.UIID ?? null,
+                depth: uiGroup.depth,
+                name: uiGroup.name,
+                pause: uiGroup.pause,
+                uiCtrlCount: uiGroup.uiCtrlCount
+            });
+            for (const uiCtrl of uiGroup.internalGetAllUICtrls()) {
+                const uiCtrlInfo = uiGroup.getUICtrlInfo(uiCtrl);
+                const modalState = this._uiCtrlAppliedModalStateMap.get(uiCtrl);
+                loadedUICtrls.push({
+                    assetName: uiCtrl.uiCtrlAssetName,
+                    covered: uiCtrlInfo?.covered ?? false,
+                    coveredByModal: modalState?.coveredByModal ?? false,
+                    depthInGroup: uiCtrl.depthInGroup,
+                    groupName: uiGroup.name,
+                    heavyEffectsSuspended: modalState?.heavyEffectsSuspended ?? false,
+                    pauseCoveredUICtrl: uiCtrl.pauseCoverdUICtrl,
+                    paused: uiCtrlInfo?.paused ?? false,
+                    uiId: uiCtrl.UIID
+                });
+            }
+        }
+        groups.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
+        loadedUICtrls.sort((a, b) => a.groupName.localeCompare(b.groupName) || b.depthInGroup - a.depthInGroup || a.uiId - b.uiId);
+        return {
+            freezeBackendReady: this._uiFreezeBackend != null,
+            groups,
+            loadedUICtrlCount: loadedUICtrls.length,
+            loadedUICtrls,
+            loadingUICtrlCount: this._uiCtrlBeingLoadedMap.size,
+            loadingUIIds: Array.from(this._uiCtrlBeingLoadedMap.keys()).sort((a, b) => a - b),
+            releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadSet.size,
+            releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadSet.values()).sort((a, b) => a - b),
+            uiGroupCount: this._uiGroupMap.size
+        };
+    }
     isLoadingUICtrl(UIID) {
         if (typeof UIID === "string" && !UIID) {
             throw new FlFrameworkException("uiCtrlAssetName is invalid.");
@@ -9319,7 +9425,7 @@ function contextToShowConfig(context) {
  * @Description:
  */
 
-var index$h = /*#__PURE__*/Object.freeze({
+var index$i = /*#__PURE__*/Object.freeze({
     __proto__: null,
     CloseUICtrlCompleteEventArgs: CloseUICtrlCompleteEventArgs,
     OpenUICtrlDependencyAssetEventArgs: OpenUICtrlDependencyAssetEventArgs,
@@ -10355,6 +10461,44 @@ class EntityModule extends FLFrameworkModule {
         outList.push(...this._entityBeingLoadedMap.keys());
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const groups = [];
+        for (const entityGroup of this._entityGroupMap.values()) {
+            groups.push({
+                entityCount: entityGroup.entityCount,
+                instanceAutoReleaseInterval: entityGroup.instanceAutoReleaseInterval,
+                instanceCapacity: entityGroup.instanceCapacity,
+                instanceExpireTime: entityGroup.instanceExpireTime,
+                instancePriority: entityGroup.instancePriority,
+                name: entityGroup.name
+            });
+        }
+        groups.sort((a, b) => a.name.localeCompare(b.name));
+        const entities = [];
+        for (const entityInfo of this._entityInfoMap.values()) {
+            const entity = entityInfo.entity;
+            entities.push({
+                assetName: entity.entityAssetName,
+                bundleName: entity.bundleName,
+                childEntityIds: entityInfo.getChildEntities().map((childEntity) => childEntity.id).sort((a, b) => a - b),
+                entityId: entity.id,
+                groupName: entity.entityGroup?.name ?? "",
+                parentEntityId: entityInfo.parentEntity?.id ?? null,
+                status: entityInfo.status
+            });
+        }
+        entities.sort((a, b) => a.entityId - b.entityId);
+        return {
+            entities,
+            entityCount: this._entityInfoMap.size,
+            entityGroupCount: this._entityGroupMap.size,
+            groups,
+            loadingEntityCount: this._entityBeingLoadedMap.size,
+            loadingEntityIds: Array.from(this._entityBeingLoadedMap.keys()).sort((a, b) => a - b),
+            releaseOnLoadEntityCount: this._entityToReleaseOnLoadSet.size,
+            releaseOnLoadEntityIds: Array.from(this._entityToReleaseOnLoadSet.values()).sort((a, b) => a - b)
+        };
+    }
     isLoadingEntity(entityId) {
         return this._entityBeingLoadedMap.has(entityId);
     }
@@ -10838,7 +10982,7 @@ class EntityModule extends FLFrameworkModule {
     }
 }
 
-var index$g = /*#__PURE__*/Object.freeze({
+var index$h = /*#__PURE__*/Object.freeze({
     __proto__: null,
     HideEntityCompleteEventArgs: HideEntityCompleteEventArgs,
     ShowEntityDependencyAssetEventArgs: ShowEntityDependencyAssetEventArgs,
@@ -10856,13 +11000,13 @@ var index$g = /*#__PURE__*/Object.freeze({
  * @Description:
 */
 
-var index$f = /*#__PURE__*/Object.freeze({
+var index$g = /*#__PURE__*/Object.freeze({
     __proto__: null,
     EntityGroup: EntityGroup,
     EntityInfo: EntityInfo,
     EntityInstanceObject: EntityInstanceObject,
     EntityModule: EntityModule,
-    event: index$g
+    event: index$h
 });
 
 /*
@@ -11088,7 +11232,7 @@ class ProcedureModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$e = /*#__PURE__*/Object.freeze({
+var index$f = /*#__PURE__*/Object.freeze({
     __proto__: null,
     ProcedureBase: ProcedureBase,
     ProcedureModule: ProcedureModule
@@ -11488,7 +11632,7 @@ class HttpBaseRequest {
  * @Description:
  */
 
-var index$d = /*#__PURE__*/Object.freeze({
+var index$e = /*#__PURE__*/Object.freeze({
     __proto__: null,
     HttpBaseRequest: HttpBaseRequest,
     HttpBaseResult: HttpBaseResult,
@@ -11720,7 +11864,7 @@ class BaseMessageReceiveBodyHandler {
  * @Description:
  */
 
-var index$c = /*#__PURE__*/Object.freeze({
+var index$d = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
     BaseMessageReceiveHeaderHandler: BaseMessageReceiveHeaderHandler,
@@ -12007,7 +12151,7 @@ class NetSendStream {
  * 用于集中暴露网络子系统中偏底层但对适配层确实有价值的类型。
  */
 
-var index$b = /*#__PURE__*/Object.freeze({
+var index$c = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseNetworkChannelHelper: BaseNetworkChannelHelper,
     NetMessageCMDHandler: NetMessageCMDHandler,
@@ -12018,7 +12162,7 @@ var index$b = /*#__PURE__*/Object.freeze({
     StringNetworkChannelHelper: StringNetworkChannelHelper
 });
 
-var index$a = /*#__PURE__*/Object.freeze({
+var index$b = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseNetworkChannelHelper: BaseNetworkChannelHelper,
     StringNetworkChannelHelper: StringNetworkChannelHelper
@@ -22209,7 +22353,7 @@ class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     }
 }
 
-var index$9 = /*#__PURE__*/Object.freeze({
+var index$a = /*#__PURE__*/Object.freeze({
     __proto__: null,
     ProtobufMessageReceiveBodyHandler: ProtobufMessageReceiveBodyHandler,
     ProtobufMessageReceiveHeaderHandler: ProtobufMessageReceiveHeaderHandler,
@@ -22507,7 +22651,7 @@ class NetworkMissHeartBeatEventArgs extends GameEventArgs {
  * @Description:
  */
 
-var index$8 = /*#__PURE__*/Object.freeze({
+var index$9 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     NetworkClosedEventArgs: NetworkClosedEventArgs,
     NetworkConnectedEventArgs: NetworkConnectedEventArgs,
@@ -23806,6 +23950,50 @@ class NetworkModule extends FLFrameworkModule {
         outList.push(...this._channelMap.values());
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const pendingReconnects = Array.from(this._pendingReconnectMap.entries())
+            .map(([channelId, record]) => this.createPendingReconnectDiagnosticsInfo(channelId, record))
+            .sort((a, b) => a.channelId - b.channelId);
+        const pendingReconnectMap = new Map();
+        for (const item of pendingReconnects) {
+            pendingReconnectMap.set(item.channelId, item);
+        }
+        const channels = Array.from(this._channelMap.values())
+            .map((channel) => {
+            const lastError = this._channelErrorMap.get(channel.channelId);
+            const protocols = Array.isArray(channel.lastConnectProtocols)
+                ? [...channel.lastConnectProtocols]
+                : channel.lastConnectProtocols;
+            return {
+                active: channel.active,
+                addressFamily: channel.addressFamily,
+                channelId: channel.channelId,
+                heartBeatIntervalSeconds: channel.heartBeatIntervalSeconds,
+                heartBeatTimeoutSeconds: channel.heartBeatTimeoutSeconds,
+                isConnected: channel.isConnected,
+                isConnecting: channel.isConnecting,
+                lastCloseSource: channel.lastCloseSource,
+                lastConnectAddress: channel.lastConnectAddress,
+                lastConnectProtocols: protocols,
+                lastErrorCode: lastError?.errorCode ?? null,
+                lastErrorMessage: lastError?.errorMsg ?? null,
+                missedHeartBeatCount: channel.missedHeartBeatCount,
+                pendingReconnect: pendingReconnectMap.get(channel.channelId) ?? null,
+                pendingSendMsgCount: channel.hasSendMsgCount,
+                receiveMsgCount: channel.receiveMsgCount,
+                sendMsgCount: channel.sendMsgCount,
+                state: channel.state
+            };
+        })
+            .sort((a, b) => a.channelId - b.channelId);
+        return {
+            channelCount: this._channelMap.size,
+            channels,
+            pendingReconnectCount: pendingReconnects.length,
+            pendingReconnects,
+            reconnectPolicyEnabled: this._reconnectPolicy != null
+        };
+    }
     destroyNetChannel(channelId) {
         if (channelId == null) {
             return false;
@@ -23984,6 +24172,15 @@ class NetworkModule extends FLFrameworkModule {
             protocols: channel.lastConnectProtocols
         };
     }
+    createPendingReconnectDiagnosticsInfo(channelId, record) {
+        return {
+            attempt: record.attempt,
+            channelId,
+            generation: record.generation,
+            isConnecting: record.isConnecting,
+            remainingDelaySeconds: record.remainingDelaySeconds
+        };
+    }
 }
 
 function message(key) {
@@ -24022,7 +24219,7 @@ var netDecorator = /*#__PURE__*/Object.freeze({
     message: message
 });
 
-var index$7 = /*#__PURE__*/Object.freeze({
+var index$8 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     get AddressFamily () { return AddressFamily; },
     BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
@@ -24045,14 +24242,14 @@ var index$7 = /*#__PURE__*/Object.freeze({
     NetworkErrorEventArgs: NetworkErrorEventArgs,
     NetworkMissHeartBeatEventArgs: NetworkMissHeartBeatEventArgs,
     NetworkModule: NetworkModule,
-    adapter: index$b,
+    adapter: index$c,
     cmd: cmd,
-    event: index$8,
-    handler: index$c,
-    helper: index$a,
+    event: index$9,
+    handler: index$d,
+    helper: index$b,
     message: message,
     netDecorator: netDecorator,
-    protobuf: index$9,
+    protobuf: index$a,
     resolveNetMessageSequence: resolveNetMessageSequence,
     resolveNetMessageType: resolveNetMessageType
 });
@@ -24313,7 +24510,7 @@ class LocalizationModule extends FLFrameworkModule {
     }
 }
 
-var index$6 = /*#__PURE__*/Object.freeze({
+var index$7 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs
 });
@@ -24373,7 +24570,7 @@ class RemoteLocalizationSource {
     }
 }
 
-var index$5 = /*#__PURE__*/Object.freeze({
+var index$6 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     JsonLocalizationSource: JsonLocalizationSource,
     RemoteLocalizationSource: RemoteLocalizationSource
@@ -24409,7 +24606,7 @@ class BrowserLocalizationStorage {
     }
 }
 
-var index$4 = /*#__PURE__*/Object.freeze({
+var index$5 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage
 });
@@ -24419,16 +24616,306 @@ var index$4 = /*#__PURE__*/Object.freeze({
  * 包含语言枚举、本地化模块、事件参数以及数据源和存储扩展点。
  */
 
-var index$3 = /*#__PURE__*/Object.freeze({
+var index$4 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage,
     JsonLocalizationSource: JsonLocalizationSource,
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs,
     LocalizationModule: LocalizationModule,
     RemoteLocalizationSource: RemoteLocalizationSource,
-    event: index$6,
-    sources: index$5,
-    storage: index$4
+    event: index$7,
+    sources: index$6,
+    storage: index$5
+});
+
+function createMissingModuleSection(context, id, title, moduleName) {
+    return {
+        capturedAt: context.capturedAt,
+        data: {
+            initialized: false,
+            moduleName
+        },
+        id,
+        metrics: [
+            { label: "已初始化", name: "initialized", value: false }
+        ],
+        title
+    };
+}
+function createSection(context, id, title, metrics, data) {
+    return {
+        capturedAt: context.capturedAt,
+        data,
+        id,
+        metrics,
+        title
+    };
+}
+function createFrameworkDiagnosticsProvider() {
+    return {
+        id: "framework",
+        title: "Framework",
+        capture(context) {
+            const snapshot = FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot();
+            return createSection(context, "framework", "Framework", [
+                { label: "模块数量", name: "moduleCount", value: snapshot.moduleCount }
+            ], snapshot);
+        }
+    };
+}
+function createAssetDiagnosticsProvider() {
+    return {
+        id: "asset",
+        title: "Asset",
+        capture(context) {
+            const assetModule = FLFrameworkLaunch.tryGetModule(FLAssetModule);
+            if (!assetModule) {
+                return createMissingModuleSection(context, "asset", "Asset", FLAssetModule.name);
+            }
+            const snapshot = assetModule.dumpDiagnosticsSnapshot({
+                activeOnly: context.options.activeAssetsOnly,
+                includeHistorySummary: true,
+                includeReleasedHistory: context.options.includeAssetHistory
+            });
+            return createSection(context, "asset", "Asset", [
+                { label: "资源记录", name: "assetCount", value: snapshot.summary.assetCount },
+                { label: "当前记录", name: "currentRecordCount", value: snapshot.summary.currentRecordCount },
+                { label: "历史记录", name: "historyRecordCount", value: snapshot.summary.historyRecordCount },
+                { label: "持有资源", name: "retainedAssetCount", value: snapshot.summary.retainedAssetCount },
+                { label: "空闲资源", name: "idleAssetCount", value: snapshot.summary.idleAssetCount },
+                { label: "Bundle", name: "bundleCount", value: snapshot.summary.bundleCount },
+                { label: "作用域", name: "scopeCount", value: snapshot.summary.scopeCount },
+                { label: "卸载阻塞 Bundle", name: "unloadBlockedBundleCount", value: snapshot.unloadBlockedBundleNames.length }
+            ], snapshot);
+        }
+    };
+}
+function createUIDiagnosticsProvider() {
+    return {
+        id: "ui",
+        title: "UI",
+        capture(context) {
+            const uiModule = FLFrameworkLaunch.tryGetModule(UIModule);
+            if (!uiModule) {
+                return createMissingModuleSection(context, "ui", "UI", UIModule.name);
+            }
+            const snapshot = uiModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "ui", "UI", [
+                { label: "UI 分组", name: "uiGroupCount", value: snapshot.uiGroupCount },
+                { label: "已加载 UI", name: "loadedUICtrlCount", value: snapshot.loadedUICtrlCount },
+                { label: "加载中 UI", name: "loadingUICtrlCount", value: snapshot.loadingUICtrlCount },
+                { label: "待加载后关闭", name: "releaseOnLoadUICtrlCount", value: snapshot.releaseOnLoadUICtrlCount },
+                { label: "Freeze 后端", name: "freezeBackendReady", value: snapshot.freezeBackendReady }
+            ], snapshot);
+        }
+    };
+}
+function createEntityDiagnosticsProvider() {
+    return {
+        id: "entity",
+        title: "Entity",
+        capture(context) {
+            const entityModule = FLFrameworkLaunch.tryGetModule(EntityModule);
+            if (!entityModule) {
+                return createMissingModuleSection(context, "entity", "Entity", EntityModule.name);
+            }
+            const snapshot = entityModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "entity", "Entity", [
+                { label: "实体分组", name: "entityGroupCount", value: snapshot.entityGroupCount },
+                { label: "已加载实体", name: "entityCount", value: snapshot.entityCount },
+                { label: "加载中实体", name: "loadingEntityCount", value: snapshot.loadingEntityCount },
+                { label: "待加载后隐藏", name: "releaseOnLoadEntityCount", value: snapshot.releaseOnLoadEntityCount }
+            ], snapshot);
+        }
+    };
+}
+function createNetworkDiagnosticsProvider() {
+    return {
+        id: "network",
+        title: "Network",
+        capture(context) {
+            const networkModule = FLFrameworkLaunch.tryGetModule(NetworkModule);
+            if (!networkModule) {
+                return createMissingModuleSection(context, "network", "Network", NetworkModule.name);
+            }
+            const snapshot = networkModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "network", "Network", [
+                { label: "通道数量", name: "channelCount", value: snapshot.channelCount },
+                { label: "待重连", name: "pendingReconnectCount", value: snapshot.pendingReconnectCount },
+                { label: "重连策略", name: "reconnectPolicyEnabled", value: snapshot.reconnectPolicyEnabled }
+            ], snapshot);
+        }
+    };
+}
+function createObjectPoolDiagnosticsProvider() {
+    return {
+        id: "objectPool",
+        title: "Object Pool",
+        capture(context) {
+            const objectPoolModule = FLFrameworkLaunch.tryGetModule(FLObjectPoolModule);
+            if (!objectPoolModule) {
+                return createMissingModuleSection(context, "objectPool", "Object Pool", FLObjectPoolModule.name);
+            }
+            const snapshot = objectPoolModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "objectPool", "Object Pool", [
+                { label: "对象池", name: "poolCount", value: snapshot.poolCount },
+                { label: "对象总数", name: "objectCount", value: snapshot.objectCount },
+                { label: "可释放对象", name: "canReleaseObjectCount", value: snapshot.canReleaseObjectCount }
+            ], snapshot);
+        }
+    };
+}
+function createDefaultRuntimeDiagnosticsProviders() {
+    return [
+        createFrameworkDiagnosticsProvider(),
+        createAssetDiagnosticsProvider(),
+        createUIDiagnosticsProvider(),
+        createEntityDiagnosticsProvider(),
+        createNetworkDiagnosticsProvider(),
+        createObjectPoolDiagnosticsProvider()
+    ];
+}
+
+function captureRuntimeMemorySnapshot() {
+    const performanceWithMemory = globalThis.performance;
+    const browserMemory = performanceWithMemory?.memory;
+    if (browserMemory) {
+        return {
+            jsHeapSizeLimit: browserMemory.jsHeapSizeLimit,
+            source: "performance.memory",
+            supported: true,
+            totalJSHeapSize: browserMemory.totalJSHeapSize,
+            usedJSHeapSize: browserMemory.usedJSHeapSize
+        };
+    }
+    const processLike = globalThis.process;
+    const memoryUsage = processLike?.memoryUsage;
+    if (typeof memoryUsage === "function") {
+        const memory = memoryUsage();
+        return {
+            arrayBuffers: memory.arrayBuffers,
+            external: memory.external,
+            heapTotal: memory.heapTotal,
+            heapUsed: memory.heapUsed,
+            rss: memory.rss,
+            source: "process.memoryUsage",
+            supported: true
+        };
+    }
+    return {
+        source: "unsupported",
+        supported: false
+    };
+}
+
+/**
+ * 运行时诊断模块。
+ * 负责无副作用采集框架、资源、UI、实体、网络、对象池与内存等运行态快照。
+ */
+class RuntimeDiagnosticsModule extends FLFrameworkModule {
+    _providerMap = new Map();
+    _sequence = 0;
+    _startTime = Date.now();
+    get providerCount() {
+        return this._providerMap.size;
+    }
+    init() {
+        this._providerMap.clear();
+        this._sequence = 0;
+        this._startTime = Date.now();
+        for (const provider of createDefaultRuntimeDiagnosticsProviders()) {
+            this.registerProvider(provider);
+        }
+    }
+    destroy() {
+        this._providerMap.clear();
+    }
+    update(_elapseSeconds, _realElapseSec) { }
+    registerProvider(provider) {
+        if (!provider?.id) {
+            throw new FlFrameworkException("Runtime diagnostics provider is invalid.");
+        }
+        if (this._providerMap.has(provider.id)) {
+            return false;
+        }
+        this._providerMap.set(provider.id, provider);
+        return true;
+    }
+    unregisterProvider(providerId) {
+        if (!providerId) {
+            throw new FlFrameworkException("Runtime diagnostics provider id is invalid.");
+        }
+        return this._providerMap.delete(providerId);
+    }
+    getProviderIds(outList) {
+        outList = outList || [];
+        outList.length = 0;
+        outList.push(...this._providerMap.keys());
+        outList.sort((a, b) => a.localeCompare(b));
+        return outList;
+    }
+    captureSnapshot(options) {
+        const capturedAt = Date.now();
+        const sequence = ++this._sequence;
+        const context = {
+            capturedAt,
+            options: {
+                activeAssetsOnly: options?.activeAssetsOnly ?? false,
+                includeAssetHistory: options?.includeAssetHistory ?? true
+            },
+            sequence,
+            uptimeMs: Math.max(0, capturedAt - this._startTime)
+        };
+        const sections = [];
+        const issues = [];
+        for (const provider of this._providerMap.values()) {
+            try {
+                const section = provider.capture(context);
+                if (!section) {
+                    continue;
+                }
+                sections.push(section);
+                if (section.issues?.length) {
+                    issues.push(...section.issues);
+                }
+            }
+            catch (error) {
+                issues.push(this.createProviderErrorIssue(provider.id, capturedAt, error));
+            }
+        }
+        return {
+            capturedAt,
+            framework: FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot(),
+            issues,
+            memory: captureRuntimeMemorySnapshot(),
+            sections,
+            sequence,
+            uptimeMs: context.uptimeMs
+        };
+    }
+    createProviderErrorIssue(providerId, timestamp, error) {
+        return {
+            details: error,
+            id: `diagnostics.provider.${providerId}.capture_failed`,
+            message: error instanceof Error ? error.message : String(error),
+            severity: "error",
+            source: providerId,
+            timestamp
+        };
+    }
+}
+
+var index$3 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    RuntimeDiagnosticsModule: RuntimeDiagnosticsModule,
+    captureRuntimeMemorySnapshot: captureRuntimeMemorySnapshot,
+    createAssetDiagnosticsProvider: createAssetDiagnosticsProvider,
+    createDefaultRuntimeDiagnosticsProviders: createDefaultRuntimeDiagnosticsProviders,
+    createEntityDiagnosticsProvider: createEntityDiagnosticsProvider,
+    createFrameworkDiagnosticsProvider: createFrameworkDiagnosticsProvider,
+    createNetworkDiagnosticsProvider: createNetworkDiagnosticsProvider,
+    createObjectPoolDiagnosticsProvider: createObjectPoolDiagnosticsProvider,
+    createUIDiagnosticsProvider: createUIDiagnosticsProvider
 });
 
 /*
@@ -33120,4 +33607,4 @@ const cocosAdapter = {
     bindMaskClose
 };
 
-export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$f as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, Stack, TypeNamePair, UUIDGenerator, Variable, applyMaskVisual, index$j as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, ensureMaskNode, index$l as event, findTopmostResponsiveCocosUI, index$m as fsm, getCocosFrameworkUICamera, index$2 as helper, index$d as http, index$3 as localization, index$1 as mvvm, index$7 as net, normalizeAssetPath, normalizePackageName, index$i as objectPool, index$e as procedure, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$h as ui };
+export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, TypeNamePair, UUIDGenerator, Variable, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, index$3 as diagnostics, ensureMaskNode, index$m as event, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui };

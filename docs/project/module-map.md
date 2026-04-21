@@ -22,6 +22,7 @@ tags: ["project", "modules", "map"]
 ## 业务模块
 
 - `asset`：统一资源加载、owner/scope 持有、释放、诊断与 bundle 策略
+- `diagnostics`：统一运行时快照、调试 provider、内存采样与玩家可视化调试数据层
 - `ui`：UI 控制器、分组、展示、回收与实例生命周期
 - `entity`：实体创建、分组、挂载、回收与显示控制
 - `network`：通道、连接、RPC、重连、协议桥接与编解码扩展

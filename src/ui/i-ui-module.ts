@@ -7,6 +7,7 @@ import { OpenUICtrlSuccessEventArgs } from "./event-args/open-ui-ctrl-success-ev
 import { OpenUICtrlUpdateEventArgs } from "./event-args/open-ui-ctrl-update-event-args";
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUICtrlHelper } from "./i-ui-ctrl-helper";
+import { IUIDiagnosticsSnapshot } from "./i-ui-diagnostics-snapshot";
 import { IUIFreezeBackend } from "./i-ui-freeze-backend";
 import { IUIGroup } from "./i-ui-group";
 import { IUIGroupHelper } from "./i-ui-group-helper";
@@ -251,6 +252,12 @@ export interface IUIModule {
      * @returns 正在加载的界面编号列表。
      */
     getAllLoadingUICtrlUIIDs(outList?: number[]): number[];
+
+    /**
+     * 导出当前 UI 模块诊断快照。
+     * @returns UI 模块运行态诊断数据。
+     */
+    dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
 
     /**
      * 按资源名检查界面是否正在加载。

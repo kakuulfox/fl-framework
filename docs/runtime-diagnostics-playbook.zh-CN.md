@@ -13,6 +13,22 @@
 
 ## 2. 排障总原则
 
+### 2.0 优先抓取统一运行时快照
+
+项目已经接入 `RuntimeDiagnosticsModule` 时，优先用统一快照作为排障入口：
+
+```ts
+import { FLFrameworkLaunch, RuntimeDiagnosticsModule } from "fl-framework";
+
+const diagnostics = FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
+const snapshot = diagnostics.captureSnapshot({
+  activeAssetsOnly: true,
+  includeAssetHistory: false
+});
+```
+
+这份快照会聚合框架模块链、内存、资源、UI、Entity、Network 和 ObjectPool 状态。后续再根据 section 进入具体模块排查。
+
 ### 2.1 先判断问题类型，再进入对应链路
 推荐先把问题分成以下四类：
 - 资源生命周期问题
@@ -222,6 +238,7 @@ import { xxx } from "fl-framework/src/**";
 - 是否需要补文档 / 回归 / 实现任务
 
 推荐和以下文档配套使用：
+- [runtime-diagnostics-debug-module.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-debug-module.zh-CN.md)
 - [cocos-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-baseline.zh-CN.md)
 - [cocos-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-report-template.zh-CN.md)
 - [adapter-capability-matrix.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-capability-matrix.zh-CN.md)

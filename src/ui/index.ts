@@ -8,6 +8,7 @@
  */
 export * from "./i-ui-ctrl";
 export * from "./i-ui-ctrl-helper";
+export * from "./i-ui-diagnostics-snapshot";
 export * from "./i-ui-freeze-backend";
 export * from "./i-ui-module";
 export * from "./i-ui-group";

@@ -17,6 +17,7 @@ export * from "./interface/message/i-message";
 export * from "./interface/message/i-response-message";
 export * from "./interface/i-net-channel";
 export * from "./interface/i-net-socket";
+export * from "./interface/i-network-diagnostics-snapshot";
 export * from "./interface/i-network-module";
 export * as event from "./event-args/index";
 export * from "./event-args/index";

@@ -13,6 +13,7 @@ tags: ["src", "modules", "architecture"]
 - 核心层：[core/SKILL.md](core/SKILL.md)
 - 模块知识文档：`src/modules/<module>/SKILL.md`
 - 真实源码目录：`src/<module>`，例如 `src/asset`、`src/ui`、`src/network`
+- 运行时诊断源码：`src/diagnostics`，模块说明见 `src/modules/diagnostics/SKILL.md`
 
 `src/modules/*` 是 OSpec 知识索引目录，不是运行时代码目录。定位实现时优先进入真实源码目录，定位模块说明时再进入 `src/modules/<module>/SKILL.md`。
 
@@ -20,6 +21,7 @@ tags: ["src", "modules", "architecture"]
 
 - asset: `modules/asset/SKILL.md`
 - base: `modules/base/SKILL.md`
+- diagnostics: `modules/diagnostics/SKILL.md`
 - entity: `modules/entity/SKILL.md`
 - entries: `modules/entries/SKILL.md`
 - event: `modules/event/SKILL.md`

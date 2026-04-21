@@ -6,6 +6,7 @@ import { NetworkMissHeartBeatEventArgs } from "../event-args/network-miss-heartb
 import { NetChannelState } from "../enum/net-channel-state";
 import { INetChannel } from "./i-net-channel";
 import { INetChannelHelper } from "./i-net-channel-helper";
+import { INetworkDiagnosticsSnapshot } from "./i-network-diagnostics-snapshot";
 import { INetworkReconnectPolicy } from "./i-network-reconnect-policy";
 
 /**
@@ -80,6 +81,12 @@ export interface INetworkModule {
      * @returns 网络通道列表。
      */
     getAllNetChannel(outList?: INetChannel[]): INetChannel[];
+
+    /**
+     * 导出当前网络模块诊断快照。
+     * @returns 网络模块运行态诊断数据。
+     */
+    dumpDiagnosticsSnapshot(): INetworkDiagnosticsSnapshot;
 
     /**
      * 销毁指定通道。

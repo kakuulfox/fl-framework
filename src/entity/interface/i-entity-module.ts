@@ -7,6 +7,7 @@ import { ShowEntityFailureEventArgs } from "../event-args/show-entity-failure-ev
 import { ShowEntitySuccessEventArgs } from "../event-args/show-entity-success-event-args";
 import { ShowEntityUpdateEventArgs } from "../event-args/show-entity-update-event-args";
 import { IEntity } from "./i-entity";
+import { IEntityDiagnosticsSnapshot } from "./i-entity-diagnostics-snapshot";
 import { IEntityGroup } from "./i-entity-group";
 import { IEntityGroupHelper } from "./i-entity-group-helper";
 import { IEntityHelper } from "./i-entity-helper";
@@ -142,6 +143,12 @@ export interface IEntityModule {
      * @returns 实体编号列表。
      */
     getAllLoadingEntityIds(outList?: number[]): number[];
+
+    /**
+     * 导出当前实体模块诊断快照。
+     * @returns 实体模块运行态诊断数据。
+     */
+    dumpDiagnosticsSnapshot(): IEntityDiagnosticsSnapshot;
 
     /**
      * 检查实体是否正在加载。

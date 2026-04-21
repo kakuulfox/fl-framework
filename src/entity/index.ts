@@ -7,6 +7,7 @@
  * @Description: 
 */
 export * from './interface/i-entity';
+export * from './interface/i-entity-diagnostics-snapshot';
 export * from './interface/i-entity-module';
 export * from './interface/i-entity-group';
 export * from './interface/i-entity-group-helper';

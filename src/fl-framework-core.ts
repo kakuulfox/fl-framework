@@ -23,6 +23,7 @@ export * as procedure from "./procedure/index";
 export * as http from "./http/index";
 export * as net from "./network/index";
 export * as localization from "./localization/index";
+export * as diagnostics from "./diagnostics/index";
 
 export * as helper from "./helper/index";
 
@@ -32,3 +33,4 @@ export * as taskInfra from "./task/task-infra";
 
 export { FsmModule } from "./fsm/fsm-module";
 export { ProcedureModule } from "./procedure/procedure-module";
+export { RuntimeDiagnosticsModule } from "./diagnostics/runtime-diagnostics-module";

@@ -104,6 +104,7 @@ import { GodotJsonNetworkCodec } from "../../adapter/godot/network/godot-network
 import { createGodotNetworkChannel } from "../../adapter/godot/network/godot-network-bootstrap";
 import { GodotUICtrlHelper } from "../../adapter/godot/ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper } from "../../adapter/godot/ui/godot-ui-group-helper";
+import { RuntimeDiagnosticsModule } from "../../src/diagnostics/runtime-diagnostics-module";
 
 type RegressionCase = {
     name: string;
@@ -4737,6 +4738,100 @@ async function testFrameworkLaunchCreateModuleRollsBackOnInitFailure(): Promise<
     FLFrameworkLaunch.shutdown();
 }
 
+async function testFrameworkLaunchTryGetModuleDoesNotCreateModule(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    LaunchTrackingDestroyModule.constructorCount = 0;
+
+    assert.equal(FLFrameworkLaunch.tryGetModule(LaunchTrackingDestroyModule), null);
+    assert.equal(FLFrameworkLaunch.hasModule(LaunchTrackingDestroyModule), false);
+    assert.equal(LaunchTrackingDestroyModule.constructorCount, 0);
+    assert.equal(FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot().moduleCount, 0);
+
+    const module = FLFrameworkLaunch.getModule(LaunchTrackingDestroyModule);
+    assert.equal(FLFrameworkLaunch.tryGetModule(LaunchTrackingDestroyModule), module);
+    assert.equal(FLFrameworkLaunch.hasModule(LaunchTrackingDestroyModule), true);
+    assert.equal(LaunchTrackingDestroyModule.constructorCount, 1);
+
+    const snapshot = FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot();
+    assert.equal(snapshot.moduleCount, 1);
+    assert.equal(snapshot.modules[0].name, "LaunchTrackingDestroyModule");
+
+    FLFrameworkLaunch.shutdown();
+}
+
+async function testRuntimeDiagnosticsModuleCapturesDefaultStateWithoutCreatingModules(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    const diagnosticsModule = FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
+    const snapshot = diagnosticsModule.captureSnapshot({ activeAssetsOnly: true, includeAssetHistory: false });
+    const sectionIds = snapshot.sections.map((section) => section.id).sort((a, b) => a.localeCompare(b));
+
+    assert.deepEqual(sectionIds, ["asset", "entity", "framework", "network", "objectPool", "ui"]);
+    assert.equal(snapshot.issues.length, 0);
+    assert.equal(diagnosticsModule.providerCount, 6);
+    assert.equal(snapshot.framework.moduleCount, 1);
+    assert.equal(snapshot.framework.modules[0].name, "RuntimeDiagnosticsModule");
+    assert.equal(FLFrameworkLaunch.hasModule(FLAssetModule), false);
+    assert.equal(FLFrameworkLaunch.hasModule(UIModule), false);
+    assert.equal(FLFrameworkLaunch.hasModule(EntityModule), false);
+    assert.equal(FLFrameworkLaunch.hasModule(NetworkModule), false);
+    assert.equal(FLFrameworkLaunch.hasModule(FLObjectPoolModule), false);
+
+    const assetSection = snapshot.sections.find((section) => section.id === "asset");
+    assert.equal((assetSection?.data as { initialized: boolean } | undefined)?.initialized, false);
+
+    FLFrameworkLaunch.shutdown();
+}
+
+async function testRuntimeDiagnosticsModuleCapturesCreatedModules(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    FLFrameworkLaunch.getModule(FLAssetModule);
+    FLFrameworkLaunch.getModule(FLObjectPoolModule);
+    FLFrameworkLaunch.getModule(UIModule);
+    FLFrameworkLaunch.getModule(EntityModule);
+    FLFrameworkLaunch.getModule(NetworkModule);
+    const diagnosticsModule = FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
+
+    const snapshot = diagnosticsModule.captureSnapshot();
+    assert.equal(snapshot.issues.length, 0);
+    assert.equal(snapshot.framework.moduleCount, 6);
+
+    const assetSection = snapshot.sections.find((section) => section.id === "asset");
+    const uiSection = snapshot.sections.find((section) => section.id === "ui");
+    const entitySection = snapshot.sections.find((section) => section.id === "entity");
+    const networkSection = snapshot.sections.find((section) => section.id === "network");
+    const objectPoolSection = snapshot.sections.find((section) => section.id === "objectPool");
+
+    assert.equal((assetSection?.data as { summary: { assetCount: number } } | undefined)?.summary.assetCount, 0);
+    assert.equal((uiSection?.data as { uiGroupCount: number } | undefined)?.uiGroupCount, 0);
+    assert.equal((entitySection?.data as { entityGroupCount: number } | undefined)?.entityGroupCount, 0);
+    assert.equal((networkSection?.data as { channelCount: number } | undefined)?.channelCount, 0);
+    assert.equal((objectPoolSection?.data as { poolCount: number } | undefined)?.poolCount, 0);
+
+    FLFrameworkLaunch.shutdown();
+}
+
+async function testRuntimeDiagnosticsProviderFailureIsCapturedAsIssue(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    const diagnosticsModule = new RuntimeDiagnosticsModule();
+    diagnosticsModule.init();
+
+    assert.equal(diagnosticsModule.registerProvider({
+        id: "broken",
+        capture() {
+            throw new Error("broken provider");
+        }
+    }), true);
+
+    const snapshot = diagnosticsModule.captureSnapshot();
+    assert.equal(snapshot.issues.length, 1);
+    assert.equal(snapshot.issues[0].source, "broken");
+    assert.match(snapshot.issues[0].message, /broken provider/);
+
+    diagnosticsModule.destroy();
+}
+
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
     ReferencePool.clearAll();
 
@@ -8082,6 +8177,10 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework launch update continues after module failure", run: testFrameworkLaunchUpdateContinuesAfterModuleFailure },
         { name: "framework launch shutdown continues after module failure", run: testFrameworkLaunchShutdownContinuesAfterModuleFailure },
         { name: "framework launch create module rolls back on init failure", run: testFrameworkLaunchCreateModuleRollsBackOnInitFailure },
+        { name: "framework launch try get module does not create module", run: testFrameworkLaunchTryGetModuleDoesNotCreateModule },
+        { name: "runtime diagnostics captures default state without creating modules", run: testRuntimeDiagnosticsModuleCapturesDefaultStateWithoutCreatingModules },
+        { name: "runtime diagnostics captures created modules", run: testRuntimeDiagnosticsModuleCapturesCreatedModules },
+        { name: "runtime diagnostics provider failure is captured as issue", run: testRuntimeDiagnosticsProviderFailureIsCapturedAsIssue },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

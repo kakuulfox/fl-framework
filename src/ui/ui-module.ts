@@ -24,6 +24,7 @@ import { OpenUICtrlSuccessEventArgs } from "./event-args/open-ui-ctrl-success-ev
 import { OpenUICtrlUpdateEventArgs } from "./event-args/open-ui-ctrl-update-event-args";
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUICtrlCreateContext, IUICtrlHelper } from "./i-ui-ctrl-helper";
+import { IUIDiagnosticsCtrlInfo, IUIDiagnosticsGroupInfo, IUIDiagnosticsSnapshot } from "./i-ui-diagnostics-snapshot";
 import { IUIFreezeBackend } from "./i-ui-freeze-backend";
 import { IUIGroup } from "./i-ui-group";
 import { IUIGroupHelper } from "./i-ui-group-helper";
@@ -475,6 +476,53 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             outList.push(key);
         }
         return outList;
+    }
+
+    dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot {
+        const groups: IUIDiagnosticsGroupInfo[] = [];
+        const loadedUICtrls: IUIDiagnosticsCtrlInfo[] = [];
+        for (const uiGroup of this._uiGroupMap.values()) {
+            const currentUICtrl = uiGroup.currentUICtrl;
+            groups.push({
+                currentAssetName: currentUICtrl?.uiCtrlAssetName ?? null,
+                currentUIId: currentUICtrl?.UIID ?? null,
+                depth: uiGroup.depth,
+                name: uiGroup.name,
+                pause: uiGroup.pause,
+                uiCtrlCount: uiGroup.uiCtrlCount
+            });
+
+            for (const uiCtrl of uiGroup.internalGetAllUICtrls()) {
+                const uiCtrlInfo = uiGroup.getUICtrlInfo(uiCtrl);
+                const modalState = this._uiCtrlAppliedModalStateMap.get(uiCtrl);
+                loadedUICtrls.push({
+                    assetName: uiCtrl.uiCtrlAssetName,
+                    covered: uiCtrlInfo?.covered ?? false,
+                    coveredByModal: modalState?.coveredByModal ?? false,
+                    depthInGroup: uiCtrl.depthInGroup,
+                    groupName: uiGroup.name,
+                    heavyEffectsSuspended: modalState?.heavyEffectsSuspended ?? false,
+                    pauseCoveredUICtrl: uiCtrl.pauseCoverdUICtrl,
+                    paused: uiCtrlInfo?.paused ?? false,
+                    uiId: uiCtrl.UIID
+                });
+            }
+        }
+
+        groups.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
+        loadedUICtrls.sort((a, b) => a.groupName.localeCompare(b.groupName) || b.depthInGroup - a.depthInGroup || a.uiId - b.uiId);
+
+        return {
+            freezeBackendReady: this._uiFreezeBackend != null,
+            groups,
+            loadedUICtrlCount: loadedUICtrls.length,
+            loadedUICtrls,
+            loadingUICtrlCount: this._uiCtrlBeingLoadedMap.size,
+            loadingUIIds: Array.from(this._uiCtrlBeingLoadedMap.keys()).sort((a, b) => a - b),
+            releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadSet.size,
+            releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadSet.values()).sort((a, b) => a - b),
+            uiGroupCount: this._uiGroupMap.size
+        };
     }
 
     /**

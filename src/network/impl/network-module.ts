@@ -20,6 +20,7 @@ import { NetworkErrorEventArgs } from "../event-args/network-error-event-args";
 import { NetworkMissHeartBeatEventArgs } from "../event-args/network-miss-heartbeat-event-args";
 import { INetChannel } from "../interface/i-net-channel";
 import { INetChannelHelper } from "../interface/i-net-channel-helper";
+import { INetworkChannelDiagnosticsInfo, INetworkDiagnosticsSnapshot, INetworkPendingReconnectInfo } from "../interface/i-network-diagnostics-snapshot";
 import { INetworkReconnectContext } from "../interface/i-network-reconnect-context";
 import { INetworkReconnectPolicy } from "../interface/i-network-reconnect-policy";
 import { INetworkModule } from "../interface/i-network-module";
@@ -166,6 +167,52 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         outList.length = 0;
         outList.push(...this._channelMap.values());
         return outList;
+    }
+    dumpDiagnosticsSnapshot(): INetworkDiagnosticsSnapshot {
+        const pendingReconnects = Array.from(this._pendingReconnectMap.entries())
+            .map(([channelId, record]) => this.createPendingReconnectDiagnosticsInfo(channelId, record))
+            .sort((a, b) => a.channelId - b.channelId);
+        const pendingReconnectMap = new Map<number, INetworkPendingReconnectInfo>();
+        for (const item of pendingReconnects) {
+            pendingReconnectMap.set(item.channelId, item);
+        }
+
+        const channels: INetworkChannelDiagnosticsInfo[] = Array.from(this._channelMap.values())
+            .map((channel) => {
+                const lastError = this._channelErrorMap.get(channel.channelId);
+                const protocols = Array.isArray(channel.lastConnectProtocols)
+                    ? [...channel.lastConnectProtocols]
+                    : channel.lastConnectProtocols;
+                return {
+                    active: channel.active,
+                    addressFamily: channel.addressFamily,
+                    channelId: channel.channelId,
+                    heartBeatIntervalSeconds: channel.heartBeatIntervalSeconds,
+                    heartBeatTimeoutSeconds: channel.heartBeatTimeoutSeconds,
+                    isConnected: channel.isConnected,
+                    isConnecting: channel.isConnecting,
+                    lastCloseSource: channel.lastCloseSource,
+                    lastConnectAddress: channel.lastConnectAddress,
+                    lastConnectProtocols: protocols,
+                    lastErrorCode: lastError?.errorCode ?? null,
+                    lastErrorMessage: lastError?.errorMsg ?? null,
+                    missedHeartBeatCount: channel.missedHeartBeatCount,
+                    pendingReconnect: pendingReconnectMap.get(channel.channelId) ?? null,
+                    pendingSendMsgCount: channel.hasSendMsgCount,
+                    receiveMsgCount: channel.receiveMsgCount,
+                    sendMsgCount: channel.sendMsgCount,
+                    state: channel.state
+                };
+            })
+            .sort((a, b) => a.channelId - b.channelId);
+
+        return {
+            channelCount: this._channelMap.size,
+            channels,
+            pendingReconnectCount: pendingReconnects.length,
+            pendingReconnects,
+            reconnectPolicyEnabled: this._reconnectPolicy != null
+        };
     }
     destroyNetChannel(channelId: number): boolean {
         if (channelId == null) {
@@ -368,6 +415,16 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             lastErrorCode: lastError?.errorCode ?? null,
             lastErrorMessage: lastError?.errorMsg ?? null,
             protocols: channel.lastConnectProtocols
+        };
+    }
+
+    private createPendingReconnectDiagnosticsInfo(channelId: number, record: PendingReconnectRecord): INetworkPendingReconnectInfo {
+        return {
+            attempt: record.attempt,
+            channelId,
+            generation: record.generation,
+            isConnecting: record.isConnecting,
+            remainingDelaySeconds: record.remainingDelaySeconds
         };
     }
 

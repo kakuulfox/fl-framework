@@ -18,6 +18,7 @@ import { ShowEntityFailureEventArgs } from "./event-args/show-entity-failure-eve
 import { ShowEntitySuccessEventArgs } from "./event-args/show-entity-success-event-args";
 import { ShowEntityUpdateEventArgs } from "./event-args/show-entity-update-event-args";
 import { IEntity } from "./interface/i-entity";
+import { IEntityDiagnosticsGroupInfo, IEntityDiagnosticsInfo, IEntityDiagnosticsSnapshot } from "./interface/i-entity-diagnostics-snapshot";
 import { IEntityGroup } from "./interface/i-entity-group";
 import { IEntityGroupHelper } from "./interface/i-entity-group-helper";
 import { IEntityCreateContext, IEntityHelper, IEntityPrefabLoadConfig } from "./interface/i-entity-helper";
@@ -284,6 +285,48 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         outList.push(...this._entityBeingLoadedMap.keys());
         return outList;
     }
+
+    dumpDiagnosticsSnapshot(): IEntityDiagnosticsSnapshot {
+        const groups: IEntityDiagnosticsGroupInfo[] = [];
+        for (const entityGroup of this._entityGroupMap.values()) {
+            groups.push({
+                entityCount: entityGroup.entityCount,
+                instanceAutoReleaseInterval: entityGroup.instanceAutoReleaseInterval,
+                instanceCapacity: entityGroup.instanceCapacity,
+                instanceExpireTime: entityGroup.instanceExpireTime,
+                instancePriority: entityGroup.instancePriority,
+                name: entityGroup.name
+            });
+        }
+        groups.sort((a, b) => a.name.localeCompare(b.name));
+
+        const entities: IEntityDiagnosticsInfo[] = [];
+        for (const entityInfo of this._entityInfoMap.values()) {
+            const entity = entityInfo.entity;
+            entities.push({
+                assetName: entity.entityAssetName,
+                bundleName: entity.bundleName,
+                childEntityIds: entityInfo.getChildEntities().map((childEntity) => childEntity.id).sort((a, b) => a - b),
+                entityId: entity.id,
+                groupName: entity.entityGroup?.name ?? "",
+                parentEntityId: entityInfo.parentEntity?.id ?? null,
+                status: entityInfo.status
+            });
+        }
+        entities.sort((a, b) => a.entityId - b.entityId);
+
+        return {
+            entities,
+            entityCount: this._entityInfoMap.size,
+            entityGroupCount: this._entityGroupMap.size,
+            groups,
+            loadingEntityCount: this._entityBeingLoadedMap.size,
+            loadingEntityIds: Array.from(this._entityBeingLoadedMap.keys()).sort((a, b) => a - b),
+            releaseOnLoadEntityCount: this._entityToReleaseOnLoadSet.size,
+            releaseOnLoadEntityIds: Array.from(this._entityToReleaseOnLoadSet.values()).sort((a, b) => a - b)
+        };
+    }
+
     isLoadingEntity(entityId: number): boolean {
         return this._entityBeingLoadedMap.has(entityId);
     }

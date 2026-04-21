@@ -1,6 +1,7 @@
 import { Constructor, Predicate } from "../base/data-struct/type";
 import { IObjectPool } from "./i-object-pool";
 import { FLObjectBase } from "./fl-object-base";
+import { IObjectPoolDiagnosticsSnapshot } from "./i-object-pool-diagnostics-snapshot";
 import { ObjectPoolBase } from "./object-pool-base";
 
 /**
@@ -60,6 +61,12 @@ export interface IObjectPoolModule {
      * @returns 对象池列表。
      */
     getAllObjectPools(outList?: ObjectPoolBase[], isSort?: boolean): ObjectPoolBase[];
+
+    /**
+     * 导出当前对象池模块诊断快照。
+     * @returns 对象池模块运行态诊断数据。
+     */
+    dumpDiagnosticsSnapshot(): IObjectPoolDiagnosticsSnapshot;
 
     /**
      * 创建单实例生成对象池。
