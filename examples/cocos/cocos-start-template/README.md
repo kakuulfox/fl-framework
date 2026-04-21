@@ -61,11 +61,14 @@
   - `assets/scripts/ui/template-guide-content.ts`
   - 说明页自身通过 `VirtualScrollView` 承载长内容
   - 左侧 `运行态` 章节会读取 `TemplateLaunchState` 实时状态
-- 已提供玩家可见的运行诊断面板
+- 已提供启动后默认可见的 Profiler HUD 和玩家可见的运行诊断面板
+  - `assets/scripts/ui/template-profiler-ui-ctrl.ts`
+  - `assets/resources/ui/template-profiler.prefab`
   - `assets/scripts/ui/template-debug-ui-ctrl.ts`
   - `assets/resources/ui/template-debug.prefab`
-  - 面板通过 `RuntimeDiagnosticsModule.captureSnapshot()` 展示框架模块链、资源、UI、实体、网络、对象池、内存和 issues
-  - 首页“运行诊断”、HUD 工具面板“运行诊断”和快捷键 `D` 都通过 `UIModule.openUICtrl(TEMPLATE_DEBUG_UI_ID)` 打开
+  - Profiler HUD 由 `TemplateHomeProcedure` 通过 `UIModule.openUICtrl(TEMPLATE_PROFILER_UI_ID)` 自动打开
+  - Debug Overlay 通过 `RuntimeDiagnosticsModule.captureSnapshot()` 展示框架模块链、资源、UI、实体、网络、对象池、内存和 issues
+  - Profiler “详情”、首页“运行诊断”、HUD 工具面板“运行诊断”和快捷键 `D` 都通过 `UIModule.openUICtrl(TEMPLATE_DEBUG_UI_ID)` 打开
 - 已接入虚拟滚动列表基础能力
   - `assets/scripts/lib/listview/vListview/VScrollView.ts`
   - `assets/scripts/lib/listview/vListview/VScrollViewItem.ts`
@@ -87,11 +90,12 @@
 5. `TemplateBootProcedure` 通过 `UIModule.openUICtrl(TEMPLATE_SPLASH_UI_ID)` 打开 `template-splash` 闪屏 UI。
 6. `TemplateConfigLoadProcedure -> TemplateHotUpdateProcedure -> TemplateNetworkPrepareProcedure -> TemplatePreloadProcedure` 推进配置、热更、网络和资源预热。
 7. `TemplateHomeProcedure` 关闭 `template-splash`，通过 `UIModule.openUICtrl(TEMPLATE_HOME_UI_ID)` 打开 `template-home` 首页。
-8. 首页稳定后，`TemplateHomeProcedure` 再通过 `UIModule.openUICtrl(TEMPLATE_GUIDE_UI_ID)` 打开 `template-guide` 框架说明 Overlay，并默认定位到左侧 `启动` 章节。
-9. 后续可从首页按钮、HUD 工具面板或快捷键继续打开 Popup / Overlay / Toast / Guide / Debug 示例。
-10. 首页底部六个快捷入口会直接打开 Guide 的 `启动链路`、`接入替换`、`UI 范例`、`资源治理`、`网络首接`、`验收排障`。
-11. 首页“登录范例”按钮会请求业务流切换，`TemplateHomeProcedure` 切到 `TemplateLoginProcedure`。
-12. 登录页点击“模拟登录”后，`TemplateLoginProcedure` 切到 `TemplateLobbyProcedure` 并打开大厅页。
+8. `TemplateHomeProcedure` 同时打开 `template-profiler` HUD，让运行态指标窗口默认可见。
+9. 首页稳定后，`TemplateHomeProcedure` 再通过 `UIModule.openUICtrl(TEMPLATE_GUIDE_UI_ID)` 打开 `template-guide` 框架说明 Overlay，并默认定位到左侧 `启动` 章节。
+10. 后续可从首页按钮、HUD 工具面板或快捷键继续打开 Popup / Overlay / Toast / Guide / Debug 示例。
+11. 首页底部六个快捷入口会直接打开 Guide 的 `启动链路`、`接入替换`、`UI 范例`、`资源治理`、`网络首接`、`验收排障`。
+12. 首页“登录范例”按钮会请求业务流切换，`TemplateHomeProcedure` 切到 `TemplateLoginProcedure`。
+13. 登录页点击“模拟登录”后，`TemplateLoginProcedure` 切到 `TemplateLobbyProcedure` 并打开大厅页。
 13. Popup / Overlay 默认支持遮罩点击关闭、`ESC` 关闭和移动端返回键关闭。
 14. Popup / Overlay 覆盖首页时，Page 会切换到 freeze 替身卡片。
 15. 关闭上层界面后，freeze 替身会被销毁，真实 Page 恢复显示。
@@ -182,7 +186,7 @@ npm run sync:framework
 4. 运行示例工程，观察 `Splash -> Home -> Guide Overlay` 自动打开
 5. 在说明页左侧选择 `启动`、`架构`、`模块`、`UI/实体`、`运行态` 等章节，确认内容是框架接入说明，而不是 MCP 工具说明
 6. 关闭说明页后，可按 `H`、点击首页“打开框架总览”，或点击首页六个接入导航入口再次打开
-7. 点击首页“运行诊断”、HUD 工具面板“运行诊断”，或按 `D` 打开 Debug Overlay，确认运行态指标来自框架诊断模块
+7. 确认左上角 Profiler HUD 默认可见；点击 Profiler “详情”、首页“运行诊断”、HUD 工具面板“运行诊断”，或按 `D` 打开 Debug Overlay，确认运行态指标来自框架诊断模块
 
 ## 列表能力
 示例工程已经接入 `VirtualScrollView / VScrollViewItem`，可以直接作为商业项目的长列表基线。
@@ -219,9 +223,9 @@ npm run sync:framework
 3. 打开 `assets/scene/main.scene`
 4. 如需验证编辑器桥接，在编辑器内打开 `扩展 -> Cocos MCP Server`，确认面板可以启动服务
 5. 直接预览或运行
-6. 观察状态面板中的启动阶段变化
+6. 观察左上角 Profiler HUD 和右上角状态面板中的启动阶段变化
 7. 按 `H` 或点击首页 / 工具面板中的“框架说明”，查看运行中的说明页
-8. 按 `D` 或点击首页“运行诊断”，验证 `template-debug` 通过框架 UI 模块打开
+8. 点击 Profiler “详情”、按 `D` 或点击首页“运行诊断”，验证 `template-debug` 通过框架 UI 模块打开
 9. 关闭说明页后，点击首页“登录范例”，验证进入 `template-login`
 10. 在登录页点击“模拟登录”，验证进入 `template-lobby`
 11. 进入首页或大厅后点击区域，验证 Popup 打开和关闭

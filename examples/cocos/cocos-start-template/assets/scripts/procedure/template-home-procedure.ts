@@ -2,6 +2,7 @@ import { FLFrameworkLaunch, procedure, ui } from "fl-framework";
 import {
     TEMPLATE_GUIDE_UI_ID,
     TEMPLATE_HOME_UI_ID,
+    TEMPLATE_PROFILER_UI_ID,
     TEMPLATE_SPLASH_UI_ID,
     TEMPLATE_STARTUP_GUIDE_DELAY_SECONDS
 } from "../template-config";
@@ -24,6 +25,7 @@ export class TemplateHomeProcedure extends procedure.ProcedureBase {
         const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
         this.closeSplashUI(uiModule);
         this.openHomeUI(uiModule);
+        this.openProfilerUI(uiModule);
     }
 
     override onUpdate(procedureOwner: procedure.ProcedureOwner, elapseSeconds: number): void {
@@ -74,6 +76,18 @@ export class TemplateHomeProcedure extends procedure.ProcedureBase {
         }
 
         uiModule.openUICtrl(TEMPLATE_HOME_UI_ID, {
+            userData: {
+                source: "TemplateHomeProcedure"
+            }
+        });
+    }
+
+    private openProfilerUI(uiModule: ui.IUIModule): void {
+        if (uiModule.hasUICtrl(TEMPLATE_PROFILER_UI_ID) || uiModule.isLoadingUICtrl(TEMPLATE_PROFILER_UI_ID)) {
+            return;
+        }
+
+        uiModule.openUICtrl(TEMPLATE_PROFILER_UI_ID, {
             userData: {
                 source: "TemplateHomeProcedure"
             }

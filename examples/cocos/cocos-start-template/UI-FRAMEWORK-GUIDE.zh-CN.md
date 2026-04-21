@@ -38,7 +38,7 @@
 | 层 | 用途 | 当前示例 |
 | --- | --- | --- |
 | `Page` | 全屏主页面、首页、流程页 | 首页 `TemplateHomeUICtrl` |
-| `HUD` | 常驻工具、状态面板、浮动按钮 | 右上角工具面板 |
+| `HUD` | 常驻工具、状态面板、浮动按钮 | Profiler HUD / 右上角工具面板 |
 | `Freeze` | 页面被冻结时的替代展示层 | Popup / Overlay 打开后显示冻结卡片 |
 | `Popup` | 普通模态弹框 | `TemplatePopupUICtrl` |
 | `Overlay` | 高于 Popup 的强阻断层 | `TemplateOverlayUICtrl` / `TemplateGuideUICtrl` / `TemplateDebugUICtrl` |
@@ -164,6 +164,18 @@
 - UI 分组、已加载 UI、加载中 UI 和 freeze backend 状态
 - Entity / Network / ObjectPool 诊断区块
 - 当前运行环境可用时的内存采样
+
+### 2.3.2 Profiler HUD
+
+`template-profiler` 是启动后默认可见的 HUD，用来证明“运行时指标窗口”也按 UI 框架流程接入：
+
+- UI 配置：`TEMPLATE_PROFILER_UI_ID`
+- prefab：`assets/resources/ui/template-profiler.prefab`
+- controller：`assets/scripts/ui/template-profiler-ui-ctrl.ts`
+- 打开位置：`TemplateHomeProcedure.openProfilerUI()`
+- 数据源：`RuntimeDiagnosticsModule.captureSnapshot()`
+
+Profiler HUD 只显示高频摘要：FPS、帧耗时、运行时间、模块数、已加载 UI 数、资源摘要、内存摘要和 issue 数。需要更完整的模块、资源依赖、UI 层级、实体、网络、对象池明细时，点击 Profiler 中的“详情”按钮打开 `template-debug` Overlay。
 - provider 采集失败时上报的 RuntimeDiagnosticsIssue
 
 项目接入时可以直接照抄这个模式，把 FPS、设备、电量、热更包、Lua/脚本 VM、线上上报开关等项目指标继续注册为自定义 diagnostics provider。
@@ -463,13 +475,15 @@ http://127.0.0.1:3000/mcp
 2. `TemplateBootProcedure` 通过 `UIModule.openUICtrl(TEMPLATE_SPLASH_UI_ID)` 打开 `template-splash`。
 3. 配置、热更、网络和预加载流程完成后进入 `TemplateHomeProcedure`。
 4. `TemplateHomeProcedure` 关闭 `template-splash`，打开 `template-home`。
-5. 首页稳定后，`TemplateHomeProcedure` 打开 `template-guide` Overlay，并定位到说明页左侧 `启动` 章节。
+5. `TemplateHomeProcedure` 打开 `template-profiler` HUD，让 Profiler 窗口默认可见。
+6. 首页稳定后，`TemplateHomeProcedure` 打开 `template-guide` Overlay，并定位到说明页左侧 `启动` 章节。
 
 交互入口：
 
 1. 首页点击打开 Popup、“框架总览”，使用六个接入导航入口直达 Guide 关键章节，或点击“登录范例”进入业务流样例
-2. 右上角工具面板打开 Popup / Overlay / Toast / Guide / Debug
-3. 快捷键打开 Popup / Overlay / Toast / Guide / Debug
+2. Profiler HUD 点击“详情”打开 Debug Overlay
+3. 右上角工具面板打开 Popup / Overlay / Toast / Guide / Debug
+4. 快捷键打开 Popup / Overlay / Toast / Guide / Debug
 
 相关位置：
 
@@ -507,6 +521,7 @@ uiModule.openUICtrl(UIID, { userData });
 - 快捷键 `H`
 
 对“运行诊断”页来说，当前主要入口是：
+- Profiler HUD 里的“详情”按钮
 - 首页中的“运行诊断”按钮
 - HUD 工具面板里的“运行诊断”按钮
 - 快捷键 `D`

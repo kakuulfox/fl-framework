@@ -90,6 +90,12 @@ export const TEMPLATE_SPLASH_UI_ID = 10000;
 export const TEMPLATE_HOME_UI_ID = 10001;
 
 /**
+ * 示例 Profiler HUD 编号。
+ * 用于演示启动后默认可见的运行态指标窗口。
+ */
+export const TEMPLATE_PROFILER_UI_ID = 15001;
+
+/**
  * 示例登录 UI 编号。
  * 用于演示真实项目从接入首页进入登录流程的第一张业务 Page。
  */
@@ -195,6 +201,24 @@ export const TEMPLATE_UI_CONFIGS: UIShowConfigRegistry = {
             keepAliveWhenCovered: true
         },
         component: "TemplateHomeUICtrl"
+    },
+    [TEMPLATE_PROFILER_UI_ID]: {
+        bundleName: "resources",
+        prefabPath: "ui/template-profiler",
+        uiKind: "hud",
+        layer: "HUD",
+        runtimeFeatures: {
+            allowStack: false,
+            keepAliveWhenCovered: true,
+            consumeInput: false
+        },
+        closePolicy: {
+            allowManualClose: false,
+            closeOnMaskTap: false,
+            closeOnBackKey: false,
+            closeOnEscapeKey: false
+        },
+        component: "TemplateProfilerUICtrl"
     },
     [TEMPLATE_LOGIN_UI_ID]: {
         bundleName: "resources",

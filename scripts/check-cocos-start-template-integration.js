@@ -17,6 +17,7 @@ const frameworkArtifacts = [
 const expectedUiPrefabs = [
     "template-splash",
     "template-home",
+    "template-profiler",
     "template-login",
     "template-lobby",
     "template-popup",
@@ -30,6 +31,7 @@ const expectedUiPrefabs = [
 const expectedUiControllers = [
     "template-splash-ui-ctrl",
     "template-home-ui-ctrl",
+    "template-profiler-ui-ctrl",
     "template-login-ui-ctrl",
     "template-lobby-ui-ctrl",
     "template-popup-ui-ctrl",
@@ -72,6 +74,7 @@ const requiredFrameworkEntryNeedles = [
 const expectedTemplateConfigNeedles = [
     "TEMPLATE_SPLASH_UI_ID",
     "TEMPLATE_HOME_UI_ID",
+    "TEMPLATE_PROFILER_UI_ID",
     "TEMPLATE_LOGIN_UI_ID",
     "TEMPLATE_LOBBY_UI_ID",
     "TEMPLATE_POPUP_UI_ID",
@@ -81,6 +84,7 @@ const expectedTemplateConfigNeedles = [
     "TEMPLATE_TOAST_UI_ID",
     'prefabPath: "ui/template-splash"',
     'prefabPath: "ui/template-home"',
+    'prefabPath: "ui/template-profiler"',
     'prefabPath: "ui/template-login"',
     'prefabPath: "ui/template-lobby"',
     'prefabPath: "ui/template-popup"',
@@ -90,6 +94,7 @@ const expectedTemplateConfigNeedles = [
     'prefabPath: "ui/template-toast"',
     'component: "TemplateSplashUICtrl"',
     'component: "TemplateHomeUICtrl"',
+    'component: "TemplateProfilerUICtrl"',
     'component: "TemplateLoginUICtrl"',
     'component: "TemplateLobbyUICtrl"',
     'component: "TemplatePopupUICtrl"',
@@ -282,6 +287,11 @@ function checkScripts() {
 
     assertIncludes(frameworkEntry, requiredFrameworkEntryNeedles);
     assertIncludes(templateConfig, expectedTemplateConfigNeedles);
+    assertIncludes(`${exampleRel}/assets/scripts/procedure/template-home-procedure.ts`, [
+        "TEMPLATE_PROFILER_UI_ID",
+        "this.openProfilerUI(uiModule)",
+        "uiModule.openUICtrl(TEMPLATE_PROFILER_UI_ID"
+    ]);
 
     const registrationText = readText(registerControllers);
     for (const controllerName of expectedUiControllers) {

@@ -34,4 +34,5 @@ tags: ["examples", "project", "cocos", "unity"]
 
 ## 当前 Cocos 范例补充
 
-- `cocos-start-template` 已提供玩家可见运行诊断 UI：`template-debug` 通过 `TEMPLATE_DEBUG_UI_ID`、`ui/template-debug`、`TemplateDebugUICtrl` 接入，入口包括首页“运行诊断”、HUD 工具面板和快捷键 `D`。
+- `cocos-start-template` 已提供默认可见 Profiler HUD：`template-profiler` 通过 `TEMPLATE_PROFILER_UI_ID`、`ui/template-profiler`、`TemplateProfilerUICtrl` 接入，并由 `TemplateHomeProcedure` 自动打开。
+- `cocos-start-template` 已提供玩家可见运行诊断详情页：`template-debug` 通过 `TEMPLATE_DEBUG_UI_ID`、`ui/template-debug`、`TemplateDebugUICtrl` 接入，入口包括 Profiler “详情”、首页“运行诊断”、HUD 工具面板和快捷键 `D`。

@@ -4,7 +4,7 @@
 
 它对应的不是“某个单独 UI 页面”，而是完整闭环：
 
-`FrameworkEntry.start() -> Splash UI -> Home UI -> Guide Overlay / Debug Overlay`
+`FrameworkEntry.start() -> Splash UI -> Home UI -> Profiler HUD -> Guide Overlay / Debug Overlay`
 
 ## 1. 目标
 
@@ -127,12 +127,30 @@ Home 不是业务大厅，而是项目接入后的第一个稳定落点。真实
 
 - 主按钮打开 Guide 总览
 - 主按钮打开 Debug Overlay，查看运行时诊断
+- `TemplateHomeProcedure` 会自动打开 Profiler HUD，让运行态指标默认可见
 - 底部六个快捷入口分别跳到 `启动`、`接入`、`UI/实体`、`资源`、`网络`、`验证` 章节
 - “登录范例”按钮会请求业务流程从 `TemplateHomeProcedure` 切到 `TemplateLoginProcedure`
 
 这样项目接入方不需要每次先进入 Guide 再手动找目录。
 
-## 7. 第三个 UI：Guide Overlay
+## 7. 常驻调试 UI：Profiler HUD
+
+Home 打开后，示例工程会自动打开 `template-profiler`。
+
+打开目的：
+
+- 让用户一进入 Home 就能看到 Profiler 窗口，而不是只能从按钮猜测调试能力是否存在
+- 演示常驻 HUD 也必须走 `UIShowConfig -> UIModule.openUICtrl -> CocosUICtrlHelper` 标准链路
+- 用 `RuntimeDiagnosticsModule.captureSnapshot()` 展示 FPS、运行时间、模块数、UI 数、资源摘要、内存和 issue 数
+- 点击 Profiler 里的“详情”按钮会打开完整 `template-debug` Overlay
+
+负责文件：
+
+- `assets/scripts/ui/template-profiler-ui-ctrl.ts`
+- `assets/resources/ui/template-profiler.prefab`
+- `assets/scripts/template-config.ts`
+
+## 8. 第三个 UI：Guide Overlay
 
 Home 稳定后，示例工程会自动打开 `template-guide`。
 
@@ -153,7 +171,7 @@ Home 稳定后，示例工程会自动打开 `template-guide`。
 - 自动打开时定位到左侧 `启动` 章节
 - 手动打开时默认回到 `总览`
 
-## 8. 可选调试 UI：Debug Overlay
+## 9. 可选调试 UI：Debug Overlay
 
 Home 稳定后，项目组可以手动打开 `template-debug`。
 
@@ -168,11 +186,12 @@ Home 稳定后，项目组可以手动打开 `template-debug`。
 - `assets/scripts/template-config.ts`
 
 当前入口：
+- Profiler HUD “详情”
 - 首页“运行诊断”
 - HUD 工具面板“运行诊断”
 - 快捷键 `D`
 
-## 9. 可选业务流：Login -> Lobby
+## 10. 可选业务流：Login -> Lobby
 
 启动闭环稳定后，首页提供一条最小业务流样例：
 
@@ -186,7 +205,7 @@ Home 稳定后，项目组可以手动打开 `template-debug`。
 
 这条链路演示的是“业务 UI 只发请求，流程层负责切换”，真实项目可以把这里替换成账号 SDK、登录 RPC、选服和大厅初始化。
 
-## 10. 项目接入时优先替换什么
+## 11. 项目接入时优先替换什么
 
 如果你要把这个模板改成真实项目，推荐顺序是：
 
@@ -202,7 +221,7 @@ Home 稳定后，项目组可以手动打开 `template-debug`。
 - `adapter/cocos/**`
 - `FrameworkEntry.start()` 的基本职责边界
 
-## 11. 最小验收路径
+## 12. 最小验收路径
 
 你至少应该能确认下面这条链路成立：
 
@@ -211,13 +230,14 @@ Home 稳定后，项目组可以手动打开 `template-debug`。
 3. `template-splash` 被 UI 模块打开
 4. 配置、热更、网络和预加载流程推进
 5. `template-home` 被 UI 模块打开
-6. `template-guide` 作为 Overlay 自动打开
-7. 手动关闭 Guide 后，可再次通过首页按钮或 `H` 打开
-8. 首页点击“运行诊断”或按 `D`，打开 `template-debug`
-9. 首页点击“登录范例”，进入 `template-login`
-10. 登录页点击“模拟登录”，进入 `template-lobby`
+6. `template-profiler` 作为 HUD 自动打开，左上角出现 Profiler 窗口
+7. `template-guide` 作为 Overlay 自动打开
+8. 手动关闭 Guide 后，可再次通过首页按钮或 `H` 打开
+9. 点击 Profiler “详情”、首页“运行诊断”或按 `D`，打开 `template-debug`
+10. 首页点击“登录范例”，进入 `template-login`
+11. 登录页点击“模拟登录”，进入 `template-lobby`
 
-## 12. 相关文档
+## 13. 相关文档
 
 - [README.md](./README.md)
 - [STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md](./STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md)
