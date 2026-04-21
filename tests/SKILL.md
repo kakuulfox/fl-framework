@@ -8,6 +8,7 @@ tags: ["tests", "quality", "verification"]
 
 ## 测试策略
 
-- 单元测试：待补充
-- 集成测试：待补充
-- 端到端测试：待补充
+- 单元测试：待补充。
+- 集成测试：`npm run test:regression` 覆盖核心模块与 Cocos adapter 的关键运行时行为。
+- 接入静态门禁：`npm run check:adapter` 检查 adapter 导出，`npm run check:cocos-template` 检查 Cocos 启动模板与框架发布产物、import-map、启动入口和 UI 配置是否闭环。
+- 端到端测试：待补充。

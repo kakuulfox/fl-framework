@@ -30,10 +30,13 @@ tags: ["ospec", "project", "full"]
 
 OSpec 已初始化协议壳与基础项目知识文档，后续可随着仓库演进逐步补充更细化的架构说明。
 
+框架本体与 Cocos 启动模板的接入门禁为 `npm run check:cocos-template`，用于验证发布产物、import-map、本地包桥接、启动入口、Procedure、UI 配置和资源 prefab 是否闭环。
+
 ## 目录导航
 
 - 文档中心：[docs/SKILL.md](docs/SKILL.md)
 - 示例工程：[examples/SKILL.md](examples/SKILL.md)
+- Cocos 接入审计：[docs/cocos-start-template-integration-audit.zh-CN.md](docs/cocos-start-template-integration-audit.zh-CN.md)
 - 源码地图：[src/SKILL.md](src/SKILL.md)
 - 测试入口：[tests/SKILL.md](tests/SKILL.md)
 - AI 指南：[for-ai/ai-guide.md](for-ai/ai-guide.md)

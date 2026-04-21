@@ -18,6 +18,7 @@ tags: ["examples", "project", "cocos", "unity"]
 - Cocos UI 框架说明：[cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md](cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md)
 - Cocos 项目接入手册：[cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md](cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md)
 - Cocos 接入验收清单：[cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md](cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md)
+- Cocos 启动模板接入审计：[../docs/cocos-start-template-integration-audit.zh-CN.md](../docs/cocos-start-template-integration-audit.zh-CN.md)
 - Unity 启动模板：[unity/puerts-start-template/README.md](unity/puerts-start-template/README.md)
 
 ## 使用建议
@@ -27,5 +28,6 @@ tags: ["examples", "project", "cocos", "unity"]
 - 需要把登录、选服、大厅换成真实业务时，继续阅读 `BUSINESS-FLOW-PLAYBOOK.zh-CN.md`。
 - 首页运行态现在提供 Guide 接入导航入口，可直接跳到启动、接入、UI/实体、资源、网络、验证章节。
 - 首页还提供 `登录范例` 入口，用于演示 `HomeProcedure -> LoginProcedure -> LobbyProcedure` 的真实业务流程切换。
+- 需要确认 Cocos 示例是否仍与框架发布产物、import-map、启动入口和 UI 注册表闭环时，运行 `npm run check:cocos-template`。
 - 需要看多引擎宿主接入形态时，对照 Unity 模板和 Cocos 模板的入口、宿主目录和运行方式。
 - 示例工程只保留验证接入所需的最小闭环，不作为完整业务项目替代品。

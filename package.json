@@ -32,6 +32,7 @@
         "build-script:release": "node scripts/build-release-profiles.js",
         "check:jsdoc": "node scripts/check-interface-jsdoc.js",
         "check:adapter": "node scripts/check-adapter-exports.js",
+        "check:cocos-template": "node scripts/check-cocos-start-template-integration.js",
         "test:regression": "node scripts/run-regression-tests.js",
         "docs:api": "typedoc --options typedoc.json",
         "docs:all": "npm run docs:api"

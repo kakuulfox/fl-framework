@@ -1,0 +1,37 @@
+{
+  "version": "1.0",
+  "feature": "framework-cocos-integration-audit",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/base",
+    "src/procedure",
+    "adapter/cocos",
+    "examples/cocos/cocos-start-template",
+    "tests/regression",
+    "scripts/check-cocos-start-template-integration.js",
+    "package.json",
+    "docs/cocos-start-template-integration-audit.zh-CN.md",
+    "SKILL.md",
+    "docs/SKILL.md",
+    "examples/SKILL.md",
+    "tests/SKILL.md",
+    "SKILL.index.json"
+  ],
+  "completed": [
+    "archived",
+    "code_review_passed",
+    "design_doc_passed",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-21T13:54:36+08:00"
+}
