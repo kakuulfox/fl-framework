@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-21T08:06:24.815Z",
+  "generated": "2026-04-21T09:37:32.858Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 153
+    "totalSections": 154
   },
   "modules": {
     "docs": {
@@ -59,7 +59,13 @@
           "level": 2,
           "title": "使用建议",
           "start": 1177,
-          "end": 1705
+          "end": 1706
+        },
+        "当前 Cocos 范例补充": {
+          "level": 2,
+          "title": "当前 Cocos 范例补充",
+          "start": 1706,
+          "end": 1883
         }
       }
     },

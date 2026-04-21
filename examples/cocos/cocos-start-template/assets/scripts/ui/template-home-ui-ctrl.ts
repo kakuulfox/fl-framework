@@ -1,6 +1,6 @@
 import { _decorator, BlockInputEvents, Color, Graphics, Label, Node, UITransform } from "cc";
 import { CocosUICtrl, FLFrameworkLaunch, ui } from "fl-framework";
-import { TEMPLATE_GUIDE_UI_ID } from "../template-config";
+import { TEMPLATE_DEBUG_UI_ID, TEMPLATE_GUIDE_UI_ID } from "../template-config";
 import { TemplateBusinessFlowState } from "../services/template-business-flow-state";
 import { TemplateLaunchState } from "../services/template-launch-state";
 import type { GuideTopicId } from "./template-guide-content";
@@ -16,6 +16,10 @@ export class TemplateHomeUICtrl extends CocosUICtrl {
 
     private readonly _openGuideHandler = (): void => {
         this.openFrameworkGuide();
+    };
+
+    private readonly _openDebugHandler = (): void => {
+        this.openRuntimeDiagnostics();
     };
 
     private readonly _enterLoginFlowHandler = (): void => {
@@ -163,7 +167,7 @@ export class TemplateHomeUICtrl extends CocosUICtrl {
                 "1. FrameworkEntry.start() 装配运行时根与 Cocos adapter。",
                 "2. Procedure 打开 Splash，推进配置、热更、网络和预加载。",
                 "3. HomeProcedure 关闭 Splash，打开 Home，并自动打开 Guide。",
-                "4. 下方入口按接入顺序直达对应章节，登录范例演示业务 Procedure 切换。",
+                "4. 下方入口按框架流程打开 Guide、Debug Overlay 或登录业务 Procedure。",
                 `配置：${configSummary}`,
                 `网络：${handshakeSummary} / 热更：${hotUpdateSummary}`
             ].join("\n")
@@ -209,6 +213,20 @@ export class TemplateHomeUICtrl extends CocosUICtrl {
                 source: "TemplateHomeUICtrl",
                 openedFrom,
                 initialTopic
+            }
+        });
+    }
+
+    private openRuntimeDiagnostics(): void {
+        const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
+        if (uiModule.hasUICtrl(TEMPLATE_DEBUG_UI_ID) || uiModule.isLoadingUICtrl(TEMPLATE_DEBUG_UI_ID)) {
+            return;
+        }
+
+        uiModule.openUICtrl(TEMPLATE_DEBUG_UI_ID, {
+            userData: {
+                source: "TemplateHomeUICtrl",
+                openedFrom: "home-debug"
             }
         });
     }
@@ -277,8 +295,9 @@ export class TemplateHomeUICtrl extends CocosUICtrl {
         this.drawRoundedCard(chrome, 620, 430, 30, new Color(11, 22, 38, 240), new Color(42, 82, 136, 255), 2);
 
         this.updateLabelLayout("BodyLabel", 0, 100, 540, 174, 16, 23, 0, false, 0);
-        this.syncActionButton(contentNode, "GuideActionButton", -112, -42, 200, "框架总览", this._openGuideHandler);
-        this.syncActionButton(contentNode, "LoginFlowButton", 112, -42, 200, "登录范例", this._enterLoginFlowHandler);
+        this.syncActionButton(contentNode, "GuideActionButton", -170, -42, 150, "框架总览", this._openGuideHandler);
+        this.syncActionButton(contentNode, "DebugActionButton", 0, -42, 150, "运行诊断", this._openDebugHandler);
+        this.syncActionButton(contentNode, "LoginFlowButton", 170, -42, 150, "登录范例", this._enterLoginFlowHandler);
         this.updateLabelLayout("HintLabel", 0, -198, 540, 28, 14, 20, 1, false);
 
         this.syncChip(contentNode, "ChipPrimary", -154, -100, this._openStartupGuideHandler);

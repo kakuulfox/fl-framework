@@ -4,7 +4,7 @@
 
 它对应的不是“某个单独 UI 页面”，而是完整闭环：
 
-`FrameworkEntry.start() -> Splash UI -> Home UI -> Guide Overlay`
+`FrameworkEntry.start() -> Splash UI -> Home UI -> Guide Overlay / Debug Overlay`
 
 ## 1. 目标
 
@@ -126,6 +126,7 @@ Home 不是业务大厅，而是项目接入后的第一个稳定落点。真实
 当前首页还承担一个运行中的接入导航职责：
 
 - 主按钮打开 Guide 总览
+- 主按钮打开 Debug Overlay，查看运行时诊断
 - 底部六个快捷入口分别跳到 `启动`、`接入`、`UI/实体`、`资源`、`网络`、`验证` 章节
 - “登录范例”按钮会请求业务流程从 `TemplateHomeProcedure` 切到 `TemplateLoginProcedure`
 
@@ -152,7 +153,26 @@ Home 稳定后，示例工程会自动打开 `template-guide`。
 - 自动打开时定位到左侧 `启动` 章节
 - 手动打开时默认回到 `总览`
 
-## 8. 可选业务流：Login -> Lobby
+## 8. 可选调试 UI：Debug Overlay
+
+Home 稳定后，项目组可以手动打开 `template-debug`。
+
+打开目的：
+- 把 `RuntimeDiagnosticsModule` 的聚合快照做成玩家运行时可见界面
+- 验证调试页本身也走 `UIShowConfig -> UIModule.openUICtrl -> CocosUICtrlHelper` 标准链路
+- 让项目组在真机、预览或编辑器运行时直接查看框架模块链、资源、UI、实体、网络、对象池、内存和 issues
+
+负责文件：
+- `assets/scripts/ui/template-debug-ui-ctrl.ts`
+- `assets/resources/ui/template-debug.prefab`
+- `assets/scripts/template-config.ts`
+
+当前入口：
+- 首页“运行诊断”
+- HUD 工具面板“运行诊断”
+- 快捷键 `D`
+
+## 9. 可选业务流：Login -> Lobby
 
 启动闭环稳定后，首页提供一条最小业务流样例：
 
@@ -166,7 +186,7 @@ Home 稳定后，示例工程会自动打开 `template-guide`。
 
 这条链路演示的是“业务 UI 只发请求，流程层负责切换”，真实项目可以把这里替换成账号 SDK、登录 RPC、选服和大厅初始化。
 
-## 9. 项目接入时优先替换什么
+## 10. 项目接入时优先替换什么
 
 如果你要把这个模板改成真实项目，推荐顺序是：
 
@@ -182,7 +202,7 @@ Home 稳定后，示例工程会自动打开 `template-guide`。
 - `adapter/cocos/**`
 - `FrameworkEntry.start()` 的基本职责边界
 
-## 10. 最小验收路径
+## 11. 最小验收路径
 
 你至少应该能确认下面这条链路成立：
 
@@ -193,10 +213,11 @@ Home 稳定后，示例工程会自动打开 `template-guide`。
 5. `template-home` 被 UI 模块打开
 6. `template-guide` 作为 Overlay 自动打开
 7. 手动关闭 Guide 后，可再次通过首页按钮或 `H` 打开
-8. 首页点击“登录范例”，进入 `template-login`
-9. 登录页点击“模拟登录”，进入 `template-lobby`
+8. 首页点击“运行诊断”或按 `D`，打开 `template-debug`
+9. 首页点击“登录范例”，进入 `template-login`
+10. 登录页点击“模拟登录”，进入 `template-lobby`
 
-## 11. 相关文档
+## 12. 相关文档
 
 - [README.md](./README.md)
 - [STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md](./STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md)

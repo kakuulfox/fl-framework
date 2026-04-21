@@ -120,6 +120,12 @@ export const TEMPLATE_OVERLAY_UI_ID = 30001;
 export const TEMPLATE_GUIDE_UI_ID = 30011;
 
 /**
+ * 示例运行诊断 UI 编号。
+ * 用于演示玩家运行时可见的 Debug Overlay，消费 RuntimeDiagnosticsModule 聚合快照。
+ */
+export const TEMPLATE_DEBUG_UI_ID = 30021;
+
+/**
  * 示例 Toast UI 编号。
  * 用于演示短提示层的弱交互界面。
  */
@@ -312,6 +318,36 @@ export const TEMPLATE_UI_CONFIGS: UIShowConfigRegistry = {
             consumeInput: true
         },
         component: "TemplateGuideUICtrl"
+    },
+    [TEMPLATE_DEBUG_UI_ID]: {
+        bundleName: "resources",
+        prefabPath: "ui/template-debug",
+        uiKind: "overlay",
+        layer: "Overlay",
+        maskPolicy: {
+            enabled: true,
+            color: "#030913",
+            opacity: 224,
+            blockInput: true
+        },
+        modalPolicy: {
+            enabled: true,
+            affectLayers: ["Page", "HUD", "Popup", "Overlay"],
+            pauseBelow: false,
+            suspendHeavyEffectsBelow: false,
+            freezeBelow: false
+        },
+        closePolicy: {
+            allowManualClose: true,
+            closeOnMaskTap: true,
+            closeOnBackKey: true,
+            closeOnEscapeKey: true
+        },
+        runtimeFeatures: {
+            allowStack: false,
+            consumeInput: true
+        },
+        component: "TemplateDebugUICtrl"
     },
     [TEMPLATE_TOAST_UI_ID]: {
         bundleName: "resources",

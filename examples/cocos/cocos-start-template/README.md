@@ -16,6 +16,7 @@
 - UI / Popup / Freeze / Entity 的根节点组织方式
 - Cocos 编辑器 MCP 桥接与 AI 辅助操作
 - 长内容 / 长列表场景可复用的虚拟滚动基线
+- 运行时诊断与玩家可见调试面板
 - 资源、配置、热更、网络准备的基础骨架
 - 可直接替换的项目接入点
 
@@ -60,6 +61,11 @@
   - `assets/scripts/ui/template-guide-content.ts`
   - 说明页自身通过 `VirtualScrollView` 承载长内容
   - 左侧 `运行态` 章节会读取 `TemplateLaunchState` 实时状态
+- 已提供玩家可见的运行诊断面板
+  - `assets/scripts/ui/template-debug-ui-ctrl.ts`
+  - `assets/resources/ui/template-debug.prefab`
+  - 面板通过 `RuntimeDiagnosticsModule.captureSnapshot()` 展示框架模块链、资源、UI、实体、网络、对象池、内存和 issues
+  - 首页“运行诊断”、HUD 工具面板“运行诊断”和快捷键 `D` 都通过 `UIModule.openUICtrl(TEMPLATE_DEBUG_UI_ID)` 打开
 - 已接入虚拟滚动列表基础能力
   - `assets/scripts/lib/listview/vListview/VScrollView.ts`
   - `assets/scripts/lib/listview/vListview/VScrollViewItem.ts`
@@ -82,7 +88,7 @@
 6. `TemplateConfigLoadProcedure -> TemplateHotUpdateProcedure -> TemplateNetworkPrepareProcedure -> TemplatePreloadProcedure` 推进配置、热更、网络和资源预热。
 7. `TemplateHomeProcedure` 关闭 `template-splash`，通过 `UIModule.openUICtrl(TEMPLATE_HOME_UI_ID)` 打开 `template-home` 首页。
 8. 首页稳定后，`TemplateHomeProcedure` 再通过 `UIModule.openUICtrl(TEMPLATE_GUIDE_UI_ID)` 打开 `template-guide` 框架说明 Overlay，并默认定位到左侧 `启动` 章节。
-9. 后续可从首页按钮、HUD 工具面板或快捷键继续打开 Popup / Overlay / Toast / Guide 示例。
+9. 后续可从首页按钮、HUD 工具面板或快捷键继续打开 Popup / Overlay / Toast / Guide / Debug 示例。
 10. 首页底部六个快捷入口会直接打开 Guide 的 `启动链路`、`接入替换`、`UI 范例`、`资源治理`、`网络首接`、`验收排障`。
 11. 首页“登录范例”按钮会请求业务流切换，`TemplateHomeProcedure` 切到 `TemplateLoginProcedure`。
 12. 登录页点击“模拟登录”后，`TemplateLoginProcedure` 切到 `TemplateLobbyProcedure` 并打开大厅页。
@@ -176,6 +182,7 @@ npm run sync:framework
 4. 运行示例工程，观察 `Splash -> Home -> Guide Overlay` 自动打开
 5. 在说明页左侧选择 `启动`、`架构`、`模块`、`UI/实体`、`运行态` 等章节，确认内容是框架接入说明，而不是 MCP 工具说明
 6. 关闭说明页后，可按 `H`、点击首页“打开框架总览”，或点击首页六个接入导航入口再次打开
+7. 点击首页“运行诊断”、HUD 工具面板“运行诊断”，或按 `D` 打开 Debug Overlay，确认运行态指标来自框架诊断模块
 
 ## 列表能力
 示例工程已经接入 `VirtualScrollView / VScrollViewItem`，可以直接作为商业项目的长列表基线。
@@ -214,13 +221,14 @@ npm run sync:framework
 5. 直接预览或运行
 6. 观察状态面板中的启动阶段变化
 7. 按 `H` 或点击首页 / 工具面板中的“框架说明”，查看运行中的说明页
-8. 关闭说明页后，点击首页“登录范例”，验证进入 `template-login`
-9. 在登录页点击“模拟登录”，验证进入 `template-lobby`
-10. 进入首页或大厅后点击区域，验证 Popup 打开和关闭
-11. 观察首页或大厅是否切换到 freeze 替身卡片
-12. 按 `O` 打开 Overlay，验证是否继续覆盖 Popup
-13. 按 `ESC` 或点击遮罩，确认关闭顺序是 `Overlay -> Popup`
-14. 观察上层关闭后，freeze 替身是否销毁，真实 Page 是否恢复
+8. 按 `D` 或点击首页“运行诊断”，验证 `template-debug` 通过框架 UI 模块打开
+9. 关闭说明页后，点击首页“登录范例”，验证进入 `template-login`
+10. 在登录页点击“模拟登录”，验证进入 `template-lobby`
+11. 进入首页或大厅后点击区域，验证 Popup 打开和关闭
+12. 观察首页或大厅是否切换到 freeze 替身卡片
+13. 按 `O` 打开 Overlay，验证是否继续覆盖 Popup
+14. 按 `ESC` 或点击遮罩，确认关闭顺序是 `Overlay -> Popup`
+15. 观察上层关闭后，freeze 替身是否销毁，真实 Page 是否恢复
 
 ## 已验证内容
 - `npm run sync:framework:local-package`

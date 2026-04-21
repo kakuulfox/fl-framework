@@ -5,5 +5,6 @@ import "./template-lobby-ui-ctrl";
 import "./template-popup-ui-ctrl";
 import "./template-overlay-ui-ctrl";
 import "./template-guide-ui-ctrl";
+import "./template-debug-ui-ctrl";
 import "./template-toast-ui-ctrl";
 

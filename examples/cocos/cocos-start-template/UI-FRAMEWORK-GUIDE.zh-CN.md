@@ -41,7 +41,7 @@
 | `HUD` | 常驻工具、状态面板、浮动按钮 | 右上角工具面板 |
 | `Freeze` | 页面被冻结时的替代展示层 | Popup / Overlay 打开后显示冻结卡片 |
 | `Popup` | 普通模态弹框 | `TemplatePopupUICtrl` |
-| `Overlay` | 高于 Popup 的强阻断层 | `TemplateOverlayUICtrl` |
+| `Overlay` | 高于 Popup 的强阻断层 | `TemplateOverlayUICtrl` / `TemplateGuideUICtrl` / `TemplateDebugUICtrl` |
 | `Toast` | 短提示，不参与主要导航关闭语义 | `TemplateToastUICtrl` |
 
 这里最重要的约束是：
@@ -147,6 +147,26 @@
 
 - 它不只压页面，还会压住 Popup
 - 适合做真正的“顶层阻断”
+
+### 2.3.1 Debug Overlay
+
+当前示例新增了 `template-debug`，它也是 Overlay，但定位不是业务阻断，而是运行时诊断：
+
+- UI 配置：`TEMPLATE_DEBUG_UI_ID`
+- prefab：`assets/resources/ui/template-debug.prefab`
+- controller：`assets/scripts/ui/template-debug-ui-ctrl.ts`
+- 数据源：`RuntimeDiagnosticsModule.captureSnapshot()`
+
+它展示的不是某个单独 UI 状态，而是框架整体运行态：
+
+- Framework 模块链
+- Asset 资源和 bundle 摘要
+- UI 分组、已加载 UI、加载中 UI 和 freeze backend 状态
+- Entity / Network / ObjectPool 诊断区块
+- 当前运行环境可用时的内存采样
+- provider 采集失败时上报的 RuntimeDiagnosticsIssue
+
+项目接入时可以直接照抄这个模式，把 FPS、设备、电量、热更包、Lua/脚本 VM、线上上报开关等项目指标继续注册为自定义 diagnostics provider。
 
 ### 2.4 Toast
 
@@ -448,8 +468,8 @@ http://127.0.0.1:3000/mcp
 交互入口：
 
 1. 首页点击打开 Popup、“框架总览”，使用六个接入导航入口直达 Guide 关键章节，或点击“登录范例”进入业务流样例
-2. 右上角工具面板打开 Popup / Overlay / Toast / Guide
-3. 快捷键打开 Popup / Overlay / Toast / Guide
+2. 右上角工具面板打开 Popup / Overlay / Toast / Guide / Debug
+3. 快捷键打开 Popup / Overlay / Toast / Guide / Debug
 
 相关位置：
 
@@ -485,6 +505,11 @@ uiModule.openUICtrl(UIID, { userData });
 - 首页中的六个接入导航入口，分别进入 `启动`、`接入`、`UI/实体`、`资源`、`网络`、`验证` 章节
 - HUD 工具面板里的“框架说明”按钮
 - 快捷键 `H`
+
+对“运行诊断”页来说，当前主要入口是：
+- 首页中的“运行诊断”按钮
+- HUD 工具面板里的“运行诊断”按钮
+- 快捷键 `D`
 
 ## 11. 对项目接入时的直接建议
 

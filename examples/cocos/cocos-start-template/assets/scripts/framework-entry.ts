@@ -30,6 +30,7 @@ import {
 } from "cc";
 import {
     TEMPLATE_CLOSE_PRIORITY_GROUP_NAMES,
+    TEMPLATE_DEBUG_UI_ID,
     TEMPLATE_ENTITY_GROUP_NAME,
     TEMPLATE_ENTITY_PREFABS,
     TEMPLATE_GUIDE_UI_ID,
@@ -214,6 +215,12 @@ export class FrameworkEntry extends CocosFrameworkDriver {
                 this.openTemplateUI(TEMPLATE_GUIDE_UI_ID, {
                     source: "FrameworkEntry",
                     openedFrom: "keyboard-h"
+                });
+                return;
+            case KeyCode.KEY_D:
+                this.openTemplateUI(TEMPLATE_DEBUG_UI_ID, {
+                    source: "FrameworkEntry",
+                    openedFrom: "keyboard-d"
                 });
                 return;
             case KeyCode.KEY_T:
@@ -402,7 +409,7 @@ export class FrameworkEntry extends CocosFrameworkDriver {
         this.createSimpleLabel(
             panelNode,
             "ToolsHint",
-            "快捷键 P / O / T / H / G / ESC",
+            "快捷键 P / O / T / H / D / G / ESC",
             0,
             96,
             224,
@@ -463,25 +470,24 @@ export class FrameworkEntry extends CocosFrameworkDriver {
                 }
             },
             {
-                name: "CloseTopButton",
-                label: "关闭顶层",
+                name: "DebugButton",
+                label: "运行诊断",
                 row: 2,
                 column: 0,
                 onTap: () => {
-                    this.tryCloseTopmostResponsiveUI("escape");
+                    this.openTemplateUI(TEMPLATE_DEBUG_UI_ID, {
+                        source: "QuickActionPanel",
+                        openedFrom: "hud-debug"
+                    });
                 }
             },
             {
-                name: "HideToolsButton",
-                label: "收起工具",
+                name: "CloseTopButton",
+                label: "关闭顶层",
                 row: 2,
                 column: 1,
                 onTap: () => {
-                    if (!this._debugDockPanelNode) {
-                        return;
-                    }
-
-                    this._debugDockPanelNode.active = false;
+                    this.tryCloseTopmostResponsiveUI("escape");
                 }
             }
         ];

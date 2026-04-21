@@ -31,3 +31,7 @@ tags: ["examples", "project", "cocos", "unity"]
 - 需要确认 Cocos 示例是否仍与框架发布产物、import-map、启动入口和 UI 注册表闭环时，运行 `npm run check:cocos-template`。
 - 需要看多引擎宿主接入形态时，对照 Unity 模板和 Cocos 模板的入口、宿主目录和运行方式。
 - 示例工程只保留验证接入所需的最小闭环，不作为完整业务项目替代品。
+
+## 当前 Cocos 范例补充
+
+- `cocos-start-template` 已提供玩家可见运行诊断 UI：`template-debug` 通过 `TEMPLATE_DEBUG_UI_ID`、`ui/template-debug`、`TemplateDebugUICtrl` 接入，入口包括首页“运行诊断”、HUD 工具面板和快捷键 `D`。

@@ -23,6 +23,7 @@ const expectedUiPrefabs = [
     "template-overlay",
     "template-guide",
     "template-guide-item",
+    "template-debug",
     "template-toast"
 ];
 
@@ -34,6 +35,7 @@ const expectedUiControllers = [
     "template-popup-ui-ctrl",
     "template-overlay-ui-ctrl",
     "template-guide-ui-ctrl",
+    "template-debug-ui-ctrl",
     "template-toast-ui-ctrl"
 ];
 
@@ -75,6 +77,7 @@ const expectedTemplateConfigNeedles = [
     "TEMPLATE_POPUP_UI_ID",
     "TEMPLATE_OVERLAY_UI_ID",
     "TEMPLATE_GUIDE_UI_ID",
+    "TEMPLATE_DEBUG_UI_ID",
     "TEMPLATE_TOAST_UI_ID",
     'prefabPath: "ui/template-splash"',
     'prefabPath: "ui/template-home"',
@@ -83,6 +86,7 @@ const expectedTemplateConfigNeedles = [
     'prefabPath: "ui/template-popup"',
     'prefabPath: "ui/template-overlay"',
     'prefabPath: "ui/template-guide"',
+    'prefabPath: "ui/template-debug"',
     'prefabPath: "ui/template-toast"',
     'component: "TemplateSplashUICtrl"',
     'component: "TemplateHomeUICtrl"',
@@ -91,6 +95,7 @@ const expectedTemplateConfigNeedles = [
     'component: "TemplatePopupUICtrl"',
     'component: "TemplateOverlayUICtrl"',
     'component: "TemplateGuideUICtrl"',
+    'component: "TemplateDebugUICtrl"',
     'component: "TemplateToastUICtrl"',
     'TEMPLATE_ENTITY_PREFABS'
 ];
