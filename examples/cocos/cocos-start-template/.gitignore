@@ -1,0 +1,14 @@
+node_modules/
+library/
+temp/
+preview-template/
+extensions/seek-miss/
+
+settings/mcp-server.json
+settings/tool-manager.json
+
+profiles/v2/packages/adsense-h5g-plugin.json
+profiles/v2/packages/cocos-service.json
+profiles/v2/packages/web-desktop.json
+
+*.log

@@ -1,0 +1,15 @@
+{
+    "ver":  "1.1.50",
+    "importer":  "prefab",
+    "imported":  true,
+    "uuid":  "feacfa82-c121-411d-a134-e543937bce2d",
+    "files":  [
+                  ".json"
+              ],
+    "subMetas":  {
+
+                 },
+    "userData":  {
+                     "syncNodeName":  "template-guide"
+                 }
+}

@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "fl-framework": "./libs/fl-framework/fl-framework.mjs"
+  }
+}
