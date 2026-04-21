@@ -8,6 +8,7 @@
  */
 
 import { Constructor } from "../base/data-struct/type";
+import { FLLogger } from "../base/fl-logger";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { IFsm } from "../fsm/i-fsm";
@@ -58,6 +59,7 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
      */
     startProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): void {
         this.ensureInitialized();
+        FLLogger.info(`[framework][procedure] start ${procedureType.name}`);
         this._procedureFsm.start(procedureType);
     }
 
@@ -113,6 +115,7 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
             throw new FlFrameworkException("You must initialize FSM manager first.");
         }
         this.validateProcedures(procedures);
+        FLLogger.info(`[framework][procedure] initialize with ${procedures.map(procedure => procedure.constructor.name).join(", ")}`);
         if (this._fsmManager && this._procedureFsm) {
             const previousFsmManager = this._fsmManager;
             const previousProcedureFsm = this._procedureFsm;

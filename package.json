@@ -19,14 +19,11 @@
     "files": [
         "dist/fl-framework.mjs",
         "dist/fl-framework.min.mjs",
-        "dist/fl-framework.d.ts",
-        "dist/runtime/**/*",
-        "dist/types/**/*",
-        "dist/profiles/**/*"
+        "dist/fl-framework.d.ts"
     ],
     "scripts": {
-        "build": "tsc",
-        "build-script": "node scripts/run-gulp-build.js cocos",
+        "build": "node scripts/run-gulp-build.js cocos",
+        "build-script": "npm run build",
         "build-script:core": "node scripts/run-gulp-build.js core",
         "build-script:cocos": "node scripts/run-gulp-build.js cocos",
         "build-script:unity": "node scripts/run-gulp-build.js unity",

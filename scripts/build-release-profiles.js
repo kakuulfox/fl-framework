@@ -21,7 +21,8 @@ function runProfileBuild(profile) {
                 shell: false,
                 env: {
                     ...process.env,
-                    FRAMEWORK_PROFILE: profile
+                    FRAMEWORK_PROFILE: profile,
+                    FRAMEWORK_RELEASE_BUILD: "true"
                 }
             }
         );

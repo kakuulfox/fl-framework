@@ -15,6 +15,8 @@ import {
 } from "./asset/cocos-asset-helper";
 import {
     bootstrapCocosFramework,
+    getCocosFrameworkUICamera,
+    CocosUICameraOptions,
     CocosFrameworkBootstrapOptions,
     CocosFrameworkContext,
     CocosFrameworkDriver
@@ -41,6 +43,7 @@ import { applyMaskVisual, bindMaskClose, ensureMaskNode } from "./ui/cocos-ui-ma
  */
 export const cocosAdapter = {
     bootstrapCocosFramework,
+    getCocosFrameworkUICamera,
     resolveCocosUIClosePolicy,
     findTopmostResponsiveCocosUI,
     closeTopmostResponsiveCocosUI,
@@ -52,6 +55,7 @@ export const cocosAdapter = {
 export { LogicalAssetAddressResolver };
 
 export type {
+    CocosUICameraOptions,
     CocosFrameworkBootstrapOptions,
     CocosFrameworkContext,
     CocosBundleResolver,

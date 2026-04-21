@@ -33,6 +33,7 @@ OSpec 已初始化协议壳与基础项目知识文档，后续可随着仓库�
 ## 目录导航
 
 - 文档中心：[docs/SKILL.md](docs/SKILL.md)
+- 示例工程：[examples/SKILL.md](examples/SKILL.md)
 - 源码地图：[src/SKILL.md](src/SKILL.md)
 - 测试入口：[tests/SKILL.md](tests/SKILL.md)
 - AI 指南：[for-ai/ai-guide.md](for-ai/ai-guide.md)

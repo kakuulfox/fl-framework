@@ -1,0 +1,30 @@
+{
+  "version": "1.0",
+  "feature": "cocos-template-start-replacement-playbook",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "SKILL.index.json",
+    "examples/SKILL.md",
+    "examples/cocos/cocos-start-template/README.md",
+    "examples/cocos/cocos-start-template/STARTUP-FLOW.zh-CN.md",
+    "examples/cocos/cocos-start-template/STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md",
+    "examples/cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md",
+    "examples/cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md",
+    "examples/cocos/cocos-start-template/assets/scripts/ui/template-guide-content.ts"
+  ],
+  "completed": [
+    "archived",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-21T02:00:45.456Z"
+}

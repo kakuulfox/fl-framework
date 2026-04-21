@@ -51,8 +51,8 @@ passed_optional_steps:
 - [x] 已让 starter `Overlay / Toast` 使用独立 prefab 入口
 
 ## 测试报告
-- 验证报告: [docs/commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md](../../../docs/commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md)
-- 验证报告: [docs/commercial-ui-second-batch-validation-report-2026-04-09.zh-CN.md](../../../docs/commercial-ui-second-batch-validation-report-2026-04-09.zh-CN.md)
+- 验证报告: [docs/commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md](../../../../../docs/commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md)
+- 验证报告: [docs/commercial-ui-second-batch-validation-report-2026-04-09.zh-CN.md](../../../../../docs/commercial-ui-second-batch-validation-report-2026-04-09.zh-CN.md)
 - 补充记录: [prefab-follow-up-2026-04-09.md](./prefab-follow-up-2026-04-09.md)
 - 新增回归点:
   - `ui create context includes show config`
@@ -68,3 +68,14 @@ passed_optional_steps:
 - [x] 第二批运行时治理能力已完成，满足继续推进 `screenshot freeze` 与真实项目验证的前置条件
 - [x] 当前残留风险已被定位，不阻塞继续推进示例工程环境修复与宿主层输入接线
 - [x] 当前 active change 仍与商业 UI spec、trial plan 和实施切片保持一致，没有偏离
+
+## 2026-04-14 补充验证
+- [x] `npm run build-script:cocos`
+- [x] `node examples/cocos/cocos-start-template/scripts/sync-framework-local-package.js`
+- [x] 已确认 `examples/cocos/cocos-start-template/libs/fl-framework/fl-framework.mjs` 包含 `getCocosFrameworkUICamera`
+- [x] 已确认 `framework-entry.ts`、`template-config.ts`、`template-home-ui-ctrl.ts` 的中文文案和示例链路已写回 UTF-8 正文
+- [x] 已补充 [docs/cocos-ui-bootstrap-guide.zh-CN.md](../../../../../docs/cocos-ui-bootstrap-guide.zh-CN.md) 与 [docs/cocos-ui-prefab-structure-guide.zh-CN.md](../../../../../docs/cocos-ui-prefab-structure-guide.zh-CN.md)
+
+## 2026-04-14 结论
+- [x] 商业 UI change 在 Cocos 试行链路上已补齐 `uiCamera` 接入、示例工程入口修复与本地包同步闭环
+- [x] 当前 active change 可进入归档前状态，后续若继续推进 `screenshot freeze` 或真实项目验证，建议作为后续 change 承接

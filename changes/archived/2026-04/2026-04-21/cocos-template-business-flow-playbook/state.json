@@ -1,0 +1,32 @@
+{
+  "version": "1.0",
+  "feature": "cocos-template-business-flow-playbook",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "SKILL.index.json",
+    "examples/SKILL.md",
+    "examples/cocos/cocos-start-template/BUSINESS-FLOW-PLAYBOOK.zh-CN.md",
+    "examples/cocos/cocos-start-template/README.md",
+    "examples/cocos/cocos-start-template/STARTUP-FLOW.zh-CN.md",
+    "examples/cocos/cocos-start-template/STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md",
+    "examples/cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md",
+    "examples/cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md",
+    "examples/cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md",
+    "examples/cocos/cocos-start-template/assets/scripts/ui/template-guide-content.ts"
+  ],
+  "completed": [
+    "archived",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-21T03:15:19.762Z"
+}

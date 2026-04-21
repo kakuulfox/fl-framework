@@ -41,3 +41,9 @@ status: reviewed
 - [x] `closeOnBackKey / closeOnEscapeKey` 已完成宿主层统一接线，不再是残留风险
 - [x] starter `Overlay / Toast` 已改为独立 prefab 入口，之前“运行时拼装为主”的风险已下降
 - [ ] `screenshot freeze` 仍是当前 change 的主要后续方向
+
+## 2026-04-14 复核
+- [x] Cocos `uiCamera` 已下沉到框架 bootstrap 层，不再要求业务侧手工管理 3D 场景 UI 相机
+- [x] `getCocosFrameworkUICamera(...)` 已公开，业务层可通过稳定接口读取 UI 相机而不是依赖内部节点查找
+- [x] `cocos-start-template` 的首页 / Popup / Overlay / Toast 示例链路已重新打通，本地包同步脚本验证通过
+- [x] 本轮未发现新的阻塞级设计偏移；当前残留工作主要是后续独立 change 的 `screenshot freeze` 深化与真实项目验证

@@ -20,12 +20,93 @@ const { spawn } = require('child_process');
 const path = require('path');
 
 const FRAMEWORK_PROFILE = (process.env.FRAMEWORK_PROFILE || "cocos").toLowerCase();
+const IS_RELEASE_PROFILE_BUILD = process.env.FRAMEWORK_RELEASE_BUILD === "true";
 const ENTRY_FILE_MAP = {
     core: "src/entries/fl-framework.core.ts",
     cocos: "src/entries/fl-framework.cocos.ts",
     unity: "src/entries/fl-framework.unity.ts",
     godot: "src/entries/fl-framework.godot.ts",
     all: "src/entries/fl-framework.all.ts"
+};
+const ALL_PROFILE_NAMES = Object.keys(ENTRY_FILE_MAP);
+const BASE_TSCONFIG_PATH = path.join(process.cwd(), "tsconfig.json");
+const BASE_TSCONFIG = JSON.parse(fs.readFileSync(BASE_TSCONFIG_PATH, "utf8"));
+const PROFILE_SCOPE_MAP = {
+    core: {
+        include: [
+            "./src/**/*",
+            "./adapter/common/**/*",
+            "./lib/**/*"
+        ],
+        exclude: [
+            "./adapter/cocos/**/*",
+            "./adapter/unity/**/*",
+            "./adapter/godot/**/*",
+            "./src/entries/fl-framework.cocos.ts",
+            "./src/entries/fl-framework.unity.ts",
+            "./src/entries/fl-framework.godot.ts",
+            "./src/entries/fl-framework.all.ts"
+        ]
+    },
+    cocos: {
+        include: [
+            "./src/**/*",
+            "./adapter/common/**/*",
+            "./adapter/cocos/**/*",
+            "./lib/**/*"
+        ],
+        exclude: [
+            "./adapter/unity/**/*",
+            "./adapter/godot/**/*",
+            "./src/entries/fl-framework.core.ts",
+            "./src/entries/fl-framework.unity.ts",
+            "./src/entries/fl-framework.godot.ts",
+            "./src/entries/fl-framework.all.ts"
+        ]
+    },
+    unity: {
+        include: [
+            "./src/**/*",
+            "./adapter/common/**/*",
+            "./adapter/unity/**/*",
+            "./lib/**/*"
+        ],
+        exclude: [
+            "./adapter/cocos/**/*",
+            "./adapter/godot/**/*",
+            "./src/entries/fl-framework.core.ts",
+            "./src/entries/fl-framework.cocos.ts",
+            "./src/entries/fl-framework.godot.ts",
+            "./src/entries/fl-framework.all.ts"
+        ]
+    },
+    godot: {
+        include: [
+            "./src/**/*",
+            "./adapter/common/**/*",
+            "./adapter/godot/**/*",
+            "./lib/**/*"
+        ],
+        exclude: [
+            "./adapter/cocos/**/*",
+            "./adapter/unity/**/*",
+            "./src/entries/fl-framework.core.ts",
+            "./src/entries/fl-framework.cocos.ts",
+            "./src/entries/fl-framework.unity.ts",
+            "./src/entries/fl-framework.all.ts"
+        ]
+    },
+    all: {
+        include: [
+            "./src/**/*",
+            "./adapter/common/**/*",
+            "./adapter/cocos/**/*",
+            "./adapter/unity/**/*",
+            "./adapter/godot/**/*",
+            "./lib/**/*"
+        ],
+        exclude: []
+    }
 };
 
 function resolveEntryFile() {
@@ -77,6 +158,71 @@ function removeDirectory(targetDir) {
     if (fs.existsSync(targetDir)) {
         fs.rmSync(targetDir, { recursive: true, force: true });
     }
+}
+
+function getProfileScopedCompilerOptions(overrides = {}) {
+    return {
+        ...BASE_TSCONFIG.compilerOptions,
+        ...overrides
+    };
+}
+
+function createTemporaryTsConfig(fileName, config) {
+    const tempConfigPath = path.join(process.cwd(), fileName);
+    fs.writeFileSync(tempConfigPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    return tempConfigPath;
+}
+
+function getProfileScopeConfig() {
+    const scopeConfig = PROFILE_SCOPE_MAP[FRAMEWORK_PROFILE];
+    if (!scopeConfig) {
+        throw new Error(`Missing profile scope config for ${FRAMEWORK_PROFILE}`);
+    }
+
+    return scopeConfig;
+}
+
+function runTypeScriptProject(tempConfigPath, errorLabel) {
+    return new Promise((resolve, reject) => {
+        const tscBin = path.join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
+        const child = spawn(process.execPath, [tscBin, "-p", tempConfigPath], {
+            stdio: "inherit",
+            cwd: process.cwd(),
+            shell: false
+        });
+
+        const cleanup = () => {
+            removeFileIfExists(tempConfigPath);
+        };
+
+        child.on("exit", code => {
+            cleanup();
+
+            if (code === 0) {
+                resolve();
+                return;
+            }
+
+            reject(new Error(`${errorLabel} exited with code ${code}`));
+        });
+
+        child.on("error", error => {
+            cleanup();
+            reject(error);
+        });
+    });
+}
+
+function removeNonCurrentProfileArtifacts() {
+    for (const profileName of ALL_PROFILE_NAMES) {
+        if (profileName === FRAMEWORK_PROFILE) {
+            continue;
+        }
+
+        removeDirectory(path.join("dist", "profiles", profileName));
+    }
+
+    removeFileIfExists(path.join("dist", "profiles", "manifest.json"));
 }
 
 function ensureDirectory(targetDir) {
@@ -159,68 +305,55 @@ function createDistRootDeclaration(targetDir) {
 }
 
 function createBundledDeclaration(entryFile, targetFilePath) {
-    const tempConfigPath = path.join(process.cwd(), `tsconfig.temp.${FRAMEWORK_PROFILE}.dts.json`);
-    const outFileRelativePath = toPosixPath(path.relative(process.cwd(), targetFilePath));
-    const config = {
-        extends: "./tsconfig.json",
-        compilerOptions: {
-            declaration: true,
-            emitDeclarationOnly: true,
-            outFile: outFileRelativePath,
-            module: "system",
-            rootDir: ".",
-            outDir: "./build-dts-temp"
-        },
-        files: [entryFile]
-    };
-
-    fs.writeFileSync(tempConfigPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    const profileScope = getProfileScopeConfig();
+    const tempConfigPath = createTemporaryTsConfig(
+        `tsconfig.temp.${FRAMEWORK_PROFILE}.dts.json`,
+        {
+            compilerOptions: getProfileScopedCompilerOptions({
+                declaration: true,
+                emitDeclarationOnly: true,
+                outFile: toPosixPath(path.relative(process.cwd(), targetFilePath)),
+                module: "system",
+                rootDir: ".",
+                outDir: "./build-dts-temp"
+            }),
+            include: profileScope.include,
+            exclude: [...(BASE_TSCONFIG.exclude || []), ...profileScope.exclude]
+        }
+    );
 
     return new Promise((resolve, reject) => {
-        const tscBin = path.join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
-        const child = spawn(process.execPath, [tscBin, "-p", tempConfigPath], {
-            stdio: "inherit",
-            cwd: process.cwd(),
-            shell: false
-        });
-
         const cleanup = () => {
             removeFileIfExists(tempConfigPath);
             removeDirectory(path.join(process.cwd(), "build-dts-temp"));
         };
 
-        child.on("exit", code => {
-            if (code !== 0) {
-                cleanup();
-                reject(new Error(`tsc declaration bundle exited with code ${code}`));
-                return;
-            }
+        runTypeScriptProject(tempConfigPath, "tsc declaration bundle")
+            .then(() => {
+                try {
+                    const entryModuleId = toPosixPath(entryFile.replace(/\.ts$/, ""));
+                    const bundledDeclaration = fs.readFileSync(targetFilePath, "utf8");
+                    const wrappedDeclaration = [
+                        bundledDeclaration.trimEnd(),
+                        "",
+                        `declare module "fl-framework" {`,
+                        `    export * from "${entryModuleId}";`,
+                        `}`,
+                        ""
+                    ].join("\n");
 
-            try {
-                const entryModuleId = toPosixPath(entryFile.replace(/\.ts$/, ""));
-                const bundledDeclaration = fs.readFileSync(targetFilePath, "utf8");
-                const wrappedDeclaration = [
-                    bundledDeclaration.trimEnd(),
-                    "",
-                    `declare module "fl-framework" {`,
-                    `    export * from "${entryModuleId}";`,
-                    `}`,
-                    ""
-                ].join("\n");
-
-                fs.writeFileSync(targetFilePath, wrappedDeclaration, "utf8");
-                cleanup();
-                resolve();
-            } catch (error) {
+                    fs.writeFileSync(targetFilePath, wrappedDeclaration, "utf8");
+                    cleanup();
+                    resolve();
+                } catch (error) {
+                    cleanup();
+                    reject(error);
+                }
+            })
+            .catch(error => {
                 cleanup();
                 reject(error);
-            }
-        });
-
-        child.on("error", error => {
-            cleanup();
-            reject(error);
-        });
+            });
     });
 }
 
@@ -253,25 +386,21 @@ const onwarn = warning => {
 
 gulp.task('buildJs', () => {
     removeDirectory("./build");
-    return new Promise(function (resolve, reject) {
-        const tscBin = path.join(process.cwd(), "node_modules", "typescript", "bin", "tsc");
-        const child = spawn(process.execPath, [tscBin, "-p", "tsconfig.json", "--outDir", "build"], {
-            stdio: "inherit",
-            cwd: process.cwd(),
-            shell: false
-        });
+    const profileScope = getProfileScopeConfig();
+    const tempConfigPath = createTemporaryTsConfig(
+        `tsconfig.temp.${FRAMEWORK_PROFILE}.build.json`,
+        {
+            compilerOptions: getProfileScopedCompilerOptions({
+                declaration: false,
+                emitDeclarationOnly: false,
+                outDir: "build"
+            }),
+            include: profileScope.include,
+            exclude: [...(BASE_TSCONFIG.exclude || []), ...profileScope.exclude]
+        }
+    );
 
-        child.on("exit", function (code) {
-            if (code === 0) {
-                resolve();
-                return;
-            }
-
-            reject(new Error(`tsc exited with code ${code}`));
-        });
-
-        child.on("error", reject);
-    });
+    return runTypeScriptProject(tempConfigPath, "tsc");
 })
 
 gulp.task("cleanLegacyArtifacts", function (done) {
@@ -292,6 +421,10 @@ gulp.task("cleanLegacyArtifacts", function (done) {
     removeDirectory(resolveRootDistTypesDir());
     removeDirectory(resolveRootDistRuntimeDir());
     removeDirectory(resolveProfileDistDir());
+
+    if (!IS_RELEASE_PROFILE_BUILD) {
+        removeNonCurrentProfileArtifacts();
+    }
 
     done();
 });

@@ -1,6 +1,6 @@
 ---
 name: commercial-ui-framework-governance
-status: active
+status: archived
 created: 2026-04-08T00:00:00.000Z
 affects:
   - src/ui
@@ -36,18 +36,18 @@ flags:
 ## 项目上下文
 
 **项目文档：**
-- 项目概览: [docs/project/overview.md](../../../docs/project/overview.md)
-- 技术栈: [docs/project/tech-stack.md](../../../docs/project/tech-stack.md)
-- 架构说明: [docs/project/architecture.md](../../../docs/project/architecture.md)
-- 模块地图: [docs/project/module-map.md](../../../docs/project/module-map.md)
-- API 总览: [docs/project/api-overview.md](../../../docs/project/api-overview.md)
+- 项目概览: [docs/project/overview.md](../../../../../docs/project/overview.md)
+- 技术栈: [docs/project/tech-stack.md](../../../../../docs/project/tech-stack.md)
+- 架构说明: [docs/project/architecture.md](../../../../../docs/project/architecture.md)
+- 模块地图: [docs/project/module-map.md](../../../../../docs/project/module-map.md)
+- API 总览: [docs/project/api-overview.md](../../../../../docs/project/api-overview.md)
 
 **关联设计 / 规划文档：**
-- 默认入口治理: [docs/design/default-entry-governance.zh-CN.md](../../../docs/design/default-entry-governance.zh-CN.md)
-- 资源释放规格: [docs/asset-release-spec.zh-CN.md](../../../docs/asset-release-spec.zh-CN.md)
-- 资源释放实施计划: [docs/asset-release-implementation-plan.zh-CN.md](../../../docs/asset-release-implementation-plan.zh-CN.md)
-- Cocos 资源释放流程: [docs/cocos-asset-release-flow.zh-CN.md](../../../docs/cocos-asset-release-flow.zh-CN.md)
-- 项目使用指南: [docs/project-usage-guide.zh-CN.md](../../../docs/project-usage-guide.zh-CN.md)
+- 默认入口治理: [docs/design/default-entry-governance.zh-CN.md](../../../../../docs/design/default-entry-governance.zh-CN.md)
+- 资源释放规格: [docs/asset-release-spec.zh-CN.md](../../../../../docs/asset-release-spec.zh-CN.md)
+- 资源释放实施计划: [docs/asset-release-implementation-plan.zh-CN.md](../../../../../docs/asset-release-implementation-plan.zh-CN.md)
+- Cocos 资源释放流程: [docs/cocos-asset-release-flow.zh-CN.md](../../../../../docs/cocos-asset-release-flow.zh-CN.md)
+- 项目使用指南: [docs/project-usage-guide.zh-CN.md](../../../../../docs/project-usage-guide.zh-CN.md)
 
 **外部参考基线：**
 - Unreal CommonUI：强调分层 widget stack、top-most activation、输入路由

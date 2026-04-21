@@ -1,0 +1,31 @@
+---
+name: examples
+title: "fl-framework 示例工程"
+tags: ["examples", "project", "cocos", "unity"]
+---
+
+# 示例工程
+
+> 层级：第 2 层（多引擎示例索引）
+
+## 示例导航
+
+- 总览：[README.md](README.md)
+- Cocos 启动模板：[cocos/cocos-start-template/README.md](cocos/cocos-start-template/README.md)
+- Cocos 标准启动链路：[cocos/cocos-start-template/STARTUP-FLOW.zh-CN.md](cocos/cocos-start-template/STARTUP-FLOW.zh-CN.md)
+- Cocos 启动替换手册：[cocos/cocos-start-template/STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md](cocos/cocos-start-template/STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md)
+- Cocos 业务流程替换手册：[cocos/cocos-start-template/BUSINESS-FLOW-PLAYBOOK.zh-CN.md](cocos/cocos-start-template/BUSINESS-FLOW-PLAYBOOK.zh-CN.md)
+- Cocos UI 框架说明：[cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md](cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md)
+- Cocos 项目接入手册：[cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md](cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md)
+- Cocos 接入验收清单：[cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md](cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md)
+- Unity 启动模板：[unity/puerts-start-template/README.md](unity/puerts-start-template/README.md)
+
+## 使用建议
+
+- 需要看标准接入链路时，优先阅读 `STARTUP-FLOW.zh-CN.md`，再对照 `README.md`、UI 配置和运行中的说明页。
+- 需要按文件级顺序替换 template 时，继续阅读 `STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md`。
+- 需要把登录、选服、大厅换成真实业务时，继续阅读 `BUSINESS-FLOW-PLAYBOOK.zh-CN.md`。
+- 首页运行态现在提供 Guide 接入导航入口，可直接跳到启动、接入、UI/实体、资源、网络、验证章节。
+- 首页还提供 `登录范例` 入口，用于演示 `HomeProcedure -> LoginProcedure -> LobbyProcedure` 的真实业务流程切换。
+- 需要看多引擎宿主接入形态时，对照 Unity 模板和 Cocos 模板的入口、宿主目录和运行方式。
+- 示例工程只保留验证接入所需的最小闭环，不作为完整业务项目替代品。

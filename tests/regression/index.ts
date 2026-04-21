@@ -76,11 +76,11 @@ import { TaskStatus } from "../../src/task/task-status";
 import { UIModule } from "../../src/ui/ui-module";
 import { OpenUICtrlInfo } from "../../src/ui/open-ui-ctrl-info";
 import { FLZip } from "../../src/helper/fl-zip";
-import { assetManager, ImageAsset, SpriteFrame } from "cc";
+import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, Node as CocosNode, SpriteFrame, UITransform as CocosUITransform } from "cc";
 import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
 import { CocosAssetHelper } from "../../adapter/cocos/asset/cocos-asset-helper";
 import { CocosAssetScopeComponent } from "../../adapter/cocos/asset/cocos-asset-scope-component";
-import { bootstrapCocosFramework } from "../../adapter/cocos/bootstrap/cocos-framework-bootstrap";
+import { bootstrapCocosFramework, getCocosFrameworkUICamera } from "../../adapter/cocos/bootstrap/cocos-framework-bootstrap";
 import {
     closeTopmostResponsiveCocosUI,
     findTopmostResponsiveCocosUI,
@@ -815,6 +815,15 @@ class FakeCocosNode {
             callback();
         }
     }
+}
+
+function createShimCanvasRoot(name: string): InstanceType<typeof CocosNode> {
+    const root = new CocosNode(name);
+    const canvas = root.addComponent(CocosCanvas);
+    const transform = root.addComponent(CocosUITransform);
+    transform.setContentSize(1280, 720);
+    canvas.alignCanvasWithScreen = true;
+    return root;
 }
 
 class TestNetChannel extends NetChannelBase {
@@ -4983,6 +4992,7 @@ async function testFrameworkExportsTaskInfraNamespace(): Promise<void> {
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.ok((frameworkExports as any).cocosAdapter);
     assert.equal(typeof (frameworkExports as any).cocosAdapter.bootstrapCocosFramework, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.getCocosFrameworkUICamera, "function");
     assert.equal(typeof (frameworkExports as any).cocosAdapter.resolveCocosUIClosePolicy, "function");
     assert.equal(typeof (frameworkExports as any).cocosAdapter.findTopmostResponsiveCocosUI, "function");
     assert.equal(typeof (frameworkExports as any).cocosAdapter.closeTopmostResponsiveCocosUI, "function");
@@ -7304,6 +7314,50 @@ async function testBootstrapCocosFrameworkCreatesCommercialUiGroups(): Promise<v
     }
 }
 
+async function testBootstrapCocosFrameworkAutoCreatesAndExposesUICamera(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    CocosAssetScopeComponent.setDefaultAssetHelper(null);
+
+    try {
+        const runtimeRoot = new CocosNode("RuntimeRoot");
+        const canvasRoot = createShimCanvasRoot("CanvasRoot");
+        const pageRoot = new CocosNode("PageRoot");
+        const hudRoot = new CocosNode("HUDRoot");
+        const popupRoot = new CocosNode("PopupRoot");
+        const overlayRoot = new CocosNode("OverlayRoot");
+        const toastRoot = new CocosNode("ToastRoot");
+
+        runtimeRoot.addChild(canvasRoot);
+        canvasRoot.addChild(pageRoot);
+        canvasRoot.addChild(hudRoot);
+        canvasRoot.addChild(popupRoot);
+        canvasRoot.addChild(overlayRoot);
+        canvasRoot.addChild(toastRoot);
+
+        const context = bootstrapCocosFramework({
+            uiRoot: pageRoot as any,
+            hudRoot: hudRoot as any,
+            popupRoot: popupRoot as any,
+            overlayRoot: overlayRoot as any,
+            toastRoot: toastRoot as any,
+            entityRoot: {} as any,
+            uiConfigs: {},
+            entityPrefabs: {}
+        });
+
+        const canvas = canvasRoot.getComponent(CocosCanvas);
+        assert.ok(context.uiCamera instanceof CocosCamera);
+        assert.equal(getCocosFrameworkUICamera(context), context.uiCamera);
+        assert.equal(canvas?.cameraComponent, context.uiCamera);
+        assert.equal(context.uiCamera?.priority, 100);
+        assert.equal(context.uiCamera?.visibility, CocosLayers.BitMask.UI_2D);
+        assert.equal(runtimeRoot.getChildByName("UICamera")?.getComponent(CocosCamera), context.uiCamera);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        CocosAssetScopeComponent.setDefaultAssetHelper(null);
+    }
+}
+
 async function testCocosUiFreezeBackendCreatesHostAndRestoresTargetNode(): Promise<void> {
     const createFakeNode = (name: string) => {
         const node = {
@@ -8087,6 +8141,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "cocos asset release backend supports bundle strategies", run: testCocosAssetReleaseBackendSupportsBundleStrategies },
         { name: "bootstrap cocos framework installs default asset release backend", run: testBootstrapCocosFrameworkInstallsDefaultAssetReleaseBackend },
         { name: "bootstrap cocos framework creates commercial ui groups", run: testBootstrapCocosFrameworkCreatesCommercialUiGroups },
+        { name: "bootstrap cocos framework auto creates and exposes ui camera", run: testBootstrapCocosFrameworkAutoCreatesAndExposesUICamera },
         { name: "cocos ui freeze backend creates host and restores target node", run: testCocosUiFreezeBackendCreatesHostAndRestoresTargetNode },
         { name: "bootstrap cocos framework installs default ui freeze backend", run: testBootstrapCocosFrameworkInstallsDefaultUiFreezeBackend },
         { name: "bootstrap cocos framework allows disabling default ui freeze backend", run: testBootstrapCocosFrameworkAllowsDisablingDefaultUiFreezeBackend },

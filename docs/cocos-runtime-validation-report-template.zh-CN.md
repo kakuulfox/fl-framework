@@ -1,6 +1,6 @@
-﻿# Cocos 真实项目运行验证报告模板
+# Cocos 业务项目级运行验证报告模板
 
-> 使用方式：每完成一轮 Cocos 真实项目验证，就复制这份模板生成一份独立报告
+> 使用方式：每完成一轮 Cocos 业务项目级验证，就复制这份模板生成一份独立报告
 > 推荐命名：`cocos-runtime-validation-report-YYYY-MM-DD.zh-CN.md`
 
 ## 1. 基本信息

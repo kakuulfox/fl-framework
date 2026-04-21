@@ -1,5 +1,5 @@
-﻿# FL-Framework 架构总览与接手文档
-> 更新时间：2026-04-07
+# FL-Framework 架构总览与接手文档
+> 更新时间：2026-04-14
 > 适用场景：给新的 AI、新电脑或新的维护同学快速接手 `fl-framework`
 
 ## 1. 文档目的
@@ -17,6 +17,7 @@
 - [framework-maintenance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-maintenance.zh-CN.md)
 - [cocos-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-baseline.zh-CN.md)
 - [cocos-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-report-template.zh-CN.md)
+- [cocos-example-runtime-validation-report-2026-04-14.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-example-runtime-validation-report-2026-04-14.zh-CN.md)
 - [unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md)
 - [unity-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-report-template.zh-CN.md)
 - [unity-runtime-validation-readiness-report-2026-04-02.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-readiness-report-2026-04-02.zh-CN.md)
@@ -145,6 +146,16 @@ import { xxx } from "fl-framework";
 - `CocosAssetScopeComponent` 旧项目迁移兼容层
 - `getScopeInfo / dumpAssetGraph / dumpBundleGraph / dumpDiagnosticsSnapshot` 调试接口
 
+补充现状（2026-04-14）：
+- 已基于 `examples/cocos/cocos-start-template` 形成首份示例工程运行验证报告：`docs/cocos-example-runtime-validation-report-2026-04-14.zh-CN.md`
+- 当前已确认的成立范围包括：
+  - Cocos profile 构建链路可通过
+  - 示例工程本地包同步链路可通过
+  - `uiCamera` 能力已进入构建产物与示例工程消费包
+  - 示例入口已接到 `driver + bootstrap + 分层 UI + 快捷键关闭`
+- 当前仍不能把这件事写成“Cocos 业务项目级验证完成”
+- 更准确的现状是：“Cocos 示例工程验证已收口，业务项目级验证仍待继续”
+
 ### 5.2 Unity / Godot
 当前已具备完整适配器骨架、bootstrap 入口、driver 生命周期封装，以及基础网络/资源桥，但工程级验证深度仍弱于 Cocos。
 
@@ -155,7 +166,7 @@ import { xxx } from "fl-framework";
 
 补充现状（2026-03-31）：
 - 已新增适配器能力矩阵文档：`docs/adapter-capability-matrix.zh-CN.md`
-- 已新增 Cocos 真实项目验证基线：`docs/cocos-runtime-validation-baseline.zh-CN.md`
+- 已新增 Cocos 业务项目级验证基线：`docs/cocos-runtime-validation-baseline.zh-CN.md`
 - 已新增运行时诊断与排障闭环：`docs/runtime-diagnostics-playbook.zh-CN.md`
 - 已新增适配器公开导出面约束：`docs/adapter-public-export-surface.zh-CN.md`
 - 已新增框架验证缺口台账：`docs/framework-gap-backlog.zh-CN.md`
@@ -178,18 +189,18 @@ import { xxx } from "fl-framework";
 - 已确认 Unity `puerts` 官方示例工程 `projects/1_Start_Template` 可以作为 Unity 首轮验证底座
 - 已新增 Unity 接入准备方案：`docs/unity-puerts-demo-integration-plan.zh-CN.md`
 - 已新增首份 Unity 示例验证报告：`docs/unity-runtime-validation-report-2026-04-08.zh-CN.md`
+- 已新增首份 Cocos 示例验证报告：`docs/cocos-example-runtime-validation-report-2026-04-14.zh-CN.md`
 - Unity 示例工程已切到 `UnityFrameworkDriver + bootstrapUnityFramework` 的新接入方式
 - 新计划中 `TODO-S1 / TODO-G1 / TODO-G2` 已完成
 - 当前真正未闭环的事项只剩：
   - `TODO-S2`：首份 Unity 真实项目验证报告
   - `TODO-S3`：首份 Godot 真实项目验证报告
-  - `TODO-C1`：把验证结论回流到 `framework-gap-backlog`
-  - `TODO-C2`：按验证结论更新本 handoff
 - 当前状态修正为：
+  - Cocos 侧已经不再是“只有验证基线，没有实例化结果”，而是“已有示例工程验证报告，业务项目级验证待补”
   - Unity 侧已经不再是“完全没有项目输入”，而是“已有可执行验证底座，并已完成首轮最小接入收敛”
   - 当前还不能直接宣称 Unity 运行态已完全验证；现阶段更准确的结论是“仓库侧自动化链路通过，Unity Editor 场景运行证据待补”
   - Godot 侧仍缺少真实项目输入
-  - 因此当前主要阻塞已从“Unity / Godot 都没有项目输入”，收敛为“Unity 需要继续做真实运行验证，Godot 仍需项目输入”
+  - 因此当前主要阻塞已收敛为“Cocos 需要业务项目级验证、Unity 需要继续做真实运行验证、Godot 仍需项目输入”
 
 ## 6. 网络层现状
 当前网络层已经具备：
@@ -219,7 +230,7 @@ import { xxx } from "fl-framework";
 
 ## 7. 当前最值得继续做的方向
 当前最值得继续推进的不是“再加更多模块”，而是：
-1. 真实项目验证
+1. 业务项目级验证
 2. 适配器能力收敛
 3. 公开导出面治理
 4. 诊断与排障闭环固化
@@ -234,11 +245,11 @@ import { xxx } from "fl-framework";
 2. 再看 [runtime-validation-and-adapter-convergence-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-and-adapter-convergence-plan.zh-CN.md)
 3. 再看 [adapter-real-project-validation-follow-up-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-spec.zh-CN.md) 和 [adapter-real-project-validation-follow-up-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-plan.zh-CN.md)
 4. 然后按这个顺序继续：
+   - 如果要继续推进 Cocos，先读 [cocos-example-runtime-validation-report-2026-04-14.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-example-runtime-validation-report-2026-04-14.zh-CN.md)，再进入业务项目级验证
    - 如果没有 Unity / Godot 项目路径，先使用 [runtime-validation-blocker-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-blocker-template.zh-CN.md) 记录阻塞
    - 如果有 Unity 项目路径，先看 [unity-puerts-demo-integration-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-puerts-demo-integration-plan.zh-CN.md)，在现有 `driver + bootstrap` 接入骨架上继续完成真实验证，再执行 `TODO-S2`
    - 如果有 Godot 项目路径，执行 `TODO-S3`
-   - 验证结束后执行 `TODO-C1`
-   - 如结论变化明显，再执行 `TODO-C2`
+   - 每轮验证结束后同步更新 `framework-gap-backlog` 与本 handoff
 
 ## 9. 当前一句话结论
-旧计划已经闭环，新的 follow-up 计划也已完成治理侧收口；当前 Unity 侧已经有 `puerts` 示例工程并完成了 `driver + bootstrap` 首轮接入，下一步应继续产出真实验证报告，Godot 侧仍等待真实项目输入。
+旧计划已经闭环，新的 follow-up 治理也已收口；当前 Cocos 已完成示例工程验证闭环，Unity 已完成示例工程接入收敛，下一步重点是把 Cocos 推进到业务项目级验证，并把 Unity 继续推进到真实项目验证，Godot 侧仍等待真实项目输入。

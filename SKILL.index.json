@@ -1,14 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-09T04:30:20.701Z",
+  "generated": "2026-04-21T03:15:31.315Z",
   "git_commit": null,
-  "active_changes": [
-    "commercial-ui-framework-governance"
-  ],
+  "active_changes": [],
   "stats": {
-    "totalFiles": 21,
-    "totalModules": 21,
-    "totalSections": 145
+    "totalFiles": 22,
+    "totalModules": 22,
+    "totalSections": 148
   },
   "modules": {
     "docs": {
@@ -32,6 +30,36 @@
           "title": "文档导航",
           "start": 29,
           "end": 1031
+        }
+      }
+    },
+    "examples": {
+      "file": "examples/SKILL.md",
+      "title": "fl-framework 示例工程",
+      "tags": [
+        "examples",
+        "project",
+        "cocos",
+        "unity"
+      ],
+      "sections": {
+        "示例工程": {
+          "level": 1,
+          "title": "示例工程",
+          "start": 1,
+          "end": 30
+        },
+        "示例导航": {
+          "level": 2,
+          "title": "示例导航",
+          "start": 30,
+          "end": 1045
+        },
+        "使用建议": {
+          "level": 2,
+          "title": "使用建议",
+          "start": 1045,
+          "end": 1485
         }
       }
     },
@@ -72,13 +100,13 @@
           "level": 2,
           "title": "目录导航",
           "start": 320,
-          "end": 493
+          "end": 539
         },
         "插件阻断": {
           "level": 2,
           "title": "插件阻断",
-          "start": 493,
-          "end": 718
+          "start": 539,
+          "end": 764
         }
       }
     },
@@ -1120,6 +1148,7 @@
     ],
     "project": [
       "docs",
+      "examples",
       "fl-framework"
     ],
     "planning": [
@@ -1127,6 +1156,15 @@
     ],
     "api": [
       "docs"
+    ],
+    "examples": [
+      "examples"
+    ],
+    "cocos": [
+      "examples"
+    ],
+    "unity": [
+      "examples"
     ],
     "ospec": [
       "fl-framework"

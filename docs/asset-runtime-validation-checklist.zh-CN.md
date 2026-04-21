@@ -1,7 +1,7 @@
-﻿# 资源运行时压测清单
+# 资源运行时压测清单
 
 > 更新时间：2026-03-31
-> 适用范围：Cocos 项目接入 `fl-framework` 资源 ownership / bundle policy / idle release 机制后的真实项目验证
+> 适用范围：Cocos 项目接入 `fl-framework` 资源 ownership / bundle policy / idle release 机制后的业务项目级验证
 
 ## 目标
 

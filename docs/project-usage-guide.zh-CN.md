@@ -197,6 +197,20 @@ bootstrapCocosFramework({
 3. 上层关闭后真实 Page 是否恢复
 4. 临时替身节点是否跟随 session 一起清理
 
+### 5.2.1 `uiCamera` 与 3D 场景补充说明
+如果项目主场景是 3D，建议直接参考专门文档：
+
+- [cocos-ui-bootstrap-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-ui-bootstrap-guide.zh-CN.md)
+- [cocos-ui-prefab-structure-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-ui-prefab-structure-guide.zh-CN.md)
+
+该文档单独说明了：
+
+- `uiCamera` 为什么应该放在框架适配层
+- 框架当前如何自动创建并绑定 `UICamera`
+- 业务层如何通过公开接口获取 `uiCamera`
+- 示例工程当前的标准接法
+- Page / Popup / Overlay / Toast 的预制体结构推荐
+
 ### 5.3 示例工程维护注意事项
 如果你在维护仓库内的 Cocos 示例工程，先记住一个边界：
 

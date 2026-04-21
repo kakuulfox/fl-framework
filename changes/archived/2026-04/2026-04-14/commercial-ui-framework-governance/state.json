@@ -1,0 +1,37 @@
+{
+  "version": "1.0",
+  "feature": "commercial-ui-framework-governance",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/ui",
+    "adapter/cocos/ui",
+    "adapter/unity/ui",
+    "adapter/godot/ui",
+    "adapter/cocos/bootstrap",
+    "examples/cocos/cocos-start-template",
+    "docs/design",
+    "docs/project-usage-guide.zh-CN.md",
+    "adapter/cocos/README.md",
+    "docs/commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md",
+    "docs/commercial-ui-second-batch-validation-report-2026-04-09.zh-CN.md",
+    "docs/cocos-ui-bootstrap-guide.zh-CN.md",
+    "docs/cocos-ui-prefab-structure-guide.zh-CN.md"
+  ],
+  "completed": [
+    "archived",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "activated_at": "2026-04-09T03:48:18.253Z",
+  "activation_source": "queue",
+  "last_updated": "2026-04-14T09:40:30.000Z"
+}

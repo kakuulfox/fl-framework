@@ -1,4 +1,4 @@
-﻿# 框架验证缺口台账
+# 框架验证缺口台账
 
 > 更新时间：2026-04-03
 > 关联计划：`docs/runtime-validation-and-adapter-convergence-plan.zh-CN.md`、`docs/adapter-real-project-validation-follow-up-plan.zh-CN.md`
@@ -115,7 +115,7 @@
 |------|------|------|------|---------|---------|---------|---------|------|---------|
 | GAP-001 | Unity 缺完整运行态验证证据 | 适配器能力矩阵 + Unity 示例验证 | 适配器缺口 | P2 | Unity 资源 / UI / Entity / Network | 当前仓库内已具备 `examples/unity/puerts-start-template` 作为首轮验证底座，且已完成 Unity profile 构建、示例编译与 driver/bootstrap 接入收敛；但 Unity Editor 场景运行态证据仍未补齐，暂时只能判定“仓库侧自动化链路通过、运行态仍待补” | 继续基于 Unity 示例工程补运行态验证日志、截图与问题归类，再决定是否需要新增适配器修正 change | 进行中 | `docs/unity-runtime-validation-report-2026-04-08.zh-CN.md` |
 | GAP-002 | Godot 缺真实项目资源生命周期验证样本 | 适配器能力矩阵 | 适配器缺口 | P2 | Godot 资源 / UI / Entity / Network | 当前已补 `GodotAssetReleaseBackend`、最小行为回归、验证基线、报告模板与前置就绪度报告，但仍缺项目侧闭环验证样本；当前仓库内未发现可直接执行的 Godot 工程 | 基于实际 Godot 项目产出首份真实验证报告，并按结果决定是否追加适配器修正 | 进行中 | `docs/godot-runtime-validation-readiness-report-2026-04-02.zh-CN.md` |
-| GAP-003 | Cocos 真实项目验证结果尚未形成实例化台账 | 新计划 TODO-S3 | 文档缺失 | P2 | Cocos 主链路 | 已有验证基线和报告模板，但还没有统一台账沉淀 | 在每轮验证结束后更新本台账 | 进行中 | `docs/cocos-runtime-validation-report-template.zh-CN.md` |
+| GAP-003 | Cocos 已完成示例工程验证，但业务项目级运行证据仍缺 | `cocos-example-runtime-validation` + TODO-S3 | 适配器缺口 | P2 | Cocos bootstrap / UI / 资源治理主链路 | 当前已基于 `examples/cocos/cocos-start-template` 完成本地包同步、构建、`uiCamera` 暴露、分层 UI 配置和示例入口接线验证，并已生成首份示例工程验证报告；但仍缺业务项目中的编辑器运行证据、资源释放诊断和长链路样本 | 继续基于实际业务 Cocos 项目按验证基线产出首份业务项目级运行验证报告，并将结果回流到本台账 | 进行中 | `docs/cocos-example-runtime-validation-report-2026-04-14.zh-CN.md` |
 | GAP-004 | 乱码巡检尚未完全覆盖“无替换字符但已双重编码”的中文注释 | 本轮 framework runtime review | 文档缺失 | P2 | 公共 API 文档 / Typedoc | 本轮已补强 `check-mojibake` 规则，并把 `check-interface-jsdoc` 的校验范围从 `src` 扩展到 `src + adapter`；适配层公开接口中文注释专项复核已完成，构建链验证通过 | 后续仅在发现新样本时继续按样本补规则，不再作为独立缺口持续跟踪 | 已关闭 | `docs/framework-runtime-review.zh-CN.md` |
 | GAP-005 | 资源诊断记录保留策略需要真实项目继续观察 | `asset-diagnostics-retention` follow-up | 增强项 | P3 | `src/asset` 诊断治理 / 长会话排障 | 当前 `TODO-S1/S2/S3/C1/C2/G1/G2` 已全部完成，自动化回归与构建验证通过；后续是否需要继续增强，取决于真实项目长会话观察结果 | 暂不新增实现，后续只在真实项目验证中继续观察是否出现新缺口 | 已关闭 | `docs/asset-diagnostics-retention-test-report.zh-CN.md` |
 

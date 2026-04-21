@@ -42,17 +42,74 @@ class Sprite {
     }
 }
 
+class Camera {
+    constructor() {
+        this.node = null;
+        this.priority = 0;
+        this.visibility = 0;
+        this.clearFlags = 0;
+        this.projection = Camera.ProjectionType.ORTHO;
+        this.orthoHeight = 0;
+        this.near = 0;
+        this.far = 0;
+    }
+}
+Camera.ClearFlag = {
+    DEPTH_ONLY: 1
+};
+Camera.ProjectionType = {
+    ORTHO: 1
+};
+
+class Canvas {
+    constructor() {
+        this.node = null;
+        this.cameraComponent = null;
+        this.alignCanvasWithScreen = false;
+    }
+}
+
+class UITransform {
+    constructor() {
+        this.node = null;
+        this.contentSize = { width: 0, height: 0 };
+    }
+
+    setContentSize(width, height) {
+        this.contentSize = { width, height };
+    }
+}
+
 class Node {
     constructor(name = "") {
         this.name = name;
         this.children = [];
         this.parent = null;
         this.active = true;
+        this.layer = 0;
+        this._components = new Map();
+        this._position = { x: 0, y: 0, z: 0 };
+        this._siblingIndex = 0;
     }
 
     addChild(child) {
         child.parent = this;
         this.children.push(child);
+    }
+
+    addComponent(componentType) {
+        const component = new componentType();
+        component.node = this;
+        this._components.set(componentType, component);
+        return component;
+    }
+
+    getChildByName(name) {
+        return this.children.find(child => child.name === name) ?? null;
+    }
+
+    getComponent(componentType) {
+        return this._components.get(componentType) ?? null;
     }
 
     once(_eventName, callback) {
@@ -77,6 +134,14 @@ class Node {
             this._destroyCallback = null;
             callback();
         }
+    }
+
+    setPosition(x, y, z = 0) {
+        this._position = { x, y, z };
+    }
+
+    setSiblingIndex(index) {
+        this._siblingIndex = index;
     }
 }
 Node.EventType = {
@@ -136,19 +201,43 @@ const _decorator = {
     }
 };
 
+const Layers = {
+    Enum: {
+        DEFAULT: 0,
+        UI_2D: 1 << 25
+    },
+    BitMask: {
+        UI_2D: 1 << 25
+    }
+};
+
+const view = {
+    getDesignResolutionSize() {
+        return { width: 1280, height: 720 };
+    },
+    getVisibleSize() {
+        return { width: 1280, height: 720 };
+    }
+};
+
 module.exports = {
     _decorator,
     Asset,
     AssetManager,
     assetManager,
     Bundle,
+    Camera,
+    Canvas,
     Component,
     ImageAsset,
     instantiate,
+    Layers,
     Node,
     Prefab,
     Sprite,
     SpriteFrame,
     Texture2D,
+    UITransform,
+    view,
     resources
 };

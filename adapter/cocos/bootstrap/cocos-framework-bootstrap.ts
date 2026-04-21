@@ -1,5 +1,6 @@
-﻿import { Component, Node } from "cc";
+import { Camera, Canvas, Component, Layers, Node, UITransform, view } from "cc";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
+import { FLLogger } from "../../../src/base/fl-logger";
 import { asset, Entity, FLFrameworkLaunch, net, objectPool, ui } from "../../../src/fl-framework-core";
 import { CocosAssetReleaseBackend, CocosAssetReleaseBackendOptions } from "../asset/cocos-asset-release-backend";
 import { CocosAssetScopeComponent } from "../asset/cocos-asset-scope-component";
@@ -10,6 +11,38 @@ import { CocosNetworkChannelHelper, NetworkCodec } from "../network/cocos-networ
 import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions } from "../ui/cocos-ui-freeze-backend";
 import { CocosUICtrlHelper, UIShowConfigRegistry } from "../ui/cocos-ui-ctrl-helper";
 import { CocosUIGroupHelper } from "../ui/cocos-ui-group-helper";
+
+/**
+ * Cocos UI 相机默认配置。
+ */
+export interface CocosUICameraOptions {
+    /** UI 相机挂载父节点。未传入时优先使用 Canvas 父节点，否则回退到 Canvas 自身。 */
+    hostRoot?: Node;
+
+    /** UI 相机节点名称。用于复用或自动创建默认 UICamera 节点。 */
+    nodeName?: string;
+
+    /** UI 相机节点的默认 Z 轴位置。 */
+    zPosition?: number;
+
+    /** UI 相机渲染优先级。 */
+    priority?: number;
+
+    /** UI 相机可见层掩码。 */
+    visibility?: number;
+
+    /** UI 相机清屏标记。 */
+    clearFlags?: number;
+
+    /** UI 相机正交高度。未传入时按 Canvas 或设计分辨率自动推导。 */
+    orthoHeight?: number;
+
+    /** UI 相机近裁剪面。 */
+    near?: number;
+
+    /** UI 相机远裁剪面。 */
+    far?: number;
+}
 
 /**
  * Cocos 框架启动参数。
@@ -39,10 +72,10 @@ export interface CocosFrameworkBootstrapOptions {
     /** 实体根节点。 */
     entityRoot: Node;
 
-    /** UI 显示配置表。 */
+    /** UI 控制器显示配置表。 */
     uiConfigs: UIShowConfigRegistry;
 
-    /** 实体预制体配置表。 */
+    /** 实体预制体注册表。 */
     entityPrefabs: EntityPrefabRegistry;
 
     /** 自定义网络编解码器。 */
@@ -54,7 +87,7 @@ export interface CocosFrameworkBootstrapOptions {
     /** RPC 超时时间，单位毫秒。 */
     networkRpcTimeout?: number;
 
-    /** bundle 解析函数。 */
+    /** Bundle 解析函数。 */
     bundleResolver?: CocosBundleResolver;
 
     /** 统一资源地址解析器。 */
@@ -71,6 +104,15 @@ export interface CocosFrameworkBootstrapOptions {
 
     /** 默认 Cocos UI freeze 后端配置。 */
     uiFreezeBackendOptions?: CocosUIFreezeBackendOptions;
+
+    /** 业务侧显式提供的 UI 相机。传入 `null` 表示禁用框架自动接管。 */
+    uiCamera?: Camera | null;
+
+    /** 是否在检测到 Canvas 时自动创建并绑定 UI 相机。默认开启。 */
+    autoCreateUICamera?: boolean;
+
+    /** 默认 UI 相机创建配置。 */
+    uiCameraOptions?: CocosUICameraOptions;
 
     /** 兼容旧版的默认 UI 分组名称，等同于 Page 组。 */
     uiGroupName?: string;
@@ -98,23 +140,141 @@ export interface CocosFrameworkBootstrapOptions {
  * Cocos 框架上下文。
  */
 export interface CocosFrameworkContext {
-    /** 资源模块。 */
+    /** 资源模块实例。 */
     assetModule: asset.FLAssetModule;
 
-    /** Cocos 资源辅助器。 */
+    /** Cocos 资源辅助器实例。 */
     assetHelper: CocosAssetHelper;
 
-    /** 对象池模块。 */
+    /** 对象池模块实例。 */
     objectPoolModule: objectPool.FLObjectPoolModule;
 
-    /** UI 模块。 */
+    /** UI 模块实例。 */
     uiModule: ui.UIModule;
 
-    /** 实体模块。 */
+    /** 当前框架上下文绑定的 UI 相机。 */
+    uiCamera: Camera | null;
+
+    /** 实体模块实例。 */
     entityModule: Entity.EntityModule;
 
-    /** 网络模块。 */
+    /** 网络模块实例。 */
     networkModule: net.NetworkModule;
+}
+
+function tryGetComponent<T>(node: unknown, componentType: new (...args: any[]) => T): T | null {
+    if (!node || typeof (node as { getComponent?: unknown }).getComponent !== "function") {
+        return null;
+    }
+
+    return ((node as { getComponent(type: new (...args: any[]) => T): T | null }).getComponent(componentType)) ?? null;
+}
+
+function tryAddComponent<T>(node: unknown, componentType: new (...args: any[]) => T): T | null {
+    if (!node || typeof (node as { addComponent?: unknown }).addComponent !== "function") {
+        return null;
+    }
+
+    return ((node as { addComponent(type: new (...args: any[]) => T): T }).addComponent(componentType)) ?? null;
+}
+
+function resolveCanvasFromNode(startNode: Node | null | undefined): Canvas | null {
+    let current: unknown = startNode ?? null;
+    while (current) {
+        const canvas = tryGetComponent(current, Canvas);
+        if (canvas) {
+            return canvas;
+        }
+        current = (current as { parent?: unknown }).parent ?? null;
+    }
+
+    return null;
+}
+
+function resolveUICameraOrthoHeight(canvas: Canvas, explicitOrthoHeight?: number): number {
+    if (typeof explicitOrthoHeight === "number" && explicitOrthoHeight > 0) {
+        return explicitOrthoHeight;
+    }
+
+    const transform = tryGetComponent(canvas.node, UITransform);
+    const canvasHeight = transform?.contentSize?.height;
+    if (typeof canvasHeight === "number" && canvasHeight > 0) {
+        return canvasHeight * 0.5;
+    }
+
+    const designSize = view.getDesignResolutionSize();
+    if (designSize.height > 0) {
+        return designSize.height * 0.5;
+    }
+
+    return view.getVisibleSize().height * 0.5;
+}
+
+function createOrBindUICamera(canvas: Canvas | null, options: CocosFrameworkBootstrapOptions): Camera | null {
+    if (Object.prototype.hasOwnProperty.call(options, "uiCamera")) {
+        const explicitCamera = options.uiCamera ?? null;
+        if (canvas) {
+            canvas.cameraComponent = explicitCamera;
+        }
+
+        if (explicitCamera) {
+            FLLogger.info("[framework][cocos] ui camera provided by caller");
+        } else {
+            FLLogger.info("[framework][cocos] ui camera explicitly disabled by caller");
+        }
+        return explicitCamera;
+    }
+
+    if (!canvas) {
+        FLLogger.warn("[framework][cocos] ui camera skipped because no Canvas was found from ui roots");
+        return null;
+    }
+
+    if (options.autoCreateUICamera === false) {
+        FLLogger.info("[framework][cocos] ui camera auto creation disabled");
+        return canvas.cameraComponent ?? null;
+    }
+
+    if (canvas.cameraComponent) {
+        FLLogger.info("[framework][cocos] reuse existing canvas ui camera");
+        return canvas.cameraComponent;
+    }
+
+    const cameraOptions = options.uiCameraOptions;
+    const hostRoot = cameraOptions?.hostRoot ?? canvas.node.parent ?? canvas.node;
+    const nodeName = cameraOptions?.nodeName ?? "UICamera";
+    const cameraNode = hostRoot.getChildByName(nodeName) ?? new Node(nodeName);
+    if (!cameraNode.parent) {
+        hostRoot.addChild(cameraNode);
+    }
+
+    cameraNode.layer = Layers.Enum.UI_2D;
+    cameraNode.setPosition(0, 0, cameraOptions?.zPosition ?? 1000);
+
+    const camera = tryGetComponent(cameraNode, Camera) ?? tryAddComponent(cameraNode, Camera);
+    if (!camera) {
+        FLLogger.warn("[framework][cocos] ui camera skipped because camera component could not be created");
+        return null;
+    }
+
+    camera.priority = cameraOptions?.priority ?? 100;
+    camera.visibility = cameraOptions?.visibility ?? Layers.BitMask.UI_2D;
+    camera.clearFlags = cameraOptions?.clearFlags ?? Camera.ClearFlag.DEPTH_ONLY;
+    camera.projection = Camera.ProjectionType.ORTHO;
+    camera.orthoHeight = resolveUICameraOrthoHeight(canvas, cameraOptions?.orthoHeight);
+    camera.near = cameraOptions?.near ?? 1;
+    camera.far = cameraOptions?.far ?? 2000;
+
+    canvas.cameraComponent = camera;
+    FLLogger.info("[framework][cocos] ui camera ready");
+    return camera;
+}
+
+/**
+ * 从 Cocos 框架上下文中读取 UI 相机。
+ */
+export function getCocosFrameworkUICamera(context: CocosFrameworkContext | null | undefined): Camera | null {
+    return context?.uiCamera ?? null;
 }
 
 /**
@@ -123,6 +283,7 @@ export interface CocosFrameworkContext {
  * @returns 启动后的模块上下文。
  */
 export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions): CocosFrameworkContext {
+    FLLogger.info("[framework][cocos] bootstrap begin");
     const assetModule = FLFrameworkLaunch.getModule(asset.FLAssetModule);
     const objectPoolModule = FLFrameworkLaunch.getModule(objectPool.FLObjectPoolModule);
     const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
@@ -145,6 +306,7 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         || assetModule.hasLoadAssetAgentHelper();
 
     if (hasBootstrappedState) {
+        FLLogger.error("[framework][cocos] bootstrap rejected because framework state is already initialized");
         throw new FlFrameworkException("Cocos framework has already been bootstrapped. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.");
     }
 
@@ -157,13 +319,23 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     ];
     const uniqueGroupNames = new Set(uiGroupDefinitions.map((item) => item.name));
     if (uniqueGroupNames.size !== uiGroupDefinitions.length) {
+        FLLogger.error("[framework][cocos] bootstrap rejected because ui group names are duplicated");
         throw new FlFrameworkException("Cocos UI group names must be unique across Page, HUD, Popup, Overlay and Toast layers.");
     }
+
+    const canvas = resolveCanvasFromNode(pageRoot)
+        ?? resolveCanvasFromNode(hudRoot)
+        ?? resolveCanvasFromNode(popupRoot)
+        ?? resolveCanvasFromNode(overlayRoot)
+        ?? resolveCanvasFromNode(toastRoot)
+        ?? resolveCanvasFromNode(options.uiRoot);
+    const uiCamera = createOrBindUICamera(canvas, options);
 
     const assetReleaseBackend = options.assetReleaseBackend === undefined
         ? new CocosAssetReleaseBackend(options.assetReleaseBackendOptions)
         : options.assetReleaseBackend;
     assetModule.setReleaseBackend(assetReleaseBackend);
+    FLLogger.info("[framework][cocos] asset release backend configured");
 
     const assetHelper = new CocosAssetHelper({
         bundleResolver: options.bundleResolver,
@@ -171,6 +343,7 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         assetModule
     });
     assetModule.addLoadAssetAgentHelper(assetHelper);
+    FLLogger.info("[framework][cocos] asset helper registered");
 
     uiModule.setObjectPoolModule(objectPoolModule);
     uiModule.setAssetModule(assetModule);
@@ -185,22 +358,28 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         })
         : options.uiFreezeBackend;
     uiModule.setFreezeBackend(uiFreezeBackend);
+    FLLogger.info("[framework][cocos] ui freeze backend configured");
     for (const group of uiGroupDefinitions) {
         if (!uiModule.addUIGroup(group.name, new CocosUIGroupHelper(group.root), group.depth)) {
+            FLLogger.error(`[framework][cocos] add ui group failed: ${group.name}`);
             throw new FlFrameworkException(`Cocos UI group ${group.name} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
         }
+        FLLogger.info(`[framework][cocos] ui group ready: ${group.name} (depth=${group.depth})`);
     }
 
     entityModule.setObjectPoolManager(objectPoolModule);
     entityModule.setFLAssetManager(assetModule);
     entityModule.setEntityHelper(new CocosEntityHelper(options.entityPrefabs));
     if (!entityModule.addEntityGroup(entityGroupName, 60, 64, 120, 0, new CocosEntityGroupHelper(options.entityRoot))) {
+        FLLogger.error(`[framework][cocos] add entity group failed: ${entityGroupName}`);
         throw new FlFrameworkException(`Cocos entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
     }
+    FLLogger.info(`[framework][cocos] entity group ready: ${entityGroupName}`);
 
     const networkChannelId = options.networkChannelId ?? 1;
     const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
     if (networkModule.hasNetChannel(networkChannelId)) {
+        FLLogger.error(`[framework][cocos] add network channel failed: ${networkChannelId}`);
         throw new FlFrameworkException(`Cocos network channel ${networkChannelId} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
     }
 
@@ -210,12 +389,15 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         networkRpcTimeout
     );
     CocosAssetScopeComponent.setDefaultAssetHelper(assetHelper);
+    FLLogger.info(`[framework][cocos] network channel ready: ${networkChannelId}, rpcTimeout=${networkRpcTimeout}`);
+    FLLogger.info("[framework][cocos] bootstrap complete");
 
     return {
         assetModule,
         assetHelper,
         objectPoolModule,
         uiModule,
+        uiCamera,
         entityModule,
         networkModule
     };
