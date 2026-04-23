@@ -11,6 +11,7 @@ import { captureRuntimeMemorySnapshot } from "./runtime-memory-sampler";
 import { RuntimeDiagnosticsModule } from "./runtime-diagnostics-module";
 import {
     IRuntimeProfilerRenderSampler,
+    IRuntimeProfilerMemorySampler,
     RuntimeProfilerCaptureOptions,
     RuntimeProfilerFrameSample,
     RuntimeProfilerFrameStats,
@@ -22,6 +23,8 @@ import {
     RuntimeProfilerLogQueryOptions,
     RuntimeProfilerLogSummary,
     RuntimeProfilerOptions,
+    RuntimeProfilerReport,
+    RuntimeProfilerReportOptions,
     RuntimeProfilerRenderStats,
     RuntimeProfilerResourceAttribution,
     RuntimeProfilerResourceAttributionInput,
@@ -71,6 +74,7 @@ const LOG_LEVEL_WEIGHT: Record<FLLogLevel, number> = {
 export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink, RuntimeProfilerTraceSink {
     private _settings: RuntimeProfilerSettings = RuntimeProfilerModule.createDefaultSettings();
     private _renderSampler: IRuntimeProfilerRenderSampler | null = null;
+    private _memorySampler: IRuntimeProfilerMemorySampler | null = null;
     private readonly _frameSamples: RuntimeProfilerFrameSample[] = [];
     private readonly _trendSamples: RuntimeProfilerTrendSample[] = [];
     private readonly _logs: FLLogEntry[] = [];
@@ -98,6 +102,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         FLLogger.removeLogSink(this);
         removeRuntimeProfilerTraceSink(this);
         this._renderSampler = null;
+        this._memorySampler = null;
         this._frameSamples.length = 0;
         this._trendSamples.length = 0;
         this._logs.length = 0;
@@ -136,6 +141,14 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public setRenderSampler(sampler: IRuntimeProfilerRenderSampler | null): void {
         this._renderSampler = sampler;
+    }
+
+    /**
+     * 设置宿主内存采样器。
+     * @param sampler 内存采样器；传入 null 可禁用宿主内存统计。
+     */
+    public setMemorySampler(sampler: IRuntimeProfilerMemorySampler | null): void {
+        this._memorySampler = sampler;
     }
 
     /**
@@ -350,8 +363,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const logs = this.getRecentLogs(options?.logOptions);
         const logSummary = this.buildLogSummary(logs);
         const frame = this.buildFrameStats();
-        const memory = captureRuntimeMemorySnapshot();
         const render = this.captureRenderStats();
+        const memory = this.captureMemoryStats(capturedAt, render);
         const timeline = this.getTimelineEvents(options?.timelineOptions);
         const resources = this.getResourceAttributions(options?.resourceOptions);
         this.recordTrendSample(capturedAt, memory, render);
@@ -359,7 +372,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             capturedAt,
             diagnostics: options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null,
             frame,
-            health: this.buildHealthSummary(frame, render, logSummary),
+            health: this.buildHealthSummary(frame, render, memory, logSummary),
             logs,
             logSummary,
             memory,
@@ -373,6 +386,33 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             trends: this._trendSamples.map((sample) => ({ ...sample })),
             uptimeMs: Math.max(0, capturedAt - this._startTime)
         };
+    }
+
+    /**
+     * 创建一份可导出的 Profiler 诊断报告。
+     * @param options 报告导出选项。
+     * @returns 结构化报告和纯文本报告。
+     */
+    public createReport(options?: RuntimeProfilerReportOptions): RuntimeProfilerReport {
+        const snapshot = this.captureSnapshot(options);
+        const title = options?.title?.trim() || "Runtime Profiler Report";
+        const summaryLines = this.buildReportSummaryLines(snapshot, options);
+        return {
+            generatedAt: snapshot.capturedAt,
+            snapshot,
+            summaryLines,
+            text: [title, `Generated: ${new Date(snapshot.capturedAt).toISOString()}`, "", ...summaryLines].join("\n"),
+            title
+        };
+    }
+
+    /**
+     * 导出一份纯文本 Profiler 诊断报告。
+     * @param options 报告导出选项。
+     * @returns 可复制或上传的纯文本报告。
+     */
+    public exportReportText(options?: RuntimeProfilerReportOptions): string {
+        return this.createReport(options).text;
     }
 
     private captureDiagnosticsSnapshot(options?: RuntimeProfilerCaptureOptions) {
@@ -400,6 +440,120 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 notes: [error instanceof Error ? error.message : String(error)]
             };
         }
+    }
+
+    private captureMemoryStats(capturedAt: number, render: RuntimeProfilerRenderStats): RuntimeMemorySnapshot {
+        const baseMemory = captureRuntimeMemorySnapshot();
+        const renderMemory = this.createRenderMemorySnapshot(render);
+        if (!this._memorySampler) {
+            return this.normalizeMemorySnapshot(this.mergeMemorySnapshots(baseMemory, renderMemory));
+        }
+
+        try {
+            const hostMemory = this._memorySampler.captureMemoryStats({
+                baseMemory,
+                capturedAt,
+                render
+            });
+            return this.normalizeMemorySnapshot(this.mergeMemorySnapshots(baseMemory, renderMemory, hostMemory));
+        } catch (error) {
+            return this.normalizeMemorySnapshot(this.mergeMemorySnapshots(baseMemory, renderMemory, {
+                notes: [`Memory sampler failed: ${error instanceof Error ? error.message : String(error)}`],
+                source: "memory-sampler-error",
+                supported: false
+            }));
+        }
+    }
+
+    private createRenderMemorySnapshot(render: RuntimeProfilerRenderStats): RuntimeMemorySnapshot {
+        const textureMemoryBytes = render.textureMemoryBytes;
+        const bufferMemoryBytes = render.bufferMemoryBytes;
+        const gpuMemoryBytes = this.resolveGpuMemoryBytes(render);
+        if (!render.supported && textureMemoryBytes == null && bufferMemoryBytes == null && gpuMemoryBytes <= 0) {
+            return {
+                source: "render-memory",
+                supported: false
+            };
+        }
+
+        return {
+            bufferMemoryBytes,
+            gpuMemoryBytes: gpuMemoryBytes > 0 ? gpuMemoryBytes : undefined,
+            notes: render.notes,
+            source: render.source ? `${render.source}:memory` : "render-memory",
+            supported: render.supported,
+            textureMemoryBytes
+        };
+    }
+
+    private mergeMemorySnapshots(...snapshots: readonly RuntimeMemorySnapshot[]): RuntimeMemorySnapshot {
+        const sources: string[] = [];
+        const notes: string[] = [];
+        const metrics: NonNullable<RuntimeMemorySnapshot["metrics"]>[number][] = [];
+        let merged: RuntimeMemorySnapshot = {
+            source: "unsupported",
+            supported: false
+        };
+
+        for (const snapshot of snapshots) {
+            if (!snapshot) {
+                continue;
+            }
+            if (snapshot.source && !sources.includes(snapshot.source)) {
+                sources.push(snapshot.source);
+            }
+            if (snapshot.notes) {
+                notes.push(...snapshot.notes);
+            }
+            if (snapshot.metrics) {
+                metrics.push(...snapshot.metrics);
+            }
+            merged = {
+                ...merged,
+                ...snapshot,
+                supported: merged.supported || snapshot.supported
+            };
+        }
+
+        return {
+            ...merged,
+            metrics: metrics.length > 0 ? metrics : undefined,
+            notes: notes.length > 0 ? notes : undefined,
+            source: sources.length > 0 ? sources.join("+") : "unsupported"
+        };
+    }
+
+    private normalizeMemorySnapshot(memory: RuntimeMemorySnapshot): RuntimeMemorySnapshot {
+        const textureMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.textureMemoryBytes);
+        const bufferMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.bufferMemoryBytes);
+        const gpuMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.gpuMemoryBytes)
+            ?? this.sumOptionalNumbers(textureMemoryBytes, bufferMemoryBytes);
+        const jsMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.usedJSHeapSize)
+            ?? this.resolveOptionalNonNegativeNumber(memory.heapUsed)
+            ?? this.resolveOptionalNonNegativeNumber(memory.rss);
+        const usedMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.usedMemoryBytes)
+            ?? this.sumOptionalNumbers(jsMemoryBytes, gpuMemoryBytes, memory.nativeMemoryBytes, memory.audioMemoryBytes);
+        const totalMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.totalMemoryBytes)
+            ?? this.sumOptionalNumbers(memory.jsHeapSizeLimit, gpuMemoryBytes, memory.nativeMemoryBytes, memory.audioMemoryBytes);
+        const freeMemoryBytes = this.resolveOptionalNonNegativeNumber(memory.freeMemoryBytes)
+            ?? (
+                totalMemoryBytes != null && usedMemoryBytes != null
+                    ? Math.max(0, totalMemoryBytes - usedMemoryBytes)
+                    : undefined
+            );
+
+        return {
+            ...memory,
+            audioMemoryBytes: this.resolveOptionalNonNegativeNumber(memory.audioMemoryBytes),
+            bufferMemoryBytes,
+            freeMemoryBytes,
+            gpuMemoryBytes,
+            managedMemoryBytes: this.resolveOptionalNonNegativeNumber(memory.managedMemoryBytes),
+            nativeMemoryBytes: this.resolveOptionalNonNegativeNumber(memory.nativeMemoryBytes),
+            textureMemoryBytes,
+            totalMemoryBytes,
+            usedMemoryBytes
+        };
     }
 
     private buildFrameStats(): RuntimeProfilerFrameStats {
@@ -627,6 +781,75 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
+    private buildReportSummaryLines(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerReportOptions): string[] {
+        const maxLogLines = this.resolvePositiveInteger(options?.maxLogLines, 12);
+        const maxResourceLines = this.resolvePositiveInteger(options?.maxResourceLines, 8);
+        const maxTimelineCategoryLines = this.resolvePositiveInteger(options?.maxTimelineCategoryLines, 8);
+        const lines: string[] = [
+            `Health: ${snapshot.health.severity} (warnings=${snapshot.health.warningCount}, errors=${snapshot.health.errorCount})`,
+            `Uptime: ${this.formatDuration(snapshot.uptimeMs)} | Snapshot: #${snapshot.sequence}`,
+            `Frame: FPS ${snapshot.frame.currentFps.toFixed(0)} / AVG ${snapshot.frame.averageFps.toFixed(0)} / ${snapshot.frame.currentFrameMs.toFixed(1)}ms`,
+            `Render: DC ${this.formatCount(snapshot.render.drawCalls ?? 0)} / Tri ${this.formatCount(snapshot.render.triangles ?? 0)} / Vtx ${this.formatCount(snapshot.render.vertices ?? 0)}`,
+            `Memory: ${this.formatMemoryReportLine(snapshot.memory)}`,
+            `Logs: total=${snapshot.logSummary.totalCount}, warn=${snapshot.logSummary.warnCount}, error=${snapshot.logSummary.errorCount}`,
+            `Timeline: total=${snapshot.timelineSummary.totalCount}, warn=${snapshot.timelineSummary.warningCount}, error=${snapshot.timelineSummary.errorCount}`,
+            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`
+        ];
+
+        if (snapshot.health.alerts.length > 0) {
+            lines.push("", "Alerts:");
+            for (const alert of snapshot.health.alerts) {
+                lines.push(`- [${alert.severity}] ${alert.source}: ${alert.message}`);
+            }
+        }
+
+        if (snapshot.timelineSummary.categories.length > 0) {
+            lines.push("", "Timeline Categories:");
+            for (const category of snapshot.timelineSummary.categories.slice(0, maxTimelineCategoryLines)) {
+                lines.push(`- ${category.category}: ${category.count} (W${category.warningCount}/E${category.errorCount})`);
+            }
+        }
+
+        if (snapshot.resourceSummary.byKind.length > 0) {
+            lines.push("", "Resource By Kind:");
+            for (const group of snapshot.resourceSummary.byKind.slice(0, maxResourceLines)) {
+                lines.push(`- ${group.key}: ${group.count}, CPU ${this.formatBytes(group.sizeBytes)}, GPU ${this.formatBytes(group.gpuMemoryBytes)}`);
+            }
+        }
+
+        if (snapshot.resources.length > 0) {
+            lines.push("", "Resource Records:");
+            for (const resource of snapshot.resources.slice(0, maxResourceLines)) {
+                lines.push(`- ${resource.id}: ${resource.kind} ${resource.key}, CPU ${this.formatBytes(resource.sizeBytes)}, GPU ${this.formatBytes(resource.gpuMemoryBytes)}`);
+            }
+        }
+
+        if (snapshot.logs.length > 0) {
+            lines.push("", "Recent Logs:");
+            for (const entry of snapshot.logs.slice(-maxLogLines)) {
+                lines.push(`- ${new Date(entry.timestamp).toISOString()} [${entry.level}] ${entry.text}`);
+            }
+        }
+
+        if (snapshot.memory.notes && snapshot.memory.notes.length > 0) {
+            lines.push("", "Memory Notes:", ...snapshot.memory.notes.map((note) => `- ${note}`));
+        }
+
+        return lines;
+    }
+
+    private formatMemoryReportLine(memory: RuntimeMemorySnapshot): string {
+        const parts = [
+            `Used ${this.formatBytes(memory.usedMemoryBytes)}`,
+            `Total ${this.formatBytes(memory.totalMemoryBytes)}`,
+            `JS ${this.formatBytes(memory.usedJSHeapSize ?? memory.heapUsed)}`,
+            `GPU ${this.formatBytes(memory.gpuMemoryBytes)}`,
+            `Texture ${this.formatBytes(memory.textureMemoryBytes)}`,
+            `Buffer ${this.formatBytes(memory.bufferMemoryBytes)}`
+        ];
+        return `${parts.join(" / ")} / source=${memory.source}`;
+    }
+
     private addResourceGroupSummary(
         target: Map<string, RuntimeProfilerResourceGroupSummary>,
         key: string,
@@ -677,8 +900,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     }
 
     private recordTrendSample(capturedAt: number, memory: RuntimeMemorySnapshot, render: RuntimeProfilerRenderStats): void {
-        const jsMemoryBytes = memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
-        const gpuMemoryBytes = render.supported ? this.resolveGpuMemoryBytes(render) : undefined;
+        const jsMemoryBytes = memory.usedMemoryBytes ?? memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
+        const gpuMemoryBytes = memory.gpuMemoryBytes ?? (render.supported ? this.resolveGpuMemoryBytes(render) : undefined);
         this._trendSamples.push({
             gpuMemoryBytes,
             jsMemoryBytes,
@@ -690,6 +913,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private buildHealthSummary(
         frame: RuntimeProfilerFrameStats,
         render: RuntimeProfilerRenderStats,
+        memory: RuntimeMemorySnapshot,
         logSummary: RuntimeProfilerLogSummary
     ): RuntimeProfilerHealthSummary {
         const thresholds = this._settings.healthThresholds;
@@ -723,10 +947,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             });
         }
 
-        if (render.supported) {
+        if (render.supported || memory.gpuMemoryBytes != null) {
             const drawCalls = render.drawCalls ?? 0;
             const triangles = render.triangles ?? 0;
-            const gpuMemoryBytes = this.resolveGpuMemoryBytes(render);
+            const gpuMemoryBytes = memory.gpuMemoryBytes ?? this.resolveGpuMemoryBytes(render);
             if (drawCalls >= thresholds.warnDrawCalls) {
                 alerts.push({
                     severity: "warning",
@@ -811,7 +1035,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return Math.max(0, latestTotal - firstTotal);
     }
 
-    private formatBytes(value: number): string {
+    private formatBytes(value: number | undefined): string {
+        if (value == null || !Number.isFinite(value)) {
+            return "-";
+        }
         if (value >= 1024 * 1024) {
             return `${(value / 1024 / 1024).toFixed(1)} MB`;
         }
@@ -829,6 +1056,16 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             return `${(value / 1000).toFixed(1)}k`;
         }
         return String(Math.round(value));
+    }
+
+    private formatDuration(valueMs: number): string {
+        const totalSeconds = Math.max(0, Math.floor(valueMs / 1000));
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        if (minutes <= 0) {
+            return `${seconds}s`;
+        }
+        return `${minutes}m ${seconds}s`;
     }
 
     private trimFrameSamples(): void {
@@ -900,6 +1137,21 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         }
 
         return value;
+    }
+
+    private sumOptionalNumbers(...values: readonly (number | undefined)[]): number | undefined {
+        let total = 0;
+        let hasValue = false;
+        for (const value of values) {
+            const normalized = this.resolveOptionalNonNegativeNumber(value);
+            if (normalized == null) {
+                continue;
+            }
+            total += normalized;
+            hasValue = true;
+        }
+
+        return hasValue ? total : undefined;
     }
 
     private resolvePositiveInteger(value: number | undefined, fallback: number): number {

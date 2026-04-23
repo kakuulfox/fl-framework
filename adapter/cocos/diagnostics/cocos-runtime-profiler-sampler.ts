@@ -1,9 +1,12 @@
 import { director, profiler } from "cc";
 import {
+    IRuntimeProfilerMemorySampler,
     IRuntimeProfilerRenderSampler,
+    RuntimeProfilerMemorySamplerContext,
     RuntimeProfilerCounter,
     RuntimeProfilerRenderStats
 } from "../../../src/diagnostics/runtime-profiler-types";
+import { RuntimeMemorySnapshot } from "../../../src/diagnostics/runtime-diagnostics-types";
 
 type CocosDeviceLike = {
     readonly numDrawCalls?: number;
@@ -45,7 +48,7 @@ type CocosProfilerStatsLike = Readonly<Record<string, CocosProfilerCounterOption
  * Cocos 渲染统计采样器。
  * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
  */
-export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler {
+export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
     captureRenderStats(): RuntimeProfilerRenderStats {
         const root = director.root;
         const device = root?.device as CocosDeviceLike | null | undefined;
@@ -91,6 +94,59 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
             vendor: this.readText(device?.vendor),
             vertices,
             notes
+        };
+    }
+
+    captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot {
+        const root = director.root;
+        const device = root?.device as CocosDeviceLike | null | undefined;
+        const stats = profiler.stats as unknown as CocosProfilerStatsLike | null;
+        const textureMemoryBytes =
+            context.render.textureMemoryBytes
+            ?? this.readProfilerMemoryBytes(stats?.textureMemory)
+            ?? this.readFiniteNumber(device?.memoryStatus?.textureSize);
+        const bufferMemoryBytes =
+            context.render.bufferMemoryBytes
+            ?? this.readProfilerMemoryBytes(stats?.bufferMemory)
+            ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize);
+        const gpuMemoryBytes = this.sumOptionalNumbers(textureMemoryBytes, bufferMemoryBytes);
+        const jsMemoryBytes =
+            context.baseMemory.usedJSHeapSize
+            ?? context.baseMemory.heapUsed
+            ?? context.baseMemory.rss;
+        const usedMemoryBytes = this.sumOptionalNumbers(jsMemoryBytes, gpuMemoryBytes);
+        const totalMemoryBytes = this.sumOptionalNumbers(context.baseMemory.jsHeapSizeLimit, gpuMemoryBytes);
+        const notes: string[] = [
+            "Cocos memory sampler merges JS heap/process memory with texture and buffer memory.",
+            stats
+                ? "Texture/Buffer memory is read from cc.profiler.stats."
+                : "Texture/Buffer memory is read from director.root.device.memoryStatus when available."
+        ];
+
+        return {
+            bufferMemoryBytes,
+            freeMemoryBytes: totalMemoryBytes != null && usedMemoryBytes != null ? Math.max(0, totalMemoryBytes - usedMemoryBytes) : undefined,
+            gpuMemoryBytes,
+            metrics: [
+                {
+                    name: "textureMemoryBytes",
+                    label: "Texture Memory",
+                    value: textureMemoryBytes ?? null,
+                    unit: "bytes"
+                },
+                {
+                    name: "bufferMemoryBytes",
+                    label: "Buffer Memory",
+                    value: bufferMemoryBytes ?? null,
+                    unit: "bytes"
+                }
+            ],
+            notes,
+            source: stats ? "cocos-profiler-memory" : "cocos-gfx-device-memory",
+            supported: textureMemoryBytes != null || bufferMemoryBytes != null,
+            textureMemoryBytes,
+            totalMemoryBytes,
+            usedMemoryBytes
         };
     }
 
@@ -146,6 +202,20 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
 
     private readFiniteNumber(value: unknown): number | undefined {
         return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    }
+
+    private sumOptionalNumbers(...values: readonly (number | undefined)[]): number | undefined {
+        let total = 0;
+        let hasValue = false;
+        for (const value of values) {
+            if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+                continue;
+            }
+            total += value;
+            hasValue = true;
+        }
+
+        return hasValue ? total : undefined;
     }
 
     private readText(value: unknown): string | undefined {

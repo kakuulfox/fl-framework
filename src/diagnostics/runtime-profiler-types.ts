@@ -117,6 +117,32 @@ export interface IRuntimeProfilerRenderSampler {
 }
 
 /**
+ * Runtime Profiler 内存采样上下文。
+ * 由核心模块在采集快照时传给引擎适配器，用于合并默认内存和渲染内存信息。
+ */
+export interface RuntimeProfilerMemorySamplerContext {
+    /** 当前采样时间戳，单位毫秒。*/
+    readonly capturedAt: number;
+    /** 默认 JS/Node 内存快照。*/
+    readonly baseMemory: RuntimeMemorySnapshot;
+    /** 当前渲染采样结果。*/
+    readonly render: RuntimeProfilerRenderStats;
+}
+
+/**
+ * Runtime Profiler 内存采样器。
+ * 由 Cocos / Unity / Godot 等引擎适配层提供，用于补充宿主总内存、显存、贴图和 buffer 等指标。
+ */
+export interface IRuntimeProfilerMemorySampler {
+    /**
+     * 采集当前宿主内存统计快照。
+     * @param context 内存采样上下文。
+     * @returns 内存统计快照。
+     */
+    captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
+}
+
+/**
  * 单帧性能采样。
  */
 export interface RuntimeProfilerFrameSample {
@@ -487,6 +513,36 @@ export interface RuntimeProfilerCaptureOptions {
     readonly timelineOptions?: RuntimeProfilerTimelineQueryOptions;
     /** 资源归因查询参数。 */
     readonly resourceOptions?: RuntimeProfilerResourceQueryOptions;
+}
+
+/**
+ * Runtime Profiler 报告导出选项。
+ */
+export interface RuntimeProfilerReportOptions extends RuntimeProfilerCaptureOptions {
+    /** 报告标题。*/
+    readonly title?: string;
+    /** 最近日志输出行数。*/
+    readonly maxLogLines?: number;
+    /** 资源摘要输出行数。*/
+    readonly maxResourceLines?: number;
+    /** Timeline 分类摘要输出行数。*/
+    readonly maxTimelineCategoryLines?: number;
+}
+
+/**
+ * Runtime Profiler 可导出报告。
+ */
+export interface RuntimeProfilerReport {
+    /** 报告标题。*/
+    readonly title: string;
+    /** 报告生成时间戳，单位毫秒。*/
+    readonly generatedAt: number;
+    /** 报告基于的 profiler 快照。*/
+    readonly snapshot: RuntimeProfilerSnapshot;
+    /** 结构化摘要行。*/
+    readonly summaryLines: readonly string[];
+    /** 可复制或上传的纯文本报告。*/
+    readonly text: string;
 }
 
 /**

@@ -71,3 +71,9 @@ const snapshot = profiler.captureSnapshot({
 - `RuntimeProfilerModule` 是框架运行态可视化的聚合端，负责消费 base trace registry 写入的 timeline 与资源归因。
 - 高频 HUD 只读取轻量快照；详情面板可读取 timeline、资源归因、日志、内存、渲染和各模块诊断区块。
 - 引擎 adapter 应只补充宿主可采样指标（例如 DC、Tri、Vtx、GPU/Texture/Buffer 内存、设备信息），不要把 UI 面板状态当作 profiler 数据源。
+
+## Runtime Profiler MemorySampler 与报告导出
+
+- `RuntimeProfilerModule.setMemorySampler()` 是跨引擎内存指标入口，Cocos、Unity、Godot adapter 应通过它补充 total/used/free、native/managed、GPU、texture、buffer、audio 等指标。
+- `RuntimeProfilerSnapshot.memory` 会聚合默认 JS/Node 内存、render sampler 的 GPU/Texture/Buffer 指标和 adapter memory sampler 指标，UI 不应重复向引擎查询同类数据。
+- `createReport()` 和 `exportReportText()` 提供移动端排障用的统一诊断报告，业务项目可复制、上传或落盘，不需要每个示例 UI 私自拼接日志包。

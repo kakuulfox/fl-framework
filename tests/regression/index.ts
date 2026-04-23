@@ -5246,6 +5246,95 @@ async function testRuntimeProfilerTraceSinkRegistry(): Promise<void> {
     }
 }
 
+async function testRuntimeProfilerMemorySamplerAndReport(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configure({
+            maxLogEntries: 20,
+            maxResourceAttributions: 20,
+            maxTimelineEvents: 20,
+            maxTrendSamples: 20
+        });
+        profilerModule.setRenderSampler({
+            captureRenderStats: () => ({
+                bufferMemoryBytes: 2 * 1024,
+                drawCalls: 12,
+                source: "test-render",
+                supported: true,
+                textureMemoryBytes: 4 * 1024,
+                triangles: 300,
+                vertices: 900
+            })
+        });
+        profilerModule.setMemorySampler({
+            captureMemoryStats: (context) => {
+                assert.equal(context.render.textureMemoryBytes, 4 * 1024);
+                return {
+                    audioMemoryBytes: 512,
+                    bufferMemoryBytes: context.render.bufferMemoryBytes,
+                    gpuMemoryBytes: 6 * 1024,
+                    nativeMemoryBytes: 3 * 1024,
+                    notes: ["host memory ready"],
+                    source: "test-memory",
+                    supported: true,
+                    textureMemoryBytes: context.render.textureMemoryBytes,
+                    totalMemoryBytes: 64 * 1024,
+                    usedJSHeapSize: 8 * 1024,
+                    usedMemoryBytes: 18 * 1024
+                };
+            }
+        });
+
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("profiler report warning");
+        profilerModule.upsertResourceAttribution({
+            gpuMemoryBytes: 6 * 1024,
+            id: "texture:test-report",
+            key: "texture/test-report",
+            kind: "texture",
+            ownerId: "report",
+            ownerType: "test",
+            sizeBytes: 2 * 1024,
+            source: "test"
+        });
+
+        const snapshot = profilerModule.captureSnapshot({
+            logOptions: { limit: 5 },
+            resourceOptions: { limit: 5 }
+        });
+        assert.equal(snapshot.memory.source.includes("test-memory"), true);
+        assert.equal(snapshot.memory.usedMemoryBytes, 18 * 1024);
+        assert.equal(snapshot.memory.gpuMemoryBytes, 6 * 1024);
+        assert.equal(snapshot.memory.textureMemoryBytes, 4 * 1024);
+        assert.equal(snapshot.memory.bufferMemoryBytes, 2 * 1024);
+        assert.equal(snapshot.memory.audioMemoryBytes, 512);
+        assert.equal(snapshot.trends.length, 1);
+        assert.equal(snapshot.trends[0].jsMemoryBytes, 18 * 1024);
+        assert.equal(snapshot.trends[0].gpuMemoryBytes, 6 * 1024);
+
+        const report = profilerModule.createReport({
+            logOptions: { limit: 5 },
+            maxLogLines: 2,
+            resourceOptions: { limit: 5 },
+            title: "Profiler Test Report"
+        });
+        assert.equal(report.title, "Profiler Test Report");
+        assert.equal(report.text.includes("Memory:"), true);
+        assert.equal(report.text.includes("Texture"), true);
+        assert.equal(report.text.includes("Recent Logs:"), true);
+        assert.equal(report.text.includes("profiler report warning"), true);
+        assert.equal(report.text.includes("texture:test-report"), true);
+        assert.equal(profilerModule.exportReportText({ title: "Profiler Text" }).startsWith("Profiler Text"), true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
     ReferencePool.clearAll();
 
@@ -8601,6 +8690,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime profiler captures frame stats and logs", run: testRuntimeProfilerCapturesFrameStatsAndLogs },
         { name: "runtime profiler captures timeline and resource attribution", run: testRuntimeProfilerTimelineAndResourceAttribution },
         { name: "runtime profiler trace sink registry dispatches safely", run: testRuntimeProfilerTraceSinkRegistry },
+        { name: "runtime profiler captures memory sampler and report", run: testRuntimeProfilerMemorySamplerAndReport },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

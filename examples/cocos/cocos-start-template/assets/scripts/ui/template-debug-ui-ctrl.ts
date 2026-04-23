@@ -796,17 +796,18 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private buildMemoryDetail(snapshot: RuntimeSnapshot): string {
-        const memory = snapshot.memory;
+        const memory = this._profilerSnapshot?.memory ?? snapshot.memory;
         const render = this._profilerSnapshot?.render ?? null;
-        const textureMemory = render?.supported ? render.textureMemoryBytes : undefined;
-        const bufferMemory = render?.supported ? render.bufferMemoryBytes : undefined;
-        const gpuTotal = this.resolveGpuMemoryTotal(textureMemory, bufferMemory);
+        const textureMemory = memory.textureMemoryBytes ?? (render?.supported ? render.textureMemoryBytes : undefined);
+        const bufferMemory = memory.bufferMemoryBytes ?? (render?.supported ? render.bufferMemoryBytes : undefined);
+        const gpuTotal = memory.gpuMemoryBytes ?? this.resolveGpuMemoryTotal(textureMemory, bufferMemory);
         const lines: string[] = ["Runtime Memory", "JS / Process"];
         if (!memory.supported) {
             lines.push("- JS/Process: unsupported");
             lines.push("- Source: unsupported");
         } else {
             lines.push(`- Source: ${memory.source}`);
+            lines.push(`- Used / Total / Free: ${this.formatBytes(memory.usedMemoryBytes)} / ${this.formatBytes(memory.totalMemoryBytes)} / ${this.formatBytes(memory.freeMemoryBytes)}`);
             if (typeof memory.usedJSHeapSize === "number") {
                 lines.push(`- JS Heap Used / Total: ${this.formatBytes(memory.usedJSHeapSize)} / ${this.formatBytes(memory.totalJSHeapSize)}`);
                 lines.push(`- JS Heap Limit: ${this.formatBytes(memory.jsHeapSizeLimit)}`);
@@ -823,15 +824,21 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             if (typeof memory.arrayBuffers === "number") {
                 lines.push(`- ArrayBuffers: ${this.formatBytes(memory.arrayBuffers)}`);
             }
+            if (typeof memory.nativeMemoryBytes === "number" || typeof memory.managedMemoryBytes === "number") {
+                lines.push(`- Native / Managed: ${this.formatBytes(memory.nativeMemoryBytes)} / ${this.formatBytes(memory.managedMemoryBytes)}`);
+            }
+            if (typeof memory.audioMemoryBytes === "number") {
+                lines.push(`- Audio: ${this.formatBytes(memory.audioMemoryBytes)}`);
+            }
         }
 
         lines.push("", "Cocos GPU / Render");
-        if (render?.supported) {
+        if (render?.supported || memory.gpuMemoryBytes != null) {
             lines.push(`- GPU Total: ${this.formatBytes(gpuTotal)}`);
             lines.push(`- Texture: ${this.formatBytes(textureMemory)}`);
             lines.push(`- Buffer: ${this.formatBytes(bufferMemory)}`);
-            lines.push(`- Render Source: ${render.source}`);
-            lines.push(`- Renderer: ${render.renderer ?? "-"} / Vendor: ${render.vendor ?? "-"} / API: ${String(render.gfxAPI ?? "-")}`);
+            lines.push(`- Render Source: ${render?.source ?? memory.source}`);
+            lines.push(`- Renderer: ${render?.renderer ?? "-"} / Vendor: ${render?.vendor ?? "-"} / API: ${String(render?.gfxAPI ?? "-")}`);
         } else {
             lines.push("- GPU Total: unsupported");
             lines.push("- Texture: unsupported");
@@ -842,6 +849,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         lines.push("- Process fallback: process.memoryUsage");
         lines.push("- Texture/Buffer source: cc.profiler.stats");
         lines.push("- GPU fallback: director.root.device.memoryStatus");
+        if (memory.notes?.length) {
+            lines.push(...memory.notes.map((note) => `- ${note}`));
+        }
         return lines.join("\n");
     }
 
@@ -1189,7 +1199,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return "unsupported";
         }
 
-        const used = snapshot.memory.usedJSHeapSize ?? snapshot.memory.heapUsed ?? snapshot.memory.rss;
+        const used = snapshot.memory.usedMemoryBytes ?? snapshot.memory.usedJSHeapSize ?? snapshot.memory.heapUsed ?? snapshot.memory.rss;
         return used == null ? snapshot.memory.source : `${snapshot.memory.source} ${this.formatBytes(used)}`;
     }
 

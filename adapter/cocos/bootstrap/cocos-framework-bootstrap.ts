@@ -294,7 +294,9 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
     const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
-    profilerModule.setRenderSampler(new CocosRuntimeProfilerRenderSampler());
+    const profilerSampler = new CocosRuntimeProfilerRenderSampler();
+    profilerModule.setRenderSampler(profilerSampler);
+    profilerModule.setMemorySampler(profilerSampler);
     const pageRoot = options.pageRoot ?? options.uiRoot;
     const hudRoot = options.hudRoot ?? pageRoot;
     const popupRoot = options.popupRoot ?? pageRoot;

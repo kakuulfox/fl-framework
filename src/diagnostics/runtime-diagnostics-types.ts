@@ -117,7 +117,7 @@ export interface RuntimeMemorySnapshot {
     /**
      * 内存数据来源。
      */
-    readonly source: "performance.memory" | "process.memoryUsage" | "unsupported";
+    readonly source: "performance.memory" | "process.memoryUsage" | "unsupported" | string;
 
     /**
      * 已使用 JavaScript 堆内存字节数。
@@ -158,6 +158,61 @@ export interface RuntimeMemorySnapshot {
      * Node ArrayBuffer 字节数。
      */
     readonly arrayBuffers?: number;
+
+    /**
+     * 宿主环境总内存字节数。
+     */
+    readonly totalMemoryBytes?: number;
+
+    /**
+     * 宿主环境已用内存字节数。
+     */
+    readonly usedMemoryBytes?: number;
+
+    /**
+     * 宿主环境可用内存字节数。
+     */
+    readonly freeMemoryBytes?: number;
+
+    /**
+     * 原生侧内存字节数，例如引擎或平台 native heap。
+     */
+    readonly nativeMemoryBytes?: number;
+
+    /**
+     * 托管运行时内存字节数，例如 Unity managed heap 或脚本 VM heap。
+     */
+    readonly managedMemoryBytes?: number;
+
+    /**
+     * GPU 或渲染资源内存字节数。
+     */
+    readonly gpuMemoryBytes?: number;
+
+    /**
+     * 贴图内存字节数。
+     */
+    readonly textureMemoryBytes?: number;
+
+    /**
+     * Buffer 内存字节数。
+     */
+    readonly bufferMemoryBytes?: number;
+
+    /**
+     * 音频资源内存字节数。
+     */
+    readonly audioMemoryBytes?: number;
+
+    /**
+     * 宿主或适配器补充的内存指标。
+     */
+    readonly metrics?: readonly RuntimeDiagnosticsMetric[];
+
+    /**
+     * 内存采样备注。
+     */
+    readonly notes?: readonly string[];
 }
 
 /**

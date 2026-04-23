@@ -372,8 +372,8 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
             return "-";
         }
 
-        const used = snapshot.memory.usedJSHeapSize ?? snapshot.memory.heapUsed ?? snapshot.memory.rss;
-        const total = snapshot.memory.totalJSHeapSize ?? snapshot.memory.heapTotal ?? snapshot.memory.jsHeapSizeLimit;
+        const used = snapshot.memory.usedMemoryBytes ?? snapshot.memory.usedJSHeapSize ?? snapshot.memory.heapUsed ?? snapshot.memory.rss;
+        const total = snapshot.memory.totalMemoryBytes ?? snapshot.memory.totalJSHeapSize ?? snapshot.memory.heapTotal ?? snapshot.memory.jsHeapSizeLimit;
         const usedText = this.formatBytesCompact(used);
         if (usedText === "-") {
             return "-";
@@ -384,21 +384,24 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
     }
 
     private formatGpuMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
-        const render = snapshot.render;
-        if (!render.supported) {
+        const total = snapshot.memory.gpuMemoryBytes ?? ((snapshot.render.textureMemoryBytes ?? 0) + (snapshot.render.bufferMemoryBytes ?? 0));
+        if (!snapshot.memory.supported && !snapshot.render.supported) {
             return "-";
         }
 
-        const total = (render.textureMemoryBytes ?? 0) + (render.bufferMemoryBytes ?? 0);
         return total > 0 ? this.formatBytesCompact(total) : "-";
     }
 
     private formatTextureMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
-        return snapshot.render.supported ? this.formatBytesCompact(snapshot.render.textureMemoryBytes) : "-";
+        return snapshot.memory.supported || snapshot.render.supported
+            ? this.formatBytesCompact(snapshot.memory.textureMemoryBytes ?? snapshot.render.textureMemoryBytes)
+            : "-";
     }
 
     private formatBufferMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
-        return snapshot.render.supported ? this.formatBytesCompact(snapshot.render.bufferMemoryBytes) : "-";
+        return snapshot.memory.supported || snapshot.render.supported
+            ? this.formatBytesCompact(snapshot.memory.bufferMemoryBytes ?? snapshot.render.bufferMemoryBytes)
+            : "-";
     }
 
     private formatRenderLine(snapshot: RuntimeProfilerSnapshot): string {

@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-23T02:21:10.338Z",
+  "generated": "2026-04-23T03:57:46.585Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 163
+    "totalSections": 164
   },
   "modules": {
     "docs": {
@@ -325,7 +325,13 @@
           "level": 2,
           "title": "Runtime Profiler 自动埋点消费",
           "start": 2008,
-          "end": 2273
+          "end": 2274
+        },
+        "Runtime Profiler MemorySampler 与报告导出": {
+          "level": 2,
+          "title": "Runtime Profiler MemorySampler 与报告导出",
+          "start": 2274,
+          "end": 2692
         }
       }
     },

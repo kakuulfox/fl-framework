@@ -304,6 +304,90 @@ function createDistRootDeclaration(targetDir) {
     fs.writeFileSync(path.join(targetDir, "fl-framework.d.ts"), content, "utf8");
 }
 
+function resolveAmbientModuleSpecifier(moduleId, specifier) {
+    if (!specifier.startsWith(".")) {
+        return specifier;
+    }
+
+    return path.posix
+        .normalize(path.posix.join(path.posix.dirname(moduleId), specifier))
+        .replace(/^\.\//, "");
+}
+
+function normalizeBundledDeclarationImports(content) {
+    let currentModuleId = null;
+
+    return content
+        .split(/\r?\n/)
+        .map(line => {
+            const moduleMatch = /^declare module "([^"]+)" \{/.exec(line);
+            if (moduleMatch) {
+                currentModuleId = moduleMatch[1];
+                return line;
+            }
+
+            if (currentModuleId && line === "}") {
+                currentModuleId = null;
+                return line;
+            }
+
+            if (!currentModuleId) {
+                return line;
+            }
+
+            return line
+                .replace(/\b(from\s+)(["'])(\.[^"']+)(\2)/g, (_match, prefix, quote, specifier, suffix) => {
+                    return `${prefix}${quote}${resolveAmbientModuleSpecifier(currentModuleId, specifier)}${suffix}`;
+                })
+                .replace(/(\bimport\(\s*)(["'])(\.[^"']+)(\2\s*\))/g, (_match, prefix, quote, specifier, suffix) => {
+                    return `${prefix}${quote}${resolveAmbientModuleSpecifier(currentModuleId, specifier)}${suffix}`;
+                })
+                .replace(/(\brequire\(\s*)(["'])(\.[^"']+)(\2\s*\))/g, (_match, prefix, quote, specifier, suffix) => {
+                    return `${prefix}${quote}${resolveAmbientModuleSpecifier(currentModuleId, specifier)}${suffix}`;
+                });
+        })
+        .join("\n");
+}
+
+function createBundledDeclarationShims(content) {
+    const shims = [];
+
+    if (
+        /["']src\/mvvm\/mobx\/mobx["']/.test(content) &&
+        !content.includes("declare module \"src/mvvm/mobx/mobx\"")
+    ) {
+        // The vendored MobX runtime ships as JS plus .d.ts. The declaration
+        // bundle consumes the .d.ts during type-checking but does not emit it.
+        shims.push([
+            `declare module "src/mvvm/mobx/mobx" {`,
+            `    export type Lambda = () => void;`,
+            `    export type IReactionDisposer = () => void;`,
+            `    export class ObservableMap<K = any, V = any> extends Map<K, V> {}`,
+            `    export class ObservableSet<T = any> extends Set<T> {}`,
+            `    export const observable: any;`,
+            `    export const action: any;`,
+            `    export const computed: any;`,
+            `    export const makeObservable: any;`,
+            `    export const autorun: any;`,
+            `    export const runInAction: any;`,
+            `    export const isObservable: any;`,
+            `    export const reaction: any;`,
+            `    export const observe: any;`,
+            `    export const isComputed: any;`,
+            `    export const isAction: any;`,
+            `    export const toJS: any;`,
+            `}`,
+            ``
+        ].join("\n"));
+    }
+
+    if (shims.length === 0) {
+        return content;
+    }
+
+    return [content.trimEnd(), "", ...shims].join("\n");
+}
+
 function createBundledDeclaration(entryFile, targetFilePath) {
     const profileScope = getProfileScopeConfig();
     const tempConfigPath = createTemporaryTsConfig(
@@ -312,6 +396,7 @@ function createBundledDeclaration(entryFile, targetFilePath) {
             compilerOptions: getProfileScopedCompilerOptions({
                 declaration: true,
                 emitDeclarationOnly: true,
+                allowJs: false,
                 outFile: toPosixPath(path.relative(process.cwd(), targetFilePath)),
                 module: "system",
                 rootDir: ".",
@@ -332,7 +417,9 @@ function createBundledDeclaration(entryFile, targetFilePath) {
             .then(() => {
                 try {
                     const entryModuleId = toPosixPath(entryFile.replace(/\.ts$/, ""));
-                    const bundledDeclaration = fs.readFileSync(targetFilePath, "utf8");
+                    const bundledDeclaration = createBundledDeclarationShims(
+                        normalizeBundledDeclarationImports(fs.readFileSync(targetFilePath, "utf8"))
+                    );
                     const wrappedDeclaration = [
                         bundledDeclaration.trimEnd(),
                         "",

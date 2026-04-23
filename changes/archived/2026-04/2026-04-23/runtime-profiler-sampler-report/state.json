@@ -1,0 +1,33 @@
+{
+  "version": "1.0",
+  "feature": "runtime-profiler-sampler-report",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/diagnostics",
+    "adapter/cocos/diagnostics",
+    "adapter/cocos/bootstrap",
+    "examples/cocos/cocos-start-template",
+    "gulpfile.js",
+    "tests/regression",
+    "src/modules/diagnostics"
+  ],
+  "completed": [
+    "adr_complete",
+    "api_change_doc_complete",
+    "archived",
+    "design_doc_complete",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "review_passed",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-23T03:57:46.212Z"
+}

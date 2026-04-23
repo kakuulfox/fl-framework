@@ -793,7 +793,7 @@ declare module "src/diagnostics/runtime-diagnostics-types" {
         /**
          * 内存数据来源。
          */
-        readonly source: "performance.memory" | "process.memoryUsage" | "unsupported";
+        readonly source: "performance.memory" | "process.memoryUsage" | "unsupported" | string;
         /**
          * 已使用 JavaScript 堆内存字节数。
          */
@@ -826,6 +826,50 @@ declare module "src/diagnostics/runtime-diagnostics-types" {
          * Node ArrayBuffer 字节数。
          */
         readonly arrayBuffers?: number;
+        /**
+         * 宿主环境总内存字节数。
+         */
+        readonly totalMemoryBytes?: number;
+        /**
+         * 宿主环境已用内存字节数。
+         */
+        readonly usedMemoryBytes?: number;
+        /**
+         * 宿主环境可用内存字节数。
+         */
+        readonly freeMemoryBytes?: number;
+        /**
+         * 原生侧内存字节数，例如引擎或平台 native heap。
+         */
+        readonly nativeMemoryBytes?: number;
+        /**
+         * 托管运行时内存字节数，例如 Unity managed heap 或脚本 VM heap。
+         */
+        readonly managedMemoryBytes?: number;
+        /**
+         * GPU 或渲染资源内存字节数。
+         */
+        readonly gpuMemoryBytes?: number;
+        /**
+         * 贴图内存字节数。
+         */
+        readonly textureMemoryBytes?: number;
+        /**
+         * Buffer 内存字节数。
+         */
+        readonly bufferMemoryBytes?: number;
+        /**
+         * 音频资源内存字节数。
+         */
+        readonly audioMemoryBytes?: number;
+        /**
+         * 宿主或适配器补充的内存指标。
+         */
+        readonly metrics?: readonly RuntimeDiagnosticsMetric[];
+        /**
+         * 内存采样备注。
+         */
+        readonly notes?: readonly string[];
     }
     /**
      * 运行时诊断采集选项。
@@ -1002,6 +1046,30 @@ declare module "src/diagnostics/runtime-profiler-types" {
          * @returns 渲染统计快照。
          */
         captureRenderStats(): RuntimeProfilerRenderStats;
+    }
+    /**
+     * Runtime Profiler 内存采样上下文。
+     * 由核心模块在采集快照时传给引擎适配器，用于合并默认内存和渲染内存信息。
+     */
+    export interface RuntimeProfilerMemorySamplerContext {
+        /** 当前采样时间戳，单位毫秒。*/
+        readonly capturedAt: number;
+        /** 默认 JS/Node 内存快照。*/
+        readonly baseMemory: RuntimeMemorySnapshot;
+        /** 当前渲染采样结果。*/
+        readonly render: RuntimeProfilerRenderStats;
+    }
+    /**
+     * Runtime Profiler 内存采样器。
+     * 由 Cocos / Unity / Godot 等引擎适配层提供，用于补充宿主总内存、显存、贴图和 buffer 等指标。
+     */
+    export interface IRuntimeProfilerMemorySampler {
+        /**
+         * 采集当前宿主内存统计快照。
+         * @param context 内存采样上下文。
+         * @returns 内存统计快照。
+         */
+        captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
     }
     /**
      * 单帧性能采样。
@@ -1330,6 +1398,34 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly timelineOptions?: RuntimeProfilerTimelineQueryOptions;
         /** 资源归因查询参数。 */
         readonly resourceOptions?: RuntimeProfilerResourceQueryOptions;
+    }
+    /**
+     * Runtime Profiler 报告导出选项。
+     */
+    export interface RuntimeProfilerReportOptions extends RuntimeProfilerCaptureOptions {
+        /** 报告标题。*/
+        readonly title?: string;
+        /** 最近日志输出行数。*/
+        readonly maxLogLines?: number;
+        /** 资源摘要输出行数。*/
+        readonly maxResourceLines?: number;
+        /** Timeline 分类摘要输出行数。*/
+        readonly maxTimelineCategoryLines?: number;
+    }
+    /**
+     * Runtime Profiler 可导出报告。
+     */
+    export interface RuntimeProfilerReport {
+        /** 报告标题。*/
+        readonly title: string;
+        /** 报告生成时间戳，单位毫秒。*/
+        readonly generatedAt: number;
+        /** 报告基于的 profiler 快照。*/
+        readonly snapshot: RuntimeProfilerSnapshot;
+        /** 结构化摘要行。*/
+        readonly summaryLines: readonly string[];
+        /** 可复制或上传的纯文本报告。*/
+        readonly text: string;
     }
     /**
      * Runtime Profiler 快照。
@@ -3422,18 +3518,21 @@ declare module "adapter/cocos/entity/cocos-entity-helper" {
     }
 }
 declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
-    import { IRuntimeProfilerRenderSampler, RuntimeProfilerRenderStats } from "src/diagnostics/runtime-profiler-types";
+    import { IRuntimeProfilerMemorySampler, IRuntimeProfilerRenderSampler, RuntimeProfilerMemorySamplerContext, RuntimeProfilerRenderStats } from "src/diagnostics/runtime-profiler-types";
+    import { RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
     /**
      * Cocos 渲染统计采样器。
      * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
      */
-    export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler {
+    export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
         captureRenderStats(): RuntimeProfilerRenderStats;
+        captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
         private collectProfilerCounters;
         private createCounterMap;
         private readCounter;
         private readProfilerMemoryBytes;
         private readFiniteNumber;
+        private sumOptionalNumbers;
         private readText;
         private resolveCounterLabel;
         private resolveCounterUnit;
@@ -12236,7 +12335,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
     import { RuntimeProfilerTraceSink } from "src/base/fl-runtime-profiler-trace";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
-    import { IRuntimeProfilerRenderSampler, RuntimeProfilerCaptureOptions, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
+    import { IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
     /**
      * 运行时 Profiler 模块。
      * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
@@ -12244,6 +12343,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
     export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink, RuntimeProfilerTraceSink {
         private _settings;
         private _renderSampler;
+        private _memorySampler;
         private readonly _frameSamples;
         private readonly _trendSamples;
         private readonly _logs;
@@ -12265,6 +12365,11 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @param sampler 渲染采样器；传入 null 可禁用渲染统计。
          */
         setRenderSampler(sampler: IRuntimeProfilerRenderSampler | null): void;
+        /**
+         * 设置宿主内存采样器。
+         * @param sampler 内存采样器；传入 null 可禁用宿主内存统计。
+         */
+        setMemorySampler(sampler: IRuntimeProfilerMemorySampler | null): void;
         /**
          * 按名称查找渲染计数器。
          * @param source Profiler 快照或渲染统计。
@@ -12331,8 +12436,24 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @param options 采集选项。
          */
         captureSnapshot(options?: RuntimeProfilerCaptureOptions): RuntimeProfilerSnapshot;
+        /**
+         * 创建一份可导出的 Profiler 诊断报告。
+         * @param options 报告导出选项。
+         * @returns 结构化报告和纯文本报告。
+         */
+        createReport(options?: RuntimeProfilerReportOptions): RuntimeProfilerReport;
+        /**
+         * 导出一份纯文本 Profiler 诊断报告。
+         * @param options 报告导出选项。
+         * @returns 可复制或上传的纯文本报告。
+         */
+        exportReportText(options?: RuntimeProfilerReportOptions): string;
         private captureDiagnosticsSnapshot;
         private captureRenderStats;
+        private captureMemoryStats;
+        private createRenderMemorySnapshot;
+        private mergeMemorySnapshots;
+        private normalizeMemorySnapshot;
         private buildFrameStats;
         private filterLogs;
         private buildLogSummary;
@@ -12340,6 +12461,8 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildTimelineSummary;
         private filterResourceAttributions;
         private buildResourceSummary;
+        private buildReportSummaryLines;
+        private formatMemoryReportLine;
         private addResourceGroupSummary;
         private timelineEventMatchesSearch;
         private resourceAttributionMatchesSearch;
@@ -12349,6 +12472,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private resolveMemoryGrowthBytes;
         private formatBytes;
         private formatCount;
+        private formatDuration;
         private trimFrameSamples;
         private trimTrendSamples;
         private trimLogs;
@@ -12358,6 +12482,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private cloneResourceAttribution;
         private resolveTimestamp;
         private resolveOptionalNonNegativeNumber;
+        private sumOptionalNumbers;
         private resolvePositiveInteger;
         private resolvePositiveNumber;
         private resolveHealthThresholds;
@@ -12506,7 +12631,7 @@ declare module "src/helper/index" {
     export * from "src/helper/fl-zip";
 }
 declare module "src/mvvm/i-mvvm-type" {
-    export { observable, action, computed, makeObservable, autorun, IReactionDisposer, runInAction, isObservable, ObservableMap, ObservableSet, reaction, observe, Lambda, isComputed, isAction, toJS, } from './mobx/mobx';
+    export { observable, action, computed, makeObservable, autorun, IReactionDisposer, runInAction, isObservable, ObservableMap, ObservableSet, reaction, observe, Lambda, isComputed, isAction, toJS, } from 'src/mvvm/mobx/mobx';
     /**
      * 类型工具：获取数组元素类型
      * @template T 数组类型
@@ -12690,7 +12815,7 @@ declare module "src/mvvm/i-mvvm-type" {
 }
 declare module "src/mvvm/mvvm" {
     import { MVVMConfig, MVVMInstance, ArrayElementType } from "src/mvvm/i-mvvm-type";
-    import { ObservableMap, ObservableSet } from './mobx/mobx';
+    import { ObservableMap, ObservableSet } from 'src/mvvm/mobx/mobx';
     /**
      * MVVM 核心类
      * @template M 模型类型
@@ -13599,162 +13724,6 @@ declare module "src/base/framework/core/fl-framework-func" {
 declare module "src/mvvm/reactive-model" {
     export {};
 }
-declare module "src/mvvm/mobx/mobx" {
-    export var $mobx: symbol;
-    export function FlowCancellationError(): void;
-    export class FlowCancellationError {
-        message: string;
-    }
-    export var ObservableMap: any;
-    export var ObservableSet: any;
-    export var Reaction: any;
-    function allowStateChanges(allowStateChanges: any, func: any): any;
-    export function runInAction(fn: any): any;
-    function allowStateReadsEnd(prev: any): void;
-    function allowStateReadsStart(allowStateReads: any): any;
-    function autoAction(arg1: any, arg2: any): any;
-    namespace autoAction {
-        let bound: any;
-    }
-    export function _endAction(runInfo: any): void;
-    function getAdministration(thing: any, property: any): any;
-    function getGlobalState(): any;
-    function interceptReads(thing: any, propOrHandler: any, handler: any): void | (() => void);
-    function isComputingDerivation(): boolean;
-    /**
-     * For testing purposes only; this will break the internal state of existing observables,
-     * but can be used to get back at a stable state after throwing errors
-     */
-    function resetGlobalState(): void;
-    export function _startAction(actionName: any, canRunAsDerivation: any, scope: any, args: any): {
-        runAsAction_: boolean;
-        prevDerivation_: any;
-        prevAllowStateChanges_: any;
-        prevAllowStateReads_: any;
-        notifySpy_: boolean;
-        startTime_: number;
-        actionId_: number;
-        parentActionId_: number;
-    };
-    export function action(arg1: any, arg2: any): any;
-    export namespace action {
-        let bound_1: any;
-        export { bound_1 as bound };
-    }
-    /**
-     * Creates a named reactive view and keeps it alive, so that the view is always
-     * updated if one of the dependencies changes, even when the view is not further used by something else.
-     * @param view The reactive view
-     * @returns disposer function, which can be used to stop the view from being updated in the future.
-     */
-    export function autorun(view: any, opts: any): any;
-    export namespace comparer {
-        export { identityComparer as identity };
-        export { structuralComparer as structural };
-        export { defaultComparer as default };
-        export { shallowComparer as shallow };
-    }
-    /**
-     * Decorator for class properties: @computed get value() { return expr; }.
-     * For legacy purposes also invokable as ES5 observable created: `computed(() => expr)`;
-     */
-    export function computed(arg1: any, arg2: any): any;
-    export namespace computed {
-        let struct: any;
-    }
-    export function configure(options: any): void;
-    export function createAtom(name: any, onBecomeObservedHandler: any, onBecomeUnobservedHandler: any): any;
-    function apiDefineProperty(obj: any, key: any, descriptor: any): any;
-    export function entries(obj: any): any;
-    export function extendObservable(target: any, properties: any, annotations: any, options: any, ...args: any[]): any;
-    export var flow: ((arg1: any, arg2: any, ...args: any[]) => any) & {
-        annotationType_: any;
-        options_: any;
-        make_: typeof make_$2;
-        extend_: typeof extend_$2;
-        decorate_20223_: typeof decorate_20223_$2;
-    };
-    export function flowResult(result: any): any;
-    export function get(obj: any, key: any): any;
-    export function getAtom(thing: any, property: any): any;
-    export function getDebugName(thing: any, property: any): any;
-    export function getDependencyTree(thing: any, property: any): {
-        name: any;
-    };
-    export function getObserverTree(thing: any, property: any): {
-        name: any;
-    };
-    export function has(obj: any, key: any): any;
-    export function intercept(thing: any, propOrHandler: any, handler: any): any;
-    export function isAction(thing: any): boolean;
-    function isObservableValue(x: any): boolean;
-    export function isComputed(value: any, ...args: any[]): boolean | void;
-    export function isComputedProp(value: any, propName: any): boolean | void;
-    export function isFlow(fn: any): boolean;
-    export function isFlowCancellationError(error: any): error is FlowCancellationError;
-    export function isObservable(value: any, ...args: any[]): any;
-    export function isObservableArray(thing: any): boolean;
-    export function isObservableMap(x: any): boolean;
-    export function isObservableObject(thing: any): boolean;
-    export function isObservableProp(value: any, propName: any): any;
-    export function isObservableSet(x: any): boolean;
-    export function keys(obj: any): any;
-    export function makeAutoObservable(target: any, overrides: any, options: any): any;
-    export function makeObservable(target: any, annotations: any, options: any): any;
-    export var observable: typeof createObservable & {
-        box: (value: any, options: any) => any;
-        array: (initialValues: any, options: any) => any;
-        map: (initialValues: any, options: any) => any;
-        set: (initialValues: any, options: any) => any;
-        object: (props: any, decorators: any, options: any) => any;
-        ref: any;
-        shallow: any;
-        deep: any;
-        struct: any;
-    };
-    export function observe(thing: any, propOrCb: any, cbOrFire: any, fireImmediately: any): any;
-    export function onBecomeObserved(thing: any, arg2: any, arg3: any): () => void;
-    export function onBecomeUnobserved(thing: any, arg2: any, arg3: any): () => void;
-    export function onReactionError(handler: any): () => void;
-    export var override: any;
-    function apiOwnKeys(obj: any): any;
-    export function reaction(expression: any, effect: any, opts: any): any;
-    export function remove(obj: any, key: any): void;
-    export function set(obj: any, key: any, value: any, ...args: any[]): void;
-    export function spy(listener: any): (...args: any[]) => any;
-    /**
-     * Recursively converts an observable to it's non-observable native counterpart.
-     * It does NOT recurse into non-observables, these are left as they are, even if they contain observables.
-     * Computed and other non-enumerable properties are completely ignored.
-     * Complex scenarios require custom solution, eg implementing `toJSON` or using `serializr` lib.
-     */
-    export function toJS(source: any, options: any): any;
-    export function trace(...args: any[]): void;
-    /**
-     * During a transaction no views are updated until the end of the transaction.
-     * The transaction will be run synchronously nonetheless.
-     *
-     * @param action a function that updates some reactive state
-     * @returns any value that was returned by the 'action' parameter.
-     */
-    export function transaction(action: any, thisArg: any): any;
-    export function untracked(action: any): any;
-    export function values(obj: any): any;
-    export function when(predicate: any, arg1: any, arg2: any, ...args: any[]): any;
-    function identityComparer(a: any, b: any): boolean;
-    function structuralComparer(a: any, b: any): boolean;
-    function defaultComparer(a: any, b: any): boolean;
-    function shallowComparer(a: any, b: any): boolean;
-    function make_$2(adm: any, key: any, descriptor: any, source: any): 0 | 1 | 2;
-    function extend_$2(adm: any, key: any, descriptor: any, proxyTrap: any): any;
-    function decorate_20223_$2(mthd: any, context: any): any;
-    /**
-     * Turns an object, array or function into a reactive structure.
-     * @param v the value which should become observable.
-     */
-    function createObservable(v: any, arg2: any, arg3: any): any;
-    export { allowStateChanges as _allowStateChanges, runInAction as _allowStateChangesInsideComputed, allowStateReadsEnd as _allowStateReadsEnd, allowStateReadsStart as _allowStateReadsStart, autoAction as _autoAction, getAdministration as _getAdministration, getGlobalState as _getGlobalState, interceptReads as _interceptReads, isComputingDerivation as _isComputingDerivation, resetGlobalState as _resetGlobalState, apiDefineProperty as defineProperty, isObservableValue as isBoxedObservable, apiOwnKeys as ownKeys };
-}
 declare module "src/network/decorator/index" {
     export * from "src/network/decorator/net-decorator";
 }
@@ -13792,6 +13761,25 @@ declare module "src/network/interface/message/i-request-message" {
      */
     export interface IRequestMessage {
     }
+}
+
+declare module "src/mvvm/mobx/mobx" {
+    export type Lambda = () => void;
+    export type IReactionDisposer = () => void;
+    export class ObservableMap<K = any, V = any> extends Map<K, V> {}
+    export class ObservableSet<T = any> extends Set<T> {}
+    export const observable: any;
+    export const action: any;
+    export const computed: any;
+    export const makeObservable: any;
+    export const autorun: any;
+    export const runInAction: any;
+    export const isObservable: any;
+    export const reaction: any;
+    export const observe: any;
+    export const isComputed: any;
+    export const isAction: any;
+    export const toJS: any;
 }
 
 declare module "fl-framework" {
