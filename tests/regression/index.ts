@@ -5335,6 +5335,83 @@ async function testRuntimeProfilerMemorySamplerAndReport(): Promise<void> {
     }
 }
 
+async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configure({
+            maxLogEntries: 20,
+            maxResourceAttributions: 20,
+            maxTimelineEvents: 20
+        });
+        profilerModule.setRenderSampler({
+            captureRenderStats: () => ({
+                drawCalls: 18,
+                source: "test-render",
+                supported: true,
+                textureMemoryBytes: 1024,
+                triangles: 1200,
+                vertices: 3600
+            })
+        });
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("inspector warning");
+        profilerModule.recordTimelineEvent({
+            category: "ui",
+            name: "open",
+            ownerId: "100",
+            ownerType: "ui",
+            source: "test"
+        });
+        profilerModule.upsertResourceAttribution({
+            id: "asset:inspector",
+            key: "assets/inspector",
+            kind: "asset",
+            ownerId: "100",
+            ownerType: "ui",
+            sizeBytes: 2048,
+            source: "test"
+        });
+
+        const inspector = profilerModule.captureInspectorSnapshot({
+            logOptions: { limit: 10 },
+            maxLogLines: 4,
+            maxPanelLines: 16,
+            resourceOptions: { limit: 10 },
+            timelineOptions: { limit: 10 },
+            title: "Runtime Inspector Test"
+        });
+        const panelIds = new Set(inspector.panels.map((panel) => panel.id));
+
+        assert.equal(inspector.title, "Runtime Inspector Test");
+        assert.equal(inspector.snapshot.diagnostics != null, true);
+        assert.equal(panelIds.has("overview"), true);
+        assert.equal(panelIds.has("performance"), true);
+        assert.equal(panelIds.has("memory"), true);
+        assert.equal(panelIds.has("resources"), true);
+        assert.equal(panelIds.has("timeline"), true);
+        assert.equal(panelIds.has("logs"), true);
+        assert.equal(panelIds.has("framework"), true);
+        assert.equal(panelIds.has("ui"), true);
+        assert.equal(panelIds.has("entity"), true);
+        assert.equal(panelIds.has("network"), true);
+        assert.equal(panelIds.has("objectPool"), true);
+        assert.equal(panelIds.has("issues"), true);
+        assert.equal(inspector.panelCount, inspector.panels.length);
+        assert.equal(inspector.text.includes("Runtime Inspector Test"), true);
+        assert.equal(inspector.text.includes("inspector warning"), true);
+        assert.equal(inspector.text.includes("asset:inspector"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.entries.some((entry) => entry.name === "drawCalls"), true);
+        assert.equal(profilerModule.exportInspectorText({ title: "Inspector Text" }).startsWith("Inspector Text"), true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
     ReferencePool.clearAll();
 
@@ -8691,6 +8768,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime profiler captures timeline and resource attribution", run: testRuntimeProfilerTimelineAndResourceAttribution },
         { name: "runtime profiler trace sink registry dispatches safely", run: testRuntimeProfilerTraceSinkRegistry },
         { name: "runtime profiler captures memory sampler and report", run: testRuntimeProfilerMemorySamplerAndReport },
+        { name: "runtime profiler captures framework inspector snapshot", run: testRuntimeProfilerCapturesFrameworkInspectorSnapshot },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

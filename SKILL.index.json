@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generated": "2026-04-23T03:57:46.585Z",
+  "generated": "2026-04-23T04:54:15.708Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
@@ -282,7 +282,9 @@
         "src",
         "diagnostics",
         "runtime",
-        "debug"
+        "debug",
+        "profiler",
+        "inspector"
       ],
       "sections": {
         "运行时诊断模块": {
@@ -295,43 +297,43 @@
           "level": 2,
           "title": "职责",
           "start": 40,
-          "end": 381
+          "end": 493
         },
         "关键文件": {
           "level": 2,
           "title": "关键文件",
-          "start": 381,
-          "end": 690
+          "start": 493,
+          "end": 802
         },
         "使用入口": {
           "level": 2,
           "title": "使用入口",
-          "start": 690,
-          "end": 1223
+          "start": 802,
+          "end": 2014
         },
-        "注意事项": {
+        "Runtime Profiler Inspector": {
           "level": 2,
-          "title": "注意事项",
-          "start": 1223,
-          "end": 1596
+          "title": "Runtime Profiler Inspector",
+          "start": 2014,
+          "end": 2798
         },
-        "Runtime Profiler Timeline 与资源归因": {
+        "Timeline 与资源归因": {
           "level": 2,
-          "title": "Runtime Profiler Timeline 与资源归因",
-          "start": 1596,
-          "end": 2008
+          "title": "Timeline 与资源归因",
+          "start": 2798,
+          "end": 3226
         },
-        "Runtime Profiler 自动埋点消费": {
+        "MemorySampler 与宿主指标": {
           "level": 2,
-          "title": "Runtime Profiler 自动埋点消费",
-          "start": 2008,
-          "end": 2274
+          "title": "MemorySampler 与宿主指标",
+          "start": 3226,
+          "end": 3847
         },
-        "Runtime Profiler MemorySampler 与报告导出": {
+        "使用建议": {
           "level": 2,
-          "title": "Runtime Profiler MemorySampler 与报告导出",
-          "start": 2274,
-          "end": 2692
+          "title": "使用建议",
+          "start": 3847,
+          "end": 4332
         }
       }
     },
@@ -1340,6 +1342,12 @@
       "diagnostics"
     ],
     "debug": [
+      "diagnostics"
+    ],
+    "profiler": [
+      "diagnostics"
+    ],
+    "inspector": [
       "diagnostics"
     ],
     "entity": [

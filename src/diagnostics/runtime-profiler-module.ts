@@ -6,7 +6,7 @@ import {
 } from "../base/fl-runtime-profiler-trace";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { FLLogEntry, FLLogger, FLLogLevel, IFLLogSink } from "../base/fl-logger";
-import { RuntimeMemorySnapshot } from "./runtime-diagnostics-types";
+import { RuntimeDiagnosticsIssue, RuntimeDiagnosticsSection, RuntimeMemorySnapshot } from "./runtime-diagnostics-types";
 import { captureRuntimeMemorySnapshot } from "./runtime-memory-sampler";
 import { RuntimeDiagnosticsModule } from "./runtime-diagnostics-module";
 import {
@@ -17,8 +17,13 @@ import {
     RuntimeProfilerFrameStats,
     RuntimeProfilerHealthAlert,
     RuntimeProfilerHealthSummary,
+    RuntimeProfilerHealthSeverity,
     RuntimeProfilerHealthThresholdOptions,
     RuntimeProfilerHealthThresholds,
+    RuntimeProfilerInspectorEntry,
+    RuntimeProfilerInspectorOptions,
+    RuntimeProfilerInspectorPanel,
+    RuntimeProfilerInspectorSnapshot,
     RuntimeProfilerCounter,
     RuntimeProfilerLogQueryOptions,
     RuntimeProfilerLogSummary,
@@ -415,6 +420,44 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return this.createReport(options).text;
     }
 
+    /**
+     * 采集一份面向运行时调试面板的 Inspector 快照。
+     * @param options Inspector 采集选项。
+     * @returns 可直接供跨引擎调试 UI 渲染的 Inspector 快照。
+     */
+    public captureInspectorSnapshot(options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorSnapshot {
+        const snapshot = this.captureSnapshot({
+            ...options,
+            includeDiagnostics: options?.includeDiagnostics ?? true
+        });
+        const title = options?.title?.trim() || "Runtime Inspector";
+        const panels = this.buildInspectorPanels(snapshot, options);
+        const alertCount = snapshot.health.alerts.length;
+        const issueCount = snapshot.diagnostics?.issues.length ?? 0;
+        const severity = this.resolveInspectorSeverity(snapshot.health.severity, panels);
+        return {
+            alertCount,
+            capturedAt: snapshot.capturedAt,
+            issueCount,
+            panelCount: panels.length,
+            panels,
+            sequence: snapshot.sequence,
+            severity,
+            snapshot,
+            text: this.formatInspectorText(title, snapshot.capturedAt, severity, panels),
+            title
+        };
+    }
+
+    /**
+     * 导出一份纯文本 Runtime Inspector 报告。
+     * @param options Inspector 采集选项。
+     * @returns 可复制或上传的纯文本 Inspector 报告。
+     */
+    public exportInspectorText(options?: RuntimeProfilerInspectorOptions): string {
+        return this.captureInspectorSnapshot(options).text;
+    }
+
     private captureDiagnosticsSnapshot(options?: RuntimeProfilerCaptureOptions) {
         const diagnosticsModule =
             FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
@@ -779,6 +822,482 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             totalSizeBytes,
             visibleCount: visibleResources.length
         };
+    }
+
+    private buildInspectorPanels(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel[] {
+        const panels: RuntimeProfilerInspectorPanel[] = [
+            this.buildOverviewInspectorPanel(snapshot, options),
+            this.buildPerformanceInspectorPanel(snapshot, options),
+            this.buildMemoryInspectorPanel(snapshot, options),
+            this.buildResourcesInspectorPanel(snapshot, options),
+            this.buildTimelineInspectorPanel(snapshot, options),
+            this.buildLogsInspectorPanel(snapshot, options)
+        ];
+
+        for (const section of snapshot.diagnostics?.sections ?? []) {
+            panels.push(this.buildDiagnosticsInspectorPanel(section, options));
+        }
+
+        panels.push(this.buildIssuesInspectorPanel(snapshot, options));
+        return panels;
+    }
+
+    private buildOverviewInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const moduleCount = snapshot.diagnostics?.framework.moduleCount ?? 0;
+        const sectionCount = snapshot.diagnostics?.sections.length ?? 0;
+        const issueCount = snapshot.diagnostics?.issues.length ?? 0;
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Health", name: "health", severity: snapshot.health.severity, value: snapshot.health.severity },
+            { label: "FPS", name: "fps", value: Number(snapshot.frame.currentFps.toFixed(0)) },
+            { label: "Frame", name: "frameMs", unit: "ms", value: Number(snapshot.frame.currentFrameMs.toFixed(1)) },
+            { label: "Modules", name: "moduleCount", value: moduleCount },
+            { label: "Panels", name: "sectionCount", value: sectionCount },
+            { label: "Alerts", name: "alertCount", severity: snapshot.health.severity, value: snapshot.health.alerts.length },
+            { label: "Issues", name: "issueCount", severity: issueCount > 0 ? "warning" : "ok", value: issueCount }
+        ];
+        const lines = [
+            `Uptime ${this.formatDuration(snapshot.uptimeMs)} / Snapshot #${snapshot.sequence}`,
+            `Frame FPS ${snapshot.frame.currentFps.toFixed(0)} AVG ${snapshot.frame.averageFps.toFixed(0)} ${snapshot.frame.currentFrameMs.toFixed(1)}ms`,
+            `Render DC ${this.formatCount(snapshot.render.drawCalls ?? 0)} / Tri ${this.formatCount(snapshot.render.triangles ?? 0)} / Vtx ${this.formatCount(snapshot.render.vertices ?? 0)}`,
+            `Memory Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} / GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)}`,
+            `Logs total ${snapshot.logSummary.totalCount} / W${snapshot.logSummary.warnCount} / E${snapshot.logSummary.errorCount}`,
+            `Diagnostics sections ${sectionCount} / issues ${issueCount}`
+        ];
+        if (snapshot.health.alerts.length > 0) {
+            lines.push("", "Health Alerts");
+            lines.push(...snapshot.health.alerts.slice(0, 8).map((alert) => `- [${alert.severity}] ${alert.source}: ${alert.message}`));
+        }
+        return this.createInspectorPanel({
+            alertCount: snapshot.health.alerts.length,
+            entries,
+            id: "overview",
+            issueCount,
+            lines,
+            options,
+            severity: this.resolveInspectorSeverity(snapshot.health.severity, []),
+            source: "profiler",
+            summary: `Health ${snapshot.health.severity}, modules ${moduleCount}, issues ${issueCount}`,
+            title: "Overview"
+        });
+    }
+
+    private buildPerformanceInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const frame = snapshot.frame;
+        const render = snapshot.render;
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "FPS", name: "currentFps", value: Number(frame.currentFps.toFixed(0)) },
+            { label: "AVG FPS", name: "averageFps", value: Number(frame.averageFps.toFixed(0)) },
+            { label: "Frame", name: "currentFrameMs", unit: "ms", value: Number(frame.currentFrameMs.toFixed(1)) },
+            { label: "Slow", name: "slowFrameCount", value: frame.slowFrameCount },
+            { label: "DC", name: "drawCalls", value: render.drawCalls ?? null },
+            { label: "Tri", name: "triangles", value: render.triangles ?? null },
+            { label: "Vtx", name: "vertices", value: render.vertices ?? null }
+        ];
+        const lines = [
+            `Frame current ${frame.currentFrameMs.toFixed(1)}ms / avg ${frame.averageFrameMs.toFixed(1)}ms / max ${frame.maxFrameMs.toFixed(1)}ms`,
+            `FPS current ${frame.currentFps.toFixed(0)} / avg ${frame.averageFps.toFixed(0)} / min ${frame.minFps.toFixed(0)} / max ${frame.maxFps.toFixed(0)}`,
+            `Slow frames ${frame.slowFrameCount}/${frame.sampleCount} (${(frame.slowFrameRatio * 100).toFixed(1)}%) threshold ${snapshot.settings.slowFrameThresholdMs}ms`,
+            `Render supported=${render.supported} source=${render.source}`,
+            `Draw Calls ${this.formatCount(render.drawCalls ?? 0)} / Instances ${this.formatCount(render.instances ?? 0)}`,
+            `Triangles ${this.formatCount(render.triangles ?? 0)} / Vertices ${this.formatCount(render.vertices ?? 0)}`,
+            `Renderer ${render.renderer ?? "-"} / Vendor ${render.vendor ?? "-"} / API ${String(render.gfxAPI ?? "-")}`
+        ];
+        if (render.counters?.length) {
+            lines.push("", "Counters");
+            lines.push(...render.counters.slice(0, 12).map((counter) => `- ${counter.label ?? counter.name}: ${this.formatInspectorValue(counter.value, counter.unit)}`));
+        }
+        if (render.notes?.length) {
+            lines.push("", "Notes", ...render.notes.map((note) => `- ${note}`));
+        }
+        return this.createInspectorPanel({
+            alertCount: snapshot.health.alerts.filter((alert) => alert.source === "Frame" || alert.source === "Render").length,
+            entries,
+            id: "performance",
+            issueCount: 0,
+            lines,
+            options,
+            severity: this.resolveInspectorSeverityFromAlerts(snapshot.health.alerts.filter((alert) => alert.source === "Frame" || alert.source === "Render")),
+            source: "profiler",
+            summary: `FPS ${frame.currentFps.toFixed(0)}, frame ${frame.currentFrameMs.toFixed(1)}ms, DC ${this.formatCount(render.drawCalls ?? 0)}`,
+            title: "Performance"
+        });
+    }
+
+    private buildMemoryInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const memory = snapshot.memory;
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Used", name: "usedMemory", value: this.formatBytes(memory.usedMemoryBytes) },
+            { label: "Total", name: "totalMemory", value: this.formatBytes(memory.totalMemoryBytes) },
+            { label: "JS", name: "jsMemory", value: this.formatBytes(memory.usedJSHeapSize ?? memory.heapUsed) },
+            { label: "GPU", name: "gpuMemory", value: this.formatBytes(memory.gpuMemoryBytes) },
+            { label: "Texture", name: "textureMemory", value: this.formatBytes(memory.textureMemoryBytes) },
+            { label: "Buffer", name: "bufferMemory", value: this.formatBytes(memory.bufferMemoryBytes) }
+        ];
+        const lines = [
+            `Source ${memory.source} / supported=${memory.supported}`,
+            `Used ${this.formatBytes(memory.usedMemoryBytes)} / Total ${this.formatBytes(memory.totalMemoryBytes)} / Free ${this.formatBytes(memory.freeMemoryBytes)}`,
+            `JS Heap ${this.formatBytes(memory.usedJSHeapSize ?? memory.heapUsed)} / Limit ${this.formatBytes(memory.jsHeapSizeLimit)}`,
+            `Native ${this.formatBytes(memory.nativeMemoryBytes)} / Managed ${this.formatBytes(memory.managedMemoryBytes)} / Audio ${this.formatBytes(memory.audioMemoryBytes)}`,
+            `GPU ${this.formatBytes(memory.gpuMemoryBytes)} / Texture ${this.formatBytes(memory.textureMemoryBytes)} / Buffer ${this.formatBytes(memory.bufferMemoryBytes)}`
+        ];
+        if (memory.metrics?.length) {
+            lines.push("", "Metrics");
+            lines.push(...memory.metrics.slice(0, 12).map((metric) => `- ${metric.label ?? metric.name}: ${this.formatInspectorValue(metric.value, metric.unit)}`));
+        }
+        if (memory.notes?.length) {
+            lines.push("", "Notes", ...memory.notes.map((note) => `- ${note}`));
+        }
+        return this.createInspectorPanel({
+            alertCount: snapshot.health.alerts.filter((alert) => alert.source === "Memory" || alert.source === "GPU").length,
+            entries,
+            id: "memory",
+            issueCount: 0,
+            lines,
+            options,
+            severity: this.resolveInspectorSeverityFromAlerts(snapshot.health.alerts.filter((alert) => alert.source === "Memory" || alert.source === "GPU")),
+            source: "profiler.memory",
+            summary: `Used ${this.formatBytes(memory.usedMemoryBytes)}, GPU ${this.formatBytes(memory.gpuMemoryBytes)}`,
+            title: "Memory"
+        });
+    }
+
+    private buildResourcesInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const maxResourceLines = this.resolvePositiveInteger(options?.maxResourceLines, 12);
+        const summary = snapshot.resourceSummary;
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Records", name: "resourceCount", value: summary.totalCount },
+            { label: "Visible", name: "visibleCount", value: summary.visibleCount },
+            { label: "CPU", name: "cpuMemory", value: this.formatBytes(summary.totalSizeBytes) },
+            { label: "GPU", name: "gpuMemory", value: this.formatBytes(summary.totalGpuMemoryBytes) },
+            { label: "Deps", name: "dependencyCount", value: summary.dependencyCount }
+        ];
+        const lines = [
+            `Records ${summary.visibleCount}/${summary.totalCount} / CPU ${this.formatBytes(summary.totalSizeBytes)} / GPU ${this.formatBytes(summary.totalGpuMemoryBytes)} / deps ${summary.dependencyCount}`
+        ];
+        if (summary.byKind.length > 0) {
+            lines.push("", "By Kind");
+            lines.push(...summary.byKind.slice(0, maxResourceLines).map((group) => `- ${group.key}: ${group.count}, CPU ${this.formatBytes(group.sizeBytes)}, GPU ${this.formatBytes(group.gpuMemoryBytes)}`));
+        }
+        if (snapshot.resources.length > 0) {
+            lines.push("", "Records");
+            lines.push(...snapshot.resources.slice(0, maxResourceLines).map((resource) => {
+                const owner = resource.ownerType ? `${resource.ownerType}:${resource.ownerId ?? resource.ownerName ?? "-"}` : "owner:-";
+                return `- ${resource.id}: ${resource.kind} ${resource.key}, ${owner}, CPU ${this.formatBytes(resource.sizeBytes)}, GPU ${this.formatBytes(resource.gpuMemoryBytes)}`;
+            }));
+        }
+        return this.createInspectorPanel({
+            alertCount: 0,
+            entries,
+            id: "resources",
+            issueCount: 0,
+            lines,
+            options,
+            severity: "ok",
+            source: "profiler.resources",
+            summary: `Resources ${summary.totalCount}, CPU ${this.formatBytes(summary.totalSizeBytes)}, GPU ${this.formatBytes(summary.totalGpuMemoryBytes)}`,
+            title: "Resources"
+        });
+    }
+
+    private buildTimelineInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const maxTimelineLines = this.resolvePositiveInteger(options?.maxTimelineLines, 12);
+        const summary = snapshot.timelineSummary;
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Events", name: "timelineCount", value: summary.totalCount },
+            { label: "Visible", name: "visibleCount", value: summary.visibleCount },
+            { label: "Warn", name: "warningCount", severity: summary.warningCount > 0 ? "warning" : "ok", value: summary.warningCount },
+            { label: "Error", name: "errorCount", severity: summary.errorCount > 0 ? "error" : "ok", value: summary.errorCount }
+        ];
+        const lines = [`Events ${summary.visibleCount}/${summary.totalCount} / W${summary.warningCount} / E${summary.errorCount}`];
+        if (summary.categories.length > 0) {
+            lines.push("", "Categories");
+            lines.push(...summary.categories.slice(0, maxTimelineLines).map((category) => `- ${category.category}: ${category.count} (W${category.warningCount}/E${category.errorCount})`));
+        }
+        if (snapshot.timeline.length > 0) {
+            lines.push("", "Events");
+            lines.push(...snapshot.timeline.slice(-maxTimelineLines).map((event) => `- #${event.sequence} [${event.severity}] ${event.category}:${event.name} ${event.source ?? "-"} ${event.ownerType ?? ""}${event.ownerId ? `/${event.ownerId}` : ""}`));
+        }
+        return this.createInspectorPanel({
+            alertCount: 0,
+            entries,
+            id: "timeline",
+            issueCount: summary.warningCount + summary.errorCount,
+            lines,
+            options,
+            severity: summary.errorCount > 0 ? "error" : summary.warningCount > 0 ? "warning" : "ok",
+            source: "profiler.timeline",
+            summary: `Timeline ${summary.totalCount}, W${summary.warningCount}, E${summary.errorCount}`,
+            title: "Timeline"
+        });
+    }
+
+    private buildLogsInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const maxLogLines = this.resolvePositiveInteger(options?.maxLogLines, 16);
+        const summary = snapshot.logSummary;
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Logs", name: "logCount", value: summary.totalCount },
+            { label: "Visible", name: "visibleCount", value: summary.visibleCount },
+            { label: "Warn", name: "warnCount", severity: summary.warnCount > 0 ? "warning" : "ok", value: summary.warnCount },
+            { label: "Error", name: "errorCount", severity: summary.errorCount > 0 ? "error" : "ok", value: summary.errorCount }
+        ];
+        const lines = [
+            `Logs ${summary.visibleCount}/${summary.totalCount} / debug ${summary.debugCount} / info ${summary.infoCount} / warn ${summary.warnCount} / error ${summary.errorCount}`
+        ];
+        if (snapshot.logs.length > 0) {
+            lines.push("", "Recent");
+            lines.push(...snapshot.logs.slice(-maxLogLines).map((entry) => `- #${entry.sequence} [${entry.level}] ${entry.text}`));
+        }
+        return this.createInspectorPanel({
+            alertCount: snapshot.health.alerts.filter((alert) => alert.source === "Log").length,
+            entries,
+            id: "logs",
+            issueCount: summary.warnCount + summary.errorCount,
+            lines,
+            options,
+            severity: summary.errorCount > 0 ? "error" : summary.warnCount > 0 ? "warning" : "ok",
+            source: "profiler.logs",
+            summary: `Logs ${summary.totalCount}, W${summary.warnCount}, E${summary.errorCount}`,
+            title: "Logs"
+        });
+    }
+
+    private buildDiagnosticsInspectorPanel(section: RuntimeDiagnosticsSection, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const issueCount = section.issues?.filter((issue) => issue.severity !== "info").length ?? 0;
+        const entries = (section.metrics ?? []).slice(0, 12).map((metric): RuntimeProfilerInspectorEntry => ({
+            label: metric.label ?? metric.name,
+            name: metric.name,
+            value: metric.value,
+            unit: metric.unit
+        }));
+        const lines = [
+            `${section.title} / ${new Date(section.capturedAt).toISOString()}`,
+            ""
+        ];
+        if (section.metrics?.length) {
+            lines.push("Metrics");
+            lines.push(...section.metrics.map((metric) => `- ${metric.label ?? metric.name}: ${this.formatInspectorValue(metric.value, metric.unit)}`));
+            lines.push("");
+        }
+        lines.push("Details");
+        lines.push(...this.summarizeInspectorData(section.id, section.data));
+        if (section.issues?.length) {
+            lines.push("", "Issues");
+            lines.push(...section.issues.slice(0, 8).map((issue) => `- [${issue.severity}] ${issue.id}: ${issue.message}`));
+        }
+        return this.createInspectorPanel({
+            alertCount: 0,
+            entries,
+            id: section.id,
+            issueCount,
+            lines,
+            options,
+            severity: this.resolveIssueSeverity(section.issues ?? []),
+            source: `diagnostics.${section.id}`,
+            summary: entries.length > 0
+                ? entries.slice(0, 3).map((entry) => `${entry.label}=${this.formatInspectorValue(entry.value, entry.unit)}`).join(", ")
+                : `${section.title} diagnostics`,
+            title: section.title
+        });
+    }
+
+    private buildIssuesInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const diagnosticsIssues = snapshot.diagnostics?.issues ?? [];
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Health", name: "health", severity: snapshot.health.severity, value: snapshot.health.severity },
+            { label: "Alerts", name: "alertCount", severity: snapshot.health.severity, value: snapshot.health.alerts.length },
+            { label: "Issues", name: "issueCount", severity: diagnosticsIssues.length > 0 ? this.resolveIssueSeverity(diagnosticsIssues) : "ok", value: diagnosticsIssues.length }
+        ];
+        const lines: string[] = [];
+        if (snapshot.health.alerts.length > 0) {
+            lines.push("Health Alerts");
+            lines.push(...snapshot.health.alerts.map((alert) => `- [${alert.severity}] ${alert.source}: ${alert.message}`));
+        }
+        if (diagnosticsIssues.length > 0) {
+            if (lines.length > 0) {
+                lines.push("");
+            }
+            lines.push("Diagnostics Issues");
+            lines.push(...diagnosticsIssues.map((issue) => `- [${issue.severity}] ${issue.source}/${issue.id}: ${issue.message}`));
+        }
+        if (lines.length === 0) {
+            lines.push("No runtime alerts or diagnostics issues.");
+        }
+        return this.createInspectorPanel({
+            alertCount: snapshot.health.alerts.length,
+            entries,
+            id: "issues",
+            issueCount: diagnosticsIssues.length,
+            lines,
+            options,
+            severity: this.resolveInspectorSeverity(snapshot.health.severity, []),
+            source: "profiler.health",
+            summary: `Alerts ${snapshot.health.alerts.length}, issues ${diagnosticsIssues.length}`,
+            title: "Issues"
+        });
+    }
+
+    private createInspectorPanel(input: {
+        id: string;
+        title: string;
+        source: string;
+        severity: RuntimeProfilerHealthSeverity;
+        summary: string;
+        entries: RuntimeProfilerInspectorEntry[];
+        lines: string[];
+        alertCount: number;
+        issueCount: number;
+        options?: RuntimeProfilerInspectorOptions;
+    }): RuntimeProfilerInspectorPanel {
+        const maxPanelLines = this.resolvePositiveInteger(input.options?.maxPanelLines, 48);
+        return {
+            alertCount: input.alertCount,
+            entries: input.entries.map((entry) => ({ ...entry })),
+            id: input.id,
+            issueCount: input.issueCount,
+            lines: input.lines.slice(0, maxPanelLines),
+            severity: input.severity,
+            source: input.source,
+            summary: input.summary,
+            title: input.title
+        };
+    }
+
+    private formatInspectorText(title: string, capturedAt: number, severity: RuntimeProfilerHealthSeverity, panels: readonly RuntimeProfilerInspectorPanel[]): string {
+        const lines = [
+            title,
+            `Generated: ${new Date(capturedAt).toISOString()}`,
+            `Severity: ${severity}`,
+            `Panels: ${panels.length}`,
+            ""
+        ];
+        for (const panel of panels) {
+            lines.push(`[${panel.severity}] ${panel.title} (${panel.id})`);
+            lines.push(panel.summary);
+            if (panel.entries.length > 0) {
+                lines.push(panel.entries.map((entry) => `${entry.label}=${this.formatInspectorValue(entry.value, entry.unit)}`).join(" / "));
+            }
+            if (panel.lines.length > 0) {
+                lines.push(...panel.lines.map((line) => `  ${line}`));
+            }
+            lines.push("");
+        }
+        return lines.join("\n").trimEnd();
+    }
+
+    private summarizeInspectorData(sectionId: string, data: unknown): string[] {
+        const record = this.asRecord(data);
+        if (!record) {
+            return [this.truncateText(this.stringifyCompact(data), 240)];
+        }
+
+        if (record.initialized === false) {
+            return [`Module not initialized: ${String(record.moduleName ?? sectionId)}`];
+        }
+
+        const lines: string[] = [];
+        const primitiveEntries = Object.entries(record)
+            .filter(([, value]) => value == null || typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+            .slice(0, 10);
+        if (primitiveEntries.length > 0) {
+            lines.push(...primitiveEntries.map(([key, value]) => `- ${key}: ${String(value)}`));
+        }
+
+        const arrayEntries = Object.entries(record)
+            .filter(([, value]) => Array.isArray(value))
+            .slice(0, 8) as [string, unknown[]][];
+        for (const [key, values] of arrayEntries) {
+            lines.push("", `${key} (${values.length})`);
+            lines.push(...values.slice(0, 6).map((value, index) => `- ${index + 1}. ${this.summarizeInspectorArrayItem(value)}`));
+        }
+
+        if (lines.length === 0) {
+            lines.push(this.truncateText(this.stringifyCompact(record), 320));
+        }
+        return lines;
+    }
+
+    private summarizeInspectorArrayItem(value: unknown): string {
+        const record = this.asRecord(value);
+        if (!record) {
+            return this.truncateText(this.stringifyCompact(value), 160);
+        }
+
+        const preferredKeys = ["id", "name", "fullName", "assetName", "assetKey", "bundleName", "uiId", "entityId", "channelId", "state", "status", "count", "refCount", "priority"];
+        const parts: string[] = [];
+        for (const key of preferredKeys) {
+            const entryValue = record[key];
+            if (entryValue == null || (typeof entryValue !== "string" && typeof entryValue !== "number" && typeof entryValue !== "boolean")) {
+                continue;
+            }
+            parts.push(`${key}=${String(entryValue)}`);
+            if (parts.length >= 5) {
+                break;
+            }
+        }
+        return parts.length > 0 ? parts.join(", ") : this.truncateText(this.stringifyCompact(record), 160);
+    }
+
+    private resolveInspectorSeverity(current: RuntimeProfilerHealthSeverity, panels: readonly RuntimeProfilerInspectorPanel[]): RuntimeProfilerHealthSeverity {
+        let severity = current;
+        for (const panel of panels) {
+            severity = this.mergeSeverity(severity, panel.severity);
+        }
+        return severity;
+    }
+
+    private resolveInspectorSeverityFromAlerts(alerts: readonly RuntimeProfilerHealthAlert[]): RuntimeProfilerHealthSeverity {
+        return alerts.reduce<RuntimeProfilerHealthSeverity>((severity, alert) => this.mergeSeverity(severity, alert.severity), "ok");
+    }
+
+    private resolveIssueSeverity(issues: readonly RuntimeDiagnosticsIssue[]): RuntimeProfilerHealthSeverity {
+        return issues.reduce<RuntimeProfilerHealthSeverity>((severity, issue) => {
+            if (issue.severity === "error") {
+                return "error";
+            }
+            if (issue.severity === "warning") {
+                return this.mergeSeverity(severity, "warning");
+            }
+            return severity;
+        }, "ok");
+    }
+
+    private mergeSeverity(left: RuntimeProfilerHealthSeverity, right: RuntimeProfilerHealthSeverity): RuntimeProfilerHealthSeverity {
+        if (left === "error" || right === "error") {
+            return "error";
+        }
+        if (left === "warning" || right === "warning") {
+            return "warning";
+        }
+        return "ok";
+    }
+
+    private formatInspectorValue(value: number | string | boolean | null, unit?: string): string {
+        if (typeof value === "number") {
+            const formatted = Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2).replace(/\.?0+$/, "");
+            return unit ? `${formatted}${unit}` : formatted;
+        }
+        if (typeof value === "boolean") {
+            return value ? "true" : "false";
+        }
+        return value == null ? "-" : value;
+    }
+
+    private asRecord(value: unknown): Record<string, unknown> | null {
+        return value != null && typeof value === "object" && !Array.isArray(value)
+            ? value as Record<string, unknown>
+            : null;
+    }
+
+    private stringifyCompact(value: unknown): string {
+        try {
+            return JSON.stringify(value);
+        } catch (error) {
+            return error instanceof Error ? error.message : String(error);
+        }
+    }
+
+    private truncateText(text: string, maxLength: number): string {
+        return text.length <= maxLength ? text : `${text.slice(0, Math.max(0, maxLength - 1))}…`;
     }
 
     private buildReportSummaryLines(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerReportOptions): string[] {

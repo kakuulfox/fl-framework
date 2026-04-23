@@ -1428,6 +1428,86 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly text: string;
     }
     /**
+     * Runtime Profiler Inspector 条目。
+     */
+    export interface RuntimeProfilerInspectorEntry {
+        /** 条目稳定名称。*/
+        readonly name: string;
+        /** 条目显示名称。*/
+        readonly label: string;
+        /** 条目值。*/
+        readonly value: number | string | boolean | null;
+        /** 条目单位。*/
+        readonly unit?: string;
+        /** 条目状态级别。*/
+        readonly severity?: RuntimeProfilerHealthSeverity;
+        /** 条目补充说明。*/
+        readonly detail?: string;
+    }
+    /**
+     * Runtime Profiler Inspector 面板。
+     */
+    export interface RuntimeProfilerInspectorPanel {
+        /** 面板稳定编号。*/
+        readonly id: string;
+        /** 面板标题。*/
+        readonly title: string;
+        /** 面板数据来源。*/
+        readonly source: string;
+        /** 面板状态级别。*/
+        readonly severity: RuntimeProfilerHealthSeverity;
+        /** 面板一行摘要。*/
+        readonly summary: string;
+        /** 面板关键指标。*/
+        readonly entries: readonly RuntimeProfilerInspectorEntry[];
+        /** 面板详情文本行。*/
+        readonly lines: readonly string[];
+        /** 面板关联告警数量。*/
+        readonly alertCount: number;
+        /** 面板关联诊断问题数量。*/
+        readonly issueCount: number;
+    }
+    /**
+     * Runtime Profiler Inspector 采集选项。
+     */
+    export interface RuntimeProfilerInspectorOptions extends RuntimeProfilerCaptureOptions {
+        /** Inspector 标题。*/
+        readonly title?: string;
+        /** 每个面板最多输出详情行数。*/
+        readonly maxPanelLines?: number;
+        /** 资源面板最多输出记录数。*/
+        readonly maxResourceLines?: number;
+        /** 日志面板最多输出记录数。*/
+        readonly maxLogLines?: number;
+        /** Timeline 面板最多输出事件数。*/
+        readonly maxTimelineLines?: number;
+    }
+    /**
+     * Runtime Profiler Inspector 快照。
+     */
+    export interface RuntimeProfilerInspectorSnapshot {
+        /** Inspector 标题。*/
+        readonly title: string;
+        /** Inspector 快照序号。*/
+        readonly sequence: number;
+        /** 采集时间戳，单位毫秒。*/
+        readonly capturedAt: number;
+        /** Inspector 数据来源 profiler 快照。*/
+        readonly snapshot: RuntimeProfilerSnapshot;
+        /** 面板列表。*/
+        readonly panels: readonly RuntimeProfilerInspectorPanel[];
+        /** 面板数量。*/
+        readonly panelCount: number;
+        /** Inspector 总体状态。*/
+        readonly severity: RuntimeProfilerHealthSeverity;
+        /** 关联告警总数。*/
+        readonly alertCount: number;
+        /** 关联诊断问题总数。*/
+        readonly issueCount: number;
+        /** 可复制或上传的纯文本 Inspector 报告。*/
+        readonly text: string;
+    }
+    /**
      * Runtime Profiler 快照。
      */
     export interface RuntimeProfilerSnapshot {
@@ -12335,7 +12415,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
     import { RuntimeProfilerTraceSink } from "src/base/fl-runtime-profiler-trace";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
-    import { IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
+    import { IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorSnapshot, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
     /**
      * 运行时 Profiler 模块。
      * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
@@ -12448,6 +12528,18 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @returns 可复制或上传的纯文本报告。
          */
         exportReportText(options?: RuntimeProfilerReportOptions): string;
+        /**
+         * 采集一份面向运行时调试面板的 Inspector 快照。
+         * @param options Inspector 采集选项。
+         * @returns 可直接供跨引擎调试 UI 渲染的 Inspector 快照。
+         */
+        captureInspectorSnapshot(options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorSnapshot;
+        /**
+         * 导出一份纯文本 Runtime Inspector 报告。
+         * @param options Inspector 采集选项。
+         * @returns 可复制或上传的纯文本 Inspector 报告。
+         */
+        exportInspectorText(options?: RuntimeProfilerInspectorOptions): string;
         private captureDiagnosticsSnapshot;
         private captureRenderStats;
         private captureMemoryStats;
@@ -12461,6 +12553,27 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildTimelineSummary;
         private filterResourceAttributions;
         private buildResourceSummary;
+        private buildInspectorPanels;
+        private buildOverviewInspectorPanel;
+        private buildPerformanceInspectorPanel;
+        private buildMemoryInspectorPanel;
+        private buildResourcesInspectorPanel;
+        private buildTimelineInspectorPanel;
+        private buildLogsInspectorPanel;
+        private buildDiagnosticsInspectorPanel;
+        private buildIssuesInspectorPanel;
+        private createInspectorPanel;
+        private formatInspectorText;
+        private summarizeInspectorData;
+        private summarizeInspectorArrayItem;
+        private resolveInspectorSeverity;
+        private resolveInspectorSeverityFromAlerts;
+        private resolveIssueSeverity;
+        private mergeSeverity;
+        private formatInspectorValue;
+        private asRecord;
+        private stringifyCompact;
+        private truncateText;
         private buildReportSummaryLines;
         private formatMemoryReportLine;
         private addResourceGroupSummary;
