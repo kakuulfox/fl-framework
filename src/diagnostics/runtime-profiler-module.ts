@@ -20,10 +20,16 @@ import {
     RuntimeProfilerHealthSeverity,
     RuntimeProfilerHealthThresholdOptions,
     RuntimeProfilerHealthThresholds,
+    RuntimeProfilerInspectorAction,
+    RuntimeProfilerInspectorChartPoint,
+    RuntimeProfilerInspectorChartSeries,
     RuntimeProfilerInspectorEntry,
+    RuntimeProfilerInspectorGraphEdge,
+    RuntimeProfilerInspectorGraphNode,
     RuntimeProfilerInspectorOptions,
     RuntimeProfilerInspectorPanel,
     RuntimeProfilerInspectorSnapshot,
+    RuntimeProfilerInspectorVisual,
     RuntimeProfilerCounter,
     RuntimeProfilerLogQueryOptions,
     RuntimeProfilerLogSummary,
@@ -1210,6 +1216,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push(...snapshot.health.alerts.slice(0, 8).map((alert) => `- [${alert.severity}] ${alert.source}: ${alert.message}`));
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("overview"),
             alertCount: snapshot.health.alerts.length,
             entries,
             id: "overview",
@@ -1241,6 +1248,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             })
             : ["No profiler rules configured."];
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("rules"),
             alertCount: issueCount,
             entries,
             id: "rules",
@@ -1250,7 +1258,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             severity,
             source: "profiler.rules",
             summary: `Rules ${ruleResults.length}, warnings ${warningCount}, errors ${errorCount}`,
-            title: "Rules"
+            title: "Rules",
+            visuals: [this.buildRulesTableVisual(ruleResults)]
         });
     }
 
@@ -1263,16 +1272,22 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             { label: "Frame", name: "currentFrameMs", unit: "ms", value: Number(frame.currentFrameMs.toFixed(1)) },
             { label: "Slow", name: "slowFrameCount", value: frame.slowFrameCount },
             { label: "DC", name: "drawCalls", value: render.drawCalls ?? null },
+            { label: "Batch", name: "batches", value: render.batches ?? null },
             { label: "Tri", name: "triangles", value: render.triangles ?? null },
-            { label: "Vtx", name: "vertices", value: render.vertices ?? null }
+            { label: "Vtx", name: "vertices", value: render.vertices ?? null },
+            { label: "Nodes", name: "nodeCount", value: render.nodeCount ?? null },
+            { label: "Materials", name: "materialCount", value: render.materialCount ?? null },
+            { label: "Shaders", name: "shaderCount", value: render.shaderCount ?? null }
         ];
         const lines = [
             `Frame current ${frame.currentFrameMs.toFixed(1)}ms / avg ${frame.averageFrameMs.toFixed(1)}ms / max ${frame.maxFrameMs.toFixed(1)}ms`,
             `FPS current ${frame.currentFps.toFixed(0)} / avg ${frame.averageFps.toFixed(0)} / min ${frame.minFps.toFixed(0)} / max ${frame.maxFps.toFixed(0)}`,
             `Slow frames ${frame.slowFrameCount}/${frame.sampleCount} (${(frame.slowFrameRatio * 100).toFixed(1)}%) threshold ${snapshot.settings.slowFrameThresholdMs}ms`,
             `Render supported=${render.supported} source=${render.source}`,
-            `Draw Calls ${this.formatCount(render.drawCalls ?? 0)} / Instances ${this.formatCount(render.instances ?? 0)}`,
+            `Draw Calls ${this.formatCount(render.drawCalls ?? 0)} / Batches ${this.formatCount(render.batches ?? 0)} / Instances ${this.formatCount(render.instances ?? 0)}`,
             `Triangles ${this.formatCount(render.triangles ?? 0)} / Vertices ${this.formatCount(render.vertices ?? 0)}`,
+            `Nodes ${this.formatCount(render.nodeCount ?? 0)} / Materials ${this.formatCount(render.materialCount ?? 0)} / Shaders ${this.formatCount(render.shaderCount ?? 0)}`,
+            `CPU Frame ${this.formatInspectorValue(render.cpuFrameMs ?? null, "ms")} / GPU Frame ${this.formatInspectorValue(render.gpuFrameMs ?? null, "ms")}`,
             `Renderer ${render.renderer ?? "-"} / Vendor ${render.vendor ?? "-"} / API ${String(render.gfxAPI ?? "-")}`
         ];
         if (render.counters?.length) {
@@ -1283,6 +1298,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push("", "Notes", ...render.notes.map((note) => `- ${note}`));
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("performance"),
             alertCount: snapshot.health.alerts.filter((alert) => alert.source === "Frame" || alert.source === "Render").length,
             entries,
             id: "performance",
@@ -1292,7 +1308,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             severity: this.resolveInspectorSeverityFromAlerts(snapshot.health.alerts.filter((alert) => alert.source === "Frame" || alert.source === "Render")),
             source: "profiler",
             summary: `FPS ${frame.currentFps.toFixed(0)}, frame ${frame.currentFrameMs.toFixed(1)}ms, DC ${this.formatCount(render.drawCalls ?? 0)}`,
-            title: "Performance"
+            title: "Performance",
+            visuals: this.buildPerformanceVisuals(snapshot)
         });
     }
 
@@ -1321,6 +1338,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push("", "Notes", ...memory.notes.map((note) => `- ${note}`));
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("memory"),
             alertCount: snapshot.health.alerts.filter((alert) => alert.source === "Memory" || alert.source === "GPU").length,
             entries,
             id: "memory",
@@ -1330,7 +1348,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             severity: this.resolveInspectorSeverityFromAlerts(snapshot.health.alerts.filter((alert) => alert.source === "Memory" || alert.source === "GPU")),
             source: "profiler.memory",
             summary: `Used ${this.formatBytes(memory.usedMemoryBytes)}, GPU ${this.formatBytes(memory.gpuMemoryBytes)}`,
-            title: "Memory"
+            title: "Memory",
+            visuals: this.buildMemoryVisuals(snapshot)
         });
     }
 
@@ -1359,16 +1378,20 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             }));
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("resources"),
             alertCount: 0,
             entries,
+            filterHints: ["all", ...summary.byKind.slice(0, 5).map((group) => group.key), ...summary.byOwnerType.slice(0, 5).map((group) => `owner:${group.key}`)],
             id: "resources",
             issueCount: 0,
             lines,
             options,
+            searchHints: snapshot.resources.slice(0, 6).map((resource) => resource.key),
             severity: "ok",
             source: "profiler.resources",
             summary: `Resources ${summary.totalCount}, CPU ${this.formatBytes(summary.totalSizeBytes)}, GPU ${this.formatBytes(summary.totalGpuMemoryBytes)}`,
-            title: "Resources"
+            title: "Resources",
+            visuals: [this.buildResourceGraphVisual(snapshot, maxResourceLines), this.buildResourceTableVisual(snapshot, maxResourceLines)]
         });
     }
 
@@ -1391,16 +1414,20 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push(...snapshot.timeline.slice(-maxTimelineLines).map((event) => `- #${event.sequence} [${event.severity}] ${event.category}:${event.name} ${event.source ?? "-"} ${event.ownerType ?? ""}${event.ownerId ? `/${event.ownerId}` : ""}`));
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("timeline"),
             alertCount: 0,
             entries,
+            filterHints: ["all", ...summary.categories.slice(0, 8).map((category) => category.category), "warning", "error"],
             id: "timeline",
             issueCount: summary.warningCount + summary.errorCount,
             lines,
             options,
+            searchHints: snapshot.timeline.slice(0, 6).map((event) => `${event.category}:${event.name}`),
             severity: summary.errorCount > 0 ? "error" : summary.warningCount > 0 ? "warning" : "ok",
             source: "profiler.timeline",
             summary: `Timeline ${summary.totalCount}, W${summary.warningCount}, E${summary.errorCount}`,
-            title: "Timeline"
+            title: "Timeline",
+            visuals: [this.buildTimelineTableVisual(snapshot, maxTimelineLines)]
         });
     }
 
@@ -1421,16 +1448,23 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push(...snapshot.logs.slice(-maxLogLines).map((entry) => `- #${entry.sequence} [${entry.level}] ${entry.text}`));
         }
         return this.createInspectorPanel({
+            actions: [
+                ...this.createDefaultInspectorActions("logs"),
+                { enabled: true, id: "clearLogs", kind: "clearLogs", label: "Clear Logs" }
+            ],
             alertCount: snapshot.health.alerts.filter((alert) => alert.source === "Log").length,
             entries,
+            filterHints: ["latest", "warn", "error", "debug", "info"],
             id: "logs",
             issueCount: summary.warnCount + summary.errorCount,
             lines,
             options,
+            searchHints: this.buildLogSearchHints(snapshot),
             severity: summary.errorCount > 0 ? "error" : summary.warnCount > 0 ? "warning" : "ok",
             source: "profiler.logs",
             summary: `Logs ${summary.totalCount}, W${summary.warnCount}, E${summary.errorCount}`,
-            title: "Logs"
+            title: "Logs",
+            visuals: [this.buildLogListVisual(snapshot, maxLogLines)]
         });
     }
 
@@ -1458,6 +1492,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push(...section.issues.slice(0, 8).map((issue) => `- [${issue.severity}] ${issue.id}: ${issue.message}`));
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions(section.id),
             alertCount: 0,
             entries,
             id: section.id,
@@ -1496,6 +1531,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             lines.push("No runtime alerts or diagnostics issues.");
         }
         return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("issues"),
             alertCount: snapshot.health.alerts.length,
             entries,
             id: "issues",
@@ -1509,6 +1545,285 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         });
     }
 
+    private createDefaultInspectorActions(panelId: string): RuntimeProfilerInspectorAction[] {
+        return [
+            { enabled: true, id: `${panelId}.filter`, kind: "filter", label: "Filter" },
+            { enabled: true, id: `${panelId}.search`, kind: "search", label: "Search" },
+            { enabled: true, id: `${panelId}.page`, kind: "page", label: "Page" },
+            { enabled: true, id: `${panelId}.copyReport`, kind: "copyReport", label: "Copy Report" }
+        ];
+    }
+
+    private buildRulesTableVisual(ruleResults: readonly RuntimeProfilerRuleResult[]): RuntimeProfilerInspectorVisual {
+        return {
+            columns: ["scope", "id", "severity", "value", "threshold"],
+            id: "rules.table",
+            kind: "table",
+            rows: ruleResults.map((result) => [
+                result.scope,
+                result.id,
+                result.severity,
+                this.formatInspectorValue(result.value ?? null, result.unit),
+                result.threshold == null ? "-" : this.formatInspectorValue(result.threshold, result.unit)
+            ]),
+            summary: `Rules ${ruleResults.length}`,
+            title: "Rule Results"
+        };
+    }
+
+    private buildPerformanceVisuals(snapshot: RuntimeProfilerSnapshot): RuntimeProfilerInspectorVisual[] {
+        const samples = snapshot.frame.samples.slice(-40);
+        const fpsSeries = this.createChartSeries(
+            "fps",
+            "FPS",
+            samples.map((sample) => this.createChartPoint(sample.timestamp, sample.fps, sample.fps < this._settings.healthThresholds.errorAverageFps ? "error" : sample.fps < this._settings.healthThresholds.warnAverageFps ? "warning" : "ok")),
+            {
+                minValue: 0,
+                targetValue: 60,
+                unit: "fps",
+                warningValue: this._settings.healthThresholds.warnAverageFps,
+                errorValue: this._settings.healthThresholds.errorAverageFps
+            }
+        );
+        const frameSeries = this.createChartSeries(
+            "frameMs",
+            "Frame ms",
+            samples.map((sample) => this.createChartPoint(sample.timestamp, sample.deltaMs, sample.deltaMs >= this._settings.slowFrameThresholdMs * 2 ? "error" : sample.deltaMs >= this._settings.slowFrameThresholdMs ? "warning" : "ok")),
+            {
+                minValue: 0,
+                targetValue: 16.67,
+                unit: "ms",
+                warningValue: this._settings.slowFrameThresholdMs,
+                errorValue: this._settings.slowFrameThresholdMs * 2
+            }
+        );
+        return [
+            {
+                id: "performance.fps",
+                kind: "sparkline",
+                series: [fpsSeries],
+                summary: `FPS ${snapshot.frame.currentFps.toFixed(0)} avg ${snapshot.frame.averageFps.toFixed(0)}`,
+                title: "FPS"
+            },
+            {
+                id: "performance.frame",
+                kind: "barChart",
+                series: [frameSeries],
+                summary: `Frame ${snapshot.frame.currentFrameMs.toFixed(1)}ms slow ${snapshot.frame.slowFrameCount}/${snapshot.frame.sampleCount}`,
+                title: "Frame Time"
+            }
+        ];
+    }
+
+    private buildMemoryVisuals(snapshot: RuntimeProfilerSnapshot): RuntimeProfilerInspectorVisual[] {
+        const trends = snapshot.trends.slice(-40);
+        const series = [
+            this.createChartSeries("used", "Used", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.usedMemoryBytes)), { unit: "bytes" }),
+            this.createChartSeries("js", "JS", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.jsMemoryBytes)), { unit: "bytes" }),
+            this.createChartSeries("gpu", "GPU", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.gpuMemoryBytes)), { unit: "bytes" }),
+            this.createChartSeries("texture", "Texture", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.textureMemoryBytes)), { unit: "bytes" }),
+            this.createChartSeries("buffer", "Buffer", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.bufferMemoryBytes)), { unit: "bytes" })
+        ].filter((item) => item.points.length > 0);
+
+        return [
+            {
+                id: "memory.trend",
+                kind: "sparkline",
+                series,
+                summary: `Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)}`,
+                title: "Memory Trend"
+            }
+        ];
+    }
+
+    private buildResourceGraphVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
+        const nodes = new Map<string, RuntimeProfilerInspectorGraphNode>();
+        const edges: RuntimeProfilerInspectorGraphEdge[] = [];
+        const resources = snapshot.resources.slice(0, limit);
+        for (const resource of resources) {
+            const ownerNodeId = resource.ownerType
+                ? `owner:${resource.ownerType}:${resource.ownerId ?? resource.ownerName ?? "unknown"}`
+                : "owner:unknown";
+            if (!nodes.has(ownerNodeId)) {
+                nodes.set(ownerNodeId, {
+                    id: ownerNodeId,
+                    kind: "owner",
+                    label: resource.ownerName ?? resource.ownerId ?? resource.ownerType ?? "owner",
+                    ownerId: resource.ownerId,
+                    ownerType: resource.ownerType,
+                    severity: "ok"
+                });
+            }
+
+            const resourceNodeId = `resource:${resource.id}`;
+            nodes.set(resourceNodeId, {
+                gpuMemoryBytes: resource.gpuMemoryBytes,
+                id: resourceNodeId,
+                kind: resource.kind,
+                label: resource.key,
+                ownerId: resource.ownerId,
+                ownerType: resource.ownerType,
+                severity: this.resolveResourceNodeSeverity(resource),
+                sizeBytes: resource.sizeBytes
+            });
+            edges.push({
+                from: ownerNodeId,
+                kind: "owns",
+                label: "owns",
+                to: resourceNodeId
+            });
+
+            for (const dependency of resource.dependencies ?? []) {
+                const dependencyNodeId = `dependency:${dependency}`;
+                if (!nodes.has(dependencyNodeId)) {
+                    nodes.set(dependencyNodeId, {
+                        id: dependencyNodeId,
+                        kind: "dependency",
+                        label: dependency,
+                        severity: "ok"
+                    });
+                }
+                edges.push({
+                    from: resourceNodeId,
+                    kind: "dependsOn",
+                    label: "depends",
+                    to: dependencyNodeId
+                });
+            }
+        }
+
+        return {
+            edges,
+            id: "resources.graph",
+            kind: "resourceGraph",
+            nodes: [...nodes.values()],
+            summary: `Nodes ${nodes.size} / Edges ${edges.length}`,
+            title: "Resource Dependency Graph"
+        };
+    }
+
+    private buildResourceTableVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
+        return {
+            columns: ["kind", "key", "owner", "cpu", "gpu", "deps"],
+            id: "resources.table",
+            kind: "table",
+            rows: snapshot.resources.slice(0, limit).map((resource) => [
+                resource.kind,
+                resource.key,
+                resource.ownerType ? `${resource.ownerType}:${resource.ownerId ?? resource.ownerName ?? "-"}` : "-",
+                this.formatBytes(resource.sizeBytes),
+                this.formatBytes(resource.gpuMemoryBytes),
+                resource.dependencies?.length ?? 0
+            ]),
+            summary: `Resources ${snapshot.resourceSummary.visibleCount}/${snapshot.resourceSummary.totalCount}`,
+            title: "Resource Records"
+        };
+    }
+
+    private buildTimelineTableVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
+        return {
+            columns: ["seq", "severity", "category", "name", "source"],
+            id: "timeline.table",
+            kind: "table",
+            rows: snapshot.timeline.slice(0, limit).map((event) => [
+                event.sequence,
+                event.severity,
+                event.category,
+                event.name,
+                event.source ?? "-"
+            ]),
+            summary: `Timeline ${snapshot.timelineSummary.visibleCount}/${snapshot.timelineSummary.totalCount}`,
+            title: "Timeline Events"
+        };
+    }
+
+    private buildLogListVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
+        return {
+            columns: ["seq", "level", "time", "text"],
+            id: "logs.list",
+            kind: "logList",
+            rows: snapshot.logs.slice(0, limit).map((entry) => [
+                entry.sequence,
+                entry.level,
+                new Date(entry.timestamp).toISOString(),
+                entry.text
+            ]),
+            summary: `Logs ${snapshot.logSummary.visibleCount}/${snapshot.logSummary.totalCount}`,
+            title: "Log Console"
+        };
+    }
+
+    private buildLogSearchHints(snapshot: RuntimeProfilerSnapshot): string[] {
+        const hints = new Set<string>(["error", "warn", "asset", "ui", "network"]);
+        for (const entry of snapshot.logs.slice(0, 10)) {
+            const word = entry.text
+                .split(/\s+/)
+                .map((item) => item.replace(/[^a-zA-Z0-9_.:-]/g, ""))
+                .find((item) => item.length >= 4 && item.length <= 32);
+            if (word) {
+                hints.add(word);
+            }
+            if (hints.size >= 8) {
+                break;
+            }
+        }
+        return [...hints];
+    }
+
+    private createChartSeries(
+        name: string,
+        label: string,
+        points: readonly (RuntimeProfilerInspectorChartPoint | null)[],
+        options?: {
+            unit?: string;
+            minValue?: number;
+            maxValue?: number;
+            targetValue?: number;
+            warningValue?: number;
+            errorValue?: number;
+        }
+    ): RuntimeProfilerInspectorChartSeries {
+        return {
+            errorValue: options?.errorValue,
+            label,
+            maxValue: options?.maxValue,
+            minValue: options?.minValue,
+            name,
+            points: points.filter((point): point is RuntimeProfilerInspectorChartPoint => point != null),
+            targetValue: options?.targetValue,
+            unit: options?.unit,
+            warningValue: options?.warningValue
+        };
+    }
+
+    private createChartPoint(
+        timestamp: number,
+        value: number | undefined,
+        severity: RuntimeProfilerHealthSeverity = "ok"
+    ): RuntimeProfilerInspectorChartPoint | null {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return null;
+        }
+        return {
+            severity,
+            timestamp,
+            value
+        };
+    }
+
+    private resolveResourceNodeSeverity(resource: RuntimeProfilerResourceAttribution): RuntimeProfilerHealthSeverity {
+        const gpuBytes = resource.gpuMemoryBytes ?? 0;
+        const cpuBytes = resource.sizeBytes ?? 0;
+        const rules = this._settings.monitor.rules;
+        if (gpuBytes >= rules.errorResourceGpuMemoryBytes || cpuBytes >= rules.errorResourceMemoryBytes) {
+            return "error";
+        }
+        if (gpuBytes >= rules.warnResourceGpuMemoryBytes || cpuBytes >= rules.warnResourceMemoryBytes) {
+            return "warning";
+        }
+        return "ok";
+    }
+
     private createInspectorPanel(input: {
         id: string;
         title: string;
@@ -1517,21 +1832,43 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         summary: string;
         entries: RuntimeProfilerInspectorEntry[];
         lines: string[];
+        visuals?: RuntimeProfilerInspectorVisual[];
+        actions?: RuntimeProfilerInspectorAction[];
+        filterHints?: string[];
+        searchHints?: string[];
         alertCount: number;
         issueCount: number;
         options?: RuntimeProfilerInspectorOptions;
     }): RuntimeProfilerInspectorPanel {
         const maxPanelLines = this.resolvePositiveInteger(input.options?.maxPanelLines, 48);
         return {
+            actions: input.actions?.map((action) => ({ ...action })),
             alertCount: input.alertCount,
             entries: input.entries.map((entry) => ({ ...entry })),
+            filterHints: input.filterHints ? [...input.filterHints] : undefined,
             id: input.id,
             issueCount: input.issueCount,
             lines: input.lines.slice(0, maxPanelLines),
+            searchHints: input.searchHints ? [...input.searchHints] : undefined,
             severity: input.severity,
             source: input.source,
             summary: input.summary,
-            title: input.title
+            title: input.title,
+            visuals: input.visuals?.map((visual) => this.cloneInspectorVisual(visual))
+        };
+    }
+
+    private cloneInspectorVisual(visual: RuntimeProfilerInspectorVisual): RuntimeProfilerInspectorVisual {
+        return {
+            ...visual,
+            columns: visual.columns ? [...visual.columns] : undefined,
+            edges: visual.edges?.map((edge) => ({ ...edge })),
+            nodes: visual.nodes?.map((node) => ({ ...node })),
+            rows: visual.rows?.map((row) => [...row]),
+            series: visual.series?.map((series) => ({
+                ...series,
+                points: series.points.map((point) => ({ ...point }))
+            }))
         };
     }
 
@@ -2013,12 +2350,16 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     }
 
     private recordTrendSample(capturedAt: number, memory: RuntimeMemorySnapshot, render: RuntimeProfilerRenderStats): void {
-        const jsMemoryBytes = memory.usedMemoryBytes ?? memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
+        const usedMemoryBytes = memory.usedMemoryBytes ?? memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
+        const jsMemoryBytes = usedMemoryBytes;
         const gpuMemoryBytes = memory.gpuMemoryBytes ?? (render.supported ? this.resolveGpuMemoryBytes(render) : undefined);
         this._trendSamples.push({
+            bufferMemoryBytes: memory.bufferMemoryBytes ?? render.bufferMemoryBytes,
             gpuMemoryBytes,
             jsMemoryBytes,
-            timestamp: capturedAt
+            textureMemoryBytes: memory.textureMemoryBytes ?? render.textureMemoryBytes,
+            timestamp: capturedAt,
+            usedMemoryBytes
         });
         this.trimTrendSamples();
     }

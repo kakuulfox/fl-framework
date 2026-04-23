@@ -24,6 +24,8 @@ const { ccclass } = _decorator;
 
 type RuntimeProfilerInspectorSnapshot = ReturnType<RuntimeProfilerModule["captureInspectorSnapshot"]>;
 type RuntimeProfilerInspectorPanel = RuntimeProfilerInspectorSnapshot["panels"][number];
+type RuntimeProfilerInspectorVisual = NonNullable<RuntimeProfilerInspectorPanel["visuals"]>[number];
+type RuntimeProfilerInspectorGraphNode = NonNullable<RuntimeProfilerInspectorVisual["nodes"]>[number];
 type RuntimeProfilerSnapshot = RuntimeProfilerInspectorSnapshot["snapshot"];
 type RuntimeSnapshot = NonNullable<RuntimeProfilerSnapshot["diagnostics"]>;
 type RuntimeProfilerLogEntry = RuntimeProfilerSnapshot["logs"][number];
@@ -49,6 +51,10 @@ const DETAIL_WHEEL_LINES = 3;
 const HISTORY_SAMPLE_COUNT = 40;
 const HISTORY_GRAPH_WIDTH = 462;
 const HISTORY_GRAPH_HEIGHT = 34;
+const INSPECTOR_VISUAL_HEIGHT = 118;
+const TOOLBAR_BUTTON_WIDTH = 66;
+const TOOLBAR_BUTTON_HEIGHT = 22;
+const TOOLBAR_BUTTON_GAP = 6;
 const DEFAULT_STAGE_WIDTH = 960;
 const DEFAULT_STAGE_HEIGHT = 640;
 const HORIZONTAL_ALIGN_LEFT = 0;
@@ -77,8 +83,12 @@ const DEBUG_TOPICS = [
 
 type DebugTopicId = typeof DEBUG_TOPICS[number]["id"];
 type LogPanelMode = "latest" | "warn" | "error";
+type DetailFilterMode = "all" | "warn" | "error";
+type ToolbarAction = "filter" | "search" | "pagePrev" | "pageNext" | "export";
 
 const LOG_PANEL_MODES: readonly LogPanelMode[] = ["latest", "warn", "error"];
+const DETAIL_FILTER_MODES: readonly DetailFilterMode[] = ["all", "warn", "error"];
+const TOOLBAR_ACTIONS: readonly ToolbarAction[] = ["filter", "search", "pagePrev", "pageNext", "export"];
 
 interface RuntimeHealthAlert {
     readonly message: string;
@@ -93,6 +103,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private _contentNode: Node | null = null;
     private _navNode: Node | null = null;
     private _detailFrameNode: Node | null = null;
+    private _toolbarNode: Node | null = null;
+    private _inspectorVisualNode: Node | null = null;
     private _historyFpsGraphNode: Node | null = null;
     private _historyFrameGraphNode: Node | null = null;
     private _historyMemoryGraphNode: Node | null = null;
@@ -105,6 +117,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private _profilerSnapshot: RuntimeProfilerSnapshot | null = null;
     private _selectedTopicId: DebugTopicId = "overview";
     private _logPanelMode: LogPanelMode = "latest";
+    private _detailFilterMode: DetailFilterMode = "all";
+    private _detailSearchIndex = 0;
     private _detailRawText = "";
     private _detailScrollOffset = 0;
     private _detailScrollHint = "";
@@ -112,6 +126,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private _hiddenProfilerNode: Node | null = null;
     private _hiddenGuideNode: Node | null = null;
     private readonly _topicButtonNodes = new Map<DebugTopicId, Node>();
+    private readonly _toolbarButtonNodes = new Map<ToolbarAction, Node>();
 
     private readonly _closeByMaskHandler = (): void => {
         this.closeSelf("mask");
@@ -137,6 +152,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         this.scrollDetailByLines(scrollY > 0 ? -DETAIL_WHEEL_LINES : DETAIL_WHEEL_LINES);
+    };
+
+    private readonly _toolbarTapHandler = (event?: unknown): void => {
+        const currentTarget = (event as { currentTarget?: Node } | undefined)?.currentTarget;
+        const action = (currentTarget as unknown as { __debugToolbarAction?: ToolbarAction } | undefined)?.__debugToolbarAction;
+        if (!action) {
+            return;
+        }
+
+        this.handleToolbarAction(action);
     };
 
     override onInit(
@@ -196,6 +221,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private syncDebugStructure(): void {
         this.node.getComponent(BlockInputEvents)?.destroy();
         this._topicButtonNodes.clear();
+        this._toolbarButtonNodes.clear();
         this.ensureRootTransform();
         this.node.setSiblingIndex(Math.max(0, (this.node.parent?.children.length ?? 1) - 1));
 
@@ -296,6 +322,18 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         detailGraphics.strokeColor = new Color(58, 101, 160, 255);
         detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 22);
         detailGraphics.stroke();
+
+        this._toolbarNode = this.ensureNode(detailFrame, "Toolbar");
+        this._toolbarNode.setPosition(0, DETAIL_HEIGHT / 2 - 30, 0);
+        const toolbarTransform = this._toolbarNode.getComponent(UITransform) ?? this._toolbarNode.addComponent(UITransform);
+        toolbarTransform.setContentSize(DETAIL_WIDTH - 36, TOOLBAR_BUTTON_HEIGHT);
+        this.syncToolbar();
+
+        this._inspectorVisualNode = this.ensureNode(this._contentNode, "InspectorVisualGraph");
+        this._inspectorVisualNode.setPosition(82, -82, 0);
+        const visualTransform = this._inspectorVisualNode.getComponent(UITransform) ?? this._inspectorVisualNode.addComponent(UITransform);
+        visualTransform.setContentSize(HISTORY_GRAPH_WIDTH, INSPECTOR_VISUAL_HEIGHT);
+        this._inspectorVisualNode.active = false;
 
         this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -4, "FPS");
         this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -60, "Frame ms");
@@ -440,6 +478,40 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this._closeButtonNode = closeButtonNode;
     }
 
+    private syncToolbar(): void {
+        if (!this._toolbarNode) {
+            return;
+        }
+
+        const totalWidth = TOOLBAR_ACTIONS.length * TOOLBAR_BUTTON_WIDTH + (TOOLBAR_ACTIONS.length - 1) * TOOLBAR_BUTTON_GAP;
+        TOOLBAR_ACTIONS.forEach((action, index) => {
+            const buttonNode = this.ensureNode(this._toolbarNode!, `Tool_${action}`);
+            buttonNode.setPosition(-totalWidth / 2 + TOOLBAR_BUTTON_WIDTH / 2 + index * (TOOLBAR_BUTTON_WIDTH + TOOLBAR_BUTTON_GAP), 0, 0);
+            buttonNode.getComponent(BlockInputEvents) ?? buttonNode.addComponent(BlockInputEvents);
+
+            const transform = buttonNode.getComponent(UITransform) ?? buttonNode.addComponent(UITransform);
+            transform.setContentSize(TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT);
+
+            const labelNode = this.ensureNode(buttonNode, "Label");
+            labelNode.setPosition(0, 0, 0);
+            const labelTransform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
+            labelTransform.setContentSize(TOOLBAR_BUTTON_WIDTH - 8, TOOLBAR_BUTTON_HEIGHT - 4);
+            const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
+            label.fontSize = 11;
+            label.lineHeight = 14;
+            label.enableWrapText = false;
+            label.overflow = Label.Overflow.CLAMP;
+            label.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
+            label.verticalAlign = VERTICAL_ALIGN_CENTER;
+
+            buttonNode.off(Node.EventType.TOUCH_END, this._toolbarTapHandler, this);
+            buttonNode.on(Node.EventType.TOUCH_END, this._toolbarTapHandler, this);
+            (buttonNode as unknown as { __debugToolbarAction?: ToolbarAction }).__debugToolbarAction = action;
+            this._toolbarButtonNodes.set(action, buttonNode);
+        });
+        this.refreshToolbarVisuals();
+    }
+
     private bindInteractions(): void {
         if (this._maskNode) {
             bindMaskClose(this._maskNode, this._closeByMaskHandler, this.createContext?.closePolicy, this.createContext?.maskPolicy);
@@ -464,6 +536,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         for (const buttonNode of this._topicButtonNodes.values()) {
             buttonNode.off(Node.EventType.TOUCH_END, this.onTopicButtonTap, this);
+        }
+        for (const buttonNode of this._toolbarButtonNodes.values()) {
+            buttonNode.off(Node.EventType.TOUCH_END, this._toolbarTapHandler, this);
         }
 
         this.unbindDetailScrollNode(this._detailFrameNode);
@@ -539,7 +614,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         this._selectedTopicId = topicId;
         this._detailScrollOffset = 0;
+        this._detailFilterMode = "all";
+        this._detailSearchIndex = 0;
         this.refreshNavigationVisuals();
+        this.refreshToolbarVisuals();
         this.applySnapshotToLabels();
     };
 
@@ -549,6 +627,71 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this._logPanelMode = LOG_PANEL_MODES[nextIndex] ?? "latest";
         this._detailScrollOffset = 0;
         this.applySnapshotToLabels();
+    }
+
+    private handleToolbarAction(action: ToolbarAction): void {
+        switch (action) {
+            case "filter":
+                this.cycleDetailFilter();
+                break;
+            case "search":
+                this.cycleDetailSearch();
+                break;
+            case "pagePrev":
+                this.scrollDetailByLines(-this.resolveDetailVisibleLineCount());
+                break;
+            case "pageNext":
+                this.scrollDetailByLines(this.resolveDetailVisibleLineCount());
+                break;
+            case "export":
+                this.exportInspectorReport();
+                break;
+        }
+    }
+
+    private cycleDetailFilter(): void {
+        const currentIndex = DETAIL_FILTER_MODES.indexOf(this._detailFilterMode);
+        this._detailFilterMode = DETAIL_FILTER_MODES[(currentIndex + 1) % DETAIL_FILTER_MODES.length] ?? "all";
+        this._detailScrollOffset = 0;
+        this.applySnapshotToLabels();
+    }
+
+    private cycleDetailSearch(): void {
+        const hints = this.getCurrentSearchHints();
+        this._detailSearchIndex = hints.length === 0 ? 0 : (this._detailSearchIndex + 1) % (hints.length + 1);
+        this._detailScrollOffset = 0;
+        this.applySnapshotToLabels();
+    }
+
+    private exportInspectorReport(): void {
+        try {
+            const profilerModule =
+                FLFrameworkLaunch.tryGetModule(RuntimeProfilerModule)
+                ?? FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+            const report = profilerModule.exportInspectorText({
+                diagnosticsOptions: {
+                    activeAssetsOnly: true,
+                    includeAssetHistory: false
+                },
+                includeDiagnostics: true,
+                logOptions: {
+                    limit: 160,
+                    reverse: true
+                },
+                maxLogLines: 120,
+                maxPanelLines: 120,
+                resourceOptions: {
+                    limit: 160,
+                    reverse: true
+                },
+                title: "Runtime Inspector Export"
+            });
+            console.info(`[fl-profiler-report]\n${report}`);
+            this._detailScrollHint = "已导出到控制台";
+            this.updateIssueLabelScrollHint();
+        } catch (error) {
+            console.error("[fl-profiler-report] export failed", error);
+        }
     }
 
     private refreshSnapshot(force: boolean): void {
@@ -618,6 +761,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.applyDetailText(this.buildSelectedTopicDetail(snapshot), false);
         this._detailLabel.color = new Color(236, 242, 248, 255);
         this.syncHistoryGraphs(profiler ?? null);
+        this.syncInspectorVisuals();
+        this.refreshToolbarVisuals();
 
         this._issueLabel.string = this.buildIssueDigest(snapshot, runtimeAlerts);
         if (this._detailScrollHint) {
@@ -640,6 +785,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this._issueLabel.color = new Color(255, 199, 116, 255);
         }
         this.syncHistoryGraphs(null);
+        this.clearInspectorVisual();
     }
 
     private buildSelectedTopicDetail(snapshot: RuntimeSnapshot): string {
@@ -1424,6 +1570,44 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
     }
 
+    private refreshToolbarVisuals(): void {
+        for (const [action, buttonNode] of this._toolbarButtonNodes) {
+            const graphics = buttonNode.getComponent(Graphics) ?? buttonNode.addComponent(Graphics);
+            graphics.clear();
+            graphics.fillColor = new Color(14, 31, 54, 245);
+            graphics.roundRect(-TOOLBAR_BUTTON_WIDTH / 2, -TOOLBAR_BUTTON_HEIGHT / 2, TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT, 10);
+            graphics.fill();
+            graphics.lineWidth = 1.2;
+            graphics.strokeColor = action === "export" ? new Color(255, 199, 98, 255) : new Color(64, 116, 178, 255);
+            graphics.roundRect(-TOOLBAR_BUTTON_WIDTH / 2, -TOOLBAR_BUTTON_HEIGHT / 2, TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT, 10);
+            graphics.stroke();
+
+            const label = buttonNode.getChildByName("Label")?.getComponent(Label) ?? null;
+            if (label) {
+                label.string = this.resolveToolbarLabel(action);
+                label.color = action === "export" ? new Color(255, 238, 196, 255) : new Color(222, 235, 250, 255);
+                label.isBold = action === "export";
+            }
+        }
+    }
+
+    private resolveToolbarLabel(action: ToolbarAction): string {
+        switch (action) {
+            case "filter":
+                return this._detailFilterMode === "all" ? "全部" : this._detailFilterMode === "warn" ? "警告" : "错误";
+            case "search": {
+                const text = this.getCurrentSearchText();
+                return text ? `搜:${this.truncateText(text, 4)}` : "搜索";
+            }
+            case "pagePrev":
+                return "上页";
+            case "pageNext":
+                return "下页";
+            case "export":
+                return "导出";
+        }
+    }
+
     private syncHistoryGraphs(snapshot: RuntimeProfilerSnapshot | null): void {
         const visible = this._selectedTopicId === "history" && snapshot != null;
         this.setHistoryGraphsVisible(visible);
@@ -1463,6 +1647,206 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             "memory",
             snapshot.settings.slowFrameThresholdMs
         );
+    }
+
+    private syncInspectorVisuals(): void {
+        const visual = this.getSelectedInspectorVisual();
+        if (!visual || this._selectedTopicId === "history") {
+            this.clearInspectorVisual();
+            return;
+        }
+
+        if (!this._inspectorVisualNode) {
+            return;
+        }
+
+        this._inspectorVisualNode.active = true;
+        switch (visual.kind) {
+            case "resourceGraph":
+                this.drawResourceGraphVisual(this._inspectorVisualNode, visual);
+                break;
+            case "sparkline":
+            case "barChart":
+                this.drawInspectorChartVisual(this._inspectorVisualNode, visual);
+                break;
+            case "logList":
+            case "table":
+                this.drawInspectorTableHint(this._inspectorVisualNode, visual);
+                break;
+            default:
+                this.clearInspectorVisual();
+                break;
+        }
+    }
+
+    private clearInspectorVisual(): void {
+        if (this._inspectorVisualNode) {
+            this._inspectorVisualNode.active = false;
+            this._inspectorVisualNode.getComponent(Graphics)?.clear();
+        }
+    }
+
+    private getSelectedInspectorVisual(): RuntimeProfilerInspectorVisual | null {
+        if (this._selectedTopicId === "history") {
+            return null;
+        }
+        const panel = this.findInspectorPanel(this._selectedTopicId);
+        const visuals = panel?.visuals ?? [];
+        return visuals.find((visual) => visual.kind === "resourceGraph")
+            ?? visuals.find((visual) => visual.kind === "sparkline" || visual.kind === "barChart")
+            ?? visuals[0]
+            ?? null;
+    }
+
+    private drawInspectorChartVisual(graphNode: Node, visual: RuntimeProfilerInspectorVisual): void {
+        const graphics = this.prepareInspectorVisualCanvas(graphNode);
+        const series = visual.series?.filter((item) => item.points.length > 0).slice(0, 2) ?? [];
+        if (series.length === 0) {
+            this.drawInspectorVisualEmpty(graphics, "No chart data");
+            return;
+        }
+
+        const graphWidth = HISTORY_GRAPH_WIDTH - 26;
+        const graphHeight = INSPECTOR_VISUAL_HEIGHT - 30;
+        const left = -HISTORY_GRAPH_WIDTH / 2 + 13;
+        const bottom = -INSPECTOR_VISUAL_HEIGHT / 2 + 12;
+        const values: number[] = [];
+        for (const item of series) {
+            values.push(item.maxValue ?? 0);
+            for (const point of item.points) {
+                values.push(point.value);
+            }
+        }
+        const maxValue = Math.max(1, ...values);
+        series.forEach((item, seriesIndex) => {
+            const barGap = series.length > 1 ? 1 : 2;
+            const pointCount = Math.max(1, item.points.length);
+            const slotWidth = graphWidth / pointCount;
+            const barWidth = Math.max(2, slotWidth / series.length - barGap);
+            item.points.forEach((point, index) => {
+                const normalized = this.clampNumber(point.value / maxValue, 0.03, 1);
+                const barHeight = Math.max(2, graphHeight * normalized);
+                graphics.fillColor = this.resolveInspectorPointColor(point.severity, seriesIndex);
+                graphics.roundRect(left + index * slotWidth + seriesIndex * (barWidth + barGap), bottom, barWidth, barHeight, 1.5);
+                graphics.fill();
+            });
+        });
+    }
+
+    private drawResourceGraphVisual(graphNode: Node, visual: RuntimeProfilerInspectorVisual): void {
+        const graphics = this.prepareInspectorVisualCanvas(graphNode);
+        const nodes = visual.nodes?.slice(0, 18) ?? [];
+        const edges = visual.edges?.slice(0, 28) ?? [];
+        if (nodes.length === 0) {
+            this.drawInspectorVisualEmpty(graphics, "No resource graph");
+            return;
+        }
+
+        const positions = new Map<string, { x: number; y: number }>();
+        const ownerNodes = nodes.filter((node) => node.kind === "owner");
+        const dependencyNodes = nodes.filter((node) => node.kind === "dependency");
+        const resourceNodes = nodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency");
+        this.layoutGraphColumn(ownerNodes, positions, -172);
+        this.layoutGraphColumn(resourceNodes, positions, 0);
+        this.layoutGraphColumn(dependencyNodes, positions, 172);
+
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(76, 131, 196, 150);
+        for (const edge of edges) {
+            const from = positions.get(edge.from);
+            const to = positions.get(edge.to);
+            if (!from || !to) {
+                continue;
+            }
+            graphics.moveTo(from.x, from.y);
+            graphics.lineTo(to.x, to.y);
+            graphics.stroke();
+        }
+
+        for (const node of nodes) {
+            const position = positions.get(node.id);
+            if (!position) {
+                continue;
+            }
+            graphics.fillColor = node.kind === "owner"
+                ? new Color(255, 199, 96, 240)
+                : node.kind === "dependency"
+                    ? new Color(112, 196, 240, 230)
+                    : this.resolveGraphNodeColor(node);
+            graphics.circle(position.x, position.y, node.kind === "owner" ? 8 : 6);
+            graphics.fill();
+        }
+    }
+
+    private drawInspectorTableHint(graphNode: Node, visual: RuntimeProfilerInspectorVisual): void {
+        const graphics = this.prepareInspectorVisualCanvas(graphNode);
+        const rowCount = visual.rows?.length ?? 0;
+        const columnCount = visual.columns?.length ?? 0;
+        const bars = Math.min(28, rowCount);
+        const left = -HISTORY_GRAPH_WIDTH / 2 + 16;
+        const bottom = -INSPECTOR_VISUAL_HEIGHT / 2 + 18;
+        const width = HISTORY_GRAPH_WIDTH - 32;
+        for (let index = 0; index < bars; index++) {
+            graphics.fillColor = index % 2 === 0 ? new Color(87, 178, 239, 210) : new Color(105, 226, 145, 210);
+            graphics.roundRect(left, bottom + index * 3, width * this.clampNumber((index + 1) / Math.max(1, bars), 0.15, 1), 2, 1);
+            graphics.fill();
+        }
+        void columnCount;
+    }
+
+    private prepareInspectorVisualCanvas(graphNode: Node): Graphics {
+        const graphics = graphNode.getComponent(Graphics) ?? graphNode.addComponent(Graphics);
+        graphics.clear();
+        graphics.fillColor = new Color(4, 10, 20, 235);
+        graphics.roundRect(-HISTORY_GRAPH_WIDTH / 2, -INSPECTOR_VISUAL_HEIGHT / 2, HISTORY_GRAPH_WIDTH, INSPECTOR_VISUAL_HEIGHT, 10);
+        graphics.fill();
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(40, 79, 126, 255);
+        graphics.roundRect(-HISTORY_GRAPH_WIDTH / 2, -INSPECTOR_VISUAL_HEIGHT / 2, HISTORY_GRAPH_WIDTH, INSPECTOR_VISUAL_HEIGHT, 10);
+        graphics.stroke();
+        return graphics;
+    }
+
+    private drawInspectorVisualEmpty(graphics: Graphics, _message: string): void {
+        graphics.fillColor = new Color(61, 104, 158, 150);
+        graphics.roundRect(-80, -8, 160, 16, 8);
+        graphics.fill();
+    }
+
+    private layoutGraphColumn(
+        nodes: readonly RuntimeProfilerInspectorGraphNode[],
+        positions: Map<string, { x: number; y: number }>,
+        x: number
+    ): void {
+        const count = Math.max(1, nodes.length);
+        const top = INSPECTOR_VISUAL_HEIGHT / 2 - 24;
+        const step = Math.min(26, (INSPECTOR_VISUAL_HEIGHT - 44) / count);
+        nodes.forEach((node, index) => {
+            positions.set(node.id, {
+                x,
+                y: top - index * step
+            });
+        });
+    }
+
+    private resolveInspectorPointColor(severity: RuntimeProfilerInspectorGraphNode["severity"], seriesIndex: number): Color {
+        if (severity === "error") {
+            return new Color(255, 121, 105, 255);
+        }
+        if (severity === "warning") {
+            return new Color(255, 198, 96, 255);
+        }
+        return seriesIndex === 0 ? new Color(106, 231, 147, 255) : new Color(102, 212, 245, 255);
+    }
+
+    private resolveGraphNodeColor(node: RuntimeProfilerInspectorGraphNode): Color {
+        if (node.severity === "error") {
+            return new Color(255, 121, 105, 255);
+        }
+        if (node.severity === "warning") {
+            return new Color(255, 198, 96, 255);
+        }
+        return new Color(106, 231, 147, 240);
     }
 
     private drawHistoryGraph(
@@ -1570,7 +1954,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this._detailScrollOffset = 0;
         }
 
-        const lines = this.splitDetailLines(rawText);
+        const lines = this.buildRenderableDetailLines(rawText);
         const visibleLineCount = this.resolveDetailVisibleLineCount();
         const maxOffset = Math.max(0, lines.length - visibleLineCount);
         this._detailScrollOffset = this.clampNumber(this._detailScrollOffset, 0, maxOffset);
@@ -1594,6 +1978,15 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return;
         }
 
+        if (this.getSelectedInspectorVisual() != null) {
+            labelNode.setPosition(82, 42, 0);
+            transform.setContentSize(480, 80);
+            this._detailLabel.fontSize = 11;
+            this._detailLabel.lineHeight = 14;
+            this._detailLabel.enableWrapText = false;
+            return;
+        }
+
         labelNode.setPosition(82, -24, 0);
         transform.setContentSize(480, 184);
         this._detailLabel.fontSize = 13;
@@ -1606,7 +1999,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return;
         }
 
-        const lines = this.splitDetailLines(this._detailRawText);
+        const lines = this.buildRenderableDetailLines(this._detailRawText);
         const visibleLineCount = this.resolveDetailVisibleLineCount();
         const maxOffset = Math.max(0, lines.length - visibleLineCount);
         const nextOffset = this.clampNumber(this._detailScrollOffset + deltaLines, 0, maxOffset);
@@ -1620,14 +2013,57 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.updateIssueLabelScrollHint();
     }
 
-    private splitDetailLines(rawText: string): string[] {
+    private buildRenderableDetailLines(rawText: string): string[] {
+        const rawLines = rawText.split(/\r?\n/);
+        const filteredLines = this.applyDetailFilterAndSearch(rawLines);
         const lines: string[] = [];
         const maxUnits = this.resolveDetailWrapUnits();
-        for (const rawLine of rawText.split(/\r?\n/)) {
+        for (const rawLine of filteredLines) {
             lines.push(...this.wrapDetailLine(rawLine, maxUnits));
         }
 
-        return lines.length > 0 ? lines : [""];
+        return lines.length > 0 ? lines : ["无匹配内容。"];
+    }
+
+    private applyDetailFilterAndSearch(lines: readonly string[]): string[] {
+        const searchText = this.getCurrentSearchText().toLowerCase();
+        return lines.filter((line) => {
+            const normalized = line.toLowerCase();
+            if (this._detailFilterMode === "warn" && !this.lineMatchesWarningOrError(normalized)) {
+                return false;
+            }
+            if (this._detailFilterMode === "error" && !normalized.includes("error") && !normalized.includes("[error]")) {
+                return false;
+            }
+            if (searchText && !normalized.includes(searchText)) {
+                return false;
+            }
+            return true;
+        });
+    }
+
+    private lineMatchesWarningOrError(normalizedLine: string): boolean {
+        return normalizedLine.includes("warn")
+            || normalizedLine.includes("warning")
+            || normalizedLine.includes("error")
+            || normalizedLine.includes("[warning]")
+            || normalizedLine.includes("[error]");
+    }
+
+    private getCurrentSearchHints(): readonly string[] {
+        const panel = this.findInspectorPanel(this._selectedTopicId);
+        const hints = panel?.searchHints?.filter((hint) => hint.trim().length > 0) ?? [];
+        if (hints.length > 0) {
+            return hints;
+        }
+        return ["error", "warn", this._selectedTopicId];
+    }
+
+    private getCurrentSearchText(): string {
+        if (this._detailSearchIndex <= 0) {
+            return "";
+        }
+        return this.getCurrentSearchHints()[this._detailSearchIndex - 1] ?? "";
     }
 
     private renderDetailLines(lines: string[], offset: number, visibleLineCount: number): string {

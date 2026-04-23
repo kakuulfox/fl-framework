@@ -5002,6 +5002,7 @@ async function testRuntimeProfilerCapturesFrameStatsAndLogs(): Promise<void> {
 
         profilerModule.setRenderSampler({
             captureRenderStats: () => ({
+                batches: 6,
                 bufferMemoryBytes: 2048,
                 counterMap: {
                     frame: {
@@ -5022,8 +5023,12 @@ async function testRuntimeProfilerCapturesFrameStatsAndLogs(): Promise<void> {
                     }
                 ],
                 drawCalls: 7,
+                gpuFrameMs: 5.5,
                 instances: 2,
+                materialCount: 3,
+                nodeCount: 11,
                 source: "test-render-sampler",
+                shaderCount: 2,
                 supported: true,
                 textureMemoryBytes: 4096,
                 triangles: 30,
@@ -5033,8 +5038,13 @@ async function testRuntimeProfilerCapturesFrameStatsAndLogs(): Promise<void> {
         const renderSnapshot = profilerModule.captureSnapshot();
         assert.equal(renderSnapshot.render.supported, true);
         assert.equal(renderSnapshot.render.drawCalls, 7);
+        assert.equal(renderSnapshot.render.batches, 6);
         assert.equal(renderSnapshot.render.triangles, 30);
         assert.equal(renderSnapshot.render.vertices, 90);
+        assert.equal(renderSnapshot.render.nodeCount, 11);
+        assert.equal(renderSnapshot.render.materialCount, 3);
+        assert.equal(renderSnapshot.render.shaderCount, 2);
+        assert.equal(renderSnapshot.render.gpuFrameMs, 5.5);
         assert.equal(renderSnapshot.render.counters?.[0]?.name, "frame");
         assert.equal(RuntimeProfilerModule.findRenderCounter(renderSnapshot, "frame")?.value, 16.7);
         assert.equal(RuntimeProfilerModule.findRenderCounter(renderSnapshot.render, "missing"), null);
@@ -5361,8 +5371,14 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(profilerModule.getMonitorOptions().rules.warnLogCount, 1);
         profilerModule.setRenderSampler({
             captureRenderStats: () => ({
+                batches: 10,
+                cpuFrameMs: 9.1,
                 drawCalls: 18,
+                gpuFrameMs: 3.4,
+                materialCount: 5,
+                nodeCount: 24,
                 source: "test-render",
+                shaderCount: 4,
                 supported: true,
                 textureMemoryBytes: 1024,
                 triangles: 1200,
@@ -5423,6 +5439,12 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(inspector.ruleResults.some((result) => result.id === "logs.warning_count" && result.severity === "warning"), true);
         assert.equal(inspector.ruleResults.some((result) => result.id === "resources.cpu_memory" && result.severity === "warning"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.entries.some((entry) => entry.name === "drawCalls"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.entries.some((entry) => entry.name === "nodeCount"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.visuals?.some((visual) => visual.kind === "sparkline"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "memory")?.visuals?.some((visual) => visual.id === "memory.trend"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "resources")?.visuals?.some((visual) => visual.kind === "resourceGraph" && (visual.nodes?.length ?? 0) > 0 && (visual.edges?.length ?? 0) > 0), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.actions?.some((action) => action.kind === "copyReport"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.visuals?.some((visual) => visual.kind === "logList"), true);
         assert.equal(profilerModule.exportInspectorText({ title: "Inspector Text" }).startsWith("Inspector Text"), true);
 
         profilerModule.upsertResourceAttribution({

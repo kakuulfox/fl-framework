@@ -98,7 +98,16 @@ const text = profiler.exportInspectorText({
 - `issues`：profiler health 与 diagnostics issues 聚合后的问题面板。
 - diagnostics provider panels：`framework`、`asset`、`ui`、`procedure`、`entity`、`network`、`objectPool` 等模块区块会自动映射为同构 panel。
 
-UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfilerInspectorPanel` 的 `entries` 与 `lines`。这样 Cocos 示例、未来 Godot 示例和商业项目内置 profiler 可以共用同一套数据协议。
+UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfilerInspectorPanel` 的 `entries`、`lines`、`visuals`、`actions`、`filterHints` 和 `searchHints`。这样 Cocos 示例、未来 Godot 示例和商业项目内置 profiler 可以共用同一套数据协议。
+
+`visuals` 是跨引擎 Inspector 的产品化展示协议：
+
+- `sparkline` / `barChart`：FPS、Frame ms、JS/进程内存、GPU、Texture、Buffer 等趋势。
+- `resourceGraph`：owner -> resource -> dependency 的资源依赖图，节点带 CPU/GPU 内存和 severity。
+- `logList`：移动端日志列表，配合 `filterHints` / `searchHints` 做过滤与搜索。
+- `table`：规则、Timeline、资源记录等结构化表格。
+
+核心只输出这些可视化数据和展示意图，不绑定 Cocos/Godot/Unity UI 控件；各引擎示例负责把同一协议渲染成自己的面板。
 
 ## Monitor 配置与规则检测
 
@@ -129,7 +138,7 @@ UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfi
 - `RuntimeProfilerModule.setMemorySampler()` 是跨引擎内存指标入口，Cocos、Unity、Godot adapter 应通过它补充 total/used/free、native/managed、GPU、texture、buffer、audio 等指标。
 - `RuntimeProfilerSnapshot.memory` 会聚合默认 JS/Node 内存、render sampler 的 GPU/Texture/Buffer 指标和 adapter memory sampler 指标，UI 不应重复向引擎查询同类数据。
 - 浏览器环境的 JS heap 来自 `performance.memory`；Node 环境来自 `process.memoryUsage()`；Cocos/Godot 原生和 Web 平台的总内存、贴图内存、buffer 内存需要由 adapter sampler 补齐。
-- Cocos adapter 可从引擎 `profiler`/`director.root.device`/asset cache 可见字段采样 DC、Tri、Vtx、GPU、Texture、Buffer、renderer、vendor、gfxAPI 等指标；取不到时应明确返回 unsupported 或 notes，而不是伪造数据。
+- Cocos adapter 可从引擎 `profiler`/`director.root.device`/asset cache 可见字段采样 DC、Tri、Vtx、Batch、Node、Material、Shader、CPU/GPU frame、GPU、Texture、Buffer、renderer、vendor、gfxAPI 等指标；取不到时应明确返回 unsupported 或 notes，而不是伪造数据。
 
 ## 使用建议
 

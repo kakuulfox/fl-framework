@@ -31,17 +31,30 @@ type CocosProfilerCounterOptionLike = {
 };
 
 type CocosProfilerStatsLike = Readonly<Record<string, CocosProfilerCounterOptionLike | undefined>> & {
+    readonly batch?: CocosProfilerCounterOptionLike;
+    readonly batches?: CocosProfilerCounterOptionLike;
+    readonly cpu?: CocosProfilerCounterOptionLike;
     readonly draws?: CocosProfilerCounterOptionLike;
     readonly fps?: CocosProfilerCounterOptionLike;
     readonly frame?: CocosProfilerCounterOptionLike;
     readonly game?: CocosProfilerCounterOptionLike;
+    readonly gpu?: CocosProfilerCounterOptionLike;
     readonly instances?: CocosProfilerCounterOptionLike;
     readonly logic?: CocosProfilerCounterOptionLike;
+    readonly material?: CocosProfilerCounterOptionLike;
+    readonly materials?: CocosProfilerCounterOptionLike;
+    readonly nodes?: CocosProfilerCounterOptionLike;
     readonly physics?: CocosProfilerCounterOptionLike;
     readonly render?: CocosProfilerCounterOptionLike;
+    readonly shader?: CocosProfilerCounterOptionLike;
+    readonly shaders?: CocosProfilerCounterOptionLike;
     readonly tricount?: CocosProfilerCounterOptionLike;
     readonly textureMemory?: CocosProfilerCounterOptionLike;
     readonly bufferMemory?: CocosProfilerCounterOptionLike;
+};
+
+type CocosNodeLike = {
+    readonly children?: readonly CocosNodeLike[];
 };
 
 /**
@@ -64,6 +77,7 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
         const notes: string[] = [];
         const triangles = this.readCounter(stats?.tricount) ?? this.readFiniteNumber(device?.numTris);
         const vertices = triangles == null ? undefined : triangles * 3;
+        const nodeCount = this.countSceneNodes();
         if (stats) {
             notes.push("Render counters are read from cc.profiler.stats, matching Cocos built-in Profiler.");
         } else {
@@ -71,6 +85,9 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
         }
         if (vertices != null) {
             notes.push("Cocos built-in Profiler exposes triangles but not vertices; vertices are estimated as triangles * 3.");
+        }
+        if (nodeCount != null) {
+            notes.push("Node count is sampled by walking the active Cocos scene tree.");
         }
 
         const counters = this.collectProfilerCounters(stats);
@@ -80,13 +97,19 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
         }
 
         return {
+            batches: this.readNamedCounter(stats, ["batches", "batch"]),
             bufferMemoryBytes: this.readProfilerMemoryBytes(stats?.bufferMemory) ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize),
             counterMap,
             counters,
+            cpuFrameMs: this.readNamedCounter(stats, ["cpu", "frame", "game", "logic"]),
             drawCalls: this.readCounter(stats?.draws) ?? this.readFiniteNumber(device?.numDrawCalls),
             gfxAPI: device?.gfxAPI,
+            gpuFrameMs: this.readNamedCounter(stats, ["gpu"]),
             instances: this.readCounter(stats?.instances) ?? this.readFiniteNumber(device?.numInstances),
+            materialCount: this.readNamedCounter(stats, ["materials", "material"]),
+            nodeCount: this.readNamedCounter(stats, ["nodes"]) ?? nodeCount,
             renderer: this.readText(device?.renderer),
+            shaderCount: this.readNamedCounter(stats, ["shaders", "shader"]),
             source: stats ? "cocos-profiler-stats" : "cocos-gfx-device",
             supported: true,
             textureMemoryBytes: this.readProfilerMemoryBytes(stats?.textureMemory) ?? this.readFiniteNumber(device?.memoryStatus?.textureSize),
@@ -195,6 +218,19 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
         return this.readFiniteNumber(humanValue) ?? this.readFiniteNumber(counter.value);
     }
 
+    private readNamedCounter(stats: CocosProfilerStatsLike | null, names: readonly string[]): number | undefined {
+        if (!stats) {
+            return undefined;
+        }
+        for (const name of names) {
+            const value = this.readCounter(stats[name]);
+            if (value != null) {
+                return value;
+            }
+        }
+        return undefined;
+    }
+
     private readProfilerMemoryBytes(option: CocosProfilerCounterOptionLike | undefined): number | undefined {
         const megabytes = this.readCounter(option);
         return megabytes == null ? undefined : megabytes * 1024 * 1024;
@@ -222,10 +258,42 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
         return typeof value === "string" && value.length > 0 ? value : undefined;
     }
 
+    private countSceneNodes(): number | undefined {
+        const getScene = (director as unknown as { getScene?: () => CocosNodeLike | null }).getScene;
+        if (typeof getScene !== "function") {
+            return undefined;
+        }
+
+        const scene = getScene.call(director);
+        if (!scene) {
+            return undefined;
+        }
+
+        let count = 0;
+        const stack: CocosNodeLike[] = [scene];
+        while (stack.length > 0 && count < 50000) {
+            const node = stack.pop();
+            if (!node) {
+                continue;
+            }
+            count++;
+            const children = node.children ?? [];
+            for (let index = 0; index < children.length; index++) {
+                stack.push(children[index]);
+            }
+        }
+        return count;
+    }
+
     private resolveCounterLabel(name: string): string {
         switch (name) {
+            case "batch":
+            case "batches":
+                return "Batches";
             case "bufferMemory":
                 return "Buffer Memory";
+            case "cpu":
+                return "CPU Frame";
             case "draws":
                 return "Draw Calls";
             case "fps":
@@ -234,14 +302,24 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
                 return "Frame";
             case "game":
                 return "Game";
+            case "gpu":
+                return "GPU Frame";
             case "instances":
                 return "Instances";
             case "logic":
                 return "Logic";
+            case "material":
+            case "materials":
+                return "Materials";
+            case "nodes":
+                return "Nodes";
             case "physics":
                 return "Physics";
             case "render":
                 return "Render";
+            case "shader":
+            case "shaders":
+                return "Shaders";
             case "textureMemory":
                 return "Texture Memory";
             case "tricount":
@@ -255,8 +333,10 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
         switch (name) {
             case "fps":
                 return "fps";
+            case "cpu":
             case "frame":
             case "game":
+            case "gpu":
             case "logic":
             case "physics":
             case "render":
@@ -264,8 +344,15 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRender
             case "bufferMemory":
             case "textureMemory":
                 return "MB";
+            case "batch":
+            case "batches":
             case "draws":
             case "instances":
+            case "material":
+            case "materials":
+            case "nodes":
+            case "shader":
+            case "shaders":
             case "tricount":
                 return "count";
             default:

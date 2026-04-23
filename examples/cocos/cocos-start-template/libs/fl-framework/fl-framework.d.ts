@@ -1019,10 +1019,22 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly drawCalls?: number;
         /** Instance 数量。 */
         readonly instances?: number;
+        /** Batch 数量；只有宿主 profiler 暴露时才有值。 */
+        readonly batches?: number;
         /** 三角形数量。 */
         readonly triangles?: number;
         /** 顶点数量；如果引擎不直接暴露，可由适配器估算。 */
         readonly vertices?: number;
+        /** 当前场景节点数量；由 adapter 统计，可能是估算值。 */
+        readonly nodeCount?: number;
+        /** 材质数量；只有宿主 profiler 或 adapter 暴露时才有值。 */
+        readonly materialCount?: number;
+        /** Shader 数量；只有宿主 profiler 或 adapter 暴露时才有值。 */
+        readonly shaderCount?: number;
+        /** CPU frame breakdown，单位毫秒；只有宿主 profiler 暴露时才有值。 */
+        readonly cpuFrameMs?: number;
+        /** GPU frame breakdown，单位毫秒；只有宿主 profiler 暴露时才有值。 */
+        readonly gpuFrameMs?: number;
         /** 纹理显存/纹理内存，单位字节。 */
         readonly textureMemoryBytes?: number;
         /** Buffer 显存/缓冲内存，单位字节。 */
@@ -1546,14 +1558,120 @@ declare module "src/diagnostics/runtime-profiler-types" {
         /** 规则补充信息。 */
         readonly detail?: string;
     }
+    /** Runtime Profiler Inspector 可视化类型。 */
+    export type RuntimeProfilerInspectorVisualKind = "sparkline" | "barChart" | "resourceGraph" | "logList" | "table";
+    /** Runtime Profiler Inspector 图表点。 */
+    export interface RuntimeProfilerInspectorChartPoint {
+        /** 点位标签。 */
+        readonly label?: string;
+        /** 点位时间戳，单位毫秒。 */
+        readonly timestamp?: number;
+        /** 点位数值。 */
+        readonly value: number;
+        /** 点位状态。 */
+        readonly severity?: RuntimeProfilerHealthSeverity;
+    }
+    /** Runtime Profiler Inspector 图表序列。 */
+    export interface RuntimeProfilerInspectorChartSeries {
+        /** 序列稳定名称。 */
+        readonly name: string;
+        /** 序列显示名。 */
+        readonly label: string;
+        /** 数值单位。 */
+        readonly unit?: string;
+        /** 序列点。 */
+        readonly points: readonly RuntimeProfilerInspectorChartPoint[];
+        /** 显示最小值。 */
+        readonly minValue?: number;
+        /** 显示最大值。 */
+        readonly maxValue?: number;
+        /** 目标值。 */
+        readonly targetValue?: number;
+        /** warning 阈值。 */
+        readonly warningValue?: number;
+        /** error 阈值。 */
+        readonly errorValue?: number;
+    }
+    /** Runtime Profiler Inspector 资源/依赖图节点。 */
+    export interface RuntimeProfilerInspectorGraphNode {
+        /** 节点稳定 id。 */
+        readonly id: string;
+        /** 节点显示名。 */
+        readonly label: string;
+        /** 节点类型，例如 owner、asset、texture、dependency。 */
+        readonly kind?: string;
+        /** 所有者类型。 */
+        readonly ownerType?: string;
+        /** 所有者 id。 */
+        readonly ownerId?: string;
+        /** CPU/运行时内存估算，单位字节。 */
+        readonly sizeBytes?: number;
+        /** GPU 内存估算，单位字节。 */
+        readonly gpuMemoryBytes?: number;
+        /** 节点状态。 */
+        readonly severity?: RuntimeProfilerHealthSeverity;
+    }
+    /** Runtime Profiler Inspector 资源/依赖图边。 */
+    export interface RuntimeProfilerInspectorGraphEdge {
+        /** 起点节点 id。 */
+        readonly from: string;
+        /** 终点节点 id。 */
+        readonly to: string;
+        /** 边类型，例如 owns、dependsOn。 */
+        readonly kind?: string;
+        /** 边显示名。 */
+        readonly label?: string;
+    }
+    /** Runtime Profiler Inspector 动作类型。 */
+    export type RuntimeProfilerInspectorActionKind = "filter" | "search" | "page" | "copyReport" | "clearLogs";
+    /** Runtime Profiler Inspector UI 可选动作。 */
+    export interface RuntimeProfilerInspectorAction {
+        /** 动作稳定 id。 */
+        readonly id: string;
+        /** 动作显示名。 */
+        readonly label: string;
+        /** 动作类型。 */
+        readonly kind: RuntimeProfilerInspectorActionKind;
+        /** 当前动作值或提示。 */
+        readonly value?: string | number | boolean | null;
+        /** 当前动作是否可用。 */
+        readonly enabled?: boolean;
+    }
+    /** Runtime Profiler Inspector 可视化数据。 */
+    export interface RuntimeProfilerInspectorVisual {
+        /** 可视化稳定 id。 */
+        readonly id: string;
+        /** 可视化类型。 */
+        readonly kind: RuntimeProfilerInspectorVisualKind;
+        /** 可视化标题。 */
+        readonly title?: string;
+        /** 一行摘要。 */
+        readonly summary?: string;
+        /** 图表序列。 */
+        readonly series?: readonly RuntimeProfilerInspectorChartSeries[];
+        /** 图节点。 */
+        readonly nodes?: readonly RuntimeProfilerInspectorGraphNode[];
+        /** 图边。 */
+        readonly edges?: readonly RuntimeProfilerInspectorGraphEdge[];
+        /** 表格/日志列名。 */
+        readonly columns?: readonly string[];
+        /** 表格/日志行。 */
+        readonly rows?: readonly (readonly (string | number | boolean | null)[])[];
+    }
     /** Runtime Profiler 趋势采样。 */
     export interface RuntimeProfilerTrendSample {
         /** 采样时间戳，单位毫秒。 */
         readonly timestamp: number;
+        /** 总已用内存采样，单位字节。 */
+        readonly usedMemoryBytes?: number;
         /** JavaScript/进程内存采样，单位字节。 */
         readonly jsMemoryBytes?: number;
         /** GPU/渲染资源内存估算，单位字节。 */
         readonly gpuMemoryBytes?: number;
+        /** 贴图内存采样，单位字节。 */
+        readonly textureMemoryBytes?: number;
+        /** Buffer 内存采样，单位字节。 */
+        readonly bufferMemoryBytes?: number;
     }
     /**
      * Runtime Profiler 快照采集选项。
@@ -1633,6 +1751,14 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly entries: readonly RuntimeProfilerInspectorEntry[];
         /** 面板详情文本行。*/
         readonly lines: readonly string[];
+        /** 面板可视化数据，供 Cocos/Godot/Unity UI 直接绘制。 */
+        readonly visuals?: readonly RuntimeProfilerInspectorVisual[];
+        /** 面板可选交互动作。 */
+        readonly actions?: readonly RuntimeProfilerInspectorAction[];
+        /** UI 可提供的过滤提示。 */
+        readonly filterHints?: readonly string[];
+        /** UI 可提供的搜索提示。 */
+        readonly searchHints?: readonly string[];
         /** 面板关联告警数量。*/
         readonly alertCount: number;
         /** 面板关联诊断问题数量。*/
@@ -3783,10 +3909,12 @@ declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
         private collectProfilerCounters;
         private createCounterMap;
         private readCounter;
+        private readNamedCounter;
         private readProfilerMemoryBytes;
         private readFiniteNumber;
         private sumOptionalNumbers;
         private readText;
+        private countSceneNodes;
         private resolveCounterLabel;
         private resolveCounterUnit;
         private roundCounterValue;
@@ -12751,7 +12879,20 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildLogsInspectorPanel;
         private buildDiagnosticsInspectorPanel;
         private buildIssuesInspectorPanel;
+        private createDefaultInspectorActions;
+        private buildRulesTableVisual;
+        private buildPerformanceVisuals;
+        private buildMemoryVisuals;
+        private buildResourceGraphVisual;
+        private buildResourceTableVisual;
+        private buildTimelineTableVisual;
+        private buildLogListVisual;
+        private buildLogSearchHints;
+        private createChartSeries;
+        private createChartPoint;
+        private resolveResourceNodeSeverity;
         private createInspectorPanel;
+        private cloneInspectorVisual;
         private formatInspectorText;
         private summarizeInspectorData;
         private summarizeInspectorArrayItem;

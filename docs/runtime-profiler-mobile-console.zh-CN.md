@@ -151,6 +151,7 @@ profiler.configure({
 Cocos 示例的 `template-profiler` HUD 现在会优先使用 `RuntimeProfilerModule.findRenderCounter()` 读取 Cocos Profiler 的 `game` / `logic` / `render` / `physics` 计数器，用于在小卡片里展示帧内耗时拆分；如果当前运行环境没有这些计数器，则自动回退显示 Texture / Buffer 内存摘要。
 
 `template-debug` 的“日志”页增加轻量过滤：重复点击左侧“日志”按钮会在 `Latest`、`Warn+Error`、`Error` 三种模式之间切换。日志详情会显示日志序号、时间、等级和压缩后的正文，`Latest` 模式会优先列出最近 warn/error，再列出最近日志，方便移动端快速定位问题。
+
 ## 9. 2026-04-23：Timeline 与资源归因协议
 
 RuntimeProfilerModule 现在新增框架级 Timeline 与资源归因能力，用于把 Profiler 从“指标面板”推进到跨引擎运行诊断内核。
@@ -176,3 +177,23 @@ RuntimeProfilerModule 现在新增框架级 Timeline 与资源归因能力，用
 - `RuntimeProfilerSnapshot.resources` / `resourceSummary`：快照内返回资源列表、总量、GPU/CPU 内存估算、依赖数量和分组摘要。
 
 这层协议不绑定 Cocos。Cocos、Unity、Godot adapter 或业务模块都可以用同一 API 上报资源和事件；UI 层只消费 Snapshot。
+
+## 10. 2026-04-23：Inspector Visual Protocol 与专业面板交互
+
+`RuntimeProfilerInspectorPanel` 现在不仅包含 `entries` 和 `lines`，还包含 UI 可直接消费的展示协议：
+
+- `visuals`：图表、资源依赖图、日志列表和表格数据。
+- `actions`：过滤、搜索、分页、复制报告、清空日志等推荐动作。
+- `filterHints` / `searchHints`：移动端无键盘或无 TextInput 时可使用的预设过滤/搜索项。
+
+核心会自动为常用 panel 生成这些数据：
+
+- `performance`：FPS 与 Frame ms 曲线。
+- `memory`：Used/JS/GPU/Texture/Buffer 趋势。
+- `resources`：owner -> resource -> dependency 资源依赖图，以及资源记录表。
+- `logs`：可过滤日志列表。
+- `rules` / `timeline`：结构化表格。
+
+Cocos 示例 `template-debug` 已改为优先消费这套协议：左侧是模块导航，右侧有过滤、搜索、上一页、下一页和导出入口；资源页绘制依赖图，性能/内存页绘制曲线，日志页使用脱敏后的 profiler 日志数据。导出入口会输出 `exportInspectorText()` 生成的文本报告，适合移动端复制、上传或玩家反馈附件。
+
+Cocos adapter 继续通过 `CocosRuntimeProfilerRenderSampler` 注册到 `RuntimeProfilerModule`，现在除 Draw Calls、Instances、Triangles、Texture/Buffer memory 外，还会尽量补充 Batch、Node、Material、Shader、CPU/GPU frame 等字段。无法从 Cocos 公开 API 读取的字段保持为空，并通过 notes 说明来源，避免伪造指标。
