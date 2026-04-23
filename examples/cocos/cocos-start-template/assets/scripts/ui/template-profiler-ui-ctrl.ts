@@ -14,6 +14,7 @@ import { TEMPLATE_DEBUG_UI_ID } from "../template-config";
 const { ccclass } = _decorator;
 
 type RuntimeProfilerSnapshot = ReturnType<RuntimeProfilerModule["captureSnapshot"]>;
+type RuntimeProfilerInspectorSnapshot = ReturnType<RuntimeProfilerModule["captureInspectorSnapshot"]>;
 
 interface StageSize {
     width: number;
@@ -265,25 +266,29 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
             const profilerModule =
                 FLFrameworkLaunch.tryGetModule(RuntimeProfilerModule)
                 ?? FLFrameworkLaunch.getModule(RuntimeProfilerModule);
-            const snapshot = profilerModule.captureSnapshot({
+            const inspector = profilerModule.captureInspectorSnapshot({
                 diagnosticsOptions: {
                     activeAssetsOnly: true,
                     includeAssetHistory: false
                 },
-                includeDiagnostics: true,
+                includeDiagnostics: false,
                 logOptions: {
                     limit: 5
-                }
+                },
+                maxLogLines: 5,
+                maxPanelLines: 20
             });
-            this.applySnapshot(snapshot);
+            this.applySnapshot(inspector.snapshot, inspector);
         } catch (error) {
             this.applyError(error);
         }
     }
 
-    private applySnapshot(snapshot: RuntimeProfilerSnapshot): void {
+    private applySnapshot(snapshot: RuntimeProfilerSnapshot, inspector?: RuntimeProfilerInspectorSnapshot): void {
         const frame = snapshot.frame;
-        const severity = snapshot.health.severity;
+        const severity = inspector?.severity ?? snapshot.health.severity;
+        const ruleWarnings = inspector?.ruleResults.filter((result) => result.severity === "warning").length ?? 0;
+        const ruleErrors = inspector?.ruleResults.filter((result) => result.severity === "error").length ?? 0;
         if (this._titleLabel) {
             this._titleLabel.string = severity === "ok" ? "Profiler" : severity === "warning" ? "Profiler WARN" : "Profiler ERR";
             this._titleLabel.color = this.resolveProfilerHealthColor(severity);
@@ -307,7 +312,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         }
 
         if (this._memoryLabel) {
-            this._memoryLabel.string = `Mem ${this.formatMemoryCompact(snapshot)}  GPU ${this.formatGpuMemoryCompact(snapshot)}  Log E${snapshot.logSummary.errorCount} W${snapshot.logSummary.warnCount}`;
+            this._memoryLabel.string = `M ${this.formatMemoryCompact(snapshot)} G ${this.formatGpuMemoryCompact(snapshot)} L${snapshot.logSummary.errorCount}/${snapshot.logSummary.warnCount} R${ruleErrors}/${ruleWarnings}`;
             this._memoryLabel.color = this.resolveProfilerHealthColor(severity, new Color(190, 211, 238, 255));
         }
 

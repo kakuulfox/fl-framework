@@ -15,7 +15,6 @@ import {
     CocosUICtrl,
     ensureMaskNode,
     FLFrameworkLaunch,
-    RuntimeDiagnosticsModule,
     RuntimeProfilerModule,
     ui
 } from "fl-framework";
@@ -23,8 +22,10 @@ import { TEMPLATE_GUIDE_UI_ID, TEMPLATE_PROFILER_UI_ID } from "../template-confi
 
 const { ccclass } = _decorator;
 
-type RuntimeSnapshot = ReturnType<RuntimeDiagnosticsModule["captureSnapshot"]>;
-type RuntimeProfilerSnapshot = ReturnType<RuntimeProfilerModule["captureSnapshot"]>;
+type RuntimeProfilerInspectorSnapshot = ReturnType<RuntimeProfilerModule["captureInspectorSnapshot"]>;
+type RuntimeProfilerInspectorPanel = RuntimeProfilerInspectorSnapshot["panels"][number];
+type RuntimeProfilerSnapshot = RuntimeProfilerInspectorSnapshot["snapshot"];
+type RuntimeSnapshot = NonNullable<RuntimeProfilerSnapshot["diagnostics"]>;
 type RuntimeProfilerLogEntry = RuntimeProfilerSnapshot["logs"][number];
 type RuntimeDiagnosticIssue = RuntimeSnapshot["issues"][number];
 type RuntimeSection = RuntimeSnapshot["sections"][number];
@@ -57,17 +58,20 @@ const VERTICAL_ALIGN_CENTER = 1;
 
 const DEBUG_TOPICS = [
     { id: "overview", label: "总览", sectionId: null },
-    { id: "render", label: "渲染", sectionId: null },
+    { id: "rules", label: "规则", sectionId: null },
+    { id: "performance", label: "性能", sectionId: null },
     { id: "history", label: "曲线", sectionId: null },
+    { id: "memory", label: "内存", sectionId: null },
+    { id: "resources", label: "资源", sectionId: null },
+    { id: "timeline", label: "事件", sectionId: null },
+    { id: "logs", label: "日志", sectionId: null },
     { id: "framework", label: "框架", sectionId: "framework" },
-    { id: "asset", label: "资源", sectionId: "asset" },
+    { id: "asset", label: "资产", sectionId: "asset" },
     { id: "ui", label: "UI", sectionId: "ui" },
     { id: "procedure", label: "流程", sectionId: "procedure" },
     { id: "entity", label: "实体", sectionId: "entity" },
     { id: "network", label: "网络", sectionId: "network" },
     { id: "objectPool", label: "对象池", sectionId: "objectPool" },
-    { id: "memory", label: "内存", sectionId: null },
-    { id: "logs", label: "日志", sectionId: null },
     { id: "issues", label: "问题", sectionId: null }
 ] as const;
 
@@ -96,6 +100,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private _summaryLabel: Label | null = null;
     private _detailLabel: Label | null = null;
     private _issueLabel: Label | null = null;
+    private _inspectorSnapshot: RuntimeProfilerInspectorSnapshot | null = null;
     private _snapshot: RuntimeSnapshot | null = null;
     private _profilerSnapshot: RuntimeProfilerSnapshot | null = null;
     private _selectedTopicId: DebugTopicId = "overview";
@@ -337,7 +342,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.ensureLabel("DetailLabel", 82, -24, 480, 184, 13, 18, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("IssueLabel", 82, -154, 480, 30, 12, 16, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
-        this.updateLabel("SubtitleLabel", "RuntimeProfiler + RuntimeDiagnostics：性能、日志、框架、资源、UI、网络、内存与问题", new Color(175, 197, 226, 255));
+        this.updateLabel("SubtitleLabel", "Runtime Inspector Panel：性能、规则、日志、框架、资源、UI、网络、内存与问题", new Color(175, 197, 226, 255));
         this._summaryLabel = this.findLabel("SummaryLabel");
         this._detailLabel = this.findLabel("DetailLabel");
         this._issueLabel = this.findLabel("IssueLabel");
@@ -547,38 +552,41 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private refreshSnapshot(force: boolean): void {
-        if (!force && !this._snapshot) {
+        if (!force && !this._inspectorSnapshot) {
             return;
         }
 
         try {
-            const diagnosticsModule =
-                FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
-                ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
             const profilerModule =
                 FLFrameworkLaunch.tryGetModule(RuntimeProfilerModule)
                 ?? FLFrameworkLaunch.getModule(RuntimeProfilerModule);
-            this._snapshot = diagnosticsModule.captureSnapshot({
-                activeAssetsOnly: true,
-                includeAssetHistory: false
-            });
-            this._profilerSnapshot = profilerModule.captureSnapshot({
-                includeDiagnostics: false,
+            this._inspectorSnapshot = profilerModule.captureInspectorSnapshot({
+                diagnosticsOptions: {
+                    activeAssetsOnly: true,
+                    includeAssetHistory: false
+                },
+                includeDiagnostics: true,
                 logOptions: {
                     limit: 120,
                     reverse: true
                 },
+                maxLogLines: 80,
+                maxPanelLines: 80,
                 resourceOptions: {
                     limit: 120,
                     reverse: true
                 },
+                title: "Runtime Inspector",
                 timelineOptions: {
                     limit: 80,
                     reverse: true
                 }
             });
+            this._profilerSnapshot = this._inspectorSnapshot.snapshot;
+            this._snapshot = this._profilerSnapshot.diagnostics;
             this.applySnapshotToLabels();
         } catch (error) {
+            this._inspectorSnapshot = null;
             this._snapshot = null;
             this._profilerSnapshot = null;
             this.applyErrorToLabels(error);
@@ -635,28 +643,53 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private buildSelectedTopicDetail(snapshot: RuntimeSnapshot): string {
-        switch (this._selectedTopicId) {
-            case "overview":
-                return this.buildOverviewDetail(snapshot);
-            case "render":
-                return this.buildRenderDetail();
-            case "history":
-                return this.buildHistoryDetail();
-            case "memory":
-                return this.buildMemoryDetail(snapshot);
-            case "logs":
-                return this.buildLogsDetail();
-            case "issues":
-                return this.buildIssuesDetail(snapshot);
-            default: {
-                const topic = DEBUG_TOPICS.find((item) => item.id === this._selectedTopicId);
-                const section = topic?.sectionId ? snapshot.sections.find((item) => item.id === topic.sectionId) : null;
-                if (section?.id === "asset") {
-                    return this.buildAssetDetail(section);
-                }
-                return section ? this.buildSectionDetail(section) : "当前区块没有采集结果。";
-            }
+        void snapshot;
+        if (this._selectedTopicId === "history") {
+            return this.buildHistoryDetail();
         }
+
+        const panel = this.findInspectorPanel(this._selectedTopicId);
+        if (!panel) {
+            return "当前 Inspector panel 没有采集结果。";
+        }
+
+        if (panel.id === "logs") {
+            return `${this.buildInspectorPanelDetail(panel)}\n\n${this.buildLogsDetail()}`;
+        }
+
+        return this.buildInspectorPanelDetail(panel);
+    }
+
+    private findInspectorPanel(panelId: string): RuntimeProfilerInspectorPanel | null {
+        return this._inspectorSnapshot?.panels.find((panel) => panel.id === panelId) ?? null;
+    }
+
+    private buildInspectorPanelDetail(panel: RuntimeProfilerInspectorPanel): string {
+        const lines: string[] = [
+            `${panel.title} / ${panel.source}`,
+            `Severity ${panel.severity}  Alerts ${panel.alertCount}  Issues ${panel.issueCount}`,
+            panel.summary,
+            ""
+        ];
+
+        if (panel.entries.length > 0) {
+            lines.push("Metrics");
+            lines.push(...panel.entries.map((entry) => {
+                const severity = entry.severity && entry.severity !== "ok" ? ` [${entry.severity}]` : "";
+                const detail = entry.detail ? `  ${entry.detail}` : "";
+                return `- ${entry.label}: ${this.formatPanelValue(entry.value, entry.unit)}${severity}${detail}`;
+            }));
+            lines.push("");
+        }
+
+        if (panel.lines.length > 0) {
+            lines.push("Details");
+            lines.push(...panel.lines);
+        } else {
+            lines.push("Details", "- No detail lines.");
+        }
+
+        return lines.join("\n");
     }
 
     private buildOverviewDetail(snapshot: RuntimeSnapshot): string {
@@ -1292,6 +1325,20 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         return value == null ? "-" : value;
     }
 
+    private formatPanelValue(value: number | string | boolean | null, unit?: string): string {
+        if (typeof value === "number") {
+            if (unit === "bytes") {
+                return this.formatBytes(value);
+            }
+            if (unit === "ratio") {
+                return `${(value * 100).toFixed(1)}%`;
+            }
+            return this.formatCounterValue(value, unit);
+        }
+
+        return this.formatCounterValue(value, unit);
+    }
+
     private buildProfilerTimingCounterLines(snapshot: RuntimeProfilerSnapshot): string[] {
         const lines: string[] = [];
         for (const counterName of ["frame", "game", "logic", "render", "physics"]) {
@@ -1327,6 +1374,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             severity: alert.severity,
             source: alert.source
         })) ?? [];
+        alerts.push(...(this._inspectorSnapshot?.ruleResults
+            .filter((result) => result.severity !== "ok")
+            .slice(0, 6)
+            .map((result): RuntimeHealthAlert => ({
+                message: result.message,
+                severity: result.severity === "error" ? "error" : "warning",
+                source: `Rule:${result.scope}`
+            })) ?? []));
         if (snapshot.issues.length > 0) {
             alerts.push({
                 severity: snapshot.issues.some((issue) => issue.severity === "error") ? "error" : "warning",

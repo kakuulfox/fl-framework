@@ -27,6 +27,8 @@ import {
     RuntimeProfilerCounter,
     RuntimeProfilerLogQueryOptions,
     RuntimeProfilerLogSummary,
+    RuntimeProfilerMonitorOptions,
+    RuntimeProfilerMonitorSettings,
     RuntimeProfilerOptions,
     RuntimeProfilerReport,
     RuntimeProfilerReportOptions,
@@ -36,6 +38,9 @@ import {
     RuntimeProfilerResourceGroupSummary,
     RuntimeProfilerResourceQueryOptions,
     RuntimeProfilerResourceSummary,
+    RuntimeProfilerRuleResult,
+    RuntimeProfilerRuleThresholdOptions,
+    RuntimeProfilerRuleThresholds,
     RuntimeProfilerSettings,
     RuntimeProfilerSnapshot,
     RuntimeProfilerTimelineCategorySummary,
@@ -62,6 +67,42 @@ const DEFAULT_WARN_GPU_MEMORY_BYTES = 256 * 1024 * 1024;
 const DEFAULT_ERROR_GPU_MEMORY_BYTES = 512 * 1024 * 1024;
 const DEFAULT_WARN_MEMORY_GROWTH_BYTES = 24 * 1024 * 1024;
 const DEFAULT_ERROR_MEMORY_GROWTH_BYTES = 96 * 1024 * 1024;
+const DEFAULT_MONITOR_ENABLED = true;
+const DEFAULT_ALLOW_IN_RELEASE = false;
+const DEFAULT_SAMPLING_INTERVAL_MS = 500;
+const DEFAULT_PANEL_REFRESH_INTERVAL_MS = 500;
+const DEFAULT_REMOTE_UPLOAD_ENABLED = false;
+const DEFAULT_MONITOR_MAX_PANEL_LINES = 64;
+const DEFAULT_MONITOR_MAX_LOG_LINES = 120;
+const DEFAULT_CAPTURE_LOG_PAYLOADS = false;
+const DEFAULT_REDACT_LOG_TEXT = true;
+const DEFAULT_LOG_REDACTION_PATTERNS = [
+    "[\"']?\\b(?:password|passwd|pwd|token|secret|authorization|auth|session|cookie)\\b[\"']?\\s*[:=]\\s*[\"']?[^\"'\\s,;}]+[\"']?",
+    "\\bBearer\\s+[A-Za-z0-9._~+/=-]+",
+    "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"
+];
+const DEFAULT_WARN_LOG_COUNT = 20;
+const DEFAULT_ERROR_LOG_COUNT = 1;
+const DEFAULT_WARN_RESOURCE_COUNT = 120;
+const DEFAULT_ERROR_RESOURCE_COUNT = 260;
+const DEFAULT_WARN_RESOURCE_GROWTH_COUNT = 40;
+const DEFAULT_ERROR_RESOURCE_GROWTH_COUNT = 120;
+const DEFAULT_WARN_RESOURCE_MEMORY_BYTES = 128 * 1024 * 1024;
+const DEFAULT_ERROR_RESOURCE_MEMORY_BYTES = 384 * 1024 * 1024;
+const DEFAULT_WARN_RESOURCE_GPU_MEMORY_BYTES = 128 * 1024 * 1024;
+const DEFAULT_ERROR_RESOURCE_GPU_MEMORY_BYTES = 384 * 1024 * 1024;
+const DEFAULT_WARN_ACTIVE_UI_COUNT = 12;
+const DEFAULT_WARN_ACTIVE_UI_GROWTH_COUNT = 4;
+const DEFAULT_ERROR_ACTIVE_UI_GROWTH_COUNT = 8;
+const DEFAULT_WARN_ACTIVE_ENTITY_COUNT = 250;
+const DEFAULT_WARN_ACTIVE_ENTITY_GROWTH_COUNT = 60;
+const DEFAULT_ERROR_ACTIVE_ENTITY_GROWTH_COUNT = 160;
+const DEFAULT_WARN_ACTIVE_OBJECT_POOL_COUNT = 500;
+const DEFAULT_WARN_ACTIVE_OBJECT_POOL_GROWTH_COUNT = 80;
+const DEFAULT_ERROR_ACTIVE_OBJECT_POOL_GROWTH_COUNT = 200;
+const DEFAULT_WARN_NETWORK_ISSUE_COUNT = 1;
+const DEFAULT_WARN_DIAGNOSTICS_ISSUE_COUNT = 1;
+const DEFAULT_ERROR_DIAGNOSTICS_ISSUE_COUNT = 4;
 
 const LOG_LEVEL_WEIGHT: Record<FLLogLevel, number> = {
     debug: 0,
@@ -85,6 +126,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private readonly _logs: FLLogEntry[] = [];
     private readonly _timelineEvents: RuntimeProfilerTimelineEvent[] = [];
     private readonly _resourceAttributions = new Map<string, RuntimeProfilerResourceAttribution>();
+    private readonly _ruleTrendValues = new Map<string, number>();
     private _sequence = 0;
     private _timelineSequence = 0;
     private _startTime = Date.now();
@@ -96,6 +138,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._logs.length = 0;
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
+        this._ruleTrendValues.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
         this._startTime = Date.now();
@@ -113,6 +156,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._logs.length = 0;
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
+        this._ruleTrendValues.clear();
     }
 
     public override update(elapseSeconds: number, realElapseSec: number): void {
@@ -131,6 +175,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             maxResourceAttributions: this.resolvePositiveInteger(options.maxResourceAttributions, this._settings.maxResourceAttributions),
             maxTimelineEvents: this.resolvePositiveInteger(options.maxTimelineEvents, this._settings.maxTimelineEvents),
             maxTrendSamples: this.resolvePositiveInteger(options.maxTrendSamples, this._settings.maxTrendSamples),
+            monitor: this.resolveMonitorSettings(options.monitor, this._settings.monitor),
             slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
         };
         this.trimFrameSamples();
@@ -138,6 +183,27 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this.trimLogs();
         this.trimTimelineEvents();
         this.trimResourceAttributions();
+    }
+
+    /**
+     * 更新专业 profiler 监控配置。
+     * @param options 监控配置；传空对象会保留当前配置。
+     * @returns 当前生效的 profiler 配置。
+     */
+    public configureMonitor(options?: RuntimeProfilerMonitorOptions): RuntimeProfilerSettings {
+        this._settings = {
+            ...this._settings,
+            monitor: this.resolveMonitorSettings(options, this._settings.monitor)
+        };
+        return this.createSettingsSnapshot();
+    }
+
+    /**
+     * 获取当前专业 profiler 监控配置。
+     * @returns 当前生效的监控配置。
+     */
+    public getMonitorOptions(): RuntimeProfilerMonitorSettings {
+        return this.cloneMonitorSettings(this._settings.monitor);
     }
 
     /**
@@ -194,12 +260,14 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @param entry 日志条目。
      */
     public log(entry: FLLogEntry): void {
+        const safeText = this.sanitizeLogText(entry.text);
+        const capturePayloads = this._settings.monitor.captureLogPayloads;
         this._logs.push({
             level: entry.level,
-            message: entry.message,
-            optionalParams: [...entry.optionalParams],
+            message: capturePayloads ? this.sanitizeLogPayload(entry.message) : safeText,
+            optionalParams: capturePayloads ? entry.optionalParams.map((item) => this.sanitizeLogPayload(item)) : [],
             sequence: entry.sequence,
-            text: entry.text,
+            text: safeText,
             timestamp: entry.timestamp
         });
         this.trimLogs();
@@ -208,7 +276,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 category: "log",
                 data: {
                     sequence: entry.sequence,
-                    text: entry.text
+                    text: safeText
                 },
                 name: entry.level,
                 severity: entry.level === "error" ? "error" : "warning",
@@ -385,7 +453,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             resources,
             resourceSummary: this.buildResourceSummary(resources),
             sequence: ++this._sequence,
-            settings: { ...this._settings },
+            settings: this.createSettingsSnapshot(),
             timeline,
             timelineSummary: this.buildTimelineSummary(timeline),
             trends: this._trendSamples.map((sample) => ({ ...sample })),
@@ -426,12 +494,16 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 可直接供跨引擎调试 UI 渲染的 Inspector 快照。
      */
     public captureInspectorSnapshot(options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorSnapshot {
-        const snapshot = this.captureSnapshot({
+        const inspectorOptions: RuntimeProfilerInspectorOptions = {
             ...options,
+            maxLogLines: options?.maxLogLines ?? this._settings.monitor.maxLogLines,
+            maxPanelLines: options?.maxPanelLines ?? this._settings.monitor.maxPanelLines,
             includeDiagnostics: options?.includeDiagnostics ?? true
-        });
+        };
+        const snapshot = this.captureSnapshot(inspectorOptions);
         const title = options?.title?.trim() || "Runtime Inspector";
-        const panels = this.buildInspectorPanels(snapshot, options);
+        const ruleResults = this.evaluateRuleResults(snapshot);
+        const panels = this.buildInspectorPanels(snapshot, ruleResults, inspectorOptions);
         const alertCount = snapshot.health.alerts.length;
         const issueCount = snapshot.diagnostics?.issues.length ?? 0;
         const severity = this.resolveInspectorSeverity(snapshot.health.severity, panels);
@@ -441,6 +513,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             issueCount,
             panelCount: panels.length,
             panels,
+            ruleResults,
             sequence: snapshot.sequence,
             severity,
             snapshot,
@@ -670,6 +743,45 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         });
     }
 
+    private sanitizeLogPayload(value: unknown): unknown {
+        if (!this._settings.monitor.redactLogText) {
+            return value;
+        }
+        if (value == null) {
+            return value;
+        }
+        if (typeof value === "string") {
+            return this.sanitizeLogText(value);
+        }
+        if (value instanceof Error) {
+            return this.sanitizeLogText(value.stack || value.message);
+        }
+        if (typeof value === "object") {
+            try {
+                return this.sanitizeLogText(JSON.stringify(value));
+            } catch {
+                return this.sanitizeLogText(String(value));
+            }
+        }
+        return value;
+    }
+
+    private sanitizeLogText(text: string): string {
+        if (!this._settings.monitor.redactLogText || text.length === 0) {
+            return text;
+        }
+
+        let result = text;
+        for (const pattern of this._settings.monitor.logRedactionPatterns) {
+            try {
+                result = result.replace(new RegExp(pattern, "gi"), "[redacted]");
+            } catch {
+                continue;
+            }
+        }
+        return result;
+    }
+
     private buildLogSummary(visibleLogs: readonly FLLogEntry[]): RuntimeProfilerLogSummary {
         let debugCount = 0;
         let infoCount = 0;
@@ -824,9 +936,239 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
-    private buildInspectorPanels(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel[] {
+    private evaluateRuleResults(snapshot: RuntimeProfilerSnapshot): RuntimeProfilerRuleResult[] {
+        const monitor = this._settings.monitor;
+        if (!monitor.enabled) {
+            return [
+                this.createRuleResult({
+                    id: "monitor.disabled",
+                    label: "Monitor Disabled",
+                    message: "Runtime profiler monitor is disabled.",
+                    scope: "diagnostics",
+                    severity: "ok"
+                })
+            ];
+        }
+
+        const rules = monitor.rules;
+        const diagnosticsIssueCount = snapshot.diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0;
+        const networkIssueCount = this.countSectionIssues(snapshot, "network");
+        const activeUiCount = this.readSectionNumber(snapshot, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]);
+        const activeEntityCount = this.readSectionNumber(snapshot, "entity", ["entityCount", "loadingEntityCount"]);
+        const activeObjectPoolCount = this.readSectionNumber(snapshot, "objectPool", ["objectCount", "poolCount"]);
+        const resourceCpuBytes = snapshot.resourceSummary.totalSizeBytes;
+        const resourceGpuBytes = snapshot.resourceSummary.totalGpuMemoryBytes;
+        const gpuBytes = snapshot.memory.gpuMemoryBytes ?? this.resolveGpuMemoryBytes(snapshot.render);
+        const memoryGrowthBytes = this.resolveMemoryGrowthBytes();
+        const resourceCountGrowth = this.resolveRuleGrowth("resources.count", snapshot.resourceSummary.totalCount);
+        const activeUiGrowth = this.resolveRuleGrowth("ui.active_count", activeUiCount);
+        const activeEntityGrowth = this.resolveRuleGrowth("entity.active_count", activeEntityCount);
+        const activeObjectPoolGrowth = this.resolveRuleGrowth("object_pool.active_count", activeObjectPoolCount);
+
+        return [
+            this.evaluateLowValueRule({
+                errorThreshold: this._settings.healthThresholds.errorAverageFps,
+                id: "fps.average",
+                label: "Average FPS",
+                message: "Average FPS is within target range.",
+                scope: "performance",
+                unit: "fps",
+                value: snapshot.frame.averageFps,
+                warningMessage: "Average FPS is below warning threshold.",
+                warnThreshold: this._settings.healthThresholds.warnAverageFps
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: this._settings.healthThresholds.errorSlowFrameRatio,
+                id: "frame.slow_ratio",
+                label: "Slow Frame Ratio",
+                message: "Slow frame ratio is within target range.",
+                scope: "performance",
+                unit: "ratio",
+                value: snapshot.frame.slowFrameRatio,
+                warningMessage: "Slow frame ratio is above warning threshold.",
+                warnThreshold: this._settings.healthThresholds.warnSlowFrameRatio
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: this._settings.slowFrameThresholdMs * 2,
+                id: "frame.current_ms",
+                label: "Current Frame",
+                message: "Current frame time is within target range.",
+                scope: "performance",
+                unit: "ms",
+                value: snapshot.frame.currentFrameMs,
+                warningMessage: "Current frame time is above slow-frame threshold.",
+                warnThreshold: this._settings.slowFrameThresholdMs
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorLogCount,
+                id: "logs.error_count",
+                label: "Error Logs",
+                message: "No excessive error logs detected.",
+                scope: "logs",
+                value: snapshot.logSummary.errorCount,
+                warningMessage: "Error logs were captured.",
+                warnThreshold: rules.errorLogCount
+            }),
+            this.evaluateHighValueRule({
+                id: "logs.warning_count",
+                label: "Warning Logs",
+                message: "Warning log count is within target range.",
+                scope: "logs",
+                value: snapshot.logSummary.warnCount,
+                warningMessage: "Warning log count is above threshold.",
+                warnThreshold: rules.warnLogCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorResourceCount,
+                id: "resources.count",
+                label: "Resource Records",
+                message: "Resource record count is within target range.",
+                scope: "resources",
+                value: snapshot.resourceSummary.totalCount,
+                warningMessage: "Resource record count is above threshold.",
+                warnThreshold: rules.warnResourceCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorResourceGrowthCount,
+                id: "resources.count_growth",
+                label: "Resource Growth",
+                message: "Resource record growth is within target range.",
+                scope: "resources",
+                value: resourceCountGrowth,
+                warningMessage: "Resource records grew quickly since last inspector sample.",
+                warnThreshold: rules.warnResourceGrowthCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorResourceMemoryBytes,
+                id: "resources.cpu_memory",
+                label: "Resource CPU Memory",
+                message: "Resource CPU memory is within target range.",
+                scope: "resources",
+                unit: "bytes",
+                value: resourceCpuBytes,
+                warningMessage: "Resource CPU memory is above threshold.",
+                warnThreshold: rules.warnResourceMemoryBytes
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorResourceGpuMemoryBytes,
+                id: "resources.gpu_memory",
+                label: "Resource GPU Memory",
+                message: "Resource GPU memory is within target range.",
+                scope: "resources",
+                unit: "bytes",
+                value: resourceGpuBytes,
+                warningMessage: "Resource GPU memory is above threshold.",
+                warnThreshold: rules.warnResourceGpuMemoryBytes
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: this._settings.healthThresholds.errorGpuMemoryBytes,
+                id: "memory.gpu",
+                label: "GPU Memory",
+                message: "GPU memory is within target range.",
+                scope: "memory",
+                unit: "bytes",
+                value: gpuBytes,
+                warningMessage: "GPU memory is above warning threshold.",
+                warnThreshold: this._settings.healthThresholds.warnGpuMemoryBytes
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: this._settings.healthThresholds.errorMemoryGrowthBytes,
+                id: "memory.growth",
+                label: "Memory Growth",
+                message: "Recent memory growth is within target range.",
+                scope: "memory",
+                unit: "bytes",
+                value: memoryGrowthBytes,
+                warningMessage: "Recent memory growth is above warning threshold.",
+                warnThreshold: this._settings.healthThresholds.warnMemoryGrowthBytes
+            }),
+            this.evaluateHighValueRule({
+                id: "ui.active_count",
+                label: "Active UI",
+                message: "Active UI count is within target range.",
+                scope: "ui",
+                value: activeUiCount,
+                warningMessage: "Active UI count is above threshold.",
+                warnThreshold: rules.warnActiveUiCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorActiveUiGrowthCount,
+                id: "ui.active_growth",
+                label: "Active UI Growth",
+                message: "Active UI growth is within target range.",
+                scope: "ui",
+                value: activeUiGrowth,
+                warningMessage: "Active UI count grew quickly since last inspector sample.",
+                warnThreshold: rules.warnActiveUiGrowthCount
+            }),
+            this.evaluateHighValueRule({
+                id: "entity.active_count",
+                label: "Active Entities",
+                message: "Active entity count is within target range.",
+                scope: "entity",
+                value: activeEntityCount,
+                warningMessage: "Active entity count is above threshold.",
+                warnThreshold: rules.warnActiveEntityCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorActiveEntityGrowthCount,
+                id: "entity.active_growth",
+                label: "Active Entity Growth",
+                message: "Active entity growth is within target range.",
+                scope: "entity",
+                value: activeEntityGrowth,
+                warningMessage: "Active entity count grew quickly since last inspector sample.",
+                warnThreshold: rules.warnActiveEntityGrowthCount
+            }),
+            this.evaluateHighValueRule({
+                id: "object_pool.active_count",
+                label: "Object Pool Objects",
+                message: "Object pool object count is within target range.",
+                scope: "objectPool",
+                value: activeObjectPoolCount,
+                warningMessage: "Object pool object count is above threshold.",
+                warnThreshold: rules.warnActiveObjectPoolCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorActiveObjectPoolGrowthCount,
+                id: "object_pool.active_growth",
+                label: "Object Pool Growth",
+                message: "Object pool growth is within target range.",
+                scope: "objectPool",
+                value: activeObjectPoolGrowth,
+                warningMessage: "Object pool object count grew quickly since last inspector sample.",
+                warnThreshold: rules.warnActiveObjectPoolGrowthCount
+            }),
+            this.evaluateHighValueRule({
+                id: "network.issues",
+                label: "Network Issues",
+                message: "No excessive network issues detected.",
+                scope: "network",
+                value: networkIssueCount,
+                warningMessage: "Network diagnostics issues were detected.",
+                warnThreshold: rules.warnNetworkIssueCount
+            }),
+            this.evaluateHighValueRule({
+                errorThreshold: rules.errorDiagnosticsIssueCount,
+                id: "diagnostics.issues",
+                label: "Diagnostics Issues",
+                message: "Diagnostics issue count is within target range.",
+                scope: "diagnostics",
+                value: diagnosticsIssueCount,
+                warningMessage: "Diagnostics issue count is above threshold.",
+                warnThreshold: rules.warnDiagnosticsIssueCount
+            })
+        ];
+    }
+
+    private buildInspectorPanels(
+        snapshot: RuntimeProfilerSnapshot,
+        ruleResults: readonly RuntimeProfilerRuleResult[],
+        options?: RuntimeProfilerInspectorOptions
+    ): RuntimeProfilerInspectorPanel[] {
         const panels: RuntimeProfilerInspectorPanel[] = [
             this.buildOverviewInspectorPanel(snapshot, options),
+            this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
             this.buildMemoryInspectorPanel(snapshot, options),
             this.buildResourcesInspectorPanel(snapshot, options),
@@ -878,6 +1220,37 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             source: "profiler",
             summary: `Health ${snapshot.health.severity}, modules ${moduleCount}, issues ${issueCount}`,
             title: "Overview"
+        });
+    }
+
+    private buildRulesInspectorPanel(ruleResults: readonly RuntimeProfilerRuleResult[], options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const warningCount = ruleResults.filter((result) => result.severity === "warning").length;
+        const errorCount = ruleResults.filter((result) => result.severity === "error").length;
+        const issueCount = warningCount + errorCount;
+        const severity: RuntimeProfilerHealthSeverity = errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok";
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Rules", name: "ruleCount", value: ruleResults.length },
+            { label: "Warn", name: "warningCount", severity: warningCount > 0 ? "warning" : "ok", value: warningCount },
+            { label: "Error", name: "errorCount", severity: errorCount > 0 ? "error" : "ok", value: errorCount }
+        ];
+        const lines = ruleResults.length > 0
+            ? ruleResults.map((result) => {
+                const valueText = result.value == null ? "" : ` value=${this.formatInspectorValue(result.value, result.unit)}`;
+                const thresholdText = result.threshold == null ? "" : ` threshold=${this.formatInspectorValue(result.threshold, result.unit)}`;
+                return `- [${result.severity}] ${result.scope}/${result.id}: ${result.message}${valueText}${thresholdText}`;
+            })
+            : ["No profiler rules configured."];
+        return this.createInspectorPanel({
+            alertCount: issueCount,
+            entries,
+            id: "rules",
+            issueCount,
+            lines,
+            options,
+            severity,
+            source: "profiler.rules",
+            summary: `Rules ${ruleResults.length}, warnings ${warningCount}, errors ${errorCount}`,
+            title: "Rules"
         });
     }
 
@@ -1237,6 +1610,221 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return parts.length > 0 ? parts.join(", ") : this.truncateText(this.stringifyCompact(record), 160);
     }
 
+    private evaluateHighValueRule(input: {
+        id: string;
+        scope: RuntimeProfilerRuleResult["scope"];
+        label: string;
+        value: number | null;
+        warnThreshold: number;
+        errorThreshold?: number;
+        unit?: string;
+        message: string;
+        warningMessage: string;
+        errorMessage?: string;
+    }): RuntimeProfilerRuleResult {
+        if (input.value == null || !Number.isFinite(input.value)) {
+            return this.createRuleResult({
+                id: input.id,
+                label: input.label,
+                message: `${input.label} is not available in the current snapshot.`,
+                scope: input.scope,
+                severity: "ok",
+                unit: input.unit,
+                value: null
+            });
+        }
+
+        if (input.errorThreshold != null && input.value >= input.errorThreshold) {
+            return this.createRuleResult({
+                id: input.id,
+                label: input.label,
+                message: input.errorMessage ?? input.warningMessage,
+                scope: input.scope,
+                severity: "error",
+                threshold: input.errorThreshold,
+                unit: input.unit,
+                value: input.value
+            });
+        }
+
+        if (input.value >= input.warnThreshold) {
+            return this.createRuleResult({
+                id: input.id,
+                label: input.label,
+                message: input.warningMessage,
+                scope: input.scope,
+                severity: "warning",
+                threshold: input.warnThreshold,
+                unit: input.unit,
+                value: input.value
+            });
+        }
+
+        return this.createRuleResult({
+            id: input.id,
+            label: input.label,
+            message: input.message,
+            scope: input.scope,
+            severity: "ok",
+            threshold: input.warnThreshold,
+            unit: input.unit,
+            value: input.value
+        });
+    }
+
+    private evaluateLowValueRule(input: {
+        id: string;
+        scope: RuntimeProfilerRuleResult["scope"];
+        label: string;
+        value: number | null;
+        warnThreshold: number;
+        errorThreshold?: number;
+        unit?: string;
+        message: string;
+        warningMessage: string;
+        errorMessage?: string;
+    }): RuntimeProfilerRuleResult {
+        if (input.value == null || !Number.isFinite(input.value) || input.value <= 0) {
+            return this.createRuleResult({
+                id: input.id,
+                label: input.label,
+                message: `${input.label} is not available in the current snapshot.`,
+                scope: input.scope,
+                severity: "ok",
+                unit: input.unit,
+                value: input.value ?? null
+            });
+        }
+
+        if (input.errorThreshold != null && input.value <= input.errorThreshold) {
+            return this.createRuleResult({
+                id: input.id,
+                label: input.label,
+                message: input.errorMessage ?? input.warningMessage,
+                scope: input.scope,
+                severity: "error",
+                threshold: input.errorThreshold,
+                unit: input.unit,
+                value: input.value
+            });
+        }
+
+        if (input.value <= input.warnThreshold) {
+            return this.createRuleResult({
+                id: input.id,
+                label: input.label,
+                message: input.warningMessage,
+                scope: input.scope,
+                severity: "warning",
+                threshold: input.warnThreshold,
+                unit: input.unit,
+                value: input.value
+            });
+        }
+
+        return this.createRuleResult({
+            id: input.id,
+            label: input.label,
+            message: input.message,
+            scope: input.scope,
+            severity: "ok",
+            threshold: input.warnThreshold,
+            unit: input.unit,
+            value: input.value
+        });
+    }
+
+    private createRuleResult(input: RuntimeProfilerRuleResult): RuntimeProfilerRuleResult {
+        return { ...input };
+    }
+
+    private countSectionIssues(snapshot: RuntimeProfilerSnapshot, sectionId: string): number {
+        const section = this.findDiagnosticsSection(snapshot, sectionId);
+        return section?.issues?.filter((issue) => issue.severity !== "info").length ?? 0;
+    }
+
+    private resolveRuleGrowth(key: string, currentValue: number | null): number {
+        if (currentValue == null || !Number.isFinite(currentValue)) {
+            return 0;
+        }
+
+        const previousValue = this._ruleTrendValues.get(key);
+        this._ruleTrendValues.set(key, currentValue);
+        return previousValue == null ? 0 : Math.max(0, currentValue - previousValue);
+    }
+
+    private readSectionNumber(snapshot: RuntimeProfilerSnapshot, sectionId: string, names: readonly string[]): number | null {
+        const section = this.findDiagnosticsSection(snapshot, sectionId);
+        if (!section) {
+            return null;
+        }
+
+        const normalizedNames = new Set(names.map((name) => this.normalizeMetricName(name)));
+        for (const metric of section.metrics ?? []) {
+            const metricNames = [metric.name, metric.label ?? ""].map((name) => this.normalizeMetricName(name));
+            if (metricNames.some((name) => normalizedNames.has(name))) {
+                const value = this.toFiniteNumber(metric.value);
+                if (value != null) {
+                    return value;
+                }
+            }
+        }
+
+        return this.readNumberFromData(section.data, normalizedNames, 0);
+    }
+
+    private findDiagnosticsSection(snapshot: RuntimeProfilerSnapshot, sectionId: string): RuntimeDiagnosticsSection | null {
+        return snapshot.diagnostics?.sections.find((section) => section.id === sectionId) ?? null;
+    }
+
+    private readNumberFromData(value: unknown, normalizedNames: ReadonlySet<string>, depth: number): number | null {
+        if (depth > 3) {
+            return null;
+        }
+
+        const record = this.asRecord(value);
+        if (!record) {
+            return null;
+        }
+
+        for (const [key, entryValue] of Object.entries(record)) {
+            if (!normalizedNames.has(this.normalizeMetricName(key))) {
+                continue;
+            }
+            const numberValue = this.toFiniteNumber(entryValue);
+            if (numberValue != null) {
+                return numberValue;
+            }
+        }
+
+        for (const entryValue of Object.values(record)) {
+            if (Array.isArray(entryValue)) {
+                continue;
+            }
+            const nestedValue = this.readNumberFromData(entryValue, normalizedNames, depth + 1);
+            if (nestedValue != null) {
+                return nestedValue;
+            }
+        }
+
+        return null;
+    }
+
+    private normalizeMetricName(value: string): string {
+        return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    }
+
+    private toFiniteNumber(value: unknown): number | null {
+        if (typeof value === "number" && Number.isFinite(value)) {
+            return value;
+        }
+        if (typeof value === "string" && value.trim() !== "") {
+            const parsed = Number(value);
+            return Number.isFinite(parsed) ? parsed : null;
+        }
+        return null;
+    }
+
     private resolveInspectorSeverity(current: RuntimeProfilerHealthSeverity, panels: readonly RuntimeProfilerInspectorPanel[]): RuntimeProfilerHealthSeverity {
         let severity = current;
         for (const panel of panels) {
@@ -1273,6 +1861,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
 
     private formatInspectorValue(value: number | string | boolean | null, unit?: string): string {
         if (typeof value === "number") {
+            if (unit === "bytes") {
+                return this.formatBytes(value);
+            }
+            if (unit === "ratio") {
+                return `${(value * 100).toFixed(1)}%`;
+            }
             const formatted = Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2).replace(/\.?0+$/, "");
             return unit ? `${formatted}${unit}` : formatted;
         }
@@ -1707,6 +2301,71 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
+    private resolveMonitorSettings(
+        value: RuntimeProfilerMonitorOptions | undefined,
+        fallback: RuntimeProfilerMonitorSettings
+    ): RuntimeProfilerMonitorSettings {
+        return {
+            allowInRelease: value?.allowInRelease ?? fallback.allowInRelease,
+            captureLogPayloads: value?.captureLogPayloads ?? fallback.captureLogPayloads,
+            enabled: value?.enabled ?? fallback.enabled,
+            logRedactionPatterns: value?.logRedactionPatterns ? [...value.logRedactionPatterns] : [...fallback.logRedactionPatterns],
+            maxLogLines: this.resolvePositiveInteger(value?.maxLogLines, fallback.maxLogLines),
+            maxPanelLines: this.resolvePositiveInteger(value?.maxPanelLines, fallback.maxPanelLines),
+            panelRefreshIntervalMs: this.resolvePositiveInteger(value?.panelRefreshIntervalMs, fallback.panelRefreshIntervalMs),
+            redactLogText: value?.redactLogText ?? fallback.redactLogText,
+            remoteUploadEnabled: value?.remoteUploadEnabled ?? fallback.remoteUploadEnabled,
+            rules: this.resolveRuleThresholds(value?.rules, fallback.rules),
+            samplingIntervalMs: this.resolvePositiveInteger(value?.samplingIntervalMs, fallback.samplingIntervalMs)
+        };
+    }
+
+    private resolveRuleThresholds(
+        value: RuntimeProfilerRuleThresholdOptions | undefined,
+        fallback: RuntimeProfilerRuleThresholds
+    ): RuntimeProfilerRuleThresholds {
+        return {
+            errorActiveEntityGrowthCount: this.resolvePositiveInteger(value?.errorActiveEntityGrowthCount, fallback.errorActiveEntityGrowthCount),
+            errorActiveObjectPoolGrowthCount: this.resolvePositiveInteger(value?.errorActiveObjectPoolGrowthCount, fallback.errorActiveObjectPoolGrowthCount),
+            errorActiveUiGrowthCount: this.resolvePositiveInteger(value?.errorActiveUiGrowthCount, fallback.errorActiveUiGrowthCount),
+            errorDiagnosticsIssueCount: this.resolvePositiveInteger(value?.errorDiagnosticsIssueCount, fallback.errorDiagnosticsIssueCount),
+            errorLogCount: this.resolvePositiveInteger(value?.errorLogCount, fallback.errorLogCount),
+            errorResourceCount: this.resolvePositiveInteger(value?.errorResourceCount, fallback.errorResourceCount),
+            errorResourceGrowthCount: this.resolvePositiveInteger(value?.errorResourceGrowthCount, fallback.errorResourceGrowthCount),
+            errorResourceGpuMemoryBytes: this.resolvePositiveNumber(value?.errorResourceGpuMemoryBytes, fallback.errorResourceGpuMemoryBytes),
+            errorResourceMemoryBytes: this.resolvePositiveNumber(value?.errorResourceMemoryBytes, fallback.errorResourceMemoryBytes),
+            warnActiveEntityCount: this.resolvePositiveInteger(value?.warnActiveEntityCount, fallback.warnActiveEntityCount),
+            warnActiveEntityGrowthCount: this.resolvePositiveInteger(value?.warnActiveEntityGrowthCount, fallback.warnActiveEntityGrowthCount),
+            warnActiveObjectPoolCount: this.resolvePositiveInteger(value?.warnActiveObjectPoolCount, fallback.warnActiveObjectPoolCount),
+            warnActiveObjectPoolGrowthCount: this.resolvePositiveInteger(value?.warnActiveObjectPoolGrowthCount, fallback.warnActiveObjectPoolGrowthCount),
+            warnActiveUiCount: this.resolvePositiveInteger(value?.warnActiveUiCount, fallback.warnActiveUiCount),
+            warnActiveUiGrowthCount: this.resolvePositiveInteger(value?.warnActiveUiGrowthCount, fallback.warnActiveUiGrowthCount),
+            warnDiagnosticsIssueCount: this.resolvePositiveInteger(value?.warnDiagnosticsIssueCount, fallback.warnDiagnosticsIssueCount),
+            warnLogCount: this.resolvePositiveInteger(value?.warnLogCount, fallback.warnLogCount),
+            warnNetworkIssueCount: this.resolvePositiveInteger(value?.warnNetworkIssueCount, fallback.warnNetworkIssueCount),
+            warnResourceCount: this.resolvePositiveInteger(value?.warnResourceCount, fallback.warnResourceCount),
+            warnResourceGrowthCount: this.resolvePositiveInteger(value?.warnResourceGrowthCount, fallback.warnResourceGrowthCount),
+            warnResourceGpuMemoryBytes: this.resolvePositiveNumber(value?.warnResourceGpuMemoryBytes, fallback.warnResourceGpuMemoryBytes),
+            warnResourceMemoryBytes: this.resolvePositiveNumber(value?.warnResourceMemoryBytes, fallback.warnResourceMemoryBytes)
+        };
+    }
+
+    private createSettingsSnapshot(): RuntimeProfilerSettings {
+        return {
+            ...this._settings,
+            healthThresholds: { ...this._settings.healthThresholds },
+            monitor: this.cloneMonitorSettings(this._settings.monitor)
+        };
+    }
+
+    private cloneMonitorSettings(value: RuntimeProfilerMonitorSettings): RuntimeProfilerMonitorSettings {
+        return {
+            ...value,
+            logRedactionPatterns: [...value.logRedactionPatterns],
+            rules: { ...value.rules }
+        };
+    }
+
     private static createDefaultSettings(): RuntimeProfilerSettings {
         return {
             healthThresholds: RuntimeProfilerModule.createDefaultHealthThresholds(),
@@ -1715,6 +2374,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             maxResourceAttributions: DEFAULT_MAX_RESOURCE_ATTRIBUTIONS,
             maxTimelineEvents: DEFAULT_MAX_TIMELINE_EVENTS,
             maxTrendSamples: DEFAULT_MAX_TREND_SAMPLES,
+            monitor: RuntimeProfilerModule.createDefaultMonitorSettings(),
             slowFrameThresholdMs: DEFAULT_SLOW_FRAME_THRESHOLD_MS
         };
     }
@@ -1731,6 +2391,49 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             warnMemoryGrowthBytes: DEFAULT_WARN_MEMORY_GROWTH_BYTES,
             warnSlowFrameRatio: DEFAULT_WARN_SLOW_FRAME_RATIO,
             warnTriangles: DEFAULT_WARN_TRIANGLES
+        };
+    }
+
+    private static createDefaultMonitorSettings(): RuntimeProfilerMonitorSettings {
+        return {
+            allowInRelease: DEFAULT_ALLOW_IN_RELEASE,
+            captureLogPayloads: DEFAULT_CAPTURE_LOG_PAYLOADS,
+            enabled: DEFAULT_MONITOR_ENABLED,
+            logRedactionPatterns: [...DEFAULT_LOG_REDACTION_PATTERNS],
+            maxLogLines: DEFAULT_MONITOR_MAX_LOG_LINES,
+            maxPanelLines: DEFAULT_MONITOR_MAX_PANEL_LINES,
+            panelRefreshIntervalMs: DEFAULT_PANEL_REFRESH_INTERVAL_MS,
+            redactLogText: DEFAULT_REDACT_LOG_TEXT,
+            remoteUploadEnabled: DEFAULT_REMOTE_UPLOAD_ENABLED,
+            rules: RuntimeProfilerModule.createDefaultRuleThresholds(),
+            samplingIntervalMs: DEFAULT_SAMPLING_INTERVAL_MS
+        };
+    }
+
+    private static createDefaultRuleThresholds(): RuntimeProfilerRuleThresholds {
+        return {
+            errorActiveEntityGrowthCount: DEFAULT_ERROR_ACTIVE_ENTITY_GROWTH_COUNT,
+            errorActiveObjectPoolGrowthCount: DEFAULT_ERROR_ACTIVE_OBJECT_POOL_GROWTH_COUNT,
+            errorActiveUiGrowthCount: DEFAULT_ERROR_ACTIVE_UI_GROWTH_COUNT,
+            errorDiagnosticsIssueCount: DEFAULT_ERROR_DIAGNOSTICS_ISSUE_COUNT,
+            errorLogCount: DEFAULT_ERROR_LOG_COUNT,
+            errorResourceCount: DEFAULT_ERROR_RESOURCE_COUNT,
+            errorResourceGrowthCount: DEFAULT_ERROR_RESOURCE_GROWTH_COUNT,
+            errorResourceGpuMemoryBytes: DEFAULT_ERROR_RESOURCE_GPU_MEMORY_BYTES,
+            errorResourceMemoryBytes: DEFAULT_ERROR_RESOURCE_MEMORY_BYTES,
+            warnActiveEntityCount: DEFAULT_WARN_ACTIVE_ENTITY_COUNT,
+            warnActiveEntityGrowthCount: DEFAULT_WARN_ACTIVE_ENTITY_GROWTH_COUNT,
+            warnActiveObjectPoolCount: DEFAULT_WARN_ACTIVE_OBJECT_POOL_COUNT,
+            warnActiveObjectPoolGrowthCount: DEFAULT_WARN_ACTIVE_OBJECT_POOL_GROWTH_COUNT,
+            warnActiveUiCount: DEFAULT_WARN_ACTIVE_UI_COUNT,
+            warnActiveUiGrowthCount: DEFAULT_WARN_ACTIVE_UI_GROWTH_COUNT,
+            warnDiagnosticsIssueCount: DEFAULT_WARN_DIAGNOSTICS_ISSUE_COUNT,
+            warnLogCount: DEFAULT_WARN_LOG_COUNT,
+            warnNetworkIssueCount: DEFAULT_WARN_NETWORK_ISSUE_COUNT,
+            warnResourceCount: DEFAULT_WARN_RESOURCE_COUNT,
+            warnResourceGrowthCount: DEFAULT_WARN_RESOURCE_GROWTH_COUNT,
+            warnResourceGpuMemoryBytes: DEFAULT_WARN_RESOURCE_GPU_MEMORY_BYTES,
+            warnResourceMemoryBytes: DEFAULT_WARN_RESOURCE_MEMORY_BYTES
         };
     }
 }

@@ -5346,6 +5346,19 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
             maxResourceAttributions: 20,
             maxTimelineEvents: 20
         });
+        const monitorSettings = profilerModule.configureMonitor({
+            maxLogLines: 6,
+            maxPanelLines: 12,
+            panelRefreshIntervalMs: 250,
+            rules: {
+                warnLogCount: 1,
+                warnResourceGrowthCount: 1,
+                warnResourceCount: 1,
+                warnResourceMemoryBytes: 1024
+            }
+        });
+        assert.equal(monitorSettings.monitor.panelRefreshIntervalMs, 250);
+        assert.equal(profilerModule.getMonitorOptions().rules.warnLogCount, 1);
         profilerModule.setRenderSampler({
             captureRenderStats: () => ({
                 drawCalls: 18,
@@ -5357,7 +5370,7 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
             })
         });
         profilerModule.recordFrame(1 / 60);
-        FLLogger.warn("inspector warning");
+        FLLogger.warn("inspector warning token=abc", { password: "secret" });
         profilerModule.recordTimelineEvent({
             category: "ui",
             name: "open",
@@ -5388,6 +5401,7 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(inspector.title, "Runtime Inspector Test");
         assert.equal(inspector.snapshot.diagnostics != null, true);
         assert.equal(panelIds.has("overview"), true);
+        assert.equal(panelIds.has("rules"), true);
         assert.equal(panelIds.has("performance"), true);
         assert.equal(panelIds.has("memory"), true);
         assert.equal(panelIds.has("resources"), true);
@@ -5401,10 +5415,31 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(panelIds.has("issues"), true);
         assert.equal(inspector.panelCount, inspector.panels.length);
         assert.equal(inspector.text.includes("Runtime Inspector Test"), true);
+        assert.equal(inspector.text.includes("Rules"), true);
         assert.equal(inspector.text.includes("inspector warning"), true);
+        assert.equal(inspector.text.includes("token=abc"), false);
+        assert.equal(inspector.text.includes("secret"), false);
         assert.equal(inspector.text.includes("asset:inspector"), true);
+        assert.equal(inspector.ruleResults.some((result) => result.id === "logs.warning_count" && result.severity === "warning"), true);
+        assert.equal(inspector.ruleResults.some((result) => result.id === "resources.cpu_memory" && result.severity === "warning"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.entries.some((entry) => entry.name === "drawCalls"), true);
         assert.equal(profilerModule.exportInspectorText({ title: "Inspector Text" }).startsWith("Inspector Text"), true);
+
+        profilerModule.upsertResourceAttribution({
+            id: "asset:inspector-2",
+            key: "assets/inspector-2",
+            kind: "asset",
+            ownerId: "100",
+            ownerType: "ui",
+            sizeBytes: 256,
+            source: "test"
+        });
+        const growthInspector = profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
+        assert.equal(growthInspector.ruleResults.some((result) => result.id === "resources.count_growth" && result.severity === "warning"), true);
+
+        profilerModule.configureMonitor({ enabled: false });
+        const disabledInspector = profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
+        assert.equal(disabledInspector.ruleResults[0]?.id, "monitor.disabled");
     } finally {
         FLFrameworkLaunch.shutdown();
         FLLogger.clearLogSinks();

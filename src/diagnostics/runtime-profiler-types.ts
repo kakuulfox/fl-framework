@@ -48,6 +48,8 @@ export interface RuntimeProfilerOptions {
     readonly slowFrameThresholdMs?: number;
     /** 健康告警阈值。 */
     readonly healthThresholds?: RuntimeProfilerHealthThresholdOptions;
+    /** 专业 profiler 监控配置。 */
+    readonly monitor?: RuntimeProfilerMonitorOptions;
 }
 
 /**
@@ -68,6 +70,8 @@ export interface RuntimeProfilerSettings {
     readonly slowFrameThresholdMs: number;
     /** 健康告警阈值。 */
     readonly healthThresholds: RuntimeProfilerHealthThresholds;
+    /** 专业 profiler 监控配置。 */
+    readonly monitor: RuntimeProfilerMonitorSettings;
 }
 
 /**
@@ -489,6 +493,189 @@ export interface RuntimeProfilerHealthThresholds {
     readonly errorMemoryGrowthBytes: number;
 }
 
+/** Runtime Profiler 规则检测范围。 */
+export type RuntimeProfilerRuleScope =
+    | "performance"
+    | "memory"
+    | "resources"
+    | "logs"
+    | "framework"
+    | "ui"
+    | "entity"
+    | "network"
+    | "objectPool"
+    | "diagnostics";
+
+/** Runtime Profiler 规则阈值配置。 */
+export interface RuntimeProfilerRuleThresholdOptions {
+    /** warning 级日志数量阈值。 */
+    readonly warnLogCount?: number;
+    /** error 级日志数量阈值。 */
+    readonly errorLogCount?: number;
+    /** warning 级资源记录数量阈值。 */
+    readonly warnResourceCount?: number;
+    /** error 级资源记录数量阈值。 */
+    readonly errorResourceCount?: number;
+    /** warning 级资源 CPU 内存阈值，单位字节。 */
+    readonly warnResourceMemoryBytes?: number;
+    /** error 级资源 CPU 内存阈值，单位字节。 */
+    readonly errorResourceMemoryBytes?: number;
+    /** warning 级资源 GPU 内存阈值，单位字节。 */
+    readonly warnResourceGpuMemoryBytes?: number;
+    /** error 级资源 GPU 内存阈值，单位字节。 */
+    readonly errorResourceGpuMemoryBytes?: number;
+    /** warning 级 UI 活跃数量阈值。 */
+    readonly warnActiveUiCount?: number;
+    /** warning 级 UI 活跃数量单次增长阈值。 */
+    readonly warnActiveUiGrowthCount?: number;
+    /** error 级 UI 活跃数量单次增长阈值。 */
+    readonly errorActiveUiGrowthCount?: number;
+    /** warning 级实体活跃数量阈值。 */
+    readonly warnActiveEntityCount?: number;
+    /** warning 级实体活跃数量单次增长阈值。 */
+    readonly warnActiveEntityGrowthCount?: number;
+    /** error 级实体活跃数量单次增长阈值。 */
+    readonly errorActiveEntityGrowthCount?: number;
+    /** warning 级对象池活跃数量阈值。 */
+    readonly warnActiveObjectPoolCount?: number;
+    /** warning 级对象池活跃数量单次增长阈值。 */
+    readonly warnActiveObjectPoolGrowthCount?: number;
+    /** error 级对象池活跃数量单次增长阈值。 */
+    readonly errorActiveObjectPoolGrowthCount?: number;
+    /** warning 级资源记录数量单次增长阈值。 */
+    readonly warnResourceGrowthCount?: number;
+    /** error 级资源记录数量单次增长阈值。 */
+    readonly errorResourceGrowthCount?: number;
+    /** warning 级网络问题数量阈值。 */
+    readonly warnNetworkIssueCount?: number;
+    /** warning 级诊断问题数量阈值。 */
+    readonly warnDiagnosticsIssueCount?: number;
+    /** error 级诊断问题数量阈值。 */
+    readonly errorDiagnosticsIssueCount?: number;
+}
+
+/** Runtime Profiler 生效规则阈值。 */
+export interface RuntimeProfilerRuleThresholds {
+    /** warning 级日志数量阈值。 */
+    readonly warnLogCount: number;
+    /** error 级日志数量阈值。 */
+    readonly errorLogCount: number;
+    /** warning 级资源记录数量阈值。 */
+    readonly warnResourceCount: number;
+    /** error 级资源记录数量阈值。 */
+    readonly errorResourceCount: number;
+    /** warning 级资源 CPU 内存阈值，单位字节。 */
+    readonly warnResourceMemoryBytes: number;
+    /** error 级资源 CPU 内存阈值，单位字节。 */
+    readonly errorResourceMemoryBytes: number;
+    /** warning 级资源 GPU 内存阈值，单位字节。 */
+    readonly warnResourceGpuMemoryBytes: number;
+    /** error 级资源 GPU 内存阈值，单位字节。 */
+    readonly errorResourceGpuMemoryBytes: number;
+    /** warning 级 UI 活跃数量阈值。 */
+    readonly warnActiveUiCount: number;
+    /** warning 级 UI 活跃数量单次增长阈值。 */
+    readonly warnActiveUiGrowthCount: number;
+    /** error 级 UI 活跃数量单次增长阈值。 */
+    readonly errorActiveUiGrowthCount: number;
+    /** warning 级实体活跃数量阈值。 */
+    readonly warnActiveEntityCount: number;
+    /** warning 级实体活跃数量单次增长阈值。 */
+    readonly warnActiveEntityGrowthCount: number;
+    /** error 级实体活跃数量单次增长阈值。 */
+    readonly errorActiveEntityGrowthCount: number;
+    /** warning 级对象池活跃数量阈值。 */
+    readonly warnActiveObjectPoolCount: number;
+    /** warning 级对象池活跃数量单次增长阈值。 */
+    readonly warnActiveObjectPoolGrowthCount: number;
+    /** error 级对象池活跃数量单次增长阈值。 */
+    readonly errorActiveObjectPoolGrowthCount: number;
+    /** warning 级资源记录数量单次增长阈值。 */
+    readonly warnResourceGrowthCount: number;
+    /** error 级资源记录数量单次增长阈值。 */
+    readonly errorResourceGrowthCount: number;
+    /** warning 级网络问题数量阈值。 */
+    readonly warnNetworkIssueCount: number;
+    /** warning 级诊断问题数量阈值。 */
+    readonly warnDiagnosticsIssueCount: number;
+    /** error 级诊断问题数量阈值。 */
+    readonly errorDiagnosticsIssueCount: number;
+}
+
+/** Runtime Profiler 专业监控配置。 */
+export interface RuntimeProfilerMonitorOptions {
+    /** 是否启用 profiler 监控。 */
+    readonly enabled?: boolean;
+    /** release 构建是否允许 profiler。 */
+    readonly allowInRelease?: boolean;
+    /** 建议采样间隔，单位毫秒。 */
+    readonly samplingIntervalMs?: number;
+    /** 建议面板刷新间隔，单位毫秒。 */
+    readonly panelRefreshIntervalMs?: number;
+    /** 是否允许远程上报。 */
+    readonly remoteUploadEnabled?: boolean;
+    /** 面板详情最大行数。 */
+    readonly maxPanelLines?: number;
+    /** 日志面板最大行数。 */
+    readonly maxLogLines?: number;
+    /** 是否保留原始日志 message/optionalParams；默认关闭，只保留脱敏文本。 */
+    readonly captureLogPayloads?: boolean;
+    /** 是否对 profiler 缓冲和导出的日志文本做脱敏；默认开启。 */
+    readonly redactLogText?: boolean;
+    /** 自定义日志脱敏正则字符串；匹配片段会替换为 `[redacted]`。 */
+    readonly logRedactionPatterns?: readonly string[];
+    /** 内置规则阈值。 */
+    readonly rules?: RuntimeProfilerRuleThresholdOptions;
+}
+
+/** Runtime Profiler 生效专业监控配置。 */
+export interface RuntimeProfilerMonitorSettings {
+    /** 是否启用 profiler 监控。 */
+    readonly enabled: boolean;
+    /** release 构建是否允许 profiler。 */
+    readonly allowInRelease: boolean;
+    /** 建议采样间隔，单位毫秒。 */
+    readonly samplingIntervalMs: number;
+    /** 建议面板刷新间隔，单位毫秒。 */
+    readonly panelRefreshIntervalMs: number;
+    /** 是否允许远程上报。 */
+    readonly remoteUploadEnabled: boolean;
+    /** 面板详情最大行数。 */
+    readonly maxPanelLines: number;
+    /** 日志面板最大行数。 */
+    readonly maxLogLines: number;
+    /** 是否保留原始日志 message/optionalParams；默认关闭，只保留脱敏文本。 */
+    readonly captureLogPayloads: boolean;
+    /** 是否对 profiler 缓冲和导出的日志文本做脱敏；默认开启。 */
+    readonly redactLogText: boolean;
+    /** 自定义日志脱敏正则字符串；匹配片段会替换为 `[redacted]`。 */
+    readonly logRedactionPatterns: readonly string[];
+    /** 内置规则阈值。 */
+    readonly rules: RuntimeProfilerRuleThresholds;
+}
+
+/** Runtime Profiler 规则检测结果。 */
+export interface RuntimeProfilerRuleResult {
+    /** 规则稳定编号。 */
+    readonly id: string;
+    /** 规则检测范围。 */
+    readonly scope: RuntimeProfilerRuleScope;
+    /** 规则显示名称。 */
+    readonly label: string;
+    /** 规则状态级别。 */
+    readonly severity: RuntimeProfilerHealthSeverity;
+    /** 规则说明。 */
+    readonly message: string;
+    /** 当前观测值。 */
+    readonly value?: number | string | boolean | null;
+    /** 命中的阈值。 */
+    readonly threshold?: number | string | boolean | null;
+    /** 数值单位。 */
+    readonly unit?: string;
+    /** 规则补充信息。 */
+    readonly detail?: string;
+}
+
 /** Runtime Profiler 趋势采样。 */
 export interface RuntimeProfilerTrendSample {
     /** 采样时间戳，单位毫秒。 */
@@ -617,6 +804,8 @@ export interface RuntimeProfilerInspectorSnapshot {
     readonly snapshot: RuntimeProfilerSnapshot;
     /** 面板列表。*/
     readonly panels: readonly RuntimeProfilerInspectorPanel[];
+    /** 规则检测结果。*/
+    readonly ruleResults: readonly RuntimeProfilerRuleResult[];
     /** 面板数量。*/
     readonly panelCount: number;
     /** Inspector 总体状态。*/

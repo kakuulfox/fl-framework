@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-23T04:54:15.708Z",
+  "generated": "2026-04-23T06:10:39.685Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 164
+    "totalSections": 165
   },
   "modules": {
     "docs": {
@@ -315,25 +315,31 @@
           "level": 2,
           "title": "Runtime Profiler Inspector",
           "start": 2014,
-          "end": 2798
+          "end": 2888
+        },
+        "Monitor 配置与规则检测": {
+          "level": 2,
+          "title": "Monitor 配置与规则检测",
+          "start": 2888,
+          "end": 3765
         },
         "Timeline 与资源归因": {
           "level": 2,
           "title": "Timeline 与资源归因",
-          "start": 2798,
-          "end": 3226
+          "start": 3765,
+          "end": 4193
         },
         "MemorySampler 与宿主指标": {
           "level": 2,
           "title": "MemorySampler 与宿主指标",
-          "start": 3226,
-          "end": 3847
+          "start": 4193,
+          "end": 4814
         },
         "使用建议": {
           "level": 2,
           "title": "使用建议",
-          "start": 3847,
-          "end": 4332
+          "start": 4814,
+          "end": 5300
         }
       }
     },

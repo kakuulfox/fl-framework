@@ -89,6 +89,7 @@ const text = profiler.exportInspectorText({
 `RuntimeProfilerModule.captureInspectorSnapshot()` 是后续 Cocos、Godot、Unity 调试 UI 的首选数据入口。它返回统一的 `RuntimeProfilerInspectorSnapshot`：
 
 - `overview`：采样序号、运行时长、FPS、Frame、日志、健康状态。
+- `rules`：内置规则检测结果，覆盖 FPS、慢帧、日志、资源、内存增长、UI、Entity、Network、ObjectPool 和 diagnostics issue。
 - `performance`：FPS 区间、慢帧、Draw Call、Triangle、Vertex、GPU/Texture/Buffer 指标。
 - `memory`：JS/Node 内存、adapter 内存采样、GPU/Texture/Buffer/Audio/Native/Managed 等可选指标。
 - `resources`：资源归因、owner、依赖、估算内存和 GPU 内存。
@@ -98,6 +99,21 @@ const text = profiler.exportInspectorText({
 - diagnostics provider panels：`framework`、`asset`、`ui`、`procedure`、`entity`、`network`、`objectPool` 等模块区块会自动映射为同构 panel。
 
 UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfilerInspectorPanel` 的 `entries` 与 `lines`。这样 Cocos 示例、未来 Godot 示例和商业项目内置 profiler 可以共用同一套数据协议。
+
+## Monitor 配置与规则检测
+
+`RuntimeProfilerModule.configureMonitor()` 是跨引擎 profiler 策略入口，业务项目可以在启动配置或 GM 工具中调整：
+
+- `enabled`：总开关；关闭后仍可返回 `monitor.disabled` 规则结果，便于 UI 显示真实状态。
+- `allowInRelease`：release 构建是否允许 profiler，由 adapter 或业务启动流程读取并决定是否打开 UI。
+- `samplingIntervalMs` / `panelRefreshIntervalMs`：采样和面板刷新建议值；核心层不绑定引擎定时器。
+- `remoteUploadEnabled`：远程上报开关；核心层只提供文本和结构化快照，不主动上传。
+- `maxPanelLines` / `maxLogLines`：移动端面板安全上限，避免 profiler UI 自身造成卡顿。
+- `captureLogPayloads`：默认 `false`，不保留日志原始 `message` 和 `optionalParams`，只保留文本。
+- `redactLogText` / `logRedactionPatterns`：默认开启日志文本脱敏，覆盖 token、password、secret、authorization、cookie、Bearer 和邮箱等常见敏感片段。
+- `rules`：内置阈值，覆盖日志数量、资源数量、资源 CPU/GPU 内存、资源增长、UI/Entity/ObjectPool 数量与增长、网络问题和诊断问题。
+
+规则检测在 `captureInspectorSnapshot()` 内同步执行，不创建业务模块，不依赖引擎 UI。增长类规则基于相邻 Inspector 采样对比，用于发现资源泄漏、UI 泄漏、Entity 暴涨和对象池异常增长的早期信号；更长周期的泄漏判定应由业务或 adapter 将采样上传到外部分析系统。
 
 ## Timeline 与资源归因
 
