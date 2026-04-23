@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-23T00:21:05.164Z",
+  "generated": "2026-04-23T01:14:25.870Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 154
+    "totalSections": 155
   },
   "modules": {
     "docs": {
@@ -301,7 +301,13 @@
           "level": 2,
           "title": "注意事项",
           "start": 1223,
-          "end": 1595
+          "end": 1596
+        },
+        "Runtime Profiler Timeline 与资源归因": {
+          "level": 2,
+          "title": "Runtime Profiler Timeline 与资源归因",
+          "start": 1596,
+          "end": 2007
         }
       }
     },

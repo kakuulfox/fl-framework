@@ -99,3 +99,7 @@ import { xxx } from "fl-framework";
 - 收敛适配器导出，避免把内部实现细节误暴露成长期契约。
 - 继续把宽边界的 `task` 使用场景引导到语义更清晰的 `taskInfra`。
 - 新增公开接口时同步补齐 JSDoc、回归测试与使用文档。
+
+### Runtime Profiler Timeline / Resource Attribution
+
+Runtime Profiler now exposes cross-engine timeline and resource attribution APIs. Use `RuntimeProfilerModule.recordTimelineEvent()` for framework/module/adapter runtime events, and `upsertResourceAttribution()` for resource ownership, memory estimate and dependency reporting. Snapshots include `timeline`, `timelineSummary`, `resources` and `resourceSummary` for UI panels or remote diagnostics.

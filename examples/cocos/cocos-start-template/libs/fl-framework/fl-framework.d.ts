@@ -2950,6 +2950,10 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly maxTrendSamples?: number;
         /** 最大日志缓存数量。 */
         readonly maxLogEntries?: number;
+        /** 最大时间线事件缓存数量。 */
+        readonly maxTimelineEvents?: number;
+        /** 最大资源归因记录数量。 */
+        readonly maxResourceAttributions?: number;
         /** 慢帧阈值，单位毫秒。 */
         readonly slowFrameThresholdMs?: number;
         /** 健康告警阈值。 */
@@ -2965,6 +2969,10 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly maxTrendSamples: number;
         /** 最大日志缓存数量。 */
         readonly maxLogEntries: number;
+        /** 最大时间线事件缓存数量。 */
+        readonly maxTimelineEvents: number;
+        /** 最大资源归因记录数量。 */
+        readonly maxResourceAttributions: number;
         /** 慢帧阈值，单位毫秒。 */
         readonly slowFrameThresholdMs: number;
         /** 健康告警阈值。 */
@@ -3092,6 +3100,164 @@ declare module "src/diagnostics/runtime-profiler-types" {
         /** groupEnd 数量。 */
         readonly groupEndCount: number;
     }
+    /** Runtime Profiler 时间线事件级别。 */
+    export type RuntimeProfilerTimelineSeverity = "info" | "warning" | "error";
+    /** Runtime Profiler 时间线事件分类。 */
+    export type RuntimeProfilerTimelineCategory = "framework" | "ui" | "asset" | "network" | "procedure" | "entity" | "objectPool" | "render" | "memory" | "log" | "custom";
+    /** Runtime Profiler 时间线事件输入。 */
+    export interface RuntimeProfilerTimelineEventInput {
+        /** 稳定事件分类；允许 adapter 使用自定义分类保持向前兼容。 */
+        readonly category: RuntimeProfilerTimelineCategory | string;
+        /** 事件名称。 */
+        readonly name: string;
+        /** 事件来源，例如模块、adapter 或系统名。 */
+        readonly source?: string;
+        /** 事件级别，默认 `info`。 */
+        readonly severity?: RuntimeProfilerTimelineSeverity;
+        /** 事件时间戳，单位毫秒，默认 `Date.now()`。 */
+        readonly timestamp?: number;
+        /** 事件持续时间，单位毫秒。 */
+        readonly durationMs?: number;
+        /** 归属对象类型，例如 `ui`、`entity`、`asset` 或 `network`。 */
+        readonly ownerType?: string;
+        /** 归属对象 id。 */
+        readonly ownerId?: string;
+        /** 关联 id，用于把一组事件串成同一条链路。 */
+        readonly correlationId?: string;
+        /** 过滤和聚合标签。 */
+        readonly tags?: readonly string[];
+        /** 结构化附加数据。移动端运行时应保持小对象。 */
+        readonly data?: Readonly<Record<string, unknown>>;
+    }
+    /** RuntimeProfilerModule 缓存的时间线事件。 */
+    export interface RuntimeProfilerTimelineEvent extends RuntimeProfilerTimelineEventInput {
+        /** Profiler 内单调递增事件序号。 */
+        readonly sequence: number;
+        /** 事件时间戳，单位毫秒。 */
+        readonly timestamp: number;
+        /** 事件级别。 */
+        readonly severity: RuntimeProfilerTimelineSeverity;
+    }
+    /** Runtime Profiler 时间线查询参数。 */
+    export interface RuntimeProfilerTimelineQueryOptions {
+        /** 按分类过滤。 */
+        readonly categories?: readonly string[];
+        /** 按级别过滤。 */
+        readonly severities?: readonly RuntimeProfilerTimelineSeverity[];
+        /** 按来源过滤。 */
+        readonly sources?: readonly string[];
+        /** 对分类、名称、来源、归属和标签做文本搜索。 */
+        readonly searchText?: string;
+        /** 仅返回序号大于该值的事件。 */
+        readonly sinceSequence?: number;
+        /** 返回数量上限。 */
+        readonly limit?: number;
+        /** 是否按新事件在前返回。 */
+        readonly reverse?: boolean;
+    }
+    /** 时间线分类摘要。 */
+    export interface RuntimeProfilerTimelineCategorySummary {
+        /** 时间线分类。 */
+        readonly category: string;
+        /** 该分类事件数量。 */
+        readonly count: number;
+        /** 该分类 warning 事件数量。 */
+        readonly warningCount: number;
+        /** 该分类 error 事件数量。 */
+        readonly errorCount: number;
+    }
+    /** 时间线摘要。 */
+    export interface RuntimeProfilerTimelineSummary {
+        /** 当前缓冲中的时间线事件总数。 */
+        readonly totalCount: number;
+        /** 本次查询可见时间线事件数。 */
+        readonly visibleCount: number;
+        /** 当前缓冲中的 warning 事件数量。 */
+        readonly warningCount: number;
+        /** 当前缓冲中的 error 事件数量。 */
+        readonly errorCount: number;
+        /** 按分类聚合的摘要。 */
+        readonly categories: readonly RuntimeProfilerTimelineCategorySummary[];
+    }
+    /** Runtime Profiler 资源类型。 */
+    export type RuntimeProfilerResourceKind = "bundle" | "asset" | "prefab" | "texture" | "buffer" | "material" | "audio" | "scene" | "script" | "custom";
+    /** Runtime Profiler 资源归因输入。 */
+    export interface RuntimeProfilerResourceAttributionInput {
+        /** 稳定归因 id，建议带模块前缀避免冲突。 */
+        readonly id: string;
+        /** 资源类型；允许 adapter 使用自定义类型保持向前兼容。 */
+        readonly kind: RuntimeProfilerResourceKind | string;
+        /** 资源 key、路径、url、bundle key 或引擎原生 id。 */
+        readonly key: string;
+        /** 来源，例如 `FLAssetModule`、`cocos` 或 `unity`。 */
+        readonly source?: string;
+        /** 所有者类型，例如 `ui`、`entity`、`procedure` 或 `system`。 */
+        readonly ownerType?: string;
+        /** 所有者 id。 */
+        readonly ownerId?: string;
+        /** 所有者展示名。 */
+        readonly ownerName?: string;
+        /** 引用计数。 */
+        readonly refCount?: number;
+        /** 估算 CPU/运行时内存，单位字节。 */
+        readonly sizeBytes?: number;
+        /** 估算 GPU 内存，单位字节。 */
+        readonly gpuMemoryBytes?: number;
+        /** 资源依赖 id 或 key。 */
+        readonly dependencies?: readonly string[];
+        /** 过滤和聚合标签。 */
+        readonly tags?: readonly string[];
+        /** 结构化附加数据。移动端运行时应保持小对象。 */
+        readonly data?: Readonly<Record<string, unknown>>;
+    }
+    /** RuntimeProfilerModule 缓存的资源归因记录。 */
+    export interface RuntimeProfilerResourceAttribution extends RuntimeProfilerResourceAttributionInput {
+        /** 最后更新时间戳，单位毫秒。 */
+        readonly lastUpdated: number;
+    }
+    /** Runtime Profiler 资源归因查询参数。 */
+    export interface RuntimeProfilerResourceQueryOptions {
+        /** 按资源类型过滤。 */
+        readonly kinds?: readonly string[];
+        /** 按所有者类型过滤。 */
+        readonly ownerTypes?: readonly string[];
+        /** 按来源过滤。 */
+        readonly sources?: readonly string[];
+        /** 对 id、类型、key、所有者、来源、依赖和标签做文本搜索。 */
+        readonly searchText?: string;
+        /** 返回数量上限。 */
+        readonly limit?: number;
+        /** 是否按最近更新在前返回。 */
+        readonly reverse?: boolean;
+    }
+    /** 资源归因分组摘要。 */
+    export interface RuntimeProfilerResourceGroupSummary {
+        /** 分组 key。 */
+        readonly key: string;
+        /** 分组记录数量。 */
+        readonly count: number;
+        /** 分组 CPU/运行时内存估算，单位字节。 */
+        readonly sizeBytes: number;
+        /** 分组 GPU 内存估算，单位字节。 */
+        readonly gpuMemoryBytes: number;
+    }
+    /** 资源归因摘要。 */
+    export interface RuntimeProfilerResourceSummary {
+        /** 当前缓冲中的资源归因记录总数。 */
+        readonly totalCount: number;
+        /** 本次查询可见资源归因记录数。 */
+        readonly visibleCount: number;
+        /** 可见资源 CPU/运行时内存估算总量，单位字节。 */
+        readonly totalSizeBytes: number;
+        /** 可见资源 GPU 内存估算总量，单位字节。 */
+        readonly totalGpuMemoryBytes: number;
+        /** 可见资源依赖数量。 */
+        readonly dependencyCount: number;
+        /** 按资源类型聚合的摘要。 */
+        readonly byKind: readonly RuntimeProfilerResourceGroupSummary[];
+        /** 按所有者类型聚合的摘要。 */
+        readonly byOwnerType: readonly RuntimeProfilerResourceGroupSummary[];
+    }
     /** Runtime Profiler 健康状态。 */
     export type RuntimeProfilerHealthSeverity = "ok" | "warning" | "error";
     /** Runtime Profiler 健康告警。 */
@@ -3179,6 +3345,10 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly diagnosticsOptions?: RuntimeDiagnosticsCaptureOptions;
         /** 日志查询参数。 */
         readonly logOptions?: RuntimeProfilerLogQueryOptions;
+        /** 时间线查询参数。 */
+        readonly timelineOptions?: RuntimeProfilerTimelineQueryOptions;
+        /** 资源归因查询参数。 */
+        readonly resourceOptions?: RuntimeProfilerResourceQueryOptions;
     }
     /**
      * Runtime Profiler 快照。
@@ -3204,6 +3374,14 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly logs: readonly FLLogEntry[];
         /** 日志摘要。 */
         readonly logSummary: RuntimeProfilerLogSummary;
+        /** 查询到的时间线事件。 */
+        readonly timeline: readonly RuntimeProfilerTimelineEvent[];
+        /** 时间线摘要。 */
+        readonly timelineSummary: RuntimeProfilerTimelineSummary;
+        /** 查询到的资源归因记录。 */
+        readonly resources: readonly RuntimeProfilerResourceAttribution[];
+        /** 资源归因摘要。 */
+        readonly resourceSummary: RuntimeProfilerResourceSummary;
         /** 趋势采样。 */
         readonly trends: readonly RuntimeProfilerTrendSample[];
         /** 健康摘要。 */
@@ -12014,7 +12192,7 @@ declare module "src/diagnostics/runtime-diagnostics-module" {
 declare module "src/diagnostics/runtime-profiler-module" {
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
-    import { IRuntimeProfilerRenderSampler, RuntimeProfilerCaptureOptions, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerRenderStats, RuntimeProfilerSnapshot } from "src/diagnostics/runtime-profiler-types";
+    import { IRuntimeProfilerRenderSampler, RuntimeProfilerCaptureOptions, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
     /**
      * 运行时 Profiler 模块。
      * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
@@ -12025,7 +12203,10 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private readonly _frameSamples;
         private readonly _trendSamples;
         private readonly _logs;
+        private readonly _timelineEvents;
+        private readonly _resourceAttributions;
         private _sequence;
+        private _timelineSequence;
         private _startTime;
         init(): void;
         destroy(): void;
@@ -12067,6 +12248,41 @@ declare module "src/diagnostics/runtime-profiler-module" {
          */
         clearLogs(): void;
         /**
+         * 记录运行时 Timeline 事件。
+         * @param input Timeline 事件输入。
+         * @returns 已写入的事件；输入无效时返回 null。
+         */
+        recordTimelineEvent(input: RuntimeProfilerTimelineEventInput): RuntimeProfilerTimelineEvent | null;
+        /**
+         * 查询 Timeline 事件。
+         * @param options 查询参数。
+         */
+        getTimelineEvents(options?: RuntimeProfilerTimelineQueryOptions): RuntimeProfilerTimelineEvent[];
+        /**
+         * 清空 Timeline 事件。
+         */
+        clearTimelineEvents(): void;
+        /**
+         * 写入或更新资源归因记录。
+         * @param input 资源归因输入。
+         * @returns 已写入的资源归因记录；输入无效时返回 null。
+         */
+        upsertResourceAttribution(input: RuntimeProfilerResourceAttributionInput): RuntimeProfilerResourceAttribution | null;
+        /**
+         * 删除资源归因记录。
+         * @param id 资源归因 id。
+         */
+        removeResourceAttribution(id: string): boolean;
+        /**
+         * 查询资源归因记录。
+         * @param options 查询参数。
+         */
+        getResourceAttributions(options?: RuntimeProfilerResourceQueryOptions): RuntimeProfilerResourceAttribution[];
+        /**
+         * 清空资源归因记录。
+         */
+        clearResourceAttributions(): void;
+        /**
          * 采集当前 Profiler 快照。
          * @param options 采集选项。
          */
@@ -12076,6 +12292,13 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildFrameStats;
         private filterLogs;
         private buildLogSummary;
+        private filterTimelineEvents;
+        private buildTimelineSummary;
+        private filterResourceAttributions;
+        private buildResourceSummary;
+        private addResourceGroupSummary;
+        private timelineEventMatchesSearch;
+        private resourceAttributionMatchesSearch;
         private recordTrendSample;
         private buildHealthSummary;
         private resolveGpuMemoryBytes;
@@ -12085,6 +12308,12 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private trimFrameSamples;
         private trimTrendSamples;
         private trimLogs;
+        private trimTimelineEvents;
+        private trimResourceAttributions;
+        private cloneTimelineEvent;
+        private cloneResourceAttribution;
+        private resolveTimestamp;
+        private resolveOptionalNonNegativeNumber;
         private resolvePositiveInteger;
         private resolvePositiveNumber;
         private resolveHealthThresholds;

@@ -567,6 +567,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 logOptions: {
                     limit: 120,
                     reverse: true
+                },
+                resourceOptions: {
+                    limit: 120,
+                    reverse: true
+                },
+                timelineOptions: {
+                    limit: 80,
+                    reverse: true
                 }
             });
             this.applySnapshotToLabels();
@@ -643,6 +651,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             default: {
                 const topic = DEBUG_TOPICS.find((item) => item.id === this._selectedTopicId);
                 const section = topic?.sectionId ? snapshot.sections.find((item) => item.id === topic.sectionId) : null;
+                if (section?.id === "asset") {
+                    return this.buildAssetDetail(section);
+                }
                 return section ? this.buildSectionDetail(section) : "当前区块没有采集结果。";
             }
         }
@@ -665,7 +676,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 ? [
                     `FPS ${this._profilerSnapshot.frame.currentFps.toFixed(0)} / AVG ${this._profilerSnapshot.frame.averageFps.toFixed(0)} / ${this._profilerSnapshot.frame.currentFrameMs.toFixed(1)}ms`,
                     this.formatRenderSummary(this._profilerSnapshot),
-                    `Logs ${this._profilerSnapshot.logSummary.totalCount} / W${this._profilerSnapshot.logSummary.warnCount} / E${this._profilerSnapshot.logSummary.errorCount}`
+                    `Logs ${this._profilerSnapshot.logSummary.totalCount} / W${this._profilerSnapshot.logSummary.warnCount} / E${this._profilerSnapshot.logSummary.errorCount}`,
+                    `Timeline ${this._profilerSnapshot.timelineSummary.totalCount} / W${this._profilerSnapshot.timelineSummary.warningCount} / E${this._profilerSnapshot.timelineSummary.errorCount}`,
+                    `Resources ${this._profilerSnapshot.resourceSummary.totalCount} / CPU ${this.formatBytes(this._profilerSnapshot.resourceSummary.totalSizeBytes)} / GPU ${this.formatBytes(this._profilerSnapshot.resourceSummary.totalGpuMemoryBytes)}`
                 ].join("\n")
                 : "RuntimeProfilerModule 尚未采集。",
             "",
@@ -755,6 +768,33 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         return lines.join("\n");
     }
 
+    private buildAssetDetail(section: RuntimeSection): string {
+        const lines = this.buildSectionDetail(section).split("\n");
+        const snapshot = this._profilerSnapshot;
+        lines.push("", "Resource Attribution");
+        if (!snapshot || snapshot.resources.length === 0) {
+            lines.push("- No RuntimeProfiler resource attribution records.");
+            return lines.join("\n");
+        }
+
+        const summary = snapshot.resourceSummary;
+        lines.push(`Records ${summary.visibleCount}/${summary.totalCount}  CPU ${this.formatBytes(summary.totalSizeBytes)}  GPU ${this.formatBytes(summary.totalGpuMemoryBytes)}  Deps ${summary.dependencyCount}`);
+        if (summary.byKind.length > 0) {
+            lines.push(`Kinds ${summary.byKind.map((item) => `${item.key}:${item.count}`).join(" / ")}`);
+        }
+        if (summary.byOwnerType.length > 0) {
+            lines.push(`Owners ${summary.byOwnerType.map((item) => `${item.key}:${item.count}`).join(" / ")}`);
+        }
+
+        lines.push("", "Records");
+        lines.push(...snapshot.resources.slice(0, 10).map((item, index) => {
+            const owner = item.ownerType ? `${item.ownerType}:${item.ownerId ?? item.ownerName ?? "-"}` : "owner:-";
+            const deps = item.dependencies?.length ?? 0;
+            return `${index + 1}. ${item.kind} ${item.key} / ${owner} / CPU ${this.formatBytes(item.sizeBytes)} / GPU ${this.formatBytes(item.gpuMemoryBytes)} / deps ${deps}`;
+        }));
+        return lines.join("\n");
+    }
+
     private buildMemoryDetail(snapshot: RuntimeSnapshot): string {
         const memory = snapshot.memory;
         const render = this._profilerSnapshot?.render ?? null;
@@ -839,6 +879,11 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         lines.push(...selectedLogs.slice(0, 24).map((entry) => this.formatLogEntryLine(entry, 112)));
+        if (snapshot.timeline.length > 0) {
+            lines.push("", "Timeline Events");
+            lines.push(`Total ${snapshot.timelineSummary.totalCount} / Visible ${snapshot.timelineSummary.visibleCount} / W${snapshot.timelineSummary.warningCount} / E${snapshot.timelineSummary.errorCount}`);
+            lines.push(...snapshot.timeline.slice(0, 8).map((event, index) => `${index + 1}. [${event.severity}] ${event.category}:${event.name} ${event.source ?? "-"} ${event.ownerType ?? ""}${event.ownerId ? `/${event.ownerId}` : ""}`));
+        }
         return lines.join("\n");
     }
 

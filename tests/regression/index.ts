@@ -5049,6 +5049,135 @@ async function testRuntimeProfilerCapturesFrameStatsAndLogs(): Promise<void> {
     }
 }
 
+async function testRuntimeProfilerTimelineAndResourceAttribution(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configure({
+            maxLogEntries: 10,
+            maxResourceAttributions: 2,
+            maxTimelineEvents: 3
+        });
+
+        assert.equal(profilerModule.recordTimelineEvent({ category: "", name: "" }), null);
+        profilerModule.recordTimelineEvent({
+            category: "ui",
+            data: { uiId: 1 },
+            name: "open-home",
+            ownerId: "home",
+            ownerType: "ui",
+            source: "UIModule",
+            tags: ["page"],
+            timestamp: 1000
+        });
+        profilerModule.recordTimelineEvent({
+            category: "asset",
+            correlationId: "boot",
+            durationMs: 12,
+            name: "load-bundle",
+            severity: "warning",
+            source: "FLAssetModule"
+        });
+        FLLogger.error("timeline-error");
+        profilerModule.recordTimelineEvent({
+            category: "network",
+            name: "connect",
+            source: "NetworkModule"
+        });
+
+        const timeline = profilerModule.getTimelineEvents({ limit: 10 });
+        assert.equal(timeline.length, 3);
+        assert.equal(timeline[0].category, "asset");
+        assert.equal(timeline.some((event) => event.category === "ui"), false);
+        const reverseErrors = profilerModule.getTimelineEvents({ reverse: true, severities: ["error"] });
+        assert.equal(reverseErrors.length, 1);
+        assert.equal(reverseErrors[0].category, "log");
+        assert.equal(reverseErrors[0].data?.text, "timeline-error");
+
+        profilerModule.upsertResourceAttribution({
+            dependencies: ["bundle:main"],
+            gpuMemoryBytes: 2048,
+            id: "asset:texture-home",
+            key: "textures/home",
+            kind: "texture",
+            ownerId: "home",
+            ownerType: "ui",
+            sizeBytes: 1024,
+            source: "FLAssetModule",
+            tags: ["home"]
+        });
+        profilerModule.upsertResourceAttribution({
+            dependencies: ["asset:texture-home"],
+            id: "asset:prefab-home",
+            key: "ui/home",
+            kind: "prefab",
+            ownerId: "home",
+            ownerName: "Home",
+            ownerType: "ui",
+            sizeBytes: 512,
+            source: "FLAssetModule"
+        });
+        profilerModule.upsertResourceAttribution({
+            id: "asset:audio-click",
+            key: "audio/click",
+            kind: "audio",
+            ownerType: "system",
+            sizeBytes: 128,
+            source: "FLAssetModule"
+        });
+        profilerModule.upsertResourceAttribution({
+            dependencies: ["asset:texture-home", "bundle:main"],
+            gpuMemoryBytes: 256,
+            id: "asset:prefab-home",
+            key: "ui/home",
+            kind: "prefab",
+            ownerId: "home",
+            ownerName: "Home",
+            ownerType: "ui",
+            sizeBytes: 768,
+            source: "FLAssetModule"
+        });
+
+        const uiResources = profilerModule.getResourceAttributions({ ownerTypes: ["ui"] });
+        assert.equal(uiResources.length, 1);
+        assert.equal(uiResources[0].id, "asset:prefab-home");
+        assert.equal(uiResources[0].sizeBytes, 768);
+        assert.equal(uiResources[0].dependencies?.length, 2);
+        assert.equal(profilerModule.removeResourceAttribution("asset:audio-click"), true);
+
+        const snapshot = profilerModule.captureSnapshot({
+            resourceOptions: {
+                ownerTypes: ["ui"]
+            },
+            timelineOptions: {
+                categories: ["log"]
+            }
+        });
+        assert.equal(snapshot.timeline.length, 1);
+        assert.equal(snapshot.timelineSummary.totalCount, 3);
+        assert.equal(snapshot.timelineSummary.errorCount, 1);
+        assert.equal(snapshot.resources.length, 1);
+        assert.equal(snapshot.resourceSummary.totalCount, 1);
+        assert.equal(snapshot.resourceSummary.totalSizeBytes, 768);
+        assert.equal(snapshot.resourceSummary.totalGpuMemoryBytes, 256);
+        assert.equal(snapshot.resourceSummary.dependencyCount, 2);
+        assert.equal(snapshot.settings.maxTimelineEvents, 3);
+        assert.equal(snapshot.settings.maxResourceAttributions, 2);
+
+        profilerModule.clearTimelineEvents();
+        profilerModule.clearResourceAttributions();
+        const clearedSnapshot = profilerModule.captureSnapshot();
+        assert.equal(clearedSnapshot.timelineSummary.totalCount, 0);
+        assert.equal(clearedSnapshot.resourceSummary.totalCount, 0);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
     ReferencePool.clearAll();
 
@@ -8402,6 +8531,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime diagnostics provider failure is captured as issue", run: testRuntimeDiagnosticsProviderFailureIsCapturedAsIssue },
         { name: "runtime diagnostics aggregates provider issues", run: testRuntimeDiagnosticsAggregatesProviderIssues },
         { name: "runtime profiler captures frame stats and logs", run: testRuntimeProfilerCapturesFrameStatsAndLogs },
+        { name: "runtime profiler captures timeline and resource attribution", run: testRuntimeProfilerTimelineAndResourceAttribution },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

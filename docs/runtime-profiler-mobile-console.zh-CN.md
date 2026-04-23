@@ -151,3 +151,28 @@ profiler.configure({
 Cocos 示例的 `template-profiler` HUD 现在会优先使用 `RuntimeProfilerModule.findRenderCounter()` 读取 Cocos Profiler 的 `game` / `logic` / `render` / `physics` 计数器，用于在小卡片里展示帧内耗时拆分；如果当前运行环境没有这些计数器，则自动回退显示 Texture / Buffer 内存摘要。
 
 `template-debug` 的“日志”页增加轻量过滤：重复点击左侧“日志”按钮会在 `Latest`、`Warn+Error`、`Error` 三种模式之间切换。日志详情会显示日志序号、时间、等级和压缩后的正文，`Latest` 模式会优先列出最近 warn/error，再列出最近日志，方便移动端快速定位问题。
+## 9. 2026-04-23：Timeline 与资源归因协议
+
+RuntimeProfilerModule 现在新增框架级 Timeline 与资源归因能力，用于把 Profiler 从“指标面板”推进到跨引擎运行诊断内核。
+
+### Timeline
+
+核心模块提供：
+
+- `recordTimelineEvent(input)`：记录 UI、资源、网络、流程、实体、对象池、渲染、内存、日志等事件。
+- `getTimelineEvents(options)`：按分类、级别、来源、文本、sequence、limit 查询。
+- `clearTimelineEvents()`：清空事件缓冲。
+- `RuntimeProfilerSnapshot.timeline` / `timelineSummary`：快照内返回可展示事件和摘要。
+
+`FLLogger.warn/error` 会自动进入 Timeline 的 `log` 分类，移动端面板可以把错误日志和运行事件放在同一条时间线上排查。
+
+### 资源归因
+
+核心模块提供：
+
+- `upsertResourceAttribution(input)`：按稳定 id 写入资源归属、大小、GPU 内存、依赖、owner 和标签。
+- `getResourceAttributions(options)`：按资源类型、owner、来源、文本查询。
+- `removeResourceAttribution(id)` / `clearResourceAttributions()`：释放归因记录。
+- `RuntimeProfilerSnapshot.resources` / `resourceSummary`：快照内返回资源列表、总量、GPU/CPU 内存估算、依赖数量和分组摘要。
+
+这层协议不绑定 Cocos。Cocos、Unity、Godot adapter 或业务模块都可以用同一 API 上报资源和事件；UI 层只消费 Snapshot。

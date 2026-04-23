@@ -56,3 +56,12 @@ const snapshot = profiler.captureSnapshot({
 - 长时间运行或压测面板建议关闭资源 released history 展示。
 - 高频 HUD 默认使用 `RuntimeProfilerModule.captureSnapshot()` 的轻量数据；只有打开详情页或上报问题现场时再设置 `includeDiagnostics: true`。
 - CPU、GPU、显存、设备信息等宿主特有指标应通过 adapter 或自定义 provider 扩展，不写入核心模块假设。
+
+## Runtime Profiler Timeline 与资源归因
+
+`RuntimeProfilerModule` 作为 diagnostics 下的跨引擎运行诊断内核，除 FPS、渲染、内存和日志外，还维护两类通用数据：
+
+- Timeline：通过 `recordTimelineEvent()` 记录框架、UI、资源、网络、流程、实体、对象池、渲染、内存、日志和自定义事件。
+- Resource Attribution：通过 `upsertResourceAttribution()` 记录资源 id、kind、key、owner、内存估算、GPU 内存估算、依赖和标签。
+
+引擎 adapter 不应直接把可视化 UI 当成数据源；应把运行事件和资源归因写入 RuntimeProfilerModule，再由 Cocos/Unity/Godot 的调试面板统一消费 `captureSnapshot()`。

@@ -25132,6 +25132,8 @@ class RuntimeDiagnosticsModule extends FLFrameworkModule {
 const DEFAULT_MAX_FRAME_SAMPLES = 120;
 const DEFAULT_MAX_TREND_SAMPLES = 120;
 const DEFAULT_MAX_LOG_ENTRIES = 300;
+const DEFAULT_MAX_TIMELINE_EVENTS = 300;
+const DEFAULT_MAX_RESOURCE_ATTRIBUTIONS = 500;
 const DEFAULT_SLOW_FRAME_THRESHOLD_MS = 50;
 const DEFAULT_WARN_AVERAGE_FPS = 50;
 const DEFAULT_ERROR_AVERAGE_FPS = 25;
@@ -25161,14 +25163,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     _frameSamples = [];
     _trendSamples = [];
     _logs = [];
+    _timelineEvents = [];
+    _resourceAttributions = new Map();
     _sequence = 0;
+    _timelineSequence = 0;
     _startTime = Date.now();
     init() {
         this._settings = RuntimeProfilerModule.createDefaultSettings();
         this._frameSamples.length = 0;
         this._trendSamples.length = 0;
         this._logs.length = 0;
+        this._timelineEvents.length = 0;
+        this._resourceAttributions.clear();
         this._sequence = 0;
+        this._timelineSequence = 0;
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
     }
@@ -25178,6 +25186,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._frameSamples.length = 0;
         this._trendSamples.length = 0;
         this._logs.length = 0;
+        this._timelineEvents.length = 0;
+        this._resourceAttributions.clear();
     }
     update(elapseSeconds, realElapseSec) {
         this.recordFrame(realElapseSec || elapseSeconds);
@@ -25190,13 +25200,17 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._settings = {
             healthThresholds: this.resolveHealthThresholds(options.healthThresholds, this._settings.healthThresholds),
             maxFrameSamples: this.resolvePositiveInteger(options.maxFrameSamples, this._settings.maxFrameSamples),
-            maxTrendSamples: this.resolvePositiveInteger(options.maxTrendSamples, this._settings.maxTrendSamples),
             maxLogEntries: this.resolvePositiveInteger(options.maxLogEntries, this._settings.maxLogEntries),
+            maxResourceAttributions: this.resolvePositiveInteger(options.maxResourceAttributions, this._settings.maxResourceAttributions),
+            maxTimelineEvents: this.resolvePositiveInteger(options.maxTimelineEvents, this._settings.maxTimelineEvents),
+            maxTrendSamples: this.resolvePositiveInteger(options.maxTrendSamples, this._settings.maxTrendSamples),
             slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
         };
         this.trimFrameSamples();
         this.trimTrendSamples();
         this.trimLogs();
+        this.trimTimelineEvents();
+        this.trimResourceAttributions();
     }
     /**
      * 设置引擎渲染采样器。
@@ -25248,6 +25262,19 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             timestamp: entry.timestamp
         });
         this.trimLogs();
+        if (entry.level === "warn" || entry.level === "error") {
+            this.recordTimelineEvent({
+                category: "log",
+                data: {
+                    sequence: entry.sequence,
+                    text: entry.text
+                },
+                name: entry.level,
+                severity: entry.level === "error" ? "error" : "warning",
+                source: "FLLogger",
+                timestamp: entry.timestamp
+            });
+        }
     }
     /**
      * 查询最近日志。
@@ -25275,6 +25302,111 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._logs.length = 0;
     }
     /**
+     * 记录运行时 Timeline 事件。
+     * @param input Timeline 事件输入。
+     * @returns 已写入的事件；输入无效时返回 null。
+     */
+    recordTimelineEvent(input) {
+        const category = input.category?.trim();
+        const name = input.name?.trim();
+        if (!category || !name) {
+            return null;
+        }
+        const event = {
+            category,
+            correlationId: input.correlationId,
+            data: input.data ? { ...input.data } : undefined,
+            durationMs: this.resolveOptionalNonNegativeNumber(input.durationMs),
+            name,
+            ownerId: input.ownerId,
+            ownerType: input.ownerType,
+            sequence: ++this._timelineSequence,
+            severity: input.severity ?? "info",
+            source: input.source,
+            tags: input.tags ? [...input.tags] : undefined,
+            timestamp: this.resolveTimestamp(input.timestamp)
+        };
+        this._timelineEvents.push(event);
+        this.trimTimelineEvents();
+        return this.cloneTimelineEvent(event);
+    }
+    /**
+     * 查询 Timeline 事件。
+     * @param options 查询参数。
+     */
+    getTimelineEvents(options) {
+        const filtered = this.filterTimelineEvents(options);
+        const limit = this.resolvePositiveInteger(options?.limit, filtered.length);
+        const limited = options?.reverse
+            ? filtered.slice().reverse().slice(0, limit)
+            : filtered.slice(Math.max(0, filtered.length - limit));
+        return limited.map((event) => this.cloneTimelineEvent(event));
+    }
+    /**
+     * 清空 Timeline 事件。
+     */
+    clearTimelineEvents() {
+        this._timelineEvents.length = 0;
+    }
+    /**
+     * 写入或更新资源归因记录。
+     * @param input 资源归因输入。
+     * @returns 已写入的资源归因记录；输入无效时返回 null。
+     */
+    upsertResourceAttribution(input) {
+        const id = input.id?.trim();
+        const kind = input.kind?.trim();
+        const key = input.key?.trim();
+        if (!id || !kind || !key) {
+            return null;
+        }
+        const attribution = {
+            data: input.data ? { ...input.data } : undefined,
+            dependencies: input.dependencies ? [...input.dependencies] : undefined,
+            gpuMemoryBytes: this.resolveOptionalNonNegativeNumber(input.gpuMemoryBytes),
+            id,
+            kind,
+            key,
+            lastUpdated: Date.now(),
+            ownerId: input.ownerId,
+            ownerName: input.ownerName,
+            ownerType: input.ownerType,
+            refCount: this.resolveOptionalNonNegativeNumber(input.refCount),
+            sizeBytes: this.resolveOptionalNonNegativeNumber(input.sizeBytes),
+            source: input.source,
+            tags: input.tags ? [...input.tags] : undefined
+        };
+        this._resourceAttributions.delete(id);
+        this._resourceAttributions.set(id, attribution);
+        this.trimResourceAttributions();
+        return this.cloneResourceAttribution(attribution);
+    }
+    /**
+     * 删除资源归因记录。
+     * @param id 资源归因 id。
+     */
+    removeResourceAttribution(id) {
+        return this._resourceAttributions.delete(id);
+    }
+    /**
+     * 查询资源归因记录。
+     * @param options 查询参数。
+     */
+    getResourceAttributions(options) {
+        const filtered = this.filterResourceAttributions(options);
+        const limit = this.resolvePositiveInteger(options?.limit, filtered.length);
+        const limited = options?.reverse
+            ? filtered.slice().reverse().slice(0, limit)
+            : filtered.slice(Math.max(0, filtered.length - limit));
+        return limited.map((attribution) => this.cloneResourceAttribution(attribution));
+    }
+    /**
+     * 清空资源归因记录。
+     */
+    clearResourceAttributions() {
+        this._resourceAttributions.clear();
+    }
+    /**
      * 采集当前 Profiler 快照。
      * @param options 采集选项。
      */
@@ -25285,6 +25417,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const frame = this.buildFrameStats();
         const memory = captureRuntimeMemorySnapshot();
         const render = this.captureRenderStats();
+        const timeline = this.getTimelineEvents(options?.timelineOptions);
+        const resources = this.getResourceAttributions(options?.resourceOptions);
         this.recordTrendSample(capturedAt, memory, render);
         return {
             capturedAt,
@@ -25295,8 +25429,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             logSummary,
             memory,
             render,
+            resources,
+            resourceSummary: this.buildResourceSummary(resources),
             sequence: ++this._sequence,
             settings: { ...this._settings },
+            timeline,
+            timelineSummary: this.buildTimelineSummary(timeline),
             trends: this._trendSamples.map((sample) => ({ ...sample })),
             uptimeMs: Math.max(0, capturedAt - this._startTime)
         };
@@ -25430,6 +25568,148 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             visibleCount: visibleLogs.length,
             warnCount
         };
+    }
+    filterTimelineEvents(options) {
+        const categorySet = options?.categories ? new Set(options.categories) : null;
+        const severitySet = options?.severities ? new Set(options.severities) : null;
+        const sourceSet = options?.sources ? new Set(options.sources) : null;
+        const searchText = options?.searchText?.trim().toLowerCase() ?? "";
+        return this._timelineEvents.filter((event) => {
+            if (categorySet && !categorySet.has(event.category)) {
+                return false;
+            }
+            if (severitySet && !severitySet.has(event.severity)) {
+                return false;
+            }
+            if (sourceSet && (!event.source || !sourceSet.has(event.source))) {
+                return false;
+            }
+            if (options?.sinceSequence != null && event.sequence <= options.sinceSequence) {
+                return false;
+            }
+            if (searchText && !this.timelineEventMatchesSearch(event, searchText)) {
+                return false;
+            }
+            return true;
+        });
+    }
+    buildTimelineSummary(visibleEvents) {
+        const byCategory = new Map();
+        let warningCount = 0;
+        let errorCount = 0;
+        for (const event of this._timelineEvents) {
+            if (event.severity === "warning") {
+                warningCount++;
+            }
+            else if (event.severity === "error") {
+                errorCount++;
+            }
+            const current = byCategory.get(event.category) ?? {
+                category: event.category,
+                count: 0,
+                errorCount: 0,
+                warningCount: 0
+            };
+            byCategory.set(event.category, {
+                category: current.category,
+                count: current.count + 1,
+                errorCount: current.errorCount + (event.severity === "error" ? 1 : 0),
+                warningCount: current.warningCount + (event.severity === "warning" ? 1 : 0)
+            });
+        }
+        return {
+            categories: [...byCategory.values()],
+            errorCount,
+            totalCount: this._timelineEvents.length,
+            visibleCount: visibleEvents.length,
+            warningCount
+        };
+    }
+    filterResourceAttributions(options) {
+        const kindSet = options?.kinds ? new Set(options.kinds) : null;
+        const ownerTypeSet = options?.ownerTypes ? new Set(options.ownerTypes) : null;
+        const sourceSet = options?.sources ? new Set(options.sources) : null;
+        const searchText = options?.searchText?.trim().toLowerCase() ?? "";
+        return [...this._resourceAttributions.values()].filter((attribution) => {
+            if (kindSet && !kindSet.has(attribution.kind)) {
+                return false;
+            }
+            if (ownerTypeSet && (!attribution.ownerType || !ownerTypeSet.has(attribution.ownerType))) {
+                return false;
+            }
+            if (sourceSet && (!attribution.source || !sourceSet.has(attribution.source))) {
+                return false;
+            }
+            if (searchText && !this.resourceAttributionMatchesSearch(attribution, searchText)) {
+                return false;
+            }
+            return true;
+        });
+    }
+    buildResourceSummary(visibleResources) {
+        let totalSizeBytes = 0;
+        let totalGpuMemoryBytes = 0;
+        let dependencyCount = 0;
+        const byKind = new Map();
+        const byOwnerType = new Map();
+        for (const attribution of visibleResources) {
+            const sizeBytes = attribution.sizeBytes ?? 0;
+            const gpuMemoryBytes = attribution.gpuMemoryBytes ?? 0;
+            totalSizeBytes += sizeBytes;
+            totalGpuMemoryBytes += gpuMemoryBytes;
+            dependencyCount += attribution.dependencies?.length ?? 0;
+            this.addResourceGroupSummary(byKind, attribution.kind, sizeBytes, gpuMemoryBytes);
+            this.addResourceGroupSummary(byOwnerType, attribution.ownerType ?? "none", sizeBytes, gpuMemoryBytes);
+        }
+        return {
+            byKind: [...byKind.values()],
+            byOwnerType: [...byOwnerType.values()],
+            dependencyCount,
+            totalCount: this._resourceAttributions.size,
+            totalGpuMemoryBytes,
+            totalSizeBytes,
+            visibleCount: visibleResources.length
+        };
+    }
+    addResourceGroupSummary(target, key, sizeBytes, gpuMemoryBytes) {
+        const current = target.get(key) ?? {
+            count: 0,
+            gpuMemoryBytes: 0,
+            sizeBytes: 0
+        };
+        target.set(key, {
+            count: current.count + 1,
+            gpuMemoryBytes: current.gpuMemoryBytes + gpuMemoryBytes,
+            key,
+            sizeBytes: current.sizeBytes + sizeBytes
+        });
+    }
+    timelineEventMatchesSearch(event, searchText) {
+        const fields = [
+            event.category,
+            event.name,
+            event.source,
+            event.severity,
+            event.ownerType,
+            event.ownerId,
+            event.correlationId,
+            ...(event.tags ?? [])
+        ];
+        return fields.some((field) => field?.toLowerCase().includes(searchText));
+    }
+    resourceAttributionMatchesSearch(attribution, searchText) {
+        const fields = [
+            attribution.id,
+            attribution.kind,
+            attribution.key,
+            attribution.source,
+            attribution.ownerType,
+            attribution.ownerId,
+            attribution.ownerName,
+            ...(attribution.dependencies ?? []),
+            ...(attribution.tags ?? [])
+        ];
+        return fields.some((field) => field?.toLowerCase().includes(searchText));
     }
     recordTrendSample(capturedAt, memory, render) {
         const jsMemoryBytes = memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
@@ -25592,6 +25872,48 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             this._logs.splice(0, overflow);
         }
     }
+    trimTimelineEvents() {
+        const overflow = this._timelineEvents.length - this._settings.maxTimelineEvents;
+        if (overflow > 0) {
+            this._timelineEvents.splice(0, overflow);
+        }
+    }
+    trimResourceAttributions() {
+        while (this._resourceAttributions.size > this._settings.maxResourceAttributions) {
+            const firstKey = this._resourceAttributions.keys().next().value;
+            if (firstKey == null) {
+                return;
+            }
+            this._resourceAttributions.delete(firstKey);
+        }
+    }
+    cloneTimelineEvent(event) {
+        return {
+            ...event,
+            data: event.data ? { ...event.data } : undefined,
+            tags: event.tags ? [...event.tags] : undefined
+        };
+    }
+    cloneResourceAttribution(attribution) {
+        return {
+            ...attribution,
+            data: attribution.data ? { ...attribution.data } : undefined,
+            dependencies: attribution.dependencies ? [...attribution.dependencies] : undefined,
+            tags: attribution.tags ? [...attribution.tags] : undefined
+        };
+    }
+    resolveTimestamp(value) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+            return Date.now();
+        }
+        return value;
+    }
+    resolveOptionalNonNegativeNumber(value) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+            return undefined;
+        }
+        return value;
+    }
     resolvePositiveInteger(value, fallback) {
         if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
             return fallback;
@@ -25622,8 +25944,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         return {
             healthThresholds: RuntimeProfilerModule.createDefaultHealthThresholds(),
             maxFrameSamples: DEFAULT_MAX_FRAME_SAMPLES,
-            maxTrendSamples: DEFAULT_MAX_TREND_SAMPLES,
             maxLogEntries: DEFAULT_MAX_LOG_ENTRIES,
+            maxResourceAttributions: DEFAULT_MAX_RESOURCE_ATTRIBUTIONS,
+            maxTimelineEvents: DEFAULT_MAX_TIMELINE_EVENTS,
+            maxTrendSamples: DEFAULT_MAX_TREND_SAMPLES,
             slowFrameThresholdMs: DEFAULT_SLOW_FRAME_THRESHOLD_MS
         };
     }
