@@ -1,5 +1,6 @@
 import { Constructor } from "../base/data-struct/type";
 import { IFsmModule } from "../fsm/i-fsm-module";
+import { IProcedureDiagnosticsSnapshot } from "./i-procedure-diagnostics-snapshot";
 import { ProcedureBase } from "./procedure-base";
 
 /*
@@ -53,4 +54,10 @@ export interface IProcedureModule {
      * @returns 流程实例。
      */
     getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase;
+
+    /**
+     * 导出当前流程模块诊断快照。
+     * @returns 流程模块诊断快照。
+     */
+    dumpDiagnosticsSnapshot(): IProcedureDiagnosticsSnapshot;
 }

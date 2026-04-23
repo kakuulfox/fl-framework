@@ -1,0 +1,209 @@
+import { director, profiler } from "cc";
+import {
+    IRuntimeProfilerRenderSampler,
+    RuntimeProfilerCounter,
+    RuntimeProfilerRenderStats
+} from "../../../src/diagnostics/runtime-profiler-types";
+
+type CocosDeviceLike = {
+    readonly numDrawCalls?: number;
+    readonly numInstances?: number;
+    readonly numTris?: number;
+    readonly memoryStatus?: {
+        readonly bufferSize?: number;
+        readonly textureSize?: number;
+    };
+    readonly renderer?: string;
+    readonly vendor?: string;
+    readonly gfxAPI?: string | number;
+};
+
+type CocosProfilerCounterLike = {
+    readonly value?: number;
+    human?: () => number;
+};
+
+type CocosProfilerCounterOptionLike = {
+    readonly counter?: CocosProfilerCounterLike;
+};
+
+type CocosProfilerStatsLike = Readonly<Record<string, CocosProfilerCounterOptionLike | undefined>> & {
+    readonly draws?: CocosProfilerCounterOptionLike;
+    readonly fps?: CocosProfilerCounterOptionLike;
+    readonly frame?: CocosProfilerCounterOptionLike;
+    readonly game?: CocosProfilerCounterOptionLike;
+    readonly instances?: CocosProfilerCounterOptionLike;
+    readonly logic?: CocosProfilerCounterOptionLike;
+    readonly physics?: CocosProfilerCounterOptionLike;
+    readonly render?: CocosProfilerCounterOptionLike;
+    readonly tricount?: CocosProfilerCounterOptionLike;
+    readonly textureMemory?: CocosProfilerCounterOptionLike;
+    readonly bufferMemory?: CocosProfilerCounterOptionLike;
+};
+
+/**
+ * Cocos 渲染统计采样器。
+ * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
+ */
+export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler {
+    captureRenderStats(): RuntimeProfilerRenderStats {
+        const root = director.root;
+        const device = root?.device as CocosDeviceLike | null | undefined;
+        const stats = profiler.stats as unknown as CocosProfilerStatsLike | null;
+        if (!device && !stats) {
+            return {
+                supported: false,
+                source: "cocos-profiler",
+                notes: ["Cocos profiler stats and director.root.device are not ready."]
+            };
+        }
+
+        const notes: string[] = [];
+        const triangles = this.readCounter(stats?.tricount) ?? this.readFiniteNumber(device?.numTris);
+        const vertices = triangles == null ? undefined : triangles * 3;
+        if (stats) {
+            notes.push("Render counters are read from cc.profiler.stats, matching Cocos built-in Profiler.");
+        } else {
+            notes.push("cc.profiler.stats is not active; render counters are read from director.root.device.");
+        }
+        if (vertices != null) {
+            notes.push("Cocos built-in Profiler exposes triangles but not vertices; vertices are estimated as triangles * 3.");
+        }
+
+        const counters = this.collectProfilerCounters(stats);
+        const counterMap = this.createCounterMap(counters);
+        if (counters.length > 0) {
+            notes.push(`Cocos profiler counters exported: ${counters.length}.`);
+        }
+
+        return {
+            bufferMemoryBytes: this.readProfilerMemoryBytes(stats?.bufferMemory) ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize),
+            counterMap,
+            counters,
+            drawCalls: this.readCounter(stats?.draws) ?? this.readFiniteNumber(device?.numDrawCalls),
+            gfxAPI: device?.gfxAPI,
+            instances: this.readCounter(stats?.instances) ?? this.readFiniteNumber(device?.numInstances),
+            renderer: this.readText(device?.renderer),
+            source: stats ? "cocos-profiler-stats" : "cocos-gfx-device",
+            supported: true,
+            textureMemoryBytes: this.readProfilerMemoryBytes(stats?.textureMemory) ?? this.readFiniteNumber(device?.memoryStatus?.textureSize),
+            triangles,
+            vendor: this.readText(device?.vendor),
+            vertices,
+            notes
+        };
+    }
+
+    private collectProfilerCounters(stats: CocosProfilerStatsLike | null): RuntimeProfilerCounter[] {
+        if (!stats) {
+            return [];
+        }
+
+        return Object.keys(stats)
+            .sort((a, b) => a.localeCompare(b))
+            .reduce<RuntimeProfilerCounter[]>((result, name) => {
+                const value = this.readCounter(stats[name]);
+                if (value == null) {
+                    return result;
+                }
+
+                result.push({
+                    label: this.resolveCounterLabel(name),
+                    name,
+                    source: "cc.profiler.stats",
+                    unit: this.resolveCounterUnit(name),
+                    value: this.roundCounterValue(value)
+                });
+                return result;
+            }, []);
+    }
+
+    private createCounterMap(counters: readonly RuntimeProfilerCounter[]): Record<string, RuntimeProfilerCounter> | undefined {
+        if (counters.length === 0) {
+            return undefined;
+        }
+
+        return counters.reduce<Record<string, RuntimeProfilerCounter>>((result, counter) => {
+            result[counter.name] = counter;
+            return result;
+        }, {});
+    }
+
+    private readCounter(option: CocosProfilerCounterOptionLike | undefined): number | undefined {
+        const counter = option?.counter;
+        if (!counter) {
+            return undefined;
+        }
+
+        const humanValue = typeof counter.human === "function" ? counter.human() : undefined;
+        return this.readFiniteNumber(humanValue) ?? this.readFiniteNumber(counter.value);
+    }
+
+    private readProfilerMemoryBytes(option: CocosProfilerCounterOptionLike | undefined): number | undefined {
+        const megabytes = this.readCounter(option);
+        return megabytes == null ? undefined : megabytes * 1024 * 1024;
+    }
+
+    private readFiniteNumber(value: unknown): number | undefined {
+        return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    }
+
+    private readText(value: unknown): string | undefined {
+        return typeof value === "string" && value.length > 0 ? value : undefined;
+    }
+
+    private resolveCounterLabel(name: string): string {
+        switch (name) {
+            case "bufferMemory":
+                return "Buffer Memory";
+            case "draws":
+                return "Draw Calls";
+            case "fps":
+                return "FPS";
+            case "frame":
+                return "Frame";
+            case "game":
+                return "Game";
+            case "instances":
+                return "Instances";
+            case "logic":
+                return "Logic";
+            case "physics":
+                return "Physics";
+            case "render":
+                return "Render";
+            case "textureMemory":
+                return "Texture Memory";
+            case "tricount":
+                return "Triangles";
+            default:
+                return name;
+        }
+    }
+
+    private resolveCounterUnit(name: string): string | undefined {
+        switch (name) {
+            case "fps":
+                return "fps";
+            case "frame":
+            case "game":
+            case "logic":
+            case "physics":
+            case "render":
+                return "ms";
+            case "bufferMemory":
+            case "textureMemory":
+                return "MB";
+            case "draws":
+            case "instances":
+            case "tricount":
+                return "count";
+            default:
+                return undefined;
+        }
+    }
+
+    private roundCounterValue(value: number): number {
+        return Math.round(value * 100) / 100;
+    }
+}

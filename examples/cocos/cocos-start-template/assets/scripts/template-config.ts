@@ -347,11 +347,11 @@ export const TEMPLATE_UI_CONFIGS: UIShowConfigRegistry = {
         bundleName: "resources",
         prefabPath: "ui/template-debug",
         uiKind: "overlay",
-        layer: "Overlay",
+        layer: "Toast",
         maskPolicy: {
             enabled: true,
             color: "#030913",
-            opacity: 224,
+            opacity: 255,
             blockInput: true
         },
         modalPolicy: {

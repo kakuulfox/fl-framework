@@ -11,6 +11,7 @@ tags: ["src", "diagnostics", "runtime", "debug"]
 ## 职责
 
 - 提供 `RuntimeDiagnosticsModule`，聚合框架模块链、资源、UI、Entity、Network、ObjectPool 和内存状态。
+- 提供 `RuntimeProfilerModule`，聚合帧采样、慢帧统计、日志环形缓冲、内存摘要和可选诊断快照。
 - 提供 `IRuntimeDiagnosticsProvider` 扩展点，允许项目或适配器追加自定义指标。
 - 保证默认 provider 使用 `FLFrameworkLaunch.tryGetModule()` 探测状态，不因诊断采集创建业务模块。
 - 将 provider 采集异常转为 `RuntimeDiagnosticsIssue`，避免调试面板因单个区块失败而不可用。
@@ -21,6 +22,8 @@ tags: ["src", "diagnostics", "runtime", "debug"]
 - `src/diagnostics/runtime-diagnostics-default-providers.ts`
 - `src/diagnostics/runtime-diagnostics-types.ts`
 - `src/diagnostics/runtime-memory-sampler.ts`
+- `src/diagnostics/runtime-profiler-module.ts`
+- `src/diagnostics/runtime-profiler-types.ts`
 
 ## 使用入口
 
@@ -34,8 +37,22 @@ const snapshot = diagnostics.captureSnapshot({
 });
 ```
 
+```ts
+import { FLFrameworkLaunch, RuntimeProfilerModule } from "fl-framework";
+
+const profiler = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+const snapshot = profiler.captureSnapshot({
+  logOptions: {
+    limit: 40,
+    reverse: true
+  }
+});
+```
+
 ## 注意事项
 
 - 调试面板不要用 `getModule()` 判断模块是否存在，应使用 `tryGetModule()` 或诊断模块默认 provider。
 - Cocos / Unity / Godot 的可视化面板应消费 `RuntimeDiagnosticsSnapshot`，不要直接依赖各模块内部字段。
 - 长时间运行或压测面板建议关闭资源 released history 展示。
+- 高频 HUD 默认使用 `RuntimeProfilerModule.captureSnapshot()` 的轻量数据；只有打开详情页或上报问题现场时再设置 `includeDiagnostics: true`。
+- CPU、GPU、显存、设备信息等宿主特有指标应通过 adapter 或自定义 provider 扩展，不写入核心模块假设。

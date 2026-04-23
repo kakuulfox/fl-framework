@@ -9,3 +9,4 @@
 export * from "./procedure-base";
 export * from "./procedure-module";
 export * from "./i-procedure-module";
+export * from "./i-procedure-diagnostics-snapshot";

@@ -1,4 +1,4 @@
-import { assetManager, resources, _decorator, Component, Prefab, SpriteFrame, Node, Sprite, Texture2D, instantiate, js, Layers, Camera, Canvas, UITransform, view, Graphics, BlockInputEvents, Widget, Color } from 'cc';
+import { assetManager, resources, _decorator, Component, Prefab, SpriteFrame, Node, Sprite, Texture2D, instantiate, js, director, profiler, Layers, Camera, Canvas, UITransform, view, Graphics, BlockInputEvents, Widget, Color } from 'cc';
 
 class FCEventHandler {
     // 改用 Set 存储处理器
@@ -131,6 +131,8 @@ class ConsoleFLLogger {
  */
 class FLLogger {
     static _logger = new ConsoleFLLogger();
+    static _logSinks = new Set();
+    static _logSequence = 0;
     /**
      * 获取当前日志实现。
      */
@@ -145,12 +147,45 @@ class FLLogger {
         this._logger = logger ?? new ConsoleFLLogger();
     }
     /**
+     * 注册日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否新增成功；重复注册返回 false。
+     */
+    static addLogSink(sink) {
+        if (!sink || this._logSinks.has(sink)) {
+            return false;
+        }
+        this._logSinks.add(sink);
+        return true;
+    }
+    /**
+     * 注销日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否移除成功。
+     */
+    static removeLogSink(sink) {
+        return this._logSinks.delete(sink);
+    }
+    /**
+     * 清空所有日志旁路接收器。
+     */
+    static clearLogSinks() {
+        this._logSinks.clear();
+    }
+    /**
+     * 获取当前日志旁路接收器数量。
+     */
+    static getLogSinkCount() {
+        return this._logSinks.size;
+    }
+    /**
      * 输出调试日志。
      * @param message 日志主消息。
      * @param optionalParams 附加参数。
      */
     static debug(message, ...optionalParams) {
         this._logger.debug(message, ...optionalParams);
+        this.notifyLogSinks("debug", message, optionalParams);
     }
     /**
      * 输出信息日志。
@@ -159,6 +194,7 @@ class FLLogger {
      */
     static info(message, ...optionalParams) {
         this._logger.info(message, ...optionalParams);
+        this.notifyLogSinks("info", message, optionalParams);
     }
     /**
      * 输出警告日志。
@@ -167,6 +203,7 @@ class FLLogger {
      */
     static warn(message, ...optionalParams) {
         this._logger.warn(message, ...optionalParams);
+        this.notifyLogSinks("warn", message, optionalParams);
     }
     /**
      * 输出错误日志。
@@ -175,6 +212,7 @@ class FLLogger {
      */
     static error(message, ...optionalParams) {
         this._logger.error(message, ...optionalParams);
+        this.notifyLogSinks("error", message, optionalParams);
     }
     /**
      * 开始一个日志分组。
@@ -183,12 +221,63 @@ class FLLogger {
      */
     static group(label, ...optionalParams) {
         this._logger.group(label, ...optionalParams);
+        this.notifyLogSinks("group", label, optionalParams);
     }
     /**
      * 结束当前日志分组。
      */
     static groupEnd() {
         this._logger.groupEnd();
+        this.notifyLogSinks("groupEnd", undefined, []);
+    }
+    static notifyLogSinks(level, message, optionalParams) {
+        if (this._logSinks.size === 0) {
+            return;
+        }
+        const entry = {
+            level,
+            message,
+            optionalParams: [...optionalParams],
+            sequence: ++this._logSequence,
+            text: this.formatLogEntryText(level, message, optionalParams),
+            timestamp: Date.now()
+        };
+        for (const sink of this._logSinks) {
+            try {
+                sink.log(entry);
+            }
+            catch (error) {
+                const logger = console;
+                logger?.warn?.("[framework] log sink failed", error);
+            }
+        }
+    }
+    static formatLogEntryText(level, message, optionalParams) {
+        const parts = [
+            level === "groupEnd" ? "groupEnd" : this.formatLogValue(message),
+            ...optionalParams.map((item) => this.formatLogValue(item))
+        ].filter((item) => item.length > 0);
+        return parts.join(" ");
+    }
+    static formatLogValue(value) {
+        if (value == null) {
+            return "";
+        }
+        if (typeof value === "string") {
+            return value;
+        }
+        if (value instanceof Error) {
+            return value.stack || value.message;
+        }
+        if (typeof value === "object") {
+            try {
+                return JSON.stringify(value);
+            }
+            catch {
+                return String(value);
+            }
+        }
+        return String(value);
     }
 }
 
@@ -11122,6 +11211,38 @@ class ProcedureModule extends FLFrameworkModule {
     getProcedure(procedureType) {
         this.ensureInitialized();
         return this._procedureFsm.getState(procedureType);
+    }
+    /**
+     * 导出当前流程模块诊断快照。
+     * 该方法只读取状态，不会触发流程初始化或状态切换。
+     */
+    dumpDiagnosticsSnapshot() {
+        if (!this._procedureFsm) {
+            return {
+                currentProcedureName: null,
+                currentProcedureStayTime: 0,
+                initialized: false,
+                procedureCount: 0,
+                procedures: [],
+                running: false
+            };
+        }
+        const currentProcedure = this._procedureFsm.currentState;
+        const currentProcedureName = currentProcedure?.constructor.name ?? null;
+        const procedures = this._procedureFsm.getAllStates()
+            .map((state) => ({
+            current: state === currentProcedure,
+            name: state.constructor.name
+        }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        return {
+            currentProcedureName,
+            currentProcedureStayTime: this._procedureFsm.isRunning ? this._procedureFsm.currentStateTime : 0,
+            initialized: true,
+            procedureCount: procedures.length,
+            procedures,
+            running: this._procedureFsm.isRunning
+        };
     }
     update(elapseSeconds, realElapseSec) {
         this._procedureFsm?.update(elapseSeconds, realElapseSec);
@@ -24642,13 +24763,24 @@ function createMissingModuleSection(context, id, title, moduleName) {
         title
     };
 }
-function createSection(context, id, title, metrics, data) {
+function createSection(context, id, title, metrics, data, issues = []) {
     return {
         capturedAt: context.capturedAt,
         data,
         id,
+        issues: issues.length > 0 ? issues : undefined,
         metrics,
         title
+    };
+}
+function createIssue(context, id, source, severity, message, details) {
+    return {
+        details,
+        id,
+        message,
+        severity,
+        source,
+        timestamp: context.capturedAt
     };
 }
 function createFrameworkDiagnosticsProvider() {
@@ -24677,6 +24809,13 @@ function createAssetDiagnosticsProvider() {
                 includeHistorySummary: true,
                 includeReleasedHistory: context.options.includeAssetHistory
             });
+            const issues = [];
+            if (snapshot.backendRetainedIdleAssetKeys.length > 0) {
+                issues.push(createIssue(context, "asset.backend_retained_idle", "Asset", "warning", "Some assets have no logical owners but are still retained by the engine backend.", { assetKeys: snapshot.backendRetainedIdleAssetKeys.slice(0, 16), count: snapshot.backendRetainedIdleAssetKeys.length }));
+            }
+            if (snapshot.unloadBlockedBundleNames.length > 0) {
+                issues.push(createIssue(context, "asset.bundle_unload_blocked", "Asset", "warning", "Some loaded bundles cannot be unloaded because retained asset records still exist.", { bundleNames: snapshot.unloadBlockedBundleNames.slice(0, 16), count: snapshot.unloadBlockedBundleNames.length }));
+            }
             return createSection(context, "asset", "Asset", [
                 { label: "资源记录", name: "assetCount", value: snapshot.summary.assetCount },
                 { label: "当前记录", name: "currentRecordCount", value: snapshot.summary.currentRecordCount },
@@ -24686,7 +24825,7 @@ function createAssetDiagnosticsProvider() {
                 { label: "Bundle", name: "bundleCount", value: snapshot.summary.bundleCount },
                 { label: "作用域", name: "scopeCount", value: snapshot.summary.scopeCount },
                 { label: "卸载阻塞 Bundle", name: "unloadBlockedBundleCount", value: snapshot.unloadBlockedBundleNames.length }
-            ], snapshot);
+            ], snapshot, issues);
         }
     };
 }
@@ -24700,13 +24839,17 @@ function createUIDiagnosticsProvider() {
                 return createMissingModuleSection(context, "ui", "UI", UIModule.name);
             }
             const snapshot = uiModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (snapshot.releaseOnLoadUICtrlCount > 0) {
+                issues.push(createIssue(context, "ui.release_on_load_pending", "UI", "warning", "Some UI controls are queued to close immediately after their async load completes.", { uiIds: snapshot.releaseOnLoadUIIds.slice(0, 16), count: snapshot.releaseOnLoadUICtrlCount }));
+            }
             return createSection(context, "ui", "UI", [
                 { label: "UI 分组", name: "uiGroupCount", value: snapshot.uiGroupCount },
                 { label: "已加载 UI", name: "loadedUICtrlCount", value: snapshot.loadedUICtrlCount },
                 { label: "加载中 UI", name: "loadingUICtrlCount", value: snapshot.loadingUICtrlCount },
                 { label: "待加载后关闭", name: "releaseOnLoadUICtrlCount", value: snapshot.releaseOnLoadUICtrlCount },
                 { label: "Freeze 后端", name: "freezeBackendReady", value: snapshot.freezeBackendReady }
-            ], snapshot);
+            ], snapshot, issues);
         }
     };
 }
@@ -24720,12 +24863,59 @@ function createEntityDiagnosticsProvider() {
                 return createMissingModuleSection(context, "entity", "Entity", EntityModule.name);
             }
             const snapshot = entityModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (snapshot.releaseOnLoadEntityCount > 0) {
+                issues.push(createIssue(context, "entity.release_on_load_pending", "Entity", "warning", "Some entities are queued to hide immediately after their async load completes.", { entityIds: snapshot.releaseOnLoadEntityIds.slice(0, 16), count: snapshot.releaseOnLoadEntityCount }));
+            }
+            const entityIdSet = new Set(snapshot.entities.map((entity) => entity.entityId));
+            const orphanEntityIds = snapshot.entities
+                .filter((entity) => entity.parentEntityId != null && !entityIdSet.has(entity.parentEntityId))
+                .map((entity) => entity.entityId);
+            const brokenChildEntityIds = snapshot.entities
+                .filter((entity) => entity.childEntityIds.some((childId) => !entityIdSet.has(childId)))
+                .map((entity) => entity.entityId);
+            if (orphanEntityIds.length > 0) {
+                issues.push(createIssue(context, "entity.parent_missing", "Entity", "warning", "Some entities reference a parent entity that is not loaded.", { entityIds: orphanEntityIds.slice(0, 16), count: orphanEntityIds.length }));
+            }
+            if (brokenChildEntityIds.length > 0) {
+                issues.push(createIssue(context, "entity.child_missing", "Entity", "warning", "Some entities reference child entities that are not loaded.", { entityIds: brokenChildEntityIds.slice(0, 16), count: brokenChildEntityIds.length }));
+            }
             return createSection(context, "entity", "Entity", [
                 { label: "实体分组", name: "entityGroupCount", value: snapshot.entityGroupCount },
                 { label: "已加载实体", name: "entityCount", value: snapshot.entityCount },
                 { label: "加载中实体", name: "loadingEntityCount", value: snapshot.loadingEntityCount },
                 { label: "待加载后隐藏", name: "releaseOnLoadEntityCount", value: snapshot.releaseOnLoadEntityCount }
-            ], snapshot);
+            ], snapshot, issues);
+        }
+    };
+}
+function createProcedureDiagnosticsProvider() {
+    return {
+        id: "procedure",
+        title: "Procedure",
+        capture(context) {
+            const procedureModule = FLFrameworkLaunch.tryGetModule(ProcedureModule);
+            if (!procedureModule) {
+                return createMissingModuleSection(context, "procedure", "Procedure", ProcedureModule.name);
+            }
+            const snapshot = procedureModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (!snapshot.initialized) {
+                issues.push(createIssue(context, "procedure.not_initialized", "Procedure", "warning", "ProcedureModule is created but has not been initialized with any procedure states."));
+            }
+            else if (!snapshot.running) {
+                issues.push(createIssue(context, "procedure.not_running", "Procedure", "warning", "ProcedureModule is initialized but the procedure FSM is not running."));
+            }
+            else if (!snapshot.currentProcedureName) {
+                issues.push(createIssue(context, "procedure.current_missing", "Procedure", "error", "ProcedureModule is running but no current procedure is reported."));
+            }
+            return createSection(context, "procedure", "Procedure", [
+                { label: "已初始化", name: "initialized", value: snapshot.initialized },
+                { label: "运行中", name: "running", value: snapshot.running },
+                { label: "流程数量", name: "procedureCount", value: snapshot.procedureCount },
+                { label: "当前流程", name: "currentProcedureName", value: snapshot.currentProcedureName ?? "-" },
+                { label: "停留时间", name: "currentProcedureStayTime", unit: "s", value: Number(snapshot.currentProcedureStayTime.toFixed(2)) }
+            ], snapshot, issues);
         }
     };
 }
@@ -24739,11 +24929,32 @@ function createNetworkDiagnosticsProvider() {
                 return createMissingModuleSection(context, "network", "Network", NetworkModule.name);
             }
             const snapshot = networkModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (snapshot.pendingReconnectCount > 0) {
+                issues.push(createIssue(context, "network.pending_reconnect", "Network", "warning", "Some network channels are waiting for reconnect.", { reconnects: snapshot.pendingReconnects.slice(0, 8), count: snapshot.pendingReconnectCount }));
+            }
+            const erroredChannels = snapshot.channels.filter((channel) => channel.lastErrorCode != null);
+            if (erroredChannels.length > 0) {
+                issues.push(createIssue(context, "network.channel_error", "Network", "warning", "Some network channels have recorded errors.", {
+                    channels: erroredChannels.slice(0, 8).map((channel) => ({
+                        channelId: channel.channelId,
+                        errorCode: channel.lastErrorCode,
+                        errorMessage: channel.lastErrorMessage
+                    })),
+                    count: erroredChannels.length
+                }));
+            }
+            const inactiveActiveChannels = snapshot.channels
+                .filter((channel) => channel.active && !channel.isConnected && !channel.isConnecting && !channel.pendingReconnect)
+                .map((channel) => channel.channelId);
+            if (inactiveActiveChannels.length > 0) {
+                issues.push(createIssue(context, "network.active_channel_disconnected", "Network", "warning", "Some active network channels are disconnected and not currently reconnecting.", { channelIds: inactiveActiveChannels.slice(0, 16), count: inactiveActiveChannels.length }));
+            }
             return createSection(context, "network", "Network", [
                 { label: "通道数量", name: "channelCount", value: snapshot.channelCount },
                 { label: "待重连", name: "pendingReconnectCount", value: snapshot.pendingReconnectCount },
                 { label: "重连策略", name: "reconnectPolicyEnabled", value: snapshot.reconnectPolicyEnabled }
-            ], snapshot);
+            ], snapshot, issues);
         }
     };
 }
@@ -24757,11 +24968,23 @@ function createObjectPoolDiagnosticsProvider() {
                 return createMissingModuleSection(context, "objectPool", "Object Pool", FLObjectPoolModule.name);
             }
             const snapshot = objectPoolModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            const overCapacityPools = snapshot.pools.filter((pool) => pool.capacity > 0 && pool.count > pool.capacity);
+            if (overCapacityPools.length > 0) {
+                issues.push(createIssue(context, "object_pool.over_capacity", "ObjectPool", "warning", "Some object pools contain more objects than their configured capacity.", {
+                    pools: overCapacityPools.slice(0, 8).map((pool) => ({
+                        capacity: pool.capacity,
+                        count: pool.count,
+                        fullName: pool.fullName
+                    })),
+                    count: overCapacityPools.length
+                }));
+            }
             return createSection(context, "objectPool", "Object Pool", [
                 { label: "对象池", name: "poolCount", value: snapshot.poolCount },
                 { label: "对象总数", name: "objectCount", value: snapshot.objectCount },
                 { label: "可释放对象", name: "canReleaseObjectCount", value: snapshot.canReleaseObjectCount }
-            ], snapshot);
+            ], snapshot, issues);
         }
     };
 }
@@ -24771,6 +24994,7 @@ function createDefaultRuntimeDiagnosticsProviders() {
         createAssetDiagnosticsProvider(),
         createUIDiagnosticsProvider(),
         createEntityDiagnosticsProvider(),
+        createProcedureDiagnosticsProvider(),
         createNetworkDiagnosticsProvider(),
         createObjectPoolDiagnosticsProvider()
     ];
@@ -24905,9 +25129,524 @@ class RuntimeDiagnosticsModule extends FLFrameworkModule {
     }
 }
 
+const DEFAULT_MAX_FRAME_SAMPLES = 120;
+const DEFAULT_MAX_TREND_SAMPLES = 120;
+const DEFAULT_MAX_LOG_ENTRIES = 300;
+const DEFAULT_SLOW_FRAME_THRESHOLD_MS = 50;
+const DEFAULT_WARN_AVERAGE_FPS = 50;
+const DEFAULT_ERROR_AVERAGE_FPS = 25;
+const DEFAULT_WARN_SLOW_FRAME_RATIO = 0.15;
+const DEFAULT_ERROR_SLOW_FRAME_RATIO = 0.3;
+const DEFAULT_WARN_DRAW_CALLS = 300;
+const DEFAULT_WARN_TRIANGLES = 150000;
+const DEFAULT_WARN_GPU_MEMORY_BYTES = 256 * 1024 * 1024;
+const DEFAULT_ERROR_GPU_MEMORY_BYTES = 512 * 1024 * 1024;
+const DEFAULT_WARN_MEMORY_GROWTH_BYTES = 24 * 1024 * 1024;
+const DEFAULT_ERROR_MEMORY_GROWTH_BYTES = 96 * 1024 * 1024;
+const LOG_LEVEL_WEIGHT = {
+    debug: 0,
+    info: 1,
+    group: 1,
+    groupEnd: 1,
+    warn: 2,
+    error: 3
+};
+/**
+ * 运行时 Profiler 模块。
+ * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
+ */
+class RuntimeProfilerModule extends FLFrameworkModule {
+    _settings = RuntimeProfilerModule.createDefaultSettings();
+    _renderSampler = null;
+    _frameSamples = [];
+    _trendSamples = [];
+    _logs = [];
+    _sequence = 0;
+    _startTime = Date.now();
+    init() {
+        this._settings = RuntimeProfilerModule.createDefaultSettings();
+        this._frameSamples.length = 0;
+        this._trendSamples.length = 0;
+        this._logs.length = 0;
+        this._sequence = 0;
+        this._startTime = Date.now();
+        FLLogger.addLogSink(this);
+    }
+    destroy() {
+        FLLogger.removeLogSink(this);
+        this._renderSampler = null;
+        this._frameSamples.length = 0;
+        this._trendSamples.length = 0;
+        this._logs.length = 0;
+    }
+    update(elapseSeconds, realElapseSec) {
+        this.recordFrame(realElapseSec || elapseSeconds);
+    }
+    /**
+     * 更新 Profiler 配置。
+     * @param options 配置项。
+     */
+    configure(options) {
+        this._settings = {
+            healthThresholds: this.resolveHealthThresholds(options.healthThresholds, this._settings.healthThresholds),
+            maxFrameSamples: this.resolvePositiveInteger(options.maxFrameSamples, this._settings.maxFrameSamples),
+            maxTrendSamples: this.resolvePositiveInteger(options.maxTrendSamples, this._settings.maxTrendSamples),
+            maxLogEntries: this.resolvePositiveInteger(options.maxLogEntries, this._settings.maxLogEntries),
+            slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
+        };
+        this.trimFrameSamples();
+        this.trimTrendSamples();
+        this.trimLogs();
+    }
+    /**
+     * 设置引擎渲染采样器。
+     * @param sampler 渲染采样器；传入 null 可禁用渲染统计。
+     */
+    setRenderSampler(sampler) {
+        this._renderSampler = sampler;
+    }
+    /**
+     * 按名称查找渲染计数器。
+     * @param source Profiler 快照或渲染统计。
+     * @param name 计数器稳定名称。
+     * @returns 匹配的计数器；不存在时返回 null。
+     */
+    static findRenderCounter(source, name) {
+        if (!name) {
+            return null;
+        }
+        const render = "render" in source ? source.render : source;
+        return render.counterMap?.[name] ?? render.counters?.find((counter) => counter.name === name) ?? null;
+    }
+    /**
+     * 记录一帧耗时。
+     * @param deltaSeconds 帧间隔，单位秒。
+     */
+    recordFrame(deltaSeconds) {
+        if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
+            return;
+        }
+        const deltaMs = deltaSeconds * 1000;
+        this._frameSamples.push({
+            deltaMs,
+            fps: deltaMs > 0 ? 1000 / deltaMs : 0,
+            timestamp: Date.now()
+        });
+        this.trimFrameSamples();
+    }
+    /**
+     * 接收 `FLLogger` 旁路日志。
+     * @param entry 日志条目。
+     */
+    log(entry) {
+        this._logs.push({
+            level: entry.level,
+            message: entry.message,
+            optionalParams: [...entry.optionalParams],
+            sequence: entry.sequence,
+            text: entry.text,
+            timestamp: entry.timestamp
+        });
+        this.trimLogs();
+    }
+    /**
+     * 查询最近日志。
+     * @param options 查询条件。
+     */
+    getRecentLogs(options) {
+        const filtered = this.filterLogs(options);
+        const limit = this.resolvePositiveInteger(options?.limit, filtered.length);
+        const limited = options?.reverse
+            ? filtered.slice().reverse().slice(0, limit)
+            : filtered.slice(Math.max(0, filtered.length - limit));
+        return limited.map((entry) => ({
+            level: entry.level,
+            message: entry.message,
+            optionalParams: [...entry.optionalParams],
+            sequence: entry.sequence,
+            text: entry.text,
+            timestamp: entry.timestamp
+        }));
+    }
+    /**
+     * 清空日志缓冲。
+     */
+    clearLogs() {
+        this._logs.length = 0;
+    }
+    /**
+     * 采集当前 Profiler 快照。
+     * @param options 采集选项。
+     */
+    captureSnapshot(options) {
+        const capturedAt = Date.now();
+        const logs = this.getRecentLogs(options?.logOptions);
+        const logSummary = this.buildLogSummary(logs);
+        const frame = this.buildFrameStats();
+        const memory = captureRuntimeMemorySnapshot();
+        const render = this.captureRenderStats();
+        this.recordTrendSample(capturedAt, memory, render);
+        return {
+            capturedAt,
+            diagnostics: options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null,
+            frame,
+            health: this.buildHealthSummary(frame, render, logSummary),
+            logs,
+            logSummary,
+            memory,
+            render,
+            sequence: ++this._sequence,
+            settings: { ...this._settings },
+            trends: this._trendSamples.map((sample) => ({ ...sample })),
+            uptimeMs: Math.max(0, capturedAt - this._startTime)
+        };
+    }
+    captureDiagnosticsSnapshot(options) {
+        const diagnosticsModule = FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
+            ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
+        return diagnosticsModule.captureSnapshot(options?.diagnosticsOptions);
+    }
+    captureRenderStats() {
+        if (!this._renderSampler) {
+            return {
+                supported: false,
+                source: "none",
+                notes: ["No render sampler registered."]
+            };
+        }
+        try {
+            return this._renderSampler.captureRenderStats();
+        }
+        catch (error) {
+            return {
+                supported: false,
+                source: "render-sampler-error",
+                notes: [error instanceof Error ? error.message : String(error)]
+            };
+        }
+    }
+    buildFrameStats() {
+        if (this._frameSamples.length === 0) {
+            return {
+                averageFps: 0,
+                averageFrameMs: 0,
+                currentFps: 0,
+                currentFrameMs: 0,
+                maxFps: 0,
+                maxFrameMs: 0,
+                minFps: 0,
+                minFrameMs: 0,
+                sampleCount: 0,
+                samples: [],
+                slowFrameCount: 0,
+                slowFrameRatio: 0
+            };
+        }
+        const latest = this._frameSamples[this._frameSamples.length - 1];
+        let totalFrameMs = 0;
+        let minFrameMs = Number.POSITIVE_INFINITY;
+        let maxFrameMs = 0;
+        let slowFrameCount = 0;
+        for (const sample of this._frameSamples) {
+            totalFrameMs += sample.deltaMs;
+            minFrameMs = Math.min(minFrameMs, sample.deltaMs);
+            maxFrameMs = Math.max(maxFrameMs, sample.deltaMs);
+            if (sample.deltaMs >= this._settings.slowFrameThresholdMs) {
+                slowFrameCount++;
+            }
+        }
+        const averageFrameMs = totalFrameMs / this._frameSamples.length;
+        return {
+            averageFps: averageFrameMs > 0 ? 1000 / averageFrameMs : 0,
+            averageFrameMs,
+            currentFps: latest.fps,
+            currentFrameMs: latest.deltaMs,
+            maxFps: minFrameMs > 0 ? 1000 / minFrameMs : 0,
+            maxFrameMs,
+            minFps: maxFrameMs > 0 ? 1000 / maxFrameMs : 0,
+            minFrameMs,
+            sampleCount: this._frameSamples.length,
+            samples: this._frameSamples.map((sample) => ({ ...sample })),
+            slowFrameCount,
+            slowFrameRatio: slowFrameCount / this._frameSamples.length
+        };
+    }
+    filterLogs(options) {
+        const levelSet = options?.levels ? new Set(options.levels) : null;
+        const minWeight = options?.minLevel ? LOG_LEVEL_WEIGHT[options.minLevel] : null;
+        const searchText = options?.searchText?.trim().toLowerCase() ?? "";
+        return this._logs.filter((entry) => {
+            if (levelSet && !levelSet.has(entry.level)) {
+                return false;
+            }
+            if (minWeight != null && LOG_LEVEL_WEIGHT[entry.level] < minWeight) {
+                return false;
+            }
+            if (options?.sinceSequence != null && entry.sequence <= options.sinceSequence) {
+                return false;
+            }
+            if (searchText && !entry.text.toLowerCase().includes(searchText)) {
+                return false;
+            }
+            return true;
+        });
+    }
+    buildLogSummary(visibleLogs) {
+        let debugCount = 0;
+        let infoCount = 0;
+        let warnCount = 0;
+        let errorCount = 0;
+        let groupCount = 0;
+        let groupEndCount = 0;
+        for (const entry of this._logs) {
+            switch (entry.level) {
+                case "debug":
+                    debugCount++;
+                    break;
+                case "info":
+                    infoCount++;
+                    break;
+                case "warn":
+                    warnCount++;
+                    break;
+                case "error":
+                    errorCount++;
+                    break;
+                case "group":
+                    groupCount++;
+                    break;
+                case "groupEnd":
+                    groupEndCount++;
+                    break;
+            }
+        }
+        return {
+            debugCount,
+            errorCount,
+            groupCount,
+            groupEndCount,
+            infoCount,
+            totalCount: this._logs.length,
+            visibleCount: visibleLogs.length,
+            warnCount
+        };
+    }
+    recordTrendSample(capturedAt, memory, render) {
+        const jsMemoryBytes = memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
+        const gpuMemoryBytes = render.supported ? this.resolveGpuMemoryBytes(render) : undefined;
+        this._trendSamples.push({
+            gpuMemoryBytes,
+            jsMemoryBytes,
+            timestamp: capturedAt
+        });
+        this.trimTrendSamples();
+    }
+    buildHealthSummary(frame, render, logSummary) {
+        const thresholds = this._settings.healthThresholds;
+        const alerts = [];
+        if (frame.averageFps > 0 && frame.averageFps < thresholds.errorAverageFps) {
+            alerts.push({
+                severity: "error",
+                source: "FPS",
+                message: `Average FPS ${frame.averageFps.toFixed(0)} is below ${thresholds.errorAverageFps}.`
+            });
+        }
+        else if (frame.averageFps > 0 && frame.averageFps < thresholds.warnAverageFps) {
+            alerts.push({
+                severity: "warning",
+                source: "FPS",
+                message: `Average FPS ${frame.averageFps.toFixed(0)} is below ${thresholds.warnAverageFps}.`
+            });
+        }
+        if (frame.slowFrameRatio >= thresholds.errorSlowFrameRatio) {
+            alerts.push({
+                severity: "error",
+                source: "Frame",
+                message: `Slow frame ratio ${(frame.slowFrameRatio * 100).toFixed(0)}% exceeds ${(thresholds.errorSlowFrameRatio * 100).toFixed(0)}%.`
+            });
+        }
+        else if (frame.slowFrameRatio >= thresholds.warnSlowFrameRatio) {
+            alerts.push({
+                severity: "warning",
+                source: "Frame",
+                message: `Slow frame ratio ${(frame.slowFrameRatio * 100).toFixed(0)}% exceeds ${(thresholds.warnSlowFrameRatio * 100).toFixed(0)}%.`
+            });
+        }
+        if (render.supported) {
+            const drawCalls = render.drawCalls ?? 0;
+            const triangles = render.triangles ?? 0;
+            const gpuMemoryBytes = this.resolveGpuMemoryBytes(render);
+            if (drawCalls >= thresholds.warnDrawCalls) {
+                alerts.push({
+                    severity: "warning",
+                    source: "Render",
+                    message: `DrawCall ${this.formatCount(drawCalls)} exceeds ${this.formatCount(thresholds.warnDrawCalls)}.`
+                });
+            }
+            if (triangles >= thresholds.warnTriangles) {
+                alerts.push({
+                    severity: "warning",
+                    source: "Render",
+                    message: `Triangles ${this.formatCount(triangles)} exceeds ${this.formatCount(thresholds.warnTriangles)}.`
+                });
+            }
+            if (gpuMemoryBytes >= thresholds.errorGpuMemoryBytes) {
+                alerts.push({
+                    severity: "error",
+                    source: "Memory",
+                    message: `GPU memory ${this.formatBytes(gpuMemoryBytes)} exceeds ${this.formatBytes(thresholds.errorGpuMemoryBytes)}.`
+                });
+            }
+            else if (gpuMemoryBytes >= thresholds.warnGpuMemoryBytes) {
+                alerts.push({
+                    severity: "warning",
+                    source: "Memory",
+                    message: `GPU memory ${this.formatBytes(gpuMemoryBytes)} exceeds ${this.formatBytes(thresholds.warnGpuMemoryBytes)}.`
+                });
+            }
+        }
+        const memoryGrowthBytes = this.resolveMemoryGrowthBytes();
+        if (memoryGrowthBytes >= thresholds.errorMemoryGrowthBytes) {
+            alerts.push({
+                severity: "error",
+                source: "MemoryTrend",
+                message: `Recent memory trend increased by ${this.formatBytes(memoryGrowthBytes)}.`
+            });
+        }
+        else if (memoryGrowthBytes >= thresholds.warnMemoryGrowthBytes) {
+            alerts.push({
+                severity: "warning",
+                source: "MemoryTrend",
+                message: `Recent memory trend increased by ${this.formatBytes(memoryGrowthBytes)}.`
+            });
+        }
+        if (logSummary.errorCount > 0) {
+            alerts.push({
+                severity: "error",
+                source: "Log",
+                message: `${logSummary.errorCount} error logs captured.`
+            });
+        }
+        else if (logSummary.warnCount > 0) {
+            alerts.push({
+                severity: "warning",
+                source: "Log",
+                message: `${logSummary.warnCount} warning logs captured.`
+            });
+        }
+        const errorCount = alerts.filter((alert) => alert.severity === "error").length;
+        const warningCount = alerts.filter((alert) => alert.severity === "warning").length;
+        return {
+            alerts,
+            errorCount,
+            severity: errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok",
+            warningCount
+        };
+    }
+    resolveGpuMemoryBytes(render) {
+        return (render.textureMemoryBytes ?? 0) + (render.bufferMemoryBytes ?? 0);
+    }
+    resolveMemoryGrowthBytes() {
+        if (this._trendSamples.length < 6) {
+            return 0;
+        }
+        const first = this._trendSamples[0];
+        const latest = this._trendSamples[this._trendSamples.length - 1];
+        const firstTotal = (first.jsMemoryBytes ?? 0) + (first.gpuMemoryBytes ?? 0);
+        const latestTotal = (latest.jsMemoryBytes ?? 0) + (latest.gpuMemoryBytes ?? 0);
+        return Math.max(0, latestTotal - firstTotal);
+    }
+    formatBytes(value) {
+        if (value >= 1024 * 1024) {
+            return `${(value / 1024 / 1024).toFixed(1)} MB`;
+        }
+        if (value >= 1024) {
+            return `${(value / 1024).toFixed(1)} KB`;
+        }
+        return `${Math.round(value)} B`;
+    }
+    formatCount(value) {
+        if (value >= 1000000) {
+            return `${(value / 1000000).toFixed(2)}m`;
+        }
+        if (value >= 1000) {
+            return `${(value / 1000).toFixed(1)}k`;
+        }
+        return String(Math.round(value));
+    }
+    trimFrameSamples() {
+        const overflow = this._frameSamples.length - this._settings.maxFrameSamples;
+        if (overflow > 0) {
+            this._frameSamples.splice(0, overflow);
+        }
+    }
+    trimTrendSamples() {
+        const overflow = this._trendSamples.length - this._settings.maxTrendSamples;
+        if (overflow > 0) {
+            this._trendSamples.splice(0, overflow);
+        }
+    }
+    trimLogs() {
+        const overflow = this._logs.length - this._settings.maxLogEntries;
+        if (overflow > 0) {
+            this._logs.splice(0, overflow);
+        }
+    }
+    resolvePositiveInteger(value, fallback) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+            return fallback;
+        }
+        return Math.max(1, Math.floor(value));
+    }
+    resolvePositiveNumber(value, fallback) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+            return fallback;
+        }
+        return value;
+    }
+    resolveHealthThresholds(value, fallback) {
+        return {
+            errorAverageFps: this.resolvePositiveNumber(value?.errorAverageFps, fallback.errorAverageFps),
+            errorGpuMemoryBytes: this.resolvePositiveNumber(value?.errorGpuMemoryBytes, fallback.errorGpuMemoryBytes),
+            errorMemoryGrowthBytes: this.resolvePositiveNumber(value?.errorMemoryGrowthBytes, fallback.errorMemoryGrowthBytes),
+            errorSlowFrameRatio: this.resolvePositiveNumber(value?.errorSlowFrameRatio, fallback.errorSlowFrameRatio),
+            warnAverageFps: this.resolvePositiveNumber(value?.warnAverageFps, fallback.warnAverageFps),
+            warnDrawCalls: this.resolvePositiveNumber(value?.warnDrawCalls, fallback.warnDrawCalls),
+            warnGpuMemoryBytes: this.resolvePositiveNumber(value?.warnGpuMemoryBytes, fallback.warnGpuMemoryBytes),
+            warnMemoryGrowthBytes: this.resolvePositiveNumber(value?.warnMemoryGrowthBytes, fallback.warnMemoryGrowthBytes),
+            warnSlowFrameRatio: this.resolvePositiveNumber(value?.warnSlowFrameRatio, fallback.warnSlowFrameRatio),
+            warnTriangles: this.resolvePositiveNumber(value?.warnTriangles, fallback.warnTriangles)
+        };
+    }
+    static createDefaultSettings() {
+        return {
+            healthThresholds: RuntimeProfilerModule.createDefaultHealthThresholds(),
+            maxFrameSamples: DEFAULT_MAX_FRAME_SAMPLES,
+            maxTrendSamples: DEFAULT_MAX_TREND_SAMPLES,
+            maxLogEntries: DEFAULT_MAX_LOG_ENTRIES,
+            slowFrameThresholdMs: DEFAULT_SLOW_FRAME_THRESHOLD_MS
+        };
+    }
+    static createDefaultHealthThresholds() {
+        return {
+            errorAverageFps: DEFAULT_ERROR_AVERAGE_FPS,
+            errorGpuMemoryBytes: DEFAULT_ERROR_GPU_MEMORY_BYTES,
+            errorMemoryGrowthBytes: DEFAULT_ERROR_MEMORY_GROWTH_BYTES,
+            errorSlowFrameRatio: DEFAULT_ERROR_SLOW_FRAME_RATIO,
+            warnAverageFps: DEFAULT_WARN_AVERAGE_FPS,
+            warnDrawCalls: DEFAULT_WARN_DRAW_CALLS,
+            warnGpuMemoryBytes: DEFAULT_WARN_GPU_MEMORY_BYTES,
+            warnMemoryGrowthBytes: DEFAULT_WARN_MEMORY_GROWTH_BYTES,
+            warnSlowFrameRatio: DEFAULT_WARN_SLOW_FRAME_RATIO,
+            warnTriangles: DEFAULT_WARN_TRIANGLES
+        };
+    }
+}
+
 var index$3 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     RuntimeDiagnosticsModule: RuntimeDiagnosticsModule,
+    RuntimeProfilerModule: RuntimeProfilerModule,
     captureRuntimeMemorySnapshot: captureRuntimeMemorySnapshot,
     createAssetDiagnosticsProvider: createAssetDiagnosticsProvider,
     createDefaultRuntimeDiagnosticsProviders: createDefaultRuntimeDiagnosticsProviders,
@@ -24915,6 +25654,7 @@ var index$3 = /*#__PURE__*/Object.freeze({
     createFrameworkDiagnosticsProvider: createFrameworkDiagnosticsProvider,
     createNetworkDiagnosticsProvider: createNetworkDiagnosticsProvider,
     createObjectPoolDiagnosticsProvider: createObjectPoolDiagnosticsProvider,
+    createProcedureDiagnosticsProvider: createProcedureDiagnosticsProvider,
     createUIDiagnosticsProvider: createUIDiagnosticsProvider
 });
 
@@ -32455,6 +33195,158 @@ class CocosEntityHelper {
     }
 }
 
+/**
+ * Cocos 渲染统计采样器。
+ * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
+ */
+class CocosRuntimeProfilerRenderSampler {
+    captureRenderStats() {
+        const root = director.root;
+        const device = root?.device;
+        const stats = profiler.stats;
+        if (!device && !stats) {
+            return {
+                supported: false,
+                source: "cocos-profiler",
+                notes: ["Cocos profiler stats and director.root.device are not ready."]
+            };
+        }
+        const notes = [];
+        const triangles = this.readCounter(stats?.tricount) ?? this.readFiniteNumber(device?.numTris);
+        const vertices = triangles == null ? undefined : triangles * 3;
+        if (stats) {
+            notes.push("Render counters are read from cc.profiler.stats, matching Cocos built-in Profiler.");
+        }
+        else {
+            notes.push("cc.profiler.stats is not active; render counters are read from director.root.device.");
+        }
+        if (vertices != null) {
+            notes.push("Cocos built-in Profiler exposes triangles but not vertices; vertices are estimated as triangles * 3.");
+        }
+        const counters = this.collectProfilerCounters(stats);
+        const counterMap = this.createCounterMap(counters);
+        if (counters.length > 0) {
+            notes.push(`Cocos profiler counters exported: ${counters.length}.`);
+        }
+        return {
+            bufferMemoryBytes: this.readProfilerMemoryBytes(stats?.bufferMemory) ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize),
+            counterMap,
+            counters,
+            drawCalls: this.readCounter(stats?.draws) ?? this.readFiniteNumber(device?.numDrawCalls),
+            gfxAPI: device?.gfxAPI,
+            instances: this.readCounter(stats?.instances) ?? this.readFiniteNumber(device?.numInstances),
+            renderer: this.readText(device?.renderer),
+            source: stats ? "cocos-profiler-stats" : "cocos-gfx-device",
+            supported: true,
+            textureMemoryBytes: this.readProfilerMemoryBytes(stats?.textureMemory) ?? this.readFiniteNumber(device?.memoryStatus?.textureSize),
+            triangles,
+            vendor: this.readText(device?.vendor),
+            vertices,
+            notes
+        };
+    }
+    collectProfilerCounters(stats) {
+        if (!stats) {
+            return [];
+        }
+        return Object.keys(stats)
+            .sort((a, b) => a.localeCompare(b))
+            .reduce((result, name) => {
+            const value = this.readCounter(stats[name]);
+            if (value == null) {
+                return result;
+            }
+            result.push({
+                label: this.resolveCounterLabel(name),
+                name,
+                source: "cc.profiler.stats",
+                unit: this.resolveCounterUnit(name),
+                value: this.roundCounterValue(value)
+            });
+            return result;
+        }, []);
+    }
+    createCounterMap(counters) {
+        if (counters.length === 0) {
+            return undefined;
+        }
+        return counters.reduce((result, counter) => {
+            result[counter.name] = counter;
+            return result;
+        }, {});
+    }
+    readCounter(option) {
+        const counter = option?.counter;
+        if (!counter) {
+            return undefined;
+        }
+        const humanValue = typeof counter.human === "function" ? counter.human() : undefined;
+        return this.readFiniteNumber(humanValue) ?? this.readFiniteNumber(counter.value);
+    }
+    readProfilerMemoryBytes(option) {
+        const megabytes = this.readCounter(option);
+        return megabytes == null ? undefined : megabytes * 1024 * 1024;
+    }
+    readFiniteNumber(value) {
+        return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    }
+    readText(value) {
+        return typeof value === "string" && value.length > 0 ? value : undefined;
+    }
+    resolveCounterLabel(name) {
+        switch (name) {
+            case "bufferMemory":
+                return "Buffer Memory";
+            case "draws":
+                return "Draw Calls";
+            case "fps":
+                return "FPS";
+            case "frame":
+                return "Frame";
+            case "game":
+                return "Game";
+            case "instances":
+                return "Instances";
+            case "logic":
+                return "Logic";
+            case "physics":
+                return "Physics";
+            case "render":
+                return "Render";
+            case "textureMemory":
+                return "Texture Memory";
+            case "tricount":
+                return "Triangles";
+            default:
+                return name;
+        }
+    }
+    resolveCounterUnit(name) {
+        switch (name) {
+            case "fps":
+                return "fps";
+            case "frame":
+            case "game":
+            case "logic":
+            case "physics":
+            case "render":
+                return "ms";
+            case "bufferMemory":
+            case "textureMemory":
+                return "MB";
+            case "draws":
+            case "instances":
+            case "tricount":
+                return "count";
+            default:
+                return undefined;
+        }
+    }
+    roundCounterValue(value) {
+        return Math.round(value * 100) / 100;
+    }
+}
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 /**
@@ -33286,6 +34178,8 @@ function bootstrapCocosFramework(options) {
     const uiModule = FLFrameworkLaunch.getModule(UIModule);
     const entityModule = FLFrameworkLaunch.getModule(EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
+    const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+    profilerModule.setRenderSampler(new CocosRuntimeProfilerRenderSampler());
     const pageRoot = options.pageRoot ?? options.uiRoot;
     const hudRoot = options.hudRoot ?? pageRoot;
     const popupRoot = options.popupRoot ?? pageRoot;
@@ -33382,7 +34276,8 @@ function bootstrapCocosFramework(options) {
         uiModule,
         uiCamera,
         entityModule,
-        networkModule
+        networkModule,
+        profilerModule
     };
 }
 /**
@@ -33607,4 +34502,4 @@ const cocosAdapter = {
     bindMaskClose
 };
 
-export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, TypeNamePair, UUIDGenerator, Variable, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, index$3 as diagnostics, ensureMaskNode, index$m as event, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui };
+export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerModule, Stack, TypeNamePair, UUIDGenerator, Variable, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, index$3 as diagnostics, ensureMaskNode, index$m as event, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui };

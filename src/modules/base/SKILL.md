@@ -20,6 +20,7 @@ tags: ["module", "base", "domain"]
 - 提供框架启动、模块调度、引用池、日志、单例和基础数据结构能力
 - 承接多个业务模块共享的底层设施，而不是具体业务规则
 - 统一暴露异步任务队列、基础变量模型与框架生命周期控制入口
+- `FLLogger` 支持自定义 logger 与日志 sink 并存，方便 Runtime Profiler、移动端日志窗口或远程采样旁路读取日志
 
 ## API 文档
 
@@ -31,6 +32,8 @@ tags: ["module", "base", "domain"]
 - `FLFrameworkModule`
 - `ReferencePool`
 - `FLLogger`
+- `FLLogEntry`
+- `IFLLogSink`
 - `FLSingleton`
 - `FLAsyncTaskQueue`
 - `FLAsyncTask`

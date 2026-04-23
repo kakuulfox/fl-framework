@@ -1,12 +1,13 @@
 import { Camera, Canvas, Component, Layers, Node, UITransform, view } from "cc";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { FLLogger } from "../../../src/base/fl-logger";
-import { asset, Entity, FLFrameworkLaunch, net, objectPool, ui } from "../../../src/fl-framework-core";
+import { asset, Entity, FLFrameworkLaunch, net, objectPool, RuntimeProfilerModule, ui } from "../../../src/fl-framework-core";
 import { CocosAssetReleaseBackend, CocosAssetReleaseBackendOptions } from "../asset/cocos-asset-release-backend";
 import { CocosAssetScopeComponent } from "../asset/cocos-asset-scope-component";
 import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from "../asset/cocos-asset-helper";
 import { CocosEntityGroupHelper } from "../entity/cocos-entity-group-helper";
 import { CocosEntityHelper, EntityPrefabRegistry } from "../entity/cocos-entity-helper";
+import { CocosRuntimeProfilerRenderSampler } from "../diagnostics/cocos-runtime-profiler-sampler";
 import { CocosNetworkChannelHelper, NetworkCodec } from "../network/cocos-network-channel-helper";
 import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions } from "../ui/cocos-ui-freeze-backend";
 import { CocosUICtrlHelper, UIShowConfigRegistry } from "../ui/cocos-ui-ctrl-helper";
@@ -160,6 +161,9 @@ export interface CocosFrameworkContext {
 
     /** 网络模块实例。 */
     networkModule: net.NetworkModule;
+
+    /** 运行时 Profiler 模块实例，用于 FPS、慢帧、内存和移动端日志快照。 */
+    profilerModule: RuntimeProfilerModule;
 }
 
 function tryGetComponent<T>(node: unknown, componentType: new (...args: any[]) => T): T | null {
@@ -289,6 +293,8 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
     const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
+    const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+    profilerModule.setRenderSampler(new CocosRuntimeProfilerRenderSampler());
     const pageRoot = options.pageRoot ?? options.uiRoot;
     const hudRoot = options.hudRoot ?? pageRoot;
     const popupRoot = options.popupRoot ?? pageRoot;
@@ -399,7 +405,8 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         uiModule,
         uiCamera,
         entityModule,
-        networkModule
+        networkModule,
+        profilerModule
     };
 }
 

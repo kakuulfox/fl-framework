@@ -1,0 +1,588 @@
+import { FLFrameworkLaunch } from "../base/fl-framework-launch";
+import { FLFrameworkModule } from "../base/framework/fl-framework-module";
+import { FLLogEntry, FLLogger, FLLogLevel, IFLLogSink } from "../base/fl-logger";
+import { RuntimeMemorySnapshot } from "./runtime-diagnostics-types";
+import { captureRuntimeMemorySnapshot } from "./runtime-memory-sampler";
+import { RuntimeDiagnosticsModule } from "./runtime-diagnostics-module";
+import {
+    IRuntimeProfilerRenderSampler,
+    RuntimeProfilerCaptureOptions,
+    RuntimeProfilerFrameSample,
+    RuntimeProfilerFrameStats,
+    RuntimeProfilerHealthAlert,
+    RuntimeProfilerHealthSummary,
+    RuntimeProfilerHealthThresholdOptions,
+    RuntimeProfilerHealthThresholds,
+    RuntimeProfilerCounter,
+    RuntimeProfilerLogQueryOptions,
+    RuntimeProfilerLogSummary,
+    RuntimeProfilerOptions,
+    RuntimeProfilerRenderStats,
+    RuntimeProfilerSettings,
+    RuntimeProfilerSnapshot,
+    RuntimeProfilerTrendSample
+} from "./runtime-profiler-types";
+
+const DEFAULT_MAX_FRAME_SAMPLES = 120;
+const DEFAULT_MAX_TREND_SAMPLES = 120;
+const DEFAULT_MAX_LOG_ENTRIES = 300;
+const DEFAULT_SLOW_FRAME_THRESHOLD_MS = 50;
+const DEFAULT_WARN_AVERAGE_FPS = 50;
+const DEFAULT_ERROR_AVERAGE_FPS = 25;
+const DEFAULT_WARN_SLOW_FRAME_RATIO = 0.15;
+const DEFAULT_ERROR_SLOW_FRAME_RATIO = 0.3;
+const DEFAULT_WARN_DRAW_CALLS = 300;
+const DEFAULT_WARN_TRIANGLES = 150000;
+const DEFAULT_WARN_GPU_MEMORY_BYTES = 256 * 1024 * 1024;
+const DEFAULT_ERROR_GPU_MEMORY_BYTES = 512 * 1024 * 1024;
+const DEFAULT_WARN_MEMORY_GROWTH_BYTES = 24 * 1024 * 1024;
+const DEFAULT_ERROR_MEMORY_GROWTH_BYTES = 96 * 1024 * 1024;
+
+const LOG_LEVEL_WEIGHT: Record<FLLogLevel, number> = {
+    debug: 0,
+    info: 1,
+    group: 1,
+    groupEnd: 1,
+    warn: 2,
+    error: 3
+};
+
+/**
+ * 运行时 Profiler 模块。
+ * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
+ */
+export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink {
+    private _settings: RuntimeProfilerSettings = RuntimeProfilerModule.createDefaultSettings();
+    private _renderSampler: IRuntimeProfilerRenderSampler | null = null;
+    private readonly _frameSamples: RuntimeProfilerFrameSample[] = [];
+    private readonly _trendSamples: RuntimeProfilerTrendSample[] = [];
+    private readonly _logs: FLLogEntry[] = [];
+    private _sequence = 0;
+    private _startTime = Date.now();
+
+    public override init(): void {
+        this._settings = RuntimeProfilerModule.createDefaultSettings();
+        this._frameSamples.length = 0;
+        this._trendSamples.length = 0;
+        this._logs.length = 0;
+        this._sequence = 0;
+        this._startTime = Date.now();
+        FLLogger.addLogSink(this);
+    }
+
+    public override destroy(): void {
+        FLLogger.removeLogSink(this);
+        this._renderSampler = null;
+        this._frameSamples.length = 0;
+        this._trendSamples.length = 0;
+        this._logs.length = 0;
+    }
+
+    public override update(elapseSeconds: number, realElapseSec: number): void {
+        this.recordFrame(realElapseSec || elapseSeconds);
+    }
+
+    /**
+     * 更新 Profiler 配置。
+     * @param options 配置项。
+     */
+    public configure(options: RuntimeProfilerOptions): void {
+        this._settings = {
+            healthThresholds: this.resolveHealthThresholds(options.healthThresholds, this._settings.healthThresholds),
+            maxFrameSamples: this.resolvePositiveInteger(options.maxFrameSamples, this._settings.maxFrameSamples),
+            maxTrendSamples: this.resolvePositiveInteger(options.maxTrendSamples, this._settings.maxTrendSamples),
+            maxLogEntries: this.resolvePositiveInteger(options.maxLogEntries, this._settings.maxLogEntries),
+            slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
+        };
+        this.trimFrameSamples();
+        this.trimTrendSamples();
+        this.trimLogs();
+    }
+
+    /**
+     * 设置引擎渲染采样器。
+     * @param sampler 渲染采样器；传入 null 可禁用渲染统计。
+     */
+    public setRenderSampler(sampler: IRuntimeProfilerRenderSampler | null): void {
+        this._renderSampler = sampler;
+    }
+
+    /**
+     * 按名称查找渲染计数器。
+     * @param source Profiler 快照或渲染统计。
+     * @param name 计数器稳定名称。
+     * @returns 匹配的计数器；不存在时返回 null。
+     */
+    public static findRenderCounter(source: RuntimeProfilerSnapshot | RuntimeProfilerRenderStats, name: string): RuntimeProfilerCounter | null {
+        if (!name) {
+            return null;
+        }
+
+        const render = "render" in source ? source.render : source;
+        return render.counterMap?.[name] ?? render.counters?.find((counter) => counter.name === name) ?? null;
+    }
+
+    /**
+     * 记录一帧耗时。
+     * @param deltaSeconds 帧间隔，单位秒。
+     */
+    public recordFrame(deltaSeconds: number): void {
+        if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
+            return;
+        }
+
+        const deltaMs = deltaSeconds * 1000;
+        this._frameSamples.push({
+            deltaMs,
+            fps: deltaMs > 0 ? 1000 / deltaMs : 0,
+            timestamp: Date.now()
+        });
+        this.trimFrameSamples();
+    }
+
+    /**
+     * 接收 `FLLogger` 旁路日志。
+     * @param entry 日志条目。
+     */
+    public log(entry: FLLogEntry): void {
+        this._logs.push({
+            level: entry.level,
+            message: entry.message,
+            optionalParams: [...entry.optionalParams],
+            sequence: entry.sequence,
+            text: entry.text,
+            timestamp: entry.timestamp
+        });
+        this.trimLogs();
+    }
+
+    /**
+     * 查询最近日志。
+     * @param options 查询条件。
+     */
+    public getRecentLogs(options?: RuntimeProfilerLogQueryOptions): FLLogEntry[] {
+        const filtered = this.filterLogs(options);
+        const limit = this.resolvePositiveInteger(options?.limit, filtered.length);
+        const limited = options?.reverse
+            ? filtered.slice().reverse().slice(0, limit)
+            : filtered.slice(Math.max(0, filtered.length - limit));
+        return limited.map((entry) => ({
+            level: entry.level,
+            message: entry.message,
+            optionalParams: [...entry.optionalParams],
+            sequence: entry.sequence,
+            text: entry.text,
+            timestamp: entry.timestamp
+        }));
+    }
+
+    /**
+     * 清空日志缓冲。
+     */
+    public clearLogs(): void {
+        this._logs.length = 0;
+    }
+
+    /**
+     * 采集当前 Profiler 快照。
+     * @param options 采集选项。
+     */
+    public captureSnapshot(options?: RuntimeProfilerCaptureOptions): RuntimeProfilerSnapshot {
+        const capturedAt = Date.now();
+        const logs = this.getRecentLogs(options?.logOptions);
+        const logSummary = this.buildLogSummary(logs);
+        const frame = this.buildFrameStats();
+        const memory = captureRuntimeMemorySnapshot();
+        const render = this.captureRenderStats();
+        this.recordTrendSample(capturedAt, memory, render);
+        return {
+            capturedAt,
+            diagnostics: options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null,
+            frame,
+            health: this.buildHealthSummary(frame, render, logSummary),
+            logs,
+            logSummary,
+            memory,
+            render,
+            sequence: ++this._sequence,
+            settings: { ...this._settings },
+            trends: this._trendSamples.map((sample) => ({ ...sample })),
+            uptimeMs: Math.max(0, capturedAt - this._startTime)
+        };
+    }
+
+    private captureDiagnosticsSnapshot(options?: RuntimeProfilerCaptureOptions) {
+        const diagnosticsModule =
+            FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
+            ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
+        return diagnosticsModule.captureSnapshot(options?.diagnosticsOptions);
+    }
+
+    private captureRenderStats(): RuntimeProfilerRenderStats {
+        if (!this._renderSampler) {
+            return {
+                supported: false,
+                source: "none",
+                notes: ["No render sampler registered."]
+            };
+        }
+
+        try {
+            return this._renderSampler.captureRenderStats();
+        } catch (error) {
+            return {
+                supported: false,
+                source: "render-sampler-error",
+                notes: [error instanceof Error ? error.message : String(error)]
+            };
+        }
+    }
+
+    private buildFrameStats(): RuntimeProfilerFrameStats {
+        if (this._frameSamples.length === 0) {
+            return {
+                averageFps: 0,
+                averageFrameMs: 0,
+                currentFps: 0,
+                currentFrameMs: 0,
+                maxFps: 0,
+                maxFrameMs: 0,
+                minFps: 0,
+                minFrameMs: 0,
+                sampleCount: 0,
+                samples: [],
+                slowFrameCount: 0,
+                slowFrameRatio: 0
+            };
+        }
+
+        const latest = this._frameSamples[this._frameSamples.length - 1];
+        let totalFrameMs = 0;
+        let minFrameMs = Number.POSITIVE_INFINITY;
+        let maxFrameMs = 0;
+        let slowFrameCount = 0;
+        for (const sample of this._frameSamples) {
+            totalFrameMs += sample.deltaMs;
+            minFrameMs = Math.min(minFrameMs, sample.deltaMs);
+            maxFrameMs = Math.max(maxFrameMs, sample.deltaMs);
+            if (sample.deltaMs >= this._settings.slowFrameThresholdMs) {
+                slowFrameCount++;
+            }
+        }
+
+        const averageFrameMs = totalFrameMs / this._frameSamples.length;
+        return {
+            averageFps: averageFrameMs > 0 ? 1000 / averageFrameMs : 0,
+            averageFrameMs,
+            currentFps: latest.fps,
+            currentFrameMs: latest.deltaMs,
+            maxFps: minFrameMs > 0 ? 1000 / minFrameMs : 0,
+            maxFrameMs,
+            minFps: maxFrameMs > 0 ? 1000 / maxFrameMs : 0,
+            minFrameMs,
+            sampleCount: this._frameSamples.length,
+            samples: this._frameSamples.map((sample) => ({ ...sample })),
+            slowFrameCount,
+            slowFrameRatio: slowFrameCount / this._frameSamples.length
+        };
+    }
+
+    private filterLogs(options?: RuntimeProfilerLogQueryOptions): FLLogEntry[] {
+        const levelSet = options?.levels ? new Set(options.levels) : null;
+        const minWeight = options?.minLevel ? LOG_LEVEL_WEIGHT[options.minLevel] : null;
+        const searchText = options?.searchText?.trim().toLowerCase() ?? "";
+
+        return this._logs.filter((entry) => {
+            if (levelSet && !levelSet.has(entry.level)) {
+                return false;
+            }
+            if (minWeight != null && LOG_LEVEL_WEIGHT[entry.level] < minWeight) {
+                return false;
+            }
+            if (options?.sinceSequence != null && entry.sequence <= options.sinceSequence) {
+                return false;
+            }
+            if (searchText && !entry.text.toLowerCase().includes(searchText)) {
+                return false;
+            }
+            return true;
+        });
+    }
+
+    private buildLogSummary(visibleLogs: readonly FLLogEntry[]): RuntimeProfilerLogSummary {
+        let debugCount = 0;
+        let infoCount = 0;
+        let warnCount = 0;
+        let errorCount = 0;
+        let groupCount = 0;
+        let groupEndCount = 0;
+        for (const entry of this._logs) {
+            switch (entry.level) {
+                case "debug":
+                    debugCount++;
+                    break;
+                case "info":
+                    infoCount++;
+                    break;
+                case "warn":
+                    warnCount++;
+                    break;
+                case "error":
+                    errorCount++;
+                    break;
+                case "group":
+                    groupCount++;
+                    break;
+                case "groupEnd":
+                    groupEndCount++;
+                    break;
+            }
+        }
+
+        return {
+            debugCount,
+            errorCount,
+            groupCount,
+            groupEndCount,
+            infoCount,
+            totalCount: this._logs.length,
+            visibleCount: visibleLogs.length,
+            warnCount
+        };
+    }
+
+    private recordTrendSample(capturedAt: number, memory: RuntimeMemorySnapshot, render: RuntimeProfilerRenderStats): void {
+        const jsMemoryBytes = memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
+        const gpuMemoryBytes = render.supported ? this.resolveGpuMemoryBytes(render) : undefined;
+        this._trendSamples.push({
+            gpuMemoryBytes,
+            jsMemoryBytes,
+            timestamp: capturedAt
+        });
+        this.trimTrendSamples();
+    }
+
+    private buildHealthSummary(
+        frame: RuntimeProfilerFrameStats,
+        render: RuntimeProfilerRenderStats,
+        logSummary: RuntimeProfilerLogSummary
+    ): RuntimeProfilerHealthSummary {
+        const thresholds = this._settings.healthThresholds;
+        const alerts: RuntimeProfilerHealthAlert[] = [];
+
+        if (frame.averageFps > 0 && frame.averageFps < thresholds.errorAverageFps) {
+            alerts.push({
+                severity: "error",
+                source: "FPS",
+                message: `Average FPS ${frame.averageFps.toFixed(0)} is below ${thresholds.errorAverageFps}.`
+            });
+        } else if (frame.averageFps > 0 && frame.averageFps < thresholds.warnAverageFps) {
+            alerts.push({
+                severity: "warning",
+                source: "FPS",
+                message: `Average FPS ${frame.averageFps.toFixed(0)} is below ${thresholds.warnAverageFps}.`
+            });
+        }
+
+        if (frame.slowFrameRatio >= thresholds.errorSlowFrameRatio) {
+            alerts.push({
+                severity: "error",
+                source: "Frame",
+                message: `Slow frame ratio ${(frame.slowFrameRatio * 100).toFixed(0)}% exceeds ${(thresholds.errorSlowFrameRatio * 100).toFixed(0)}%.`
+            });
+        } else if (frame.slowFrameRatio >= thresholds.warnSlowFrameRatio) {
+            alerts.push({
+                severity: "warning",
+                source: "Frame",
+                message: `Slow frame ratio ${(frame.slowFrameRatio * 100).toFixed(0)}% exceeds ${(thresholds.warnSlowFrameRatio * 100).toFixed(0)}%.`
+            });
+        }
+
+        if (render.supported) {
+            const drawCalls = render.drawCalls ?? 0;
+            const triangles = render.triangles ?? 0;
+            const gpuMemoryBytes = this.resolveGpuMemoryBytes(render);
+            if (drawCalls >= thresholds.warnDrawCalls) {
+                alerts.push({
+                    severity: "warning",
+                    source: "Render",
+                    message: `DrawCall ${this.formatCount(drawCalls)} exceeds ${this.formatCount(thresholds.warnDrawCalls)}.`
+                });
+            }
+            if (triangles >= thresholds.warnTriangles) {
+                alerts.push({
+                    severity: "warning",
+                    source: "Render",
+                    message: `Triangles ${this.formatCount(triangles)} exceeds ${this.formatCount(thresholds.warnTriangles)}.`
+                });
+            }
+            if (gpuMemoryBytes >= thresholds.errorGpuMemoryBytes) {
+                alerts.push({
+                    severity: "error",
+                    source: "Memory",
+                    message: `GPU memory ${this.formatBytes(gpuMemoryBytes)} exceeds ${this.formatBytes(thresholds.errorGpuMemoryBytes)}.`
+                });
+            } else if (gpuMemoryBytes >= thresholds.warnGpuMemoryBytes) {
+                alerts.push({
+                    severity: "warning",
+                    source: "Memory",
+                    message: `GPU memory ${this.formatBytes(gpuMemoryBytes)} exceeds ${this.formatBytes(thresholds.warnGpuMemoryBytes)}.`
+                });
+            }
+        }
+
+        const memoryGrowthBytes = this.resolveMemoryGrowthBytes();
+        if (memoryGrowthBytes >= thresholds.errorMemoryGrowthBytes) {
+            alerts.push({
+                severity: "error",
+                source: "MemoryTrend",
+                message: `Recent memory trend increased by ${this.formatBytes(memoryGrowthBytes)}.`
+            });
+        } else if (memoryGrowthBytes >= thresholds.warnMemoryGrowthBytes) {
+            alerts.push({
+                severity: "warning",
+                source: "MemoryTrend",
+                message: `Recent memory trend increased by ${this.formatBytes(memoryGrowthBytes)}.`
+            });
+        }
+
+        if (logSummary.errorCount > 0) {
+            alerts.push({
+                severity: "error",
+                source: "Log",
+                message: `${logSummary.errorCount} error logs captured.`
+            });
+        } else if (logSummary.warnCount > 0) {
+            alerts.push({
+                severity: "warning",
+                source: "Log",
+                message: `${logSummary.warnCount} warning logs captured.`
+            });
+        }
+
+        const errorCount = alerts.filter((alert) => alert.severity === "error").length;
+        const warningCount = alerts.filter((alert) => alert.severity === "warning").length;
+        return {
+            alerts,
+            errorCount,
+            severity: errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok",
+            warningCount
+        };
+    }
+
+    private resolveGpuMemoryBytes(render: RuntimeProfilerRenderStats): number {
+        return (render.textureMemoryBytes ?? 0) + (render.bufferMemoryBytes ?? 0);
+    }
+
+    private resolveMemoryGrowthBytes(): number {
+        if (this._trendSamples.length < 6) {
+            return 0;
+        }
+
+        const first = this._trendSamples[0];
+        const latest = this._trendSamples[this._trendSamples.length - 1];
+        const firstTotal = (first.jsMemoryBytes ?? 0) + (first.gpuMemoryBytes ?? 0);
+        const latestTotal = (latest.jsMemoryBytes ?? 0) + (latest.gpuMemoryBytes ?? 0);
+        return Math.max(0, latestTotal - firstTotal);
+    }
+
+    private formatBytes(value: number): string {
+        if (value >= 1024 * 1024) {
+            return `${(value / 1024 / 1024).toFixed(1)} MB`;
+        }
+        if (value >= 1024) {
+            return `${(value / 1024).toFixed(1)} KB`;
+        }
+        return `${Math.round(value)} B`;
+    }
+
+    private formatCount(value: number): string {
+        if (value >= 1000000) {
+            return `${(value / 1000000).toFixed(2)}m`;
+        }
+        if (value >= 1000) {
+            return `${(value / 1000).toFixed(1)}k`;
+        }
+        return String(Math.round(value));
+    }
+
+    private trimFrameSamples(): void {
+        const overflow = this._frameSamples.length - this._settings.maxFrameSamples;
+        if (overflow > 0) {
+            this._frameSamples.splice(0, overflow);
+        }
+    }
+
+    private trimTrendSamples(): void {
+        const overflow = this._trendSamples.length - this._settings.maxTrendSamples;
+        if (overflow > 0) {
+            this._trendSamples.splice(0, overflow);
+        }
+    }
+
+    private trimLogs(): void {
+        const overflow = this._logs.length - this._settings.maxLogEntries;
+        if (overflow > 0) {
+            this._logs.splice(0, overflow);
+        }
+    }
+
+    private resolvePositiveInteger(value: number | undefined, fallback: number): number {
+        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+            return fallback;
+        }
+
+        return Math.max(1, Math.floor(value));
+    }
+
+    private resolvePositiveNumber(value: number | undefined, fallback: number): number {
+        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+            return fallback;
+        }
+
+        return value;
+    }
+
+    private resolveHealthThresholds(
+        value: RuntimeProfilerHealthThresholdOptions | undefined,
+        fallback: RuntimeProfilerHealthThresholds
+    ): RuntimeProfilerHealthThresholds {
+        return {
+            errorAverageFps: this.resolvePositiveNumber(value?.errorAverageFps, fallback.errorAverageFps),
+            errorGpuMemoryBytes: this.resolvePositiveNumber(value?.errorGpuMemoryBytes, fallback.errorGpuMemoryBytes),
+            errorMemoryGrowthBytes: this.resolvePositiveNumber(value?.errorMemoryGrowthBytes, fallback.errorMemoryGrowthBytes),
+            errorSlowFrameRatio: this.resolvePositiveNumber(value?.errorSlowFrameRatio, fallback.errorSlowFrameRatio),
+            warnAverageFps: this.resolvePositiveNumber(value?.warnAverageFps, fallback.warnAverageFps),
+            warnDrawCalls: this.resolvePositiveNumber(value?.warnDrawCalls, fallback.warnDrawCalls),
+            warnGpuMemoryBytes: this.resolvePositiveNumber(value?.warnGpuMemoryBytes, fallback.warnGpuMemoryBytes),
+            warnMemoryGrowthBytes: this.resolvePositiveNumber(value?.warnMemoryGrowthBytes, fallback.warnMemoryGrowthBytes),
+            warnSlowFrameRatio: this.resolvePositiveNumber(value?.warnSlowFrameRatio, fallback.warnSlowFrameRatio),
+            warnTriangles: this.resolvePositiveNumber(value?.warnTriangles, fallback.warnTriangles)
+        };
+    }
+
+    private static createDefaultSettings(): RuntimeProfilerSettings {
+        return {
+            healthThresholds: RuntimeProfilerModule.createDefaultHealthThresholds(),
+            maxFrameSamples: DEFAULT_MAX_FRAME_SAMPLES,
+            maxTrendSamples: DEFAULT_MAX_TREND_SAMPLES,
+            maxLogEntries: DEFAULT_MAX_LOG_ENTRIES,
+            slowFrameThresholdMs: DEFAULT_SLOW_FRAME_THRESHOLD_MS
+        };
+    }
+
+    private static createDefaultHealthThresholds(): RuntimeProfilerHealthThresholds {
+        return {
+            errorAverageFps: DEFAULT_ERROR_AVERAGE_FPS,
+            errorGpuMemoryBytes: DEFAULT_ERROR_GPU_MEMORY_BYTES,
+            errorMemoryGrowthBytes: DEFAULT_ERROR_MEMORY_GROWTH_BYTES,
+            errorSlowFrameRatio: DEFAULT_ERROR_SLOW_FRAME_RATIO,
+            warnAverageFps: DEFAULT_WARN_AVERAGE_FPS,
+            warnDrawCalls: DEFAULT_WARN_DRAW_CALLS,
+            warnGpuMemoryBytes: DEFAULT_WARN_GPU_MEMORY_BYTES,
+            warnMemoryGrowthBytes: DEFAULT_WARN_MEMORY_GROWTH_BYTES,
+            warnSlowFrameRatio: DEFAULT_WARN_SLOW_FRAME_RATIO,
+            warnTriangles: DEFAULT_WARN_TRIANGLES
+        };
+    }
+}

@@ -1,4 +1,4 @@
-﻿# 运行时诊断与排障闭环
+# 运行时诊断与排障闭环
 
 > 更新时间：2026-04-01
 > 关联计划：`docs/runtime-validation-and-adapter-convergence-plan.zh-CN.md`
@@ -28,6 +28,27 @@ const snapshot = diagnostics.captureSnapshot({
 ```
 
 这份快照会聚合框架模块链、内存、资源、UI、Entity、Network 和 ObjectPool 状态。后续再根据 section 进入具体模块排查。
+
+如果问题同时涉及 FPS 抖动、慢帧或真机日志，优先打开 `RuntimeProfilerModule` 快照：
+
+```ts
+import { FLFrameworkLaunch, RuntimeProfilerModule } from "fl-framework";
+
+const profiler = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+const snapshot = profiler.captureSnapshot({
+  includeDiagnostics: true,
+  diagnosticsOptions: {
+    activeAssetsOnly: true,
+    includeAssetHistory: false
+  },
+  logOptions: {
+    limit: 40,
+    reverse: true
+  }
+});
+```
+
+Profiler 快照会同时给出帧采样、慢帧统计、内存摘要、最近日志和可选诊断快照，更适合移动端现场排障。
 
 ### 2.1 先判断问题类型，再进入对应链路
 推荐先把问题分成以下四类：

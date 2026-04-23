@@ -16,6 +16,7 @@ tags: ["docs", "project", "planning", "api"]
 - 架构复核结论：[architecture-review-2026-04-07.zh-CN.md](architecture-review-2026-04-07.zh-CN.md)
 - 框架本体优化审计：[framework-core-optimization-audit-2026-04-21.zh-CN.md](framework-core-optimization-audit-2026-04-21.zh-CN.md)
 - 运行时诊断模块：[runtime-diagnostics-debug-module.zh-CN.md](runtime-diagnostics-debug-module.zh-CN.md)
+- Runtime Profiler 与移动端日志控制台：[runtime-profiler-mobile-console.zh-CN.md](runtime-profiler-mobile-console.zh-CN.md)
 - 运行时排障闭环：[runtime-diagnostics-playbook.zh-CN.md](runtime-diagnostics-playbook.zh-CN.md)
 - 商业 UI 第一批验证报告：[commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md](commercial-ui-first-batch-validation-report-2026-04-09.zh-CN.md)
 - Cocos 启动模板接入审计：[cocos-start-template-integration-audit.zh-CN.md](cocos-start-template-integration-audit.zh-CN.md)

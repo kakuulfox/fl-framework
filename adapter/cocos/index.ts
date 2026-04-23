@@ -86,6 +86,7 @@ export * from "./bootstrap/cocos-framework-bootstrap";
 export * from "./asset/cocos-asset-release-backend";
 export * from "./asset/cocos-asset-scope-component";
 export * from "./asset/cocos-asset-helper";
+export * from "./diagnostics/cocos-runtime-profiler-sampler";
 export * from "./ui/cocos-ui-ctrl";
 export * from "./ui/cocos-ui-close-helper";
 export * from "./ui/cocos-ui-freeze-backend";

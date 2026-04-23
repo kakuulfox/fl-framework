@@ -6,7 +6,8 @@ import {
     Label,
     Node,
     UIRenderer,
-    UITransform
+    UITransform,
+    view
 } from "cc";
 import {
     applyMaskVisual,
@@ -15,12 +16,17 @@ import {
     ensureMaskNode,
     FLFrameworkLaunch,
     RuntimeDiagnosticsModule,
+    RuntimeProfilerModule,
     ui
 } from "fl-framework";
+import { TEMPLATE_GUIDE_UI_ID, TEMPLATE_PROFILER_UI_ID } from "../template-config";
 
 const { ccclass } = _decorator;
 
 type RuntimeSnapshot = ReturnType<RuntimeDiagnosticsModule["captureSnapshot"]>;
+type RuntimeProfilerSnapshot = ReturnType<RuntimeProfilerModule["captureSnapshot"]>;
+type RuntimeProfilerLogEntry = RuntimeProfilerSnapshot["logs"][number];
+type RuntimeDiagnosticIssue = RuntimeSnapshot["issues"][number];
 type RuntimeSection = RuntimeSnapshot["sections"][number];
 
 const REFRESH_INTERVAL_SECONDS = 0.5;
@@ -30,10 +36,20 @@ const CONTENT_WIDTH = 704;
 const CONTENT_HEIGHT = 400;
 const NAV_WIDTH = 142;
 const DETAIL_WIDTH = 514;
-const DETAIL_HEIGHT = 280;
+const DETAIL_HEIGHT = 330;
+const DETAIL_CENTER_Y = -46;
 const NAV_BUTTON_WIDTH = 118;
-const NAV_BUTTON_HEIGHT = 30;
-const NAV_BUTTON_GAP = 8;
+const NAV_BUTTON_HEIGHT = 22;
+const NAV_BUTTON_GAP = 2;
+const DETAIL_VISIBLE_LINE_COUNT = 10;
+const DETAIL_TEXT_PADDING_Y = 6;
+const DETAIL_TOUCH_PIXELS_PER_LINE = 18;
+const DETAIL_WHEEL_LINES = 3;
+const HISTORY_SAMPLE_COUNT = 40;
+const HISTORY_GRAPH_WIDTH = 462;
+const HISTORY_GRAPH_HEIGHT = 34;
+const DEFAULT_STAGE_WIDTH = 960;
+const DEFAULT_STAGE_HEIGHT = 640;
 const HORIZONTAL_ALIGN_LEFT = 0;
 const HORIZONTAL_ALIGN_CENTER = 1;
 const VERTICAL_ALIGN_TOP = 0;
@@ -41,17 +57,30 @@ const VERTICAL_ALIGN_CENTER = 1;
 
 const DEBUG_TOPICS = [
     { id: "overview", label: "总览", sectionId: null },
+    { id: "render", label: "渲染", sectionId: null },
+    { id: "history", label: "曲线", sectionId: null },
     { id: "framework", label: "框架", sectionId: "framework" },
     { id: "asset", label: "资源", sectionId: "asset" },
     { id: "ui", label: "UI", sectionId: "ui" },
+    { id: "procedure", label: "流程", sectionId: "procedure" },
     { id: "entity", label: "实体", sectionId: "entity" },
     { id: "network", label: "网络", sectionId: "network" },
     { id: "objectPool", label: "对象池", sectionId: "objectPool" },
     { id: "memory", label: "内存", sectionId: null },
+    { id: "logs", label: "日志", sectionId: null },
     { id: "issues", label: "问题", sectionId: null }
 ] as const;
 
 type DebugTopicId = typeof DEBUG_TOPICS[number]["id"];
+type LogPanelMode = "latest" | "warn" | "error";
+
+const LOG_PANEL_MODES: readonly LogPanelMode[] = ["latest", "warn", "error"];
+
+interface RuntimeHealthAlert {
+    readonly message: string;
+    readonly severity: "warning" | "error";
+    readonly source: string;
+}
 
 @ccclass("TemplateDebugUICtrl")
 export class TemplateDebugUICtrl extends CocosUICtrl {
@@ -59,13 +88,24 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private _panelNode: Node | null = null;
     private _contentNode: Node | null = null;
     private _navNode: Node | null = null;
+    private _detailFrameNode: Node | null = null;
+    private _historyFpsGraphNode: Node | null = null;
+    private _historyFrameGraphNode: Node | null = null;
+    private _historyMemoryGraphNode: Node | null = null;
     private _closeButtonNode: Node | null = null;
     private _summaryLabel: Label | null = null;
     private _detailLabel: Label | null = null;
     private _issueLabel: Label | null = null;
     private _snapshot: RuntimeSnapshot | null = null;
+    private _profilerSnapshot: RuntimeProfilerSnapshot | null = null;
     private _selectedTopicId: DebugTopicId = "overview";
+    private _logPanelMode: LogPanelMode = "latest";
+    private _detailRawText = "";
+    private _detailScrollOffset = 0;
+    private _detailScrollHint = "";
     private _refreshElapsedSeconds = REFRESH_INTERVAL_SECONDS;
+    private _hiddenProfilerNode: Node | null = null;
+    private _hiddenGuideNode: Node | null = null;
     private readonly _topicButtonNodes = new Map<DebugTopicId, Node>();
 
     private readonly _closeByMaskHandler = (): void => {
@@ -74,6 +114,24 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private readonly _closeByButtonHandler = (): void => {
         this.closeSelf("button");
+    };
+
+    private readonly _detailTouchMoveHandler = (event?: unknown): void => {
+        const deltaY = this.readEventNumber(event, "getDeltaY");
+        if (deltaY === 0) {
+            return;
+        }
+
+        this.scrollDetailByLines(Math.round(deltaY / DETAIL_TOUCH_PIXELS_PER_LINE));
+    };
+
+    private readonly _detailWheelHandler = (event?: unknown): void => {
+        const scrollY = this.readEventNumber(event, "getScrollY");
+        if (scrollY === 0) {
+            return;
+        }
+
+        this.scrollDetailByLines(scrollY > 0 ? -DETAIL_WHEEL_LINES : DETAIL_WHEEL_LINES);
     };
 
     override onInit(
@@ -88,6 +146,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         void userData;
         this.normalizeRendererMaterials();
         this.syncDebugStructure();
+        this.suspendProfilerHud();
+        this.suspendGuideOverlay();
         this.bindInteractions();
         this.refreshSnapshot(true);
     }
@@ -96,17 +156,23 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         super.onShow(userData);
         this.normalizeRendererMaterials();
         this.syncDebugStructure();
+        this.suspendProfilerHud();
+        this.suspendGuideOverlay();
         this.bindInteractions();
         this.refreshSnapshot(true);
     }
 
     override onClose(isShutdown: boolean, userData?: Object): void {
         this.unbindInteractions();
+        this.restoreGuideOverlay();
+        this.restoreProfilerHud();
         super.onClose(isShutdown, userData);
     }
 
     override onRecycle(): void {
         this.unbindInteractions();
+        this.restoreGuideOverlay();
+        this.restoreProfilerHud();
         super.onRecycle();
     }
 
@@ -125,6 +191,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private syncDebugStructure(): void {
         this.node.getComponent(BlockInputEvents)?.destroy();
         this._topicButtonNodes.clear();
+        this.ensureRootTransform();
+        this.node.setSiblingIndex(Math.max(0, (this.node.parent?.children.length ?? 1) - 1));
 
         this._maskNode = ensureMaskNode(this.node, "Mask");
         this._panelNode = this.ensureNode(this.node, "Panel");
@@ -133,6 +201,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         this._maskNode.setSiblingIndex(0);
         this._panelNode.setSiblingIndex(1);
+        this._panelNode.setSiblingIndex(Math.max(1, this.node.children.length - 1));
         this._panelNode.getComponent(BlockInputEvents) ?? this._panelNode.addComponent(BlockInputEvents);
 
         applyMaskVisual(this._maskNode, this.createContext?.maskPolicy, this.node);
@@ -142,6 +211,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.syncNavigation();
         this.syncCloseButton();
         this.refreshNavigationVisuals();
+    }
+
+    private ensureRootTransform(): void {
+        const visibleSize = view.getVisibleSize();
+        const designSize = view.getDesignResolutionSize();
+        const width = visibleSize.width > 0 ? visibleSize.width : designSize.width > 0 ? designSize.width : DEFAULT_STAGE_WIDTH;
+        const height = visibleSize.height > 0 ? visibleSize.height : designSize.height > 0 ? designSize.height : DEFAULT_STAGE_HEIGHT;
+        const transform = this.node.getComponent(UITransform) ?? this.node.addComponent(UITransform);
+        transform.setContentSize(width, height);
+        this.node.setPosition(0, 0, 0);
     }
 
     private configureLayout(): void {
@@ -159,7 +238,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const navTransform = this._navNode.getComponent(UITransform) ?? this._navNode.addComponent(UITransform);
         navTransform.setContentSize(NAV_WIDTH, DETAIL_HEIGHT);
-        this._navNode.setPosition(-280, -4, 0);
+        this._navNode.setPosition(-280, DETAIL_CENTER_Y, 0);
     }
 
     private syncPanelChrome(): void {
@@ -169,7 +248,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const graphics = this._panelNode.getComponent(Graphics) ?? this._panelNode.addComponent(Graphics);
         graphics.clear();
-        graphics.fillColor = new Color(8, 17, 30, 248);
+        graphics.fillColor = new Color(8, 17, 30, 255);
         graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 30);
         graphics.fill();
         graphics.lineWidth = 2.4;
@@ -189,7 +268,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const navGraphics = this._navNode.getComponent(Graphics) ?? this._navNode.addComponent(Graphics);
         navGraphics.clear();
-        navGraphics.fillColor = new Color(11, 23, 40, 232);
+        navGraphics.fillColor = new Color(11, 23, 40, 250);
         navGraphics.roundRect(-NAV_WIDTH / 2, -DETAIL_HEIGHT / 2, NAV_WIDTH, DETAIL_HEIGHT, 20);
         navGraphics.fill();
         navGraphics.lineWidth = 1.6;
@@ -198,18 +277,52 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         navGraphics.stroke();
 
         const detailFrame = this.ensureNode(this._contentNode, "DetailFrame");
-        detailFrame.setPosition(82, -4, 0);
+        this._detailFrameNode = detailFrame;
+        detailFrame.setPosition(82, DETAIL_CENTER_Y, 0);
+        detailFrame.getComponent(BlockInputEvents) ?? detailFrame.addComponent(BlockInputEvents);
         const detailTransform = detailFrame.getComponent(UITransform) ?? detailFrame.addComponent(UITransform);
         detailTransform.setContentSize(DETAIL_WIDTH, DETAIL_HEIGHT);
         const detailGraphics = detailFrame.getComponent(Graphics) ?? detailFrame.addComponent(Graphics);
         detailGraphics.clear();
-        detailGraphics.fillColor = new Color(11, 23, 41, 232);
+        detailGraphics.fillColor = new Color(11, 23, 41, 250);
         detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 22);
         detailGraphics.fill();
         detailGraphics.lineWidth = 1.6;
         detailGraphics.strokeColor = new Color(58, 101, 160, 255);
         detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 22);
         detailGraphics.stroke();
+
+        this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -4, "FPS");
+        this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -60, "Frame ms");
+        this._historyMemoryGraphNode = this.ensureHistoryGraphNode("HistoryMemoryGraph", -116, "Memory MB");
+        this.setHistoryGraphsVisible(false);
+    }
+
+    private ensureHistoryGraphNode(nodeName: string, posY: number, title: string): Node {
+        const graphNode = this.ensureNode(this._contentNode!, nodeName);
+        graphNode.setPosition(82, posY, 0);
+        const transform = graphNode.getComponent(UITransform) ?? graphNode.addComponent(UITransform);
+        transform.setContentSize(HISTORY_GRAPH_WIDTH, HISTORY_GRAPH_HEIGHT);
+        this.ensureGraphTitle(graphNode, title);
+        return graphNode;
+    }
+
+    private ensureGraphTitle(graphNode: Node, title: string): void {
+        const labelNode = this.ensureNode(graphNode, "Title");
+        labelNode.setPosition(-HISTORY_GRAPH_WIDTH / 2 + 12, HISTORY_GRAPH_HEIGHT / 2 - 11, 0);
+        const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
+        transform.setAnchorPoint(0, 0.5);
+        transform.setContentSize(88, 14);
+        const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
+        label.string = title;
+        label.fontSize = 10;
+        label.lineHeight = 12;
+        label.enableWrapText = false;
+        label.overflow = Label.Overflow.CLAMP;
+        label.horizontalAlign = HORIZONTAL_ALIGN_LEFT;
+        label.verticalAlign = VERTICAL_ALIGN_CENTER;
+        label.color = new Color(255, 219, 140, 255);
+        label.isBold = true;
     }
 
     private syncLabels(): void {
@@ -217,16 +330,32 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return;
         }
 
+        this.hideLegacyPrefabLabels();
         this.ensureLabel("TitleLabel", 0, 170, 620, 38, 28, 36, HORIZONTAL_ALIGN_CENTER, VERTICAL_ALIGN_CENTER, true);
         this.ensureLabel("SubtitleLabel", 0, 138, 620, 26, 15, 22, HORIZONTAL_ALIGN_CENTER, VERTICAL_ALIGN_CENTER, false);
-        this.ensureLabel("SummaryLabel", 82, 96, 514, 56, 14, 20, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
-        this.ensureLabel("DetailLabel", 82, 58, 480, 214, 14, 20, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
-        this.ensureLabel("IssueLabel", 82, -114, 480, 54, 13, 18, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("SummaryLabel", 82, 92, 480, 40, 13, 18, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("DetailLabel", 82, -24, 480, 184, 13, 18, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("IssueLabel", 82, -154, 480, 30, 12, 16, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
-        this.updateLabel("SubtitleLabel", "RuntimeDiagnosticsModule 聚合快照：框架、资源、UI、实体、网络、对象池、内存与问题", new Color(175, 197, 226, 255));
+        this.updateLabel("SubtitleLabel", "RuntimeProfiler + RuntimeDiagnostics：性能、日志、框架、资源、UI、网络、内存与问题", new Color(175, 197, 226, 255));
         this._summaryLabel = this.findLabel("SummaryLabel");
         this._detailLabel = this.findLabel("DetailLabel");
         this._issueLabel = this.findLabel("IssueLabel");
+    }
+
+    private hideLegacyPrefabLabels(): void {
+        for (const nodeName of ["BodyLabel", "HintLabel"]) {
+            const labelNode = this._contentNode.getChildByName(nodeName);
+            if (!labelNode) {
+                continue;
+            }
+
+            const label = labelNode.getComponent(Label);
+            if (label) {
+                label.string = "";
+            }
+            labelNode.active = false;
+        }
     }
 
     private syncNavigation(): void {
@@ -250,9 +379,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
             const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
             label.string = topic.label;
-            label.fontSize = 14;
-            label.lineHeight = 18;
+            label.fontSize = 12;
+            label.lineHeight = 15;
             label.enableWrapText = false;
+            label.overflow = Label.Overflow.CLAMP;
             label.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
             label.verticalAlign = VERTICAL_ALIGN_CENTER;
 
@@ -296,6 +426,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         label.fontSize = 15;
         label.lineHeight = 19;
         label.enableWrapText = false;
+        label.overflow = Label.Overflow.CLAMP;
         label.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
         label.verticalAlign = VERTICAL_ALIGN_CENTER;
         label.color = new Color(239, 245, 253, 255);
@@ -313,6 +444,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this._closeButtonNode.off(Node.EventType.TOUCH_END, this._closeByButtonHandler, this);
             this._closeButtonNode.on(Node.EventType.TOUCH_END, this._closeByButtonHandler, this);
         }
+
+        this.bindDetailScrollNode(this._detailFrameNode);
     }
 
     private unbindInteractions(): void {
@@ -327,19 +460,91 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         for (const buttonNode of this._topicButtonNodes.values()) {
             buttonNode.off(Node.EventType.TOUCH_END, this.onTopicButtonTap, this);
         }
+
+        this.unbindDetailScrollNode(this._detailFrameNode);
+    }
+
+    private suspendProfilerHud(): void {
+        if (this._hiddenProfilerNode?.isValid) {
+            return;
+        }
+
+        const uiModule = FLFrameworkLaunch.tryGetModule(ui.UIModule);
+        if (!uiModule?.hasUICtrl(TEMPLATE_PROFILER_UI_ID)) {
+            return;
+        }
+
+        const profilerCtrl = uiModule.getUICtrl(TEMPLATE_PROFILER_UI_ID) as CocosUICtrl | null;
+        const profilerNode = profilerCtrl?.node ?? null;
+        if (!profilerNode || profilerNode === this.node || !profilerNode.active) {
+            return;
+        }
+
+        profilerNode.active = false;
+        this._hiddenProfilerNode = profilerNode;
+    }
+
+    private restoreProfilerHud(): void {
+        if (this._hiddenProfilerNode?.isValid) {
+            this._hiddenProfilerNode.active = true;
+        }
+        this._hiddenProfilerNode = null;
+    }
+
+    private suspendGuideOverlay(): void {
+        if (this._hiddenGuideNode?.isValid) {
+            return;
+        }
+
+        const uiModule = FLFrameworkLaunch.tryGetModule(ui.UIModule);
+        if (!uiModule?.hasUICtrl(TEMPLATE_GUIDE_UI_ID)) {
+            return;
+        }
+
+        const guideCtrl = uiModule.getUICtrl(TEMPLATE_GUIDE_UI_ID) as CocosUICtrl | null;
+        const guideNode = guideCtrl?.node ?? null;
+        if (!guideNode || guideNode === this.node || !guideNode.active) {
+            return;
+        }
+
+        guideNode.active = false;
+        this._hiddenGuideNode = guideNode;
+    }
+
+    private restoreGuideOverlay(): void {
+        if (this._hiddenGuideNode?.isValid) {
+            this._hiddenGuideNode.active = true;
+        }
+        this._hiddenGuideNode = null;
     }
 
     private readonly onTopicButtonTap = (event?: unknown): void => {
         const currentTarget = (event as { currentTarget?: Node } | undefined)?.currentTarget;
         const topicId = (currentTarget as unknown as { __debugTopicId?: DebugTopicId } | undefined)?.__debugTopicId;
-        if (!topicId || topicId === this._selectedTopicId) {
+        if (!topicId) {
+            return;
+        }
+
+        if (topicId === this._selectedTopicId) {
+            if (topicId === "logs") {
+                this.cycleLogPanelMode();
+            }
             return;
         }
 
         this._selectedTopicId = topicId;
+        this._detailScrollOffset = 0;
         this.refreshNavigationVisuals();
         this.applySnapshotToLabels();
     };
+
+    private cycleLogPanelMode(): void {
+        const currentIndex = LOG_PANEL_MODES.indexOf(this._logPanelMode);
+        const nextIndex = (currentIndex + 1) % LOG_PANEL_MODES.length;
+        this._logPanelMode = LOG_PANEL_MODES[nextIndex] ?? "latest";
+        this._detailScrollOffset = 0;
+        this.applySnapshotToLabels();
+    }
 
     private refreshSnapshot(force: boolean): void {
         if (!force && !this._snapshot) {
@@ -350,13 +555,24 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             const diagnosticsModule =
                 FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
                 ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
+            const profilerModule =
+                FLFrameworkLaunch.tryGetModule(RuntimeProfilerModule)
+                ?? FLFrameworkLaunch.getModule(RuntimeProfilerModule);
             this._snapshot = diagnosticsModule.captureSnapshot({
                 activeAssetsOnly: true,
                 includeAssetHistory: false
             });
+            this._profilerSnapshot = profilerModule.captureSnapshot({
+                includeDiagnostics: false,
+                logOptions: {
+                    limit: 120,
+                    reverse: true
+                }
+            });
             this.applySnapshotToLabels();
         } catch (error) {
             this._snapshot = null;
+            this._profilerSnapshot = null;
             this.applyErrorToLabels(error);
         }
     }
@@ -367,19 +583,31 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         const snapshot = this._snapshot;
-        this._summaryLabel.string = [
-            `采样 #${snapshot.sequence}  |  运行 ${this.formatDuration(snapshot.uptimeMs)}  |  模块 ${snapshot.framework.moduleCount}`,
-            `区块 ${snapshot.sections.length}  |  问题 ${snapshot.issues.length}  |  内存 ${this.formatMemorySummary(snapshot)}`
-        ].join("\n");
+        const logSummary = this._profilerSnapshot?.logSummary;
+        const profiler = this._profilerSnapshot;
+        const runtimeAlerts = this.buildRuntimeHealthAlerts(snapshot, profiler ?? null);
+        this._summaryLabel.string = this._selectedTopicId === "history"
+            ? `采样 #${snapshot.sequence}  ${this.formatDuration(snapshot.uptimeMs)}  FPS ${profiler?.frame.currentFps.toFixed(0) ?? "-"}  ${profiler?.frame.currentFrameMs.toFixed(1) ?? "-"}ms  Log E${logSummary?.errorCount ?? 0}/W${logSummary?.warnCount ?? 0}`
+            : this._selectedTopicId === "logs"
+                ? [
+                    `Log Console  ${this.formatLogPanelMode(this._logPanelMode)}  |  tap Logs tab to cycle`,
+                    `Total ${logSummary?.totalCount ?? 0}  Visible ${logSummary?.visibleCount ?? 0}  E${logSummary?.errorCount ?? 0}/W${logSummary?.warnCount ?? 0}`
+                ].join("\n")
+            : [
+                `采样 #${snapshot.sequence}  运行 ${this.formatDuration(snapshot.uptimeMs)}  FPS ${profiler?.frame.currentFps.toFixed(0) ?? "-"}  ${profiler?.frame.currentFrameMs.toFixed(1) ?? "-"}ms`,
+                `${profiler ? this.formatRenderSummary(profiler) : "Render -"}  Log E${logSummary?.errorCount ?? 0}/W${logSummary?.warnCount ?? 0}`
+            ].join("\n");
         this._summaryLabel.color = new Color(226, 238, 249, 255);
 
-        this._detailLabel.string = this.buildSelectedTopicDetail(snapshot);
+        this.applyDetailText(this.buildSelectedTopicDetail(snapshot), false);
         this._detailLabel.color = new Color(236, 242, 248, 255);
+        this.syncHistoryGraphs(profiler ?? null);
 
-        this._issueLabel.string = this.buildIssueDigest(snapshot);
-        this._issueLabel.color = snapshot.issues.length > 0
-            ? new Color(255, 199, 116, 255)
-            : new Color(154, 177, 207, 255);
+        this._issueLabel.string = this.buildIssueDigest(snapshot, runtimeAlerts);
+        if (this._detailScrollHint) {
+            this._issueLabel.string = `${this._issueLabel.string}  |  ${this._detailScrollHint}`;
+        }
+        this._issueLabel.color = this.resolveHealthColor(runtimeAlerts, snapshot.issues.length > 0);
     }
 
     private applyErrorToLabels(error: unknown): void {
@@ -388,21 +616,28 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this._summaryLabel.color = new Color(255, 150, 136, 255);
         }
         if (this._detailLabel) {
-            this._detailLabel.string = error instanceof Error ? error.message : String(error);
+            this.applyDetailText(error instanceof Error ? error.message : String(error), true);
             this._detailLabel.color = new Color(255, 202, 194, 255);
         }
         if (this._issueLabel) {
             this._issueLabel.string = "请查看控制台错误堆栈。";
             this._issueLabel.color = new Color(255, 199, 116, 255);
         }
+        this.syncHistoryGraphs(null);
     }
 
     private buildSelectedTopicDetail(snapshot: RuntimeSnapshot): string {
         switch (this._selectedTopicId) {
             case "overview":
                 return this.buildOverviewDetail(snapshot);
+            case "render":
+                return this.buildRenderDetail();
+            case "history":
+                return this.buildHistoryDetail();
             case "memory":
                 return this.buildMemoryDetail(snapshot);
+            case "logs":
+                return this.buildLogsDetail();
             case "issues":
                 return this.buildIssuesDetail(snapshot);
             default: {
@@ -416,20 +651,90 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private buildOverviewDetail(snapshot: RuntimeSnapshot): string {
         const sectionLines = snapshot.sections
             .map((section) => `${section.title}: ${this.formatMetricsInline(section)}`)
-            .slice(0, 6);
+            .slice(0, 3);
         const moduleLines = snapshot.framework.modules
             .map((item) => `${item.order}. ${item.name}(p${item.priority})`)
-            .slice(0, 8);
+            .slice(0, 5);
 
         return [
             "框架模块链",
-            moduleLines.length > 0 ? moduleLines.join("  /  ") : "暂无模块。",
+            moduleLines.length > 0 ? moduleLines.join("\n") : "暂无模块。",
+            "",
+            "性能概览",
+            this._profilerSnapshot
+                ? [
+                    `FPS ${this._profilerSnapshot.frame.currentFps.toFixed(0)} / AVG ${this._profilerSnapshot.frame.averageFps.toFixed(0)} / ${this._profilerSnapshot.frame.currentFrameMs.toFixed(1)}ms`,
+                    this.formatRenderSummary(this._profilerSnapshot),
+                    `Logs ${this._profilerSnapshot.logSummary.totalCount} / W${this._profilerSnapshot.logSummary.warnCount} / E${this._profilerSnapshot.logSummary.errorCount}`
+                ].join("\n")
+                : "RuntimeProfilerModule 尚未采集。",
             "",
             "诊断区块",
-            sectionLines.length > 0 ? sectionLines.join("\n") : "暂无区块。",
+            sectionLines.length > 0 ? sectionLines.join("\n") : "暂无区块。"
+        ].join("\n");
+    }
+
+    private buildRenderDetail(): string {
+        const snapshot = this._profilerSnapshot;
+        if (!snapshot) {
+            return "RuntimeProfilerModule 尚未采集渲染数据。";
+        }
+
+        const render = snapshot.render;
+        const lines = [
+            "Frame",
+            `FPS 当前 ${snapshot.frame.currentFps.toFixed(0)} / 平均 ${snapshot.frame.averageFps.toFixed(0)} / 最低 ${snapshot.frame.minFps.toFixed(0)} / 最高 ${snapshot.frame.maxFps.toFixed(0)}`,
+            `Frame 当前 ${snapshot.frame.currentFrameMs.toFixed(1)}ms / 平均 ${snapshot.frame.averageFrameMs.toFixed(1)}ms / 最大 ${snapshot.frame.maxFrameMs.toFixed(1)}ms`,
+            `慢帧 ${snapshot.frame.slowFrameCount} / ${(snapshot.frame.slowFrameRatio * 100).toFixed(1)}% / 阈值 ${snapshot.settings.slowFrameThresholdMs}ms`,
             "",
-            "说明",
-            "此面板通过框架 UI 配置打开，诊断数据来自 RuntimeDiagnosticsModule 聚合快照；业务项目可按同一入口扩展 FPS、设备、Lua/脚本 VM 或线上上报。"
+            "Render"
+        ];
+
+        if (!render.supported) {
+            lines.push("当前引擎适配层未提供渲染采样器。");
+            lines.push(...(render.notes ?? []));
+            return lines.join("\n");
+        }
+
+        lines.push(
+            `Draw Calls ${this.formatCount(render.drawCalls)} / Instances ${this.formatCount(render.instances)}`,
+            `Triangles ${this.formatCount(render.triangles)} / Vertices ${this.formatCount(render.vertices)}`,
+            `GPU Total ${this.formatBytes(this.resolveGpuMemoryTotal(render.textureMemoryBytes, render.bufferMemoryBytes))}`,
+            `Texture ${this.formatBytes(render.textureMemoryBytes)} / Buffer ${this.formatBytes(render.bufferMemoryBytes)}`,
+            `Renderer ${render.renderer ?? "-"} / Vendor ${render.vendor ?? "-"} / API ${String(render.gfxAPI ?? "-")}`
+        );
+        const timingLines = this.buildProfilerTimingCounterLines(snapshot);
+        if (timingLines.length > 0) {
+            lines.push("", "Profiler Timings", ...timingLines);
+        }
+        if (render.counters?.length) {
+            lines.push("", "Profiler Counters");
+            lines.push(...render.counters
+                .slice(0, 16)
+                .map((counter) => `- ${counter.label ?? counter.name}: ${this.formatCounterValue(counter.value, counter.unit)}${counter.source ? ` (${counter.source})` : ""}`));
+        }
+        if (render.notes?.length) {
+            lines.push("", "Notes", ...render.notes.map((item) => `- ${item}`));
+        }
+        return lines.join("\n");
+    }
+
+    private buildHistoryDetail(): string {
+        const snapshot = this._profilerSnapshot;
+        if (!snapshot) {
+            return "RuntimeProfilerModule 尚未采集历史帧数据。";
+        }
+
+        const samples = snapshot.frame.samples.slice(-HISTORY_SAMPLE_COUNT);
+        const slowSamples = samples.filter((sample) => sample.deltaMs >= snapshot.settings.slowFrameThresholdMs);
+        const latestTrend = snapshot.trends[snapshot.trends.length - 1];
+        const gpuMemory = latestTrend?.gpuMemoryBytes;
+        const jsMemory = latestTrend?.jsMemoryBytes;
+
+        return [
+            `最近 ${samples.length} 帧  FPS ${snapshot.frame.currentFps.toFixed(0)} / 均 ${snapshot.frame.averageFps.toFixed(0)} / 低 ${snapshot.frame.minFps.toFixed(0)} / 高 ${snapshot.frame.maxFps.toFixed(0)}`,
+            `Frame ${snapshot.frame.currentFrameMs.toFixed(1)}ms / 均 ${snapshot.frame.averageFrameMs.toFixed(1)}ms / 最大 ${snapshot.frame.maxFrameMs.toFixed(1)}ms  慢帧 ${slowSamples.length}/${samples.length}`,
+            `Memory JS ${this.formatBytes(jsMemory)} / GPU ${this.formatBytes(gpuMemory)}  趋势 ${snapshot.trends.length} 次`
         ].join("\n");
     }
 
@@ -452,57 +757,171 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private buildMemoryDetail(snapshot: RuntimeSnapshot): string {
         const memory = snapshot.memory;
+        const render = this._profilerSnapshot?.render ?? null;
+        const textureMemory = render?.supported ? render.textureMemoryBytes : undefined;
+        const bufferMemory = render?.supported ? render.bufferMemoryBytes : undefined;
+        const gpuTotal = this.resolveGpuMemoryTotal(textureMemory, bufferMemory);
+        const lines: string[] = ["Runtime Memory", "JS / Process"];
         if (!memory.supported) {
-            return [
-                "当前运行环境未暴露可用内存采样 API。",
-                "",
-                "浏览器小游戏或 WebView 常见表现：performance.memory 不可用。",
-                "面板会继续展示框架、资源、UI、网络等结构化诊断。"
-            ].join("\n");
+            lines.push("- JS/Process: unsupported");
+            lines.push("- Source: unsupported");
+        } else {
+            lines.push(`- Source: ${memory.source}`);
+            if (typeof memory.usedJSHeapSize === "number") {
+                lines.push(`- JS Heap Used / Total: ${this.formatBytes(memory.usedJSHeapSize)} / ${this.formatBytes(memory.totalJSHeapSize)}`);
+                lines.push(`- JS Heap Limit: ${this.formatBytes(memory.jsHeapSizeLimit)}`);
+            }
+            if (typeof memory.heapUsed === "number") {
+                lines.push(`- Process Heap Used / Total: ${this.formatBytes(memory.heapUsed)} / ${this.formatBytes(memory.heapTotal)}`);
+            }
+            if (typeof memory.rss === "number") {
+                lines.push(`- RSS / Total Resident: ${this.formatBytes(memory.rss)}`);
+            }
+            if (typeof memory.external === "number") {
+                lines.push(`- External: ${this.formatBytes(memory.external)}`);
+            }
+            if (typeof memory.arrayBuffers === "number") {
+                lines.push(`- ArrayBuffers: ${this.formatBytes(memory.arrayBuffers)}`);
+            }
         }
 
-        const lines = [`来源：${memory.source}`];
-        if (typeof memory.usedJSHeapSize === "number") {
-            lines.push(`JS Heap：${this.formatBytes(memory.usedJSHeapSize)} / ${this.formatBytes(memory.totalJSHeapSize)} / limit ${this.formatBytes(memory.jsHeapSizeLimit)}`);
+        lines.push("", "Cocos GPU / Render");
+        if (render?.supported) {
+            lines.push(`- GPU Total: ${this.formatBytes(gpuTotal)}`);
+            lines.push(`- Texture: ${this.formatBytes(textureMemory)}`);
+            lines.push(`- Buffer: ${this.formatBytes(bufferMemory)}`);
+            lines.push(`- Render Source: ${render.source}`);
+            lines.push(`- Renderer: ${render.renderer ?? "-"} / Vendor: ${render.vendor ?? "-"} / API: ${String(render.gfxAPI ?? "-")}`);
+        } else {
+            lines.push("- GPU Total: unsupported");
+            lines.push("- Texture: unsupported");
+            lines.push("- Buffer: unsupported");
         }
-        if (typeof memory.heapUsed === "number") {
-            lines.push(`Node Heap：${this.formatBytes(memory.heapUsed)} / ${this.formatBytes(memory.heapTotal)}`);
+        lines.push("", "Notes");
+        lines.push("- JS Heap source: performance.memory");
+        lines.push("- Process fallback: process.memoryUsage");
+        lines.push("- Texture/Buffer source: cc.profiler.stats");
+        lines.push("- GPU fallback: director.root.device.memoryStatus");
+        return lines.join("\n");
+    }
+
+    private buildLogsDetail(): string {
+        const snapshot = this._profilerSnapshot;
+        if (!snapshot) {
+            return "RuntimeProfilerModule has not captured logs yet.";
         }
-        if (typeof memory.rss === "number") {
-            lines.push(`RSS：${this.formatBytes(memory.rss)}`);
+
+        const summary = snapshot.logSummary;
+        const selectedLogs = this.selectLogsForPanel(snapshot.logs);
+        const alertLogs = snapshot.logs.filter((entry) => this.isWarningOrErrorLog(entry)).slice(0, 8);
+        const lines = [
+            "Log Console",
+            `Mode ${this.formatLogPanelMode(this._logPanelMode)}  |  tap Logs tab to cycle`,
+            `Buffer ${summary.totalCount} / Visible ${summary.visibleCount} / Debug ${summary.debugCount} / Info ${summary.infoCount} / Warn ${summary.warnCount} / Error ${summary.errorCount}`,
+            ""
+        ];
+
+        if (snapshot.logs.length === 0) {
+            lines.push("No runtime logs captured.");
+            return lines.join("\n");
         }
-        if (typeof memory.external === "number") {
-            lines.push(`External：${this.formatBytes(memory.external)}`);
+
+        if (this._logPanelMode === "latest" && alertLogs.length > 0) {
+            lines.push("Warnings / Errors");
+            lines.push(...alertLogs.map((entry) => this.formatLogEntryLine(entry, 96)));
+            lines.push("");
         }
-        if (typeof memory.arrayBuffers === "number") {
-            lines.push(`ArrayBuffers：${this.formatBytes(memory.arrayBuffers)}`);
+
+        lines.push(this._logPanelMode === "latest" ? "Recent Logs" : "Filtered Logs");
+        if (selectedLogs.length === 0) {
+            lines.push("No logs matched current filter.");
+            return lines.join("\n");
+        }
+
+        lines.push(...selectedLogs.slice(0, 24).map((entry) => this.formatLogEntryLine(entry, 112)));
+        return lines.join("\n");
+    }
+
+    private selectLogsForPanel(logs: readonly RuntimeProfilerLogEntry[]): readonly RuntimeProfilerLogEntry[] {
+        switch (this._logPanelMode) {
+            case "warn":
+                return logs.filter((entry) => this.isWarningOrErrorLog(entry));
+            case "error":
+                return logs.filter((entry) => entry.level === "error");
+            default:
+                return logs;
+        }
+    }
+
+    private isWarningOrErrorLog(entry: RuntimeProfilerLogEntry): boolean {
+        return entry.level === "warn" || entry.level === "error";
+    }
+
+    private formatLogPanelMode(mode: LogPanelMode): string {
+        switch (mode) {
+            case "warn":
+                return "Warn+Error";
+            case "error":
+                return "Error";
+            default:
+                return "Latest";
+        }
+    }
+
+    private formatLogEntryLine(entry: RuntimeProfilerLogEntry, maxLength: number): string {
+        const time = new Date(entry.timestamp).toLocaleTimeString();
+        const text = this.truncateText(entry.text.replace(/\s+/g, " ").trim(), maxLength);
+        return `#${entry.sequence} [${time}] [${entry.level}] ${text}`;
+    }
+
+    private buildIssuesDetail(snapshot: RuntimeSnapshot): string {
+        const runtimeAlerts = this.buildRuntimeHealthAlerts(snapshot, this._profilerSnapshot);
+        if (snapshot.issues.length === 0 && runtimeAlerts.length === 0) {
+            return "当前没有 RuntimeDiagnosticsIssue 或 RuntimeHealth 告警。";
+        }
+
+        const lines: string[] = [];
+        if (runtimeAlerts.length > 0) {
+            lines.push("Runtime Health");
+            lines.push(...runtimeAlerts.slice(0, 8).map((alert, index) => `${index + 1}. [${alert.severity}] ${alert.source}: ${alert.message}`));
+        }
+        if (snapshot.issues.length > 0) {
+            if (lines.length > 0) {
+                lines.push("");
+            }
+            lines.push("RuntimeDiagnosticsIssue");
+            lines.push(...snapshot.issues
+                .slice(0, 8)
+                .map((issue, index) => this.formatDiagnosticIssueLine(issue, index)));
         }
         return lines.join("\n");
     }
 
-    private buildIssuesDetail(snapshot: RuntimeSnapshot): string {
-        if (snapshot.issues.length === 0) {
-            return "当前没有 RuntimeDiagnosticsIssue。";
+    private formatDiagnosticIssueLine(issue: RuntimeDiagnosticIssue, index: number): string {
+        const head = `${index + 1}. [${issue.severity}] ${issue.source}: ${issue.message}`;
+        if (issue.details == null) {
+            return head;
         }
 
-        return snapshot.issues
-            .slice(0, 8)
-            .map((issue, index) => `${index + 1}. [${issue.severity}] ${issue.source}: ${issue.message}`)
-            .join("\n");
+        return `${head}\n   details: ${this.truncateText(this.stringifyCompact(issue.details), 140)}`;
     }
 
-    private buildIssueDigest(snapshot: RuntimeSnapshot): string {
-        if (snapshot.issues.length === 0) {
+    private buildIssueDigest(snapshot: RuntimeSnapshot, runtimeAlerts = this.buildRuntimeHealthAlerts(snapshot, this._profilerSnapshot)): string {
+        if (snapshot.issues.length === 0 && runtimeAlerts.length === 0) {
             return "问题摘要：暂无 issue。";
         }
 
-        return `问题摘要：${snapshot.issues.slice(0, 2).map((issue) => `[${issue.severity}] ${issue.source}`).join("  /  ")}`;
+        const digestItems = [
+            ...runtimeAlerts.slice(0, 2).map((alert) => `[${alert.severity}] ${alert.source}`),
+            ...snapshot.issues.slice(0, 2).map((issue) => `[${issue.severity}] ${issue.source}`)
+        ].slice(0, 3);
+        return `问题摘要：${digestItems.join("  /  ")}`;
     }
 
     private summarizeSectionData(sectionId: string, data: unknown): string[] {
         const record = this.asRecord(data);
         if (record && record.initialized === false) {
-            return [`模块未初始化：${String(record.moduleName ?? sectionId)}`];
+            return [`模块未初始化: ${String(record.moduleName ?? sectionId)}`];
         }
 
         switch (sectionId) {
@@ -512,12 +931,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 return this.summarizeAssetData(record);
             case "ui":
                 return this.summarizeUIData(record);
+            case "procedure":
+                return this.summarizeProcedureData(record);
             case "entity":
-                return this.summarizeListData(record, "entities", "实体");
+                return this.summarizeEntityData(record);
             case "network":
-                return this.summarizeListData(record, "channels", "网络通道");
+                return this.summarizeNetworkData(record);
             case "objectPool":
-                return this.summarizeListData(record, "pools", "对象池");
+                return this.summarizeObjectPoolData(record);
             default:
                 return [this.stringifyCompact(data)];
         }
@@ -533,7 +954,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             .slice(0, 10)
             .map((item) => {
                 const moduleInfo = this.asRecord(item);
-                return `- ${String(moduleInfo?.order ?? "?")}. ${String(moduleInfo?.name ?? "unknown")} / priority ${String(moduleInfo?.priority ?? "?")}`;
+                return `${String(moduleInfo?.order ?? "?")}. ${String(moduleInfo?.name ?? "unknown")}  priority=${String(moduleInfo?.priority ?? "?")}`;
             });
     }
 
@@ -541,44 +962,170 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const summary = this.asRecord(record?.summary);
         const blockedBundles = Array.isArray(record?.unloadBlockedBundleNames) ? record.unloadBlockedBundleNames : [];
         const assetGraph = Array.isArray(record?.assetGraph) ? record.assetGraph : [];
+        const bundleGraph = Array.isArray(record?.bundleGraph) ? record.bundleGraph : [];
         const scopeInfos = Array.isArray(record?.scopeInfos) ? record.scopeInfos : [];
-        return [
-            `资源：总 ${String(summary?.assetCount ?? 0)} / 活跃 ${String(summary?.activeAssetCount ?? summary?.currentRecordCount ?? 0)} / 保留 ${String(summary?.retainedAssetCount ?? 0)} / 空闲 ${String(summary?.idleAssetCount ?? 0)}`,
-            `Bundle：${String(summary?.bundleCount ?? 0)} / 阻塞卸载 ${blockedBundles.length}`,
-            `Scope：${scopeInfos.length}`,
-            `Top assets：${assetGraph.slice(0, 4).map((item) => String(this.asRecord(item)?.assetKey ?? this.asRecord(item)?.assetName ?? "unknown")).join(" | ") || "暂无"}`
+        const lines = [
+            `资源: 总${String(summary?.assetCount ?? 0)} 活跃${String(summary?.activeAssetCount ?? 0)} 保留${String(summary?.retainedAssetCount ?? 0)} 空闲${String(summary?.idleAssetCount ?? 0)}`,
+            `Bundle: 总${String(summary?.bundleCount ?? 0)} 已加载${String(summary?.loadedBundleCount ?? 0)} 可卸载${String(summary?.unloadableBundleCount ?? 0)} 阻塞${blockedBundles.length}`,
+            `Scope: ${scopeInfos.length}  backend idle: ${String(summary?.backendRetainedIdleAssetCount ?? 0)}`
         ];
+        if (blockedBundles.length > 0) {
+            lines.push(`阻塞 Bundle: ${blockedBundles.slice(0, 4).map(String).join(" / ")}`);
+        }
+        lines.push("", "Top Assets");
+        lines.push(...assetGraph.slice(0, 6).map((item, index) => {
+            const asset = this.asRecord(item);
+            return `${index + 1}. ${String(asset?.assetName ?? asset?.assetKey ?? "unknown")}  ${String(asset?.state ?? "-")}  ref=${String(asset?.refCount ?? 0)}  scope=${this.arrayLength(asset?.ownerScopeIds)}`;
+        }));
+        if (assetGraph.length === 0) {
+            lines.push("- 暂无资源记录");
+        }
+        lines.push("", "Bundles");
+        lines.push(...bundleGraph.slice(0, 4).map((item, index) => {
+            const bundle = this.asRecord(item);
+            return `${index + 1}. ${String(bundle?.bundleName ?? "unknown")}  ref=${String(bundle?.refCount ?? 0)}  active=${this.arrayLength(bundle?.activeAssetKeys)}  unloadable=${String(bundle?.isUnloadable ?? false)}`;
+        }));
+        if (bundleGraph.length === 0) {
+            lines.push("- 暂无 Bundle 记录");
+        }
+        lines.push("", "Scopes");
+        lines.push(...scopeInfos.slice(0, 4).map((item, index) => {
+            const scope = this.asRecord(item);
+            return `${index + 1}. ${String(scope?.name ?? scope?.id ?? "scope")}  disposed=${String(scope?.isDisposed ?? false)}  assets=${this.arrayLength(scope?.assetKeys)}`;
+        }));
+        if (scopeInfos.length === 0) {
+            lines.push("- 暂无资源作用域");
+        }
+        return lines;
     }
 
     private summarizeUIData(record: Record<string, unknown> | null): string[] {
         const groups = Array.isArray(record?.groups) ? record.groups : [];
         const ctrls = Array.isArray(record?.loadedUICtrls) ? record.loadedUICtrls : [];
-        const groupLines = groups.slice(0, 5).map((item) => {
-            const group = this.asRecord(item);
-            return `${String(group?.name ?? "Group")} depth=${String(group?.depth ?? "?")} count=${String(group?.uiCtrlCount ?? "?")} top=${String(group?.currentAssetName ?? "-")}`;
-        });
-        const ctrlLines = ctrls.slice(0, 6).map((item) => {
-            const ctrl = this.asRecord(item);
-            return `${String(ctrl?.uiId ?? "?")} ${String(ctrl?.assetName ?? "unknown")} @ ${String(ctrl?.groupName ?? "?")}`;
-        });
-
-        return [
-            `分组：${groupLines.length > 0 ? groupLines.join(" / ") : "暂无"}`,
-            `已加载 UI：${ctrlLines.length > 0 ? ctrlLines.join(" / ") : "暂无"}`,
-            `Freeze backend：${String(record?.freezeBackendReady ?? false)}`
+        const loadingIds = Array.isArray(record?.loadingUIIds) ? record.loadingUIIds : [];
+        const releaseOnLoadIds = Array.isArray(record?.releaseOnLoadUIIds) ? record.releaseOnLoadUIIds : [];
+        const lines = [
+            `UI: 分组${String(record?.uiGroupCount ?? groups.length)} 已加载${String(record?.loadedUICtrlCount ?? ctrls.length)} 加载中${loadingIds.length} 待关${releaseOnLoadIds.length}`,
+            `Freeze backend: ${String(record?.freezeBackendReady ?? false)}`,
+            "",
+            "Groups"
         ];
+        lines.push(...groups.slice(0, 8).map((item, index) => {
+            const group = this.asRecord(item);
+            return `${index + 1}. ${String(group?.name ?? "Group")} depth=${String(group?.depth ?? "?")} count=${String(group?.uiCtrlCount ?? "?")} top=${String(group?.currentAssetName ?? "-")}`;
+        }));
+        if (groups.length === 0) {
+            lines.push("- 暂无 UI 分组");
+        }
+        lines.push("", "Opened UI");
+        lines.push(...ctrls.slice(0, 10).map((item, index) => {
+            const ctrl = this.asRecord(item);
+            const flags = [
+                this.truthy(ctrl?.covered) ? "covered" : "",
+                this.truthy(ctrl?.paused) ? "paused" : "",
+                this.truthy(ctrl?.coveredByModal) ? "modal" : "",
+                this.truthy(ctrl?.heavyEffectsSuspended) ? "heavy-off" : ""
+            ].filter(Boolean).join(",");
+            return `${index + 1}. #${String(ctrl?.uiId ?? "?")} ${String(ctrl?.assetName ?? "unknown")} @${String(ctrl?.groupName ?? "?")} d=${String(ctrl?.depthInGroup ?? "?")}${flags ? ` [${flags}]` : ""}`;
+        }));
+        if (ctrls.length === 0) {
+            lines.push("- 暂无已打开 UI");
+        }
+        if (loadingIds.length > 0) {
+            lines.push("", `Loading: ${loadingIds.slice(0, 8).map(String).join(" / ")}`);
+        }
+        return lines;
     }
 
-    private summarizeListData(record: Record<string, unknown> | null, key: string, title: string): string[] {
-        const items = Array.isArray(record?.[key]) ? record[key] as unknown[] : [];
-        if (items.length === 0) {
-            return [`${title}：暂无明细。`, this.stringifyCompact(record)];
-        }
-
-        return [
-            `${title}：${items.length}`,
-            ...items.slice(0, 6).map((item, index) => `${index + 1}. ${this.stringifyCompact(item, 180)}`)
+    private summarizeProcedureData(record: Record<string, unknown> | null): string[] {
+        const procedures = Array.isArray(record?.procedures) ? record.procedures : [];
+        const lines = [
+            `流程: initialized=${String(record?.initialized ?? false)} running=${String(record?.running ?? false)} count=${String(record?.procedureCount ?? procedures.length)}`,
+            `当前: ${String(record?.currentProcedureName ?? "-")}  stay=${this.formatSeconds(Number(record?.currentProcedureStayTime ?? 0))}`,
+            "",
+            "Registered"
         ];
+        lines.push(...procedures.slice(0, 12).map((item, index) => {
+            const procedure = this.asRecord(item);
+            const prefix = this.truthy(procedure?.current) ? "*" : " ";
+            return `${prefix} ${index + 1}. ${String(procedure?.name ?? "unknown")}`;
+        }));
+        if (procedures.length === 0) {
+            lines.push("- 暂无流程，可能尚未 initialize()");
+        }
+        return lines;
+    }
+
+    private summarizeEntityData(record: Record<string, unknown> | null): string[] {
+        const groups = Array.isArray(record?.groups) ? record.groups : [];
+        const entities = Array.isArray(record?.entities) ? record.entities : [];
+        const loadingIds = Array.isArray(record?.loadingEntityIds) ? record.loadingEntityIds : [];
+        const lines = [
+            `实体: 分组${String(record?.entityGroupCount ?? groups.length)} 已加载${String(record?.entityCount ?? entities.length)} 加载中${loadingIds.length}`,
+            "",
+            "Groups"
+        ];
+        lines.push(...groups.slice(0, 6).map((item, index) => {
+            const group = this.asRecord(item);
+            return `${index + 1}. ${String(group?.name ?? "Group")} count=${String(group?.entityCount ?? 0)} cap=${String(group?.instanceCapacity ?? "-")} expire=${String(group?.instanceExpireTime ?? "-")}s`;
+        }));
+        if (groups.length === 0) {
+            lines.push("- 暂无实体分组");
+        }
+        lines.push("", "Entities");
+        lines.push(...entities.slice(0, 10).map((item, index) => {
+            const entity = this.asRecord(item);
+            return `${index + 1}. #${String(entity?.entityId ?? "?")} ${String(entity?.assetName ?? "unknown")} @${String(entity?.groupName ?? "?")} status=${String(entity?.status ?? "-")} child=${this.arrayLength(entity?.childEntityIds)}`;
+        }));
+        if (entities.length === 0) {
+            lines.push("- 暂无实体");
+        }
+        if (loadingIds.length > 0) {
+            lines.push("", `Loading: ${loadingIds.slice(0, 8).map(String).join(" / ")}`);
+        }
+        return lines;
+    }
+
+    private summarizeNetworkData(record: Record<string, unknown> | null): string[] {
+        const channels = Array.isArray(record?.channels) ? record.channels : [];
+        const pendingReconnects = Array.isArray(record?.pendingReconnects) ? record.pendingReconnects : [];
+        const lines = [
+            `网络: 通道${String(record?.channelCount ?? channels.length)} 待重连${String(record?.pendingReconnectCount ?? pendingReconnects.length)} reconnect=${String(record?.reconnectPolicyEnabled ?? false)}`,
+            "",
+            "Channels"
+        ];
+        lines.push(...channels.slice(0, 8).map((item, index) => {
+            const channel = this.asRecord(item);
+            return `${index + 1}. #${String(channel?.channelId ?? "?")} ${String(channel?.state ?? "-")} active=${String(channel?.active ?? false)} connected=${String(channel?.isConnected ?? false)} send=${String(channel?.sendMsgCount ?? 0)} recv=${String(channel?.receiveMsgCount ?? 0)} pending=${String(channel?.pendingSendMsgCount ?? 0)}`;
+        }));
+        if (channels.length === 0) {
+            lines.push("- 暂无网络通道");
+        }
+        if (pendingReconnects.length > 0) {
+            lines.push("", "Reconnect");
+            lines.push(...pendingReconnects.slice(0, 4).map((item, index) => {
+                const reconnect = this.asRecord(item);
+                return `${index + 1}. #${String(reconnect?.channelId ?? "?")} attempt=${String(reconnect?.attempt ?? 0)} wait=${this.formatSeconds(Number(reconnect?.remainingDelaySeconds ?? 0))}`;
+            }));
+        }
+        return lines;
+    }
+
+    private summarizeObjectPoolData(record: Record<string, unknown> | null): string[] {
+        const pools = Array.isArray(record?.pools) ? record.pools : [];
+        const lines = [
+            `对象池: 池${String(record?.poolCount ?? pools.length)} 对象${String(record?.objectCount ?? 0)} 可释放${String(record?.canReleaseObjectCount ?? 0)}`,
+            "",
+            "Pools"
+        ];
+        lines.push(...pools.slice(0, 12).map((item, index) => {
+            const pool = this.asRecord(item);
+            return `${index + 1}. ${String(pool?.name ?? pool?.fullName ?? "pool")} type=${String(pool?.objectTypeName ?? "-")} count=${String(pool?.count ?? 0)} free=${String(pool?.canReleaseCount ?? 0)} cap=${String(pool?.capacity ?? "-")} prio=${String(pool?.priority ?? "-")}`;
+        }));
+        if (pools.length === 0) {
+            lines.push("- 暂无对象池");
+        }
+        return lines;
     }
 
     private formatMetricsInline(section: RuntimeSection): string {
@@ -593,6 +1140,32 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private formatMemorySummary(snapshot: RuntimeSnapshot): string {
+        if (!snapshot.memory.supported) {
+            return "unsupported";
+        }
+
+        const used = snapshot.memory.usedJSHeapSize ?? snapshot.memory.heapUsed ?? snapshot.memory.rss;
+        return used == null ? snapshot.memory.source : `${snapshot.memory.source} ${this.formatBytes(used)}`;
+    }
+
+    private formatRenderSummary(snapshot: RuntimeProfilerSnapshot): string {
+        const render = snapshot.render;
+        if (!render.supported) {
+            return "unsupported";
+        }
+
+        return `DC ${this.formatCount(render.drawCalls)} / Tri ${this.formatCount(render.triangles)} / Vtx ${this.formatCount(render.vertices)} / GPU ${this.formatBytes(this.resolveGpuMemoryTotal(render.textureMemoryBytes, render.bufferMemoryBytes))}`;
+    }
+
+    private resolveGpuMemoryTotal(textureMemoryBytes?: number, bufferMemoryBytes?: number): number | undefined {
+        if (typeof textureMemoryBytes !== "number" && typeof bufferMemoryBytes !== "number") {
+            return undefined;
+        }
+
+        return (textureMemoryBytes ?? 0) + (bufferMemoryBytes ?? 0);
+    }
+
+    private formatProfilerMemorySummary(snapshot: RuntimeProfilerSnapshot): string {
         if (!snapshot.memory.supported) {
             return "unsupported";
         }
@@ -624,6 +1197,102 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         return `${value} B`;
     }
 
+    private bytesToMegabytes(value?: number): number {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return 0;
+        }
+
+        return value / 1024 / 1024;
+    }
+
+    private formatCount(value?: number): string {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return "-";
+        }
+
+        if (value >= 1000000) {
+            return `${(value / 1000000).toFixed(2)}m`;
+        }
+
+        if (value >= 1000) {
+            return `${(value / 1000).toFixed(1)}k`;
+        }
+
+        return String(Math.round(value));
+    }
+
+    private formatCounterValue(value: number | string | boolean | null, unit?: string): string {
+        if (typeof value === "number") {
+            const text = Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2).replace(/\.?0+$/, "");
+            if (!unit || unit === "count") {
+                return text;
+            }
+            return `${text} ${unit}`;
+        }
+
+        if (typeof value === "boolean") {
+            return value ? "true" : "false";
+        }
+
+        return value == null ? "-" : value;
+    }
+
+    private buildProfilerTimingCounterLines(snapshot: RuntimeProfilerSnapshot): string[] {
+        const lines: string[] = [];
+        for (const counterName of ["frame", "game", "logic", "render", "physics"]) {
+            const counter = RuntimeProfilerModule.findRenderCounter(snapshot, counterName);
+            if (!counter) {
+                continue;
+            }
+
+            lines.push(`- ${counter.label ?? counter.name}: ${this.formatCounterValue(counter.value, counter.unit)}`);
+        }
+        return lines;
+    }
+
+    private formatSeconds(value: number): string {
+        if (!Number.isFinite(value)) {
+            return "-";
+        }
+
+        return `${value.toFixed(value >= 10 ? 0 : 1)}s`;
+    }
+
+    private arrayLength(value: unknown): number {
+        return Array.isArray(value) ? value.length : 0;
+    }
+
+    private truthy(value: unknown): boolean {
+        return value === true;
+    }
+
+    private buildRuntimeHealthAlerts(snapshot: RuntimeSnapshot, profiler: RuntimeProfilerSnapshot | null): RuntimeHealthAlert[] {
+        const alerts: RuntimeHealthAlert[] = profiler?.health.alerts.map((alert) => ({
+            message: alert.message,
+            severity: alert.severity,
+            source: alert.source
+        })) ?? [];
+        if (snapshot.issues.length > 0) {
+            alerts.push({
+                severity: snapshot.issues.some((issue) => issue.severity === "error") ? "error" : "warning",
+                source: "Diagnostics",
+                message: `RuntimeDiagnosticsIssue ${snapshot.issues.length} 条，查看下方诊断列表。`
+            });
+        }
+
+        return alerts;
+    }
+
+    private resolveHealthColor(alerts: readonly RuntimeHealthAlert[], hasDiagnosticsIssues: boolean): Color {
+        if (alerts.some((alert) => alert.severity === "error")) {
+            return new Color(255, 154, 140, 255);
+        }
+        if (hasDiagnosticsIssues || alerts.some((alert) => alert.severity === "warning")) {
+            return new Color(255, 199, 116, 255);
+        }
+        return new Color(154, 177, 207, 255);
+    }
+
     private refreshNavigationVisuals(): void {
         for (const [topicId, buttonNode] of this._topicButtonNodes) {
             const selected = topicId === this._selectedTopicId;
@@ -643,6 +1312,333 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 label.isBold = selected;
             }
         }
+    }
+
+    private syncHistoryGraphs(snapshot: RuntimeProfilerSnapshot | null): void {
+        const visible = this._selectedTopicId === "history" && snapshot != null;
+        this.setHistoryGraphsVisible(visible);
+        if (!visible || !snapshot) {
+            this.clearHistoryGraph(this._historyFpsGraphNode);
+            this.clearHistoryGraph(this._historyFrameGraphNode);
+            this.clearHistoryGraph(this._historyMemoryGraphNode);
+            return;
+        }
+
+        const samples = snapshot.frame.samples.slice(-HISTORY_SAMPLE_COUNT);
+        const memorySamples = snapshot.trends.slice(-HISTORY_SAMPLE_COUNT);
+        const memoryValues = memorySamples
+            .map((sample) => this.bytesToMegabytes((sample.jsMemoryBytes ?? 0) + (sample.gpuMemoryBytes ?? 0)))
+            .filter((value) => Number.isFinite(value) && value > 0);
+        this.drawHistoryGraph(
+            this._historyFpsGraphNode,
+            samples.map((sample) => sample.fps),
+            0,
+            60,
+            "fps",
+            snapshot.settings.slowFrameThresholdMs
+        );
+        this.drawHistoryGraph(
+            this._historyFrameGraphNode,
+            samples.map((sample) => sample.deltaMs),
+            0,
+            Math.max(snapshot.settings.slowFrameThresholdMs, snapshot.frame.maxFrameMs, 20),
+            "frame",
+            snapshot.settings.slowFrameThresholdMs
+        );
+        this.drawHistoryGraph(
+            this._historyMemoryGraphNode,
+            memoryValues,
+            0,
+            Math.max(1, ...memoryValues) * 1.1,
+            "memory",
+            snapshot.settings.slowFrameThresholdMs
+        );
+    }
+
+    private drawHistoryGraph(
+        graphNode: Node | null,
+        values: readonly number[],
+        minValue: number,
+        maxValue: number,
+        mode: "fps" | "frame" | "memory",
+        slowFrameThresholdMs: number
+    ): void {
+        if (!graphNode) {
+            return;
+        }
+
+        const graphics = graphNode.getComponent(Graphics) ?? graphNode.addComponent(Graphics);
+        graphics.clear();
+        graphics.fillColor = new Color(4, 10, 20, 235);
+        graphics.roundRect(-HISTORY_GRAPH_WIDTH / 2, -HISTORY_GRAPH_HEIGHT / 2, HISTORY_GRAPH_WIDTH, HISTORY_GRAPH_HEIGHT, 8);
+        graphics.fill();
+        graphics.lineWidth = 1;
+        graphics.strokeColor = new Color(40, 79, 126, 255);
+        graphics.roundRect(-HISTORY_GRAPH_WIDTH / 2, -HISTORY_GRAPH_HEIGHT / 2, HISTORY_GRAPH_WIDTH, HISTORY_GRAPH_HEIGHT, 8);
+        graphics.stroke();
+
+        if (values.length === 0) {
+            return;
+        }
+
+        const paddingX = 10;
+        const paddingY = 6;
+        const availableWidth = HISTORY_GRAPH_WIDTH - paddingX * 2;
+        const availableHeight = HISTORY_GRAPH_HEIGHT - paddingY * 2;
+        const sampleCount = Math.max(1, values.length);
+        const barWidth = Math.max(2, availableWidth / HISTORY_SAMPLE_COUNT - 1);
+        const firstX = -HISTORY_GRAPH_WIDTH / 2 + paddingX;
+        const baseY = -HISTORY_GRAPH_HEIGHT / 2 + paddingY;
+        const range = Math.max(1, maxValue - minValue);
+
+        if (mode === "frame" && slowFrameThresholdMs > minValue && slowFrameThresholdMs < maxValue) {
+            const thresholdY = baseY + availableHeight * this.clampNumber((slowFrameThresholdMs - minValue) / range, 0, 1);
+            graphics.lineWidth = 1;
+            graphics.strokeColor = new Color(255, 121, 105, 150);
+            graphics.moveTo(-HISTORY_GRAPH_WIDTH / 2 + paddingX, thresholdY);
+            graphics.lineTo(HISTORY_GRAPH_WIDTH / 2 - paddingX, thresholdY);
+            graphics.stroke();
+        }
+
+        values.forEach((value, index) => {
+            const normalized = this.clampNumber((value - minValue) / range, 0.04, 1);
+            const barHeight = Math.max(2, availableHeight * normalized);
+            graphics.fillColor = this.resolveHistoryBarColor(value, mode, slowFrameThresholdMs);
+            graphics.roundRect(firstX + index * (availableWidth / sampleCount), baseY, barWidth, barHeight, 1.5);
+            graphics.fill();
+        });
+    }
+
+    private resolveHistoryBarColor(value: number, mode: "fps" | "frame" | "memory", slowFrameThresholdMs: number): Color {
+        if (mode === "fps") {
+            if (value >= 50) {
+                return new Color(106, 231, 147, 255);
+            }
+            if (value >= 30) {
+                return new Color(255, 198, 96, 255);
+            }
+            return new Color(255, 121, 105, 255);
+        }
+
+        if (mode === "memory") {
+            return new Color(102, 212, 245, 255);
+        }
+
+        if (value >= slowFrameThresholdMs) {
+            return new Color(255, 121, 105, 255);
+        }
+        if (value >= 24) {
+            return new Color(255, 198, 96, 255);
+        }
+        return new Color(106, 231, 147, 255);
+    }
+
+    private setHistoryGraphsVisible(visible: boolean): void {
+        if (this._historyFpsGraphNode) {
+            this._historyFpsGraphNode.active = visible;
+        }
+        if (this._historyFrameGraphNode) {
+            this._historyFrameGraphNode.active = visible;
+        }
+        if (this._historyMemoryGraphNode) {
+            this._historyMemoryGraphNode.active = visible;
+        }
+    }
+
+    private clearHistoryGraph(graphNode: Node | null): void {
+        graphNode?.getComponent(Graphics)?.clear();
+    }
+
+    private applyDetailText(rawText: string, resetScroll: boolean): void {
+        if (!this._detailLabel) {
+            return;
+        }
+
+        this.configureDetailLabelForTopic();
+        this._detailRawText = rawText;
+        if (resetScroll) {
+            this._detailScrollOffset = 0;
+        }
+
+        const lines = this.splitDetailLines(rawText);
+        const visibleLineCount = this.resolveDetailVisibleLineCount();
+        const maxOffset = Math.max(0, lines.length - visibleLineCount);
+        this._detailScrollOffset = this.clampNumber(this._detailScrollOffset, 0, maxOffset);
+        this._detailLabel.string = this.renderDetailLines(lines, this._detailScrollOffset, visibleLineCount);
+        this._detailScrollHint = this.buildDetailScrollHint(lines, this._detailScrollOffset, visibleLineCount);
+    }
+
+    private configureDetailLabelForTopic(): void {
+        if (!this._detailLabel) {
+            return;
+        }
+
+        const labelNode = this._detailLabel.node;
+        const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
+        if (this._selectedTopicId === "history") {
+            labelNode.setPosition(82, 50, 0);
+            transform.setContentSize(480, 48);
+            this._detailLabel.fontSize = 11;
+            this._detailLabel.lineHeight = 14;
+            this._detailLabel.enableWrapText = false;
+            return;
+        }
+
+        labelNode.setPosition(82, -24, 0);
+        transform.setContentSize(480, 184);
+        this._detailLabel.fontSize = 13;
+        this._detailLabel.lineHeight = 18;
+        this._detailLabel.enableWrapText = false;
+    }
+
+    private scrollDetailByLines(deltaLines: number): void {
+        if (!deltaLines || !this._detailLabel) {
+            return;
+        }
+
+        const lines = this.splitDetailLines(this._detailRawText);
+        const visibleLineCount = this.resolveDetailVisibleLineCount();
+        const maxOffset = Math.max(0, lines.length - visibleLineCount);
+        const nextOffset = this.clampNumber(this._detailScrollOffset + deltaLines, 0, maxOffset);
+        if (nextOffset === this._detailScrollOffset) {
+            return;
+        }
+
+        this._detailScrollOffset = nextOffset;
+        this._detailLabel.string = this.renderDetailLines(lines, nextOffset, visibleLineCount);
+        this._detailScrollHint = this.buildDetailScrollHint(lines, nextOffset, visibleLineCount);
+        this.updateIssueLabelScrollHint();
+    }
+
+    private splitDetailLines(rawText: string): string[] {
+        const lines: string[] = [];
+        const maxUnits = this.resolveDetailWrapUnits();
+        for (const rawLine of rawText.split(/\r?\n/)) {
+            lines.push(...this.wrapDetailLine(rawLine, maxUnits));
+        }
+
+        return lines.length > 0 ? lines : [""];
+    }
+
+    private renderDetailLines(lines: string[], offset: number, visibleLineCount: number): string {
+        if (lines.length <= visibleLineCount) {
+            return lines.join("\n");
+        }
+
+        return lines.slice(offset, Math.min(lines.length, offset + visibleLineCount)).join("\n");
+    }
+
+    private buildDetailScrollHint(lines: string[], offset: number, visibleLineCount: number): string {
+        if (lines.length <= visibleLineCount) {
+            return "";
+        }
+
+        const hiddenTop = offset;
+        const hiddenBottom = Math.max(0, lines.length - offset - visibleLineCount);
+        if (hiddenTop > 0 && hiddenBottom > 0) {
+            return `正文 上${hiddenTop}行 / 下${hiddenBottom}行`;
+        }
+        if (hiddenTop > 0) {
+            return `正文 上${hiddenTop}行`;
+        }
+        return `正文 下${hiddenBottom}行`;
+    }
+
+    private resolveDetailVisibleLineCount(): number {
+        const height = this._detailLabel?.node.getComponent(UITransform)?.contentSize.height ?? 0;
+        const lineHeight = this._detailLabel?.lineHeight ?? 0;
+        if (height <= 0 || lineHeight <= 0) {
+            return DETAIL_VISIBLE_LINE_COUNT;
+        }
+
+        return Math.max(1, Math.floor((height - DETAIL_TEXT_PADDING_Y) / lineHeight));
+    }
+
+    private resolveDetailWrapUnits(): number {
+        const transform = this._detailLabel?.node.getComponent(UITransform);
+        const width = transform?.contentSize.width ?? 480;
+        const fontSize = this._detailLabel?.fontSize ?? 13;
+        return this.clampNumber(Math.floor(width / Math.max(6, fontSize * 0.54)), 44, 76);
+    }
+
+    private wrapDetailLine(line: string, maxUnits: number): string[] {
+        if (line.length === 0) {
+            return [""];
+        }
+
+        const result: string[] = [];
+        let current = "";
+        let currentUnits = 0;
+        for (const char of Array.from(line)) {
+            const charUnits = this.measureDetailCharUnits(char);
+            if (current.length > 0 && currentUnits + charUnits > maxUnits) {
+                result.push(current.trimEnd());
+                current = char.trimStart();
+                currentUnits = this.measureDetailTextUnits(current);
+                continue;
+            }
+
+            current += char;
+            currentUnits += charUnits;
+        }
+
+        result.push(current);
+        return result;
+    }
+
+    private measureDetailTextUnits(value: string): number {
+        let total = 0;
+        for (const char of Array.from(value)) {
+            total += this.measureDetailCharUnits(char);
+        }
+        return total;
+    }
+
+    private measureDetailCharUnits(char: string): number {
+        return char.charCodeAt(0) > 255 ? 2 : 1;
+    }
+
+    private updateIssueLabelScrollHint(): void {
+        if (!this._issueLabel || !this._snapshot) {
+            return;
+        }
+
+        const issueDigest = this.buildIssueDigest(this._snapshot);
+        this._issueLabel.string = this._detailScrollHint ? `${issueDigest}  |  ${this._detailScrollHint}` : issueDigest;
+    }
+
+    private bindDetailScrollNode(node: Node | null): void {
+        if (!node) {
+            return;
+        }
+
+        node.off(Node.EventType.TOUCH_MOVE, this._detailTouchMoveHandler, this);
+        node.on(Node.EventType.TOUCH_MOVE, this._detailTouchMoveHandler, this);
+        node.off(Node.EventType.MOUSE_WHEEL, this._detailWheelHandler, this);
+        node.on(Node.EventType.MOUSE_WHEEL, this._detailWheelHandler, this);
+    }
+
+    private unbindDetailScrollNode(node: Node | null): void {
+        if (!node) {
+            return;
+        }
+
+        node.off(Node.EventType.TOUCH_MOVE, this._detailTouchMoveHandler, this);
+        node.off(Node.EventType.MOUSE_WHEEL, this._detailWheelHandler, this);
+    }
+
+    private readEventNumber(event: unknown, methodName: "getDeltaY" | "getScrollY"): number {
+        const method = (event as Record<string, unknown> | null)?.[methodName];
+        if (typeof method !== "function") {
+            return 0;
+        }
+
+        const value = method.call(event);
+        return typeof value === "number" && Number.isFinite(value) ? value : 0;
+    }
+
+    private clampNumber(value: number, min: number, max: number): number {
+        return Math.min(max, Math.max(min, value));
     }
 
     private closeSelf(closeReason: "button" | "mask"): void {
@@ -686,6 +1682,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         label.fontSize = fontSize;
         label.lineHeight = lineHeight;
         label.enableWrapText = true;
+        label.overflow = Label.Overflow.CLAMP;
         label.horizontalAlign = horizontalAlign;
         label.verticalAlign = verticalAlign;
         label.isBold = bold;
@@ -727,6 +1724,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
+    }
+
+    private truncateText(value: string, maxLength: number): string {
+        if (value.length <= maxLength) {
+            return value;
+        }
+
+        return `${value.slice(0, Math.max(0, maxLength - 3))}...`;
     }
 
     private asRecord(value: unknown): Record<string, unknown> | null {

@@ -768,7 +768,7 @@
       "__id__": 16
     },
     "_children": [],
-    "_active": true,
+    "_active": false,
     "_components": [
       {
         "__id__": 33
@@ -863,7 +863,7 @@
       "b": 255,
       "a": 255
     },
-    "_string": "覆盖层位于弹框之上，适合承载高优先级阻断流程或引导流程。",
+    "_string": "",
     "_horizontalAlign": 0,
     "_verticalAlign": 1,
     "_actualFontSize": 22,
@@ -929,7 +929,7 @@
       "__id__": 16
     },
     "_children": [],
-    "_active": true,
+    "_active": false,
     "_components": [
       {
         "__id__": 39
@@ -1024,7 +1024,7 @@
       "b": 203,
       "a": 255
     },
-    "_string": "点击遮罩，或按 ESC / 返回键优先关闭覆盖层。",
+    "_string": "",
     "_horizontalAlign": 1,
     "_verticalAlign": 1,
     "_actualFontSize": 20,

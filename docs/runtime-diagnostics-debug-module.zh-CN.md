@@ -13,6 +13,8 @@
 
 本次新增的是诊断数据层，不绑定某个引擎 UI。Cocos、Unity、Godot 或项目自研调试面板都可以消费同一份 `RuntimeDiagnosticsSnapshot`。
 
+如果需要持续 FPS、慢帧统计和移动端日志窗口，应使用 `RuntimeProfilerModule`。它负责持续采样和日志环形缓冲，并可按需聚合本模块的结构化快照，详见 [Runtime Profiler 与移动端日志控制台](runtime-profiler-mobile-console.zh-CN.md)。
+
 ## 2. 核心入口
 
 ```ts
@@ -126,9 +128,9 @@ FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot();
 
 运行时调试面板建议按以下层级展示：
 
-- 顶部：FPS、内存、模块数量、issue 数量、采集时间。
+- 顶部：FPS、慢帧、日志 error/warn、内存、模块数量、issue 数量、采集时间。
 - 左侧：Framework / Asset / UI / Entity / Network / Object Pool 模块导航。
-- 右侧：当前模块的 metrics 卡片、明细表格、问题列表。
+- 右侧：当前模块的 metrics 卡片、明细表格、问题列表和最近日志。
 - 资源页：以 `assetGraph.parentAssetKeys` 和 `scopeInfos.assetKeys` 画依赖关系。
 - 网络页：按通道展示状态机、重连倒计时、最近错误。
 - UI 页：按 Page / HUD / Popup / Overlay / Toast 展示栈和 modal 覆盖关系。
@@ -159,3 +161,16 @@ diagnostics.captureSnapshot({
 - `RuntimeDiagnosticsModule` 默认采集不会创建 Asset / UI / Entity / Network / ObjectPool 等业务模块。
 - 已创建模块能输出对应诊断 section。
 - 单个 provider 抛错会进入 `issues`，不会导致整次采集失败。
+
+## 2026-04-22：默认运行态风险 Issue
+
+默认 RuntimeDiagnostics providers 现在不只返回指标和结构化数据，也会把常见运行态风险写入 `RuntimeDiagnosticsSnapshot.issues`：
+
+- Asset：无逻辑 owner 但仍被引擎 backend retain 的资源、被资源持有关系阻塞卸载的 bundle。
+- UI：异步加载完成后需要立即关闭的 UI。
+- Entity：异步加载完成后需要立即隐藏的实体、父子实体引用不一致。
+- Procedure：流程模块已创建但未初始化、已初始化但未运行、运行中但没有当前流程。
+- Network：待重连通道、记录过错误的通道、处于 active 但未连接且未重连的通道。
+- ObjectPool：对象数量超过显式容量的对象池。
+
+Cocos 示例的 Debug Overlay “问题”页会显示 issue 的 `details` 摘要，便于在移动端直接定位具体资源 key、bundle、channel、entity 或 pool。

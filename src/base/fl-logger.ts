@@ -1,3 +1,35 @@
+export type FLLogLevel = "debug" | "info" | "warn" | "error" | "group" | "groupEnd";
+
+/**
+ * 框架日志分发给运行时工具的标准条目。
+ */
+export interface FLLogEntry {
+    /** 日志序号，按进程内输出顺序递增。 */
+    readonly sequence: number;
+    /** 日志产生时间戳，单位毫秒。 */
+    readonly timestamp: number;
+    /** 日志等级。 */
+    readonly level: FLLogLevel;
+    /** 原始主消息。 */
+    readonly message?: any;
+    /** 原始附加参数。 */
+    readonly optionalParams: readonly any[];
+    /** 已格式化文本，便于移动端调试面板直接展示或搜索。 */
+    readonly text: string;
+}
+
+/**
+ * 日志旁路接收器。
+ * 用于 Profiler、移动端日志窗口或远程采样，不替换业务自定义 logger。
+ */
+export interface IFLLogSink {
+    /**
+     * 接收一条日志。
+     * @param entry 日志条目。
+     */
+    log(entry: FLLogEntry): void;
+}
+
 /**
  * 框架日志接口。
  * 可由业务层注入自定义实现，以适配不同引擎或运行环境的日志系统。
@@ -123,6 +155,8 @@ class ConsoleFLLogger implements IFLLogger {
  */
 export class FLLogger {
     private static _logger: IFLLogger = new ConsoleFLLogger();
+    private static readonly _logSinks: Set<IFLLogSink> = new Set();
+    private static _logSequence = 0;
 
     /**
      * 获取当前日志实现。
@@ -140,12 +174,50 @@ export class FLLogger {
     }
 
     /**
+     * 注册日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否新增成功；重复注册返回 false。
+     */
+    public static addLogSink(sink: IFLLogSink): boolean {
+        if (!sink || this._logSinks.has(sink)) {
+            return false;
+        }
+
+        this._logSinks.add(sink);
+        return true;
+    }
+
+    /**
+     * 注销日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否移除成功。
+     */
+    public static removeLogSink(sink: IFLLogSink): boolean {
+        return this._logSinks.delete(sink);
+    }
+
+    /**
+     * 清空所有日志旁路接收器。
+     */
+    public static clearLogSinks(): void {
+        this._logSinks.clear();
+    }
+
+    /**
+     * 获取当前日志旁路接收器数量。
+     */
+    public static getLogSinkCount(): number {
+        return this._logSinks.size;
+    }
+
+    /**
      * 输出调试日志。
      * @param message 日志主消息。
      * @param optionalParams 附加参数。
      */
     public static debug(message?: any, ...optionalParams: any[]): void {
         this._logger.debug(message, ...optionalParams);
+        this.notifyLogSinks("debug", message, optionalParams);
     }
 
     /**
@@ -155,6 +227,7 @@ export class FLLogger {
      */
     public static info(message?: any, ...optionalParams: any[]): void {
         this._logger.info(message, ...optionalParams);
+        this.notifyLogSinks("info", message, optionalParams);
     }
 
     /**
@@ -164,6 +237,7 @@ export class FLLogger {
      */
     public static warn(message?: any, ...optionalParams: any[]): void {
         this._logger.warn(message, ...optionalParams);
+        this.notifyLogSinks("warn", message, optionalParams);
     }
 
     /**
@@ -173,6 +247,7 @@ export class FLLogger {
      */
     public static error(message?: any, ...optionalParams: any[]): void {
         this._logger.error(message, ...optionalParams);
+        this.notifyLogSinks("error", message, optionalParams);
     }
 
     /**
@@ -182,6 +257,7 @@ export class FLLogger {
      */
     public static group(label?: string, ...optionalParams: any[]): void {
         this._logger.group(label, ...optionalParams);
+        this.notifyLogSinks("group", label, optionalParams);
     }
 
     /**
@@ -189,5 +265,62 @@ export class FLLogger {
      */
     public static groupEnd(): void {
         this._logger.groupEnd();
+        this.notifyLogSinks("groupEnd", undefined, []);
+    }
+
+    private static notifyLogSinks(level: FLLogLevel, message: any, optionalParams: readonly any[]): void {
+        if (this._logSinks.size === 0) {
+            return;
+        }
+
+        const entry: FLLogEntry = {
+            level,
+            message,
+            optionalParams: [...optionalParams],
+            sequence: ++this._logSequence,
+            text: this.formatLogEntryText(level, message, optionalParams),
+            timestamp: Date.now()
+        };
+
+        for (const sink of this._logSinks) {
+            try {
+                sink.log(entry);
+            } catch (error) {
+                const logger = console as any;
+                logger?.warn?.("[framework] log sink failed", error);
+            }
+        }
+    }
+
+    private static formatLogEntryText(level: FLLogLevel, message: any, optionalParams: readonly any[]): string {
+        const parts = [
+            level === "groupEnd" ? "groupEnd" : this.formatLogValue(message),
+            ...optionalParams.map((item) => this.formatLogValue(item))
+        ].filter((item) => item.length > 0);
+        return parts.join(" ");
+    }
+
+    private static formatLogValue(value: any): string {
+        if (value == null) {
+            return "";
+        }
+
+        if (typeof value === "string") {
+            return value;
+        }
+
+        if (value instanceof Error) {
+            return value.stack || value.message;
+        }
+
+        if (typeof value === "object") {
+            try {
+                return JSON.stringify(value);
+            } catch {
+                return String(value);
+            }
+        }
+
+        return String(value);
     }
 }

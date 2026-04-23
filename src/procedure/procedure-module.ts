@@ -13,6 +13,7 @@ import { FlFrameworkException } from "../base/framework/core/fl-framework-except
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { IFsm } from "../fsm/i-fsm";
 import { IFsmModule } from "../fsm/i-fsm-module";
+import { IProcedureDiagnosticsSnapshot } from "./i-procedure-diagnostics-snapshot";
 import { IProcedureModule } from "./i-procedure-module";
 import { ProcedureBase } from "./procedure-base";
 
@@ -81,6 +82,41 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
     getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase {
         this.ensureInitialized();
         return this._procedureFsm.getState(procedureType) as ProcedureBase;
+    }
+
+    /**
+     * 导出当前流程模块诊断快照。
+     * 该方法只读取状态，不会触发流程初始化或状态切换。
+     */
+    public dumpDiagnosticsSnapshot(): IProcedureDiagnosticsSnapshot {
+        if (!this._procedureFsm) {
+            return {
+                currentProcedureName: null,
+                currentProcedureStayTime: 0,
+                initialized: false,
+                procedureCount: 0,
+                procedures: [],
+                running: false
+            };
+        }
+
+        const currentProcedure = this._procedureFsm.currentState as ProcedureBase | null;
+        const currentProcedureName = currentProcedure?.constructor.name ?? null;
+        const procedures = this._procedureFsm.getAllStates()
+            .map((state) => ({
+                current: state === currentProcedure,
+                name: state.constructor.name
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+
+        return {
+            currentProcedureName,
+            currentProcedureStayTime: this._procedureFsm.isRunning ? this._procedureFsm.currentStateTime : 0,
+            initialized: true,
+            procedureCount: procedures.length,
+            procedures,
+            running: this._procedureFsm.isRunning
+        };
     }
 
     public update(elapseSeconds: number, realElapseSec: number) {

@@ -10,7 +10,7 @@ import { FLAssetModule } from "../../src/asset/fl-asset-module";
 import { FLAssetHandle } from "../../src/asset/handle/fl-asset-handle";
 import { IAssetReleaseBackend } from "../../src/asset/interface/i-asset-release-backend";
 import { FlFrameworkException } from "../../src/base/framework/core/fl-framework-exception";
-import { FLLogger, IFLLogger } from "../../src/base/fl-logger";
+import { FLLogger, FLLogEntry, IFLLogger, IFLLogSink } from "../../src/base/fl-logger";
 import { BaseEventArgs } from "../../src/base/event-pool/base-event-args";
 import { EventPool } from "../../src/base/event-pool/event-pool";
 import { EventPoolModeType } from "../../src/base/event-pool/event-pool-mode-type";
@@ -105,6 +105,7 @@ import { createGodotNetworkChannel } from "../../adapter/godot/network/godot-net
 import { GodotUICtrlHelper } from "../../adapter/godot/ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper } from "../../adapter/godot/ui/godot-ui-group-helper";
 import { RuntimeDiagnosticsModule } from "../../src/diagnostics/runtime-diagnostics-module";
+import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-module";
 
 type RegressionCase = {
     name: string;
@@ -4210,6 +4211,42 @@ async function testCustomLoggerCaptureFromAsyncQueue(): Promise<void> {
     }
 }
 
+async function testFLLoggerSinksReceiveLogsWithoutReplacingLogger(): Promise<void> {
+    const capture = new CaptureLogger();
+    const entries: FLLogEntry[] = [];
+    const sink: IFLLogSink = {
+        log(entry) {
+            entries.push(entry);
+        }
+    };
+
+    FLLogger.clearLogSinks();
+    FLLogger.setLogger(capture);
+    try {
+        assert.equal(FLLogger.addLogSink(sink), true);
+        assert.equal(FLLogger.addLogSink(sink), false);
+
+        FLLogger.info("sink-info", { value: 7 });
+        FLLogger.warn("sink-warn");
+
+        assert.equal(capture.infos.some((item) => item.includes("sink-info")), true);
+        assert.equal(capture.warnings.some((item) => item.includes("sink-warn")), true);
+        assert.equal(entries.length, 2);
+        assert.equal(entries[0].level, "info");
+        assert.match(entries[0].text, /sink-info/);
+        assert.match(entries[0].text, /"value":7/);
+        assert.equal(entries[1].level, "warn");
+        assert.equal(FLLogger.getLogSinkCount(), 1);
+
+        assert.equal(FLLogger.removeLogSink(sink), true);
+        FLLogger.error("after-remove");
+        assert.equal(entries.length, 2);
+    } finally {
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
 async function testAsyncQueueCreateResetsPooledState(): Promise<void> {
     const queue = FLAsyncTaskQueue.create("pooled-queue");
     queue.openLog = true;
@@ -4608,6 +4645,43 @@ async function testProcedureCurrentAccessRequiresRunningState(): Promise<void> {
     assert.equal(procedureModule.currentProcedureStayTime, 0);
 }
 
+async function testProcedureDiagnosticsSnapshotTracksRunningState(): Promise<void> {
+    const fsmModule = new FsmModule();
+    const procedureModule = new ProcedureModule();
+
+    assert.deepEqual(procedureModule.dumpDiagnosticsSnapshot(), {
+        currentProcedureName: null,
+        currentProcedureStayTime: 0,
+        initialized: false,
+        procedureCount: 0,
+        procedures: [],
+        running: false
+    });
+
+    procedureModule.initialize(fsmModule, new DummyProcedureA(), new DummyProcedureB());
+
+    const initializedSnapshot = procedureModule.dumpDiagnosticsSnapshot();
+    assert.equal(initializedSnapshot.initialized, true);
+    assert.equal(initializedSnapshot.running, false);
+    assert.equal(initializedSnapshot.currentProcedureName, null);
+    assert.equal(initializedSnapshot.currentProcedureStayTime, 0);
+    assert.equal(initializedSnapshot.procedureCount, 2);
+    assert.deepEqual(initializedSnapshot.procedures.map((item) => item.name), ["DummyProcedureA", "DummyProcedureB"]);
+    assert.equal(initializedSnapshot.procedures.some((item) => item.current), false);
+
+    procedureModule.startProcedure(DummyProcedureB);
+    procedureModule.update(0.25, 0.25);
+
+    const runningSnapshot = procedureModule.dumpDiagnosticsSnapshot();
+    assert.equal(runningSnapshot.initialized, true);
+    assert.equal(runningSnapshot.running, true);
+    assert.equal(runningSnapshot.currentProcedureName, "DummyProcedureB");
+    assert.equal(runningSnapshot.currentProcedureStayTime, 0.25);
+    assert.equal(runningSnapshot.procedureCount, 2);
+    assert.equal(runningSnapshot.procedures.find((item) => item.name === "DummyProcedureB")?.current, true);
+    assert.equal(runningSnapshot.procedures.find((item) => item.name === "DummyProcedureA")?.current, false);
+}
+
 async function testProcedureInitializeRequiresProcedures(): Promise<void> {
     const fsmModule = new FsmModule();
     const procedureModule = new ProcedureModule();
@@ -4766,9 +4840,9 @@ async function testRuntimeDiagnosticsModuleCapturesDefaultStateWithoutCreatingMo
     const snapshot = diagnosticsModule.captureSnapshot({ activeAssetsOnly: true, includeAssetHistory: false });
     const sectionIds = snapshot.sections.map((section) => section.id).sort((a, b) => a.localeCompare(b));
 
-    assert.deepEqual(sectionIds, ["asset", "entity", "framework", "network", "objectPool", "ui"]);
+    assert.deepEqual(sectionIds, ["asset", "entity", "framework", "network", "objectPool", "procedure", "ui"]);
     assert.equal(snapshot.issues.length, 0);
-    assert.equal(diagnosticsModule.providerCount, 6);
+    assert.equal(diagnosticsModule.providerCount, 7);
     assert.equal(snapshot.framework.moduleCount, 1);
     assert.equal(snapshot.framework.modules[0].name, "RuntimeDiagnosticsModule");
     assert.equal(FLFrameworkLaunch.hasModule(FLAssetModule), false);
@@ -4776,9 +4850,12 @@ async function testRuntimeDiagnosticsModuleCapturesDefaultStateWithoutCreatingMo
     assert.equal(FLFrameworkLaunch.hasModule(EntityModule), false);
     assert.equal(FLFrameworkLaunch.hasModule(NetworkModule), false);
     assert.equal(FLFrameworkLaunch.hasModule(FLObjectPoolModule), false);
+    assert.equal(FLFrameworkLaunch.hasModule(ProcedureModule), false);
 
     const assetSection = snapshot.sections.find((section) => section.id === "asset");
+    const procedureSection = snapshot.sections.find((section) => section.id === "procedure");
     assert.equal((assetSection?.data as { initialized: boolean } | undefined)?.initialized, false);
+    assert.equal((procedureSection?.data as { initialized: boolean } | undefined)?.initialized, false);
 
     FLFrameworkLaunch.shutdown();
 }
@@ -4802,12 +4879,14 @@ async function testRuntimeDiagnosticsModuleCapturesCreatedModules(): Promise<voi
     const entitySection = snapshot.sections.find((section) => section.id === "entity");
     const networkSection = snapshot.sections.find((section) => section.id === "network");
     const objectPoolSection = snapshot.sections.find((section) => section.id === "objectPool");
+    const procedureSection = snapshot.sections.find((section) => section.id === "procedure");
 
     assert.equal((assetSection?.data as { summary: { assetCount: number } } | undefined)?.summary.assetCount, 0);
     assert.equal((uiSection?.data as { uiGroupCount: number } | undefined)?.uiGroupCount, 0);
     assert.equal((entitySection?.data as { entityGroupCount: number } | undefined)?.entityGroupCount, 0);
     assert.equal((networkSection?.data as { channelCount: number } | undefined)?.channelCount, 0);
     assert.equal((objectPoolSection?.data as { poolCount: number } | undefined)?.poolCount, 0);
+    assert.equal((procedureSection?.data as { initialized: boolean } | undefined)?.initialized, false);
 
     FLFrameworkLaunch.shutdown();
 }
@@ -4830,6 +4909,144 @@ async function testRuntimeDiagnosticsProviderFailureIsCapturedAsIssue(): Promise
     assert.match(snapshot.issues[0].message, /broken provider/);
 
     diagnosticsModule.destroy();
+}
+
+async function testRuntimeDiagnosticsAggregatesProviderIssues(): Promise<void> {
+    const diagnosticsModule = new RuntimeDiagnosticsModule();
+    diagnosticsModule.init();
+
+    try {
+        assert.equal(diagnosticsModule.registerProvider({
+            id: "issue-source",
+            title: "Issue Source",
+            capture(context) {
+                return {
+                    capturedAt: context.capturedAt,
+                    data: { value: 1 },
+                    id: "issue-source",
+                    issues: [
+                        {
+                            details: { id: 7 },
+                            id: "issue-source.warning",
+                            message: "diagnostic warning",
+                            severity: "warning",
+                            source: "IssueSource",
+                            timestamp: context.capturedAt
+                        }
+                    ],
+                    title: "Issue Source"
+                };
+            }
+        }), true);
+
+        const snapshot = diagnosticsModule.captureSnapshot();
+        assert.ok(snapshot.issues.some((issue) => issue.id === "issue-source.warning"));
+        assert.ok(snapshot.sections.some((section) => section.id === "issue-source" && section.issues?.length === 1));
+    } finally {
+        diagnosticsModule.destroy();
+    }
+}
+
+async function testRuntimeProfilerCapturesFrameStatsAndLogs(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configure({
+            healthThresholds: {
+                warnDrawCalls: 5,
+                warnTriangles: 20
+            },
+            maxFrameSamples: 3,
+            maxTrendSamples: 2,
+            maxLogEntries: 3,
+            slowFrameThresholdMs: 20
+        });
+
+        profilerModule.recordFrame(1 / 60);
+        profilerModule.recordFrame(0.025);
+        profilerModule.recordFrame(0.1);
+        profilerModule.recordFrame(0.016);
+
+        FLLogger.info("profiler-info");
+        FLLogger.warn("profiler-warn");
+        FLLogger.error("profiler-error");
+        FLLogger.debug("profiler-debug");
+
+        const snapshot = profilerModule.captureSnapshot({
+            logOptions: {
+                limit: 10,
+                reverse: true
+            }
+        });
+
+        assert.equal(snapshot.frame.sampleCount, 3);
+        assert.equal(snapshot.frame.slowFrameCount, 2);
+        assert.equal(snapshot.logSummary.totalCount, 3);
+        assert.equal(snapshot.logSummary.warnCount, 1);
+        assert.equal(snapshot.logSummary.errorCount, 1);
+        assert.equal(snapshot.logs.length, 3);
+        assert.equal(snapshot.logs[0].level, "debug");
+        assert.match(snapshot.logs[0].text, /profiler-debug/);
+        assert.equal(snapshot.diagnostics, null);
+        assert.equal(snapshot.render.supported, false);
+        assert.equal(snapshot.health.severity, "error");
+        assert.ok(snapshot.health.alerts.some((alert) => alert.source === "Log"));
+        assert.equal(snapshot.trends.length, 1);
+
+        profilerModule.setRenderSampler({
+            captureRenderStats: () => ({
+                bufferMemoryBytes: 2048,
+                counterMap: {
+                    frame: {
+                        label: "Frame",
+                        name: "frame",
+                        source: "test-render-sampler",
+                        unit: "ms",
+                        value: 16.7
+                    }
+                },
+                counters: [
+                    {
+                        label: "Frame",
+                        name: "frame",
+                        source: "test-render-sampler",
+                        unit: "ms",
+                        value: 16.7
+                    }
+                ],
+                drawCalls: 7,
+                instances: 2,
+                source: "test-render-sampler",
+                supported: true,
+                textureMemoryBytes: 4096,
+                triangles: 30,
+                vertices: 90
+            })
+        });
+        const renderSnapshot = profilerModule.captureSnapshot();
+        assert.equal(renderSnapshot.render.supported, true);
+        assert.equal(renderSnapshot.render.drawCalls, 7);
+        assert.equal(renderSnapshot.render.triangles, 30);
+        assert.equal(renderSnapshot.render.vertices, 90);
+        assert.equal(renderSnapshot.render.counters?.[0]?.name, "frame");
+        assert.equal(RuntimeProfilerModule.findRenderCounter(renderSnapshot, "frame")?.value, 16.7);
+        assert.equal(RuntimeProfilerModule.findRenderCounter(renderSnapshot.render, "missing"), null);
+        assert.ok(renderSnapshot.health.alerts.some((alert) => alert.source === "Render"));
+        assert.equal(renderSnapshot.trends.length, 2);
+
+        const diagnosticSnapshot = profilerModule.captureSnapshot({ includeDiagnostics: true });
+        assert.ok(diagnosticSnapshot.diagnostics);
+        assert.ok(diagnosticSnapshot.diagnostics!.sections.some((section) => section.id === "framework"));
+
+        profilerModule.clearLogs();
+        assert.equal(profilerModule.captureSnapshot().logSummary.totalCount, 0);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
 }
 
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
@@ -8145,6 +8362,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "entity hide all continues after failure", run: testEntityHideAllContinuesAfterFailure },
         { name: "entity destroy continues after hide failure", run: testEntityDestroyContinuesAfterHideFailure },
         { name: "custom logger captures async queue logs", run: testCustomLoggerCaptureFromAsyncQueue },
+        { name: "fl logger sinks receive logs without replacing logger", run: testFLLoggerSinksReceiveLogsWithoutReplacingLogger },
         { name: "async queue create resets pooled state", run: testAsyncQueueCreateResetsPooledState },
         { name: "async task data clear resets internal links", run: testAsyncTaskDataClearResetsInternalLinks },
         { name: "mvvm manual dispose cleans subscription indexes", run: testMvvmManualDisposeCleansSubscriptionIndexes },
@@ -8170,6 +8388,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "procedure destroy unregisters fsm", run: testProcedureDestroyUnregistersFsm },
         { name: "procedure reinitialize replaces existing fsm", run: testProcedureReinitializeReplacesExistingFsm },
         { name: "procedure current access requires running state", run: testProcedureCurrentAccessRequiresRunningState },
+        { name: "procedure diagnostics snapshot tracks running state", run: testProcedureDiagnosticsSnapshotTracksRunningState },
         { name: "procedure initialize requires procedures", run: testProcedureInitializeRequiresProcedures },
         { name: "procedure invalid reinitialize keeps existing fsm", run: testProcedureInvalidReinitializeKeepsExistingFsm },
         { name: "procedure reinitialize destroy failure clears removed fsm state", run: testProcedureReinitializeDestroyFailureClearsRemovedFsmState },
@@ -8181,6 +8400,8 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime diagnostics captures default state without creating modules", run: testRuntimeDiagnosticsModuleCapturesDefaultStateWithoutCreatingModules },
         { name: "runtime diagnostics captures created modules", run: testRuntimeDiagnosticsModuleCapturesCreatedModules },
         { name: "runtime diagnostics provider failure is captured as issue", run: testRuntimeDiagnosticsProviderFailureIsCapturedAsIssue },
+        { name: "runtime diagnostics aggregates provider issues", run: testRuntimeDiagnosticsAggregatesProviderIssues },
+        { name: "runtime profiler captures frame stats and logs", run: testRuntimeProfilerCapturesFrameStatsAndLogs },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

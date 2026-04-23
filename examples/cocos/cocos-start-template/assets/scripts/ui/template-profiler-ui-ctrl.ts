@@ -8,12 +8,12 @@ import {
     UITransform,
     view
 } from "cc";
-import { CocosUICtrl, FLFrameworkLaunch, RuntimeDiagnosticsModule, ui } from "fl-framework";
+import { CocosUICtrl, FLFrameworkLaunch, RuntimeProfilerModule, ui } from "fl-framework";
 import { TEMPLATE_DEBUG_UI_ID } from "../template-config";
 
 const { ccclass } = _decorator;
 
-type RuntimeSnapshot = ReturnType<RuntimeDiagnosticsModule["captureSnapshot"]>;
+type RuntimeProfilerSnapshot = ReturnType<RuntimeProfilerModule["captureSnapshot"]>;
 
 interface StageSize {
     width: number;
@@ -21,26 +21,36 @@ interface StageSize {
 }
 
 const REFRESH_INTERVAL_SECONDS = 0.5;
-const PANEL_WIDTH = 260;
-const PANEL_HEIGHT = 148;
-const PANEL_MARGIN = 24;
-const DETAIL_BUTTON_WIDTH = 72;
-const DETAIL_BUTTON_HEIGHT = 28;
+const PANEL_WIDTH = 224;
+const PANEL_HEIGHT = 150;
+const PANEL_MARGIN = 16;
+const DETAIL_BUTTON_WIDTH = 44;
+const DETAIL_BUTTON_HEIGHT = 20;
+const LABEL_LEFT = -98;
+const LABEL_WIDTH = 194;
+const GRAPH_WIDTH = 190;
+const GRAPH_HEIGHT = 34;
+const GRAPH_MAX_BAR_COUNT = 38;
+const TARGET_FPS = 60;
+const MOUSE_UP_EVENT = "mouse-up";
 const HORIZONTAL_ALIGN_LEFT = 0;
 const HORIZONTAL_ALIGN_CENTER = 1;
 const VERTICAL_ALIGN_CENTER = 1;
 
+type ProfilerHealthSeverity = RuntimeProfilerSnapshot["health"]["severity"];
+
 @ccclass("TemplateProfilerUICtrl")
 export class TemplateProfilerUICtrl extends CocosUICtrl {
     private _panelNode: Node | null = null;
+    private _graphNode: Node | null = null;
+    private _titleLabel: Label | null = null;
     private _fpsLabel: Label | null = null;
     private _runtimeLabel: Label | null = null;
     private _resourceLabel: Label | null = null;
     private _memoryLabel: Label | null = null;
     private _detailButtonNode: Node | null = null;
     private _refreshElapsedSeconds = REFRESH_INTERVAL_SECONDS;
-    private _smoothedFps = 0;
-    private _latestFrameMs = 0;
+    private _detailsOpenGuardUntil = 0;
 
     private readonly _openDetailsHandler = (): void => {
         this.openDetails();
@@ -80,7 +90,6 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
     override onUpdate(elapseSeconds: number, realElapseSec: number): void {
         super.onUpdate(elapseSeconds, realElapseSec);
-        this.updateFrameStats(realElapseSec || elapseSeconds);
         this._refreshElapsedSeconds += realElapseSec || elapseSeconds;
         if (this._refreshElapsedSeconds < REFRESH_INTERVAL_SECONDS) {
             return;
@@ -93,6 +102,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
     private syncProfilerStructure(): void {
         this.node.getComponent(BlockInputEvents)?.destroy();
         const stageSize = this.ensureRootTransform();
+        this.normalizeLayer(this.node, this.node.parent?.layer ?? this.node.layer);
 
         const panelNode = this.ensureNode(this.node, "ProfilerPanel");
         panelNode.getComponent(BlockInputEvents) ?? panelNode.addComponent(BlockInputEvents);
@@ -100,11 +110,12 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         this.configurePanelLayout(panelNode, stageSize);
         this.drawPanel(panelNode);
 
-        this.createLabel("TitleLabel", "Profiler", -108, 52, 132, 26, 18, new Color(255, 221, 147, 255), true);
-        this._fpsLabel = this.createLabel("FpsLabel", "", -108, 24, 210, 22, 14, new Color(237, 245, 255, 255), false);
-        this._runtimeLabel = this.createLabel("RuntimeLabel", "", -108, 0, 220, 22, 13, new Color(190, 211, 238, 255), false);
-        this._resourceLabel = this.createLabel("ResourceLabel", "", -108, -24, 220, 22, 13, new Color(190, 211, 238, 255), false);
-        this._memoryLabel = this.createLabel("MemoryLabel", "", -108, -48, 220, 22, 13, new Color(190, 211, 238, 255), false);
+        this._titleLabel = this.createLabel("TitleLabel", "Profiler", LABEL_LEFT, 56, 100, 22, 16, new Color(255, 221, 147, 255), true);
+        this._fpsLabel = this.createLabel("FpsLabel", "", LABEL_LEFT, 33, LABEL_WIDTH, 18, 12, new Color(142, 235, 171, 255), false);
+        this._runtimeLabel = this.createLabel("RuntimeLabel", "", LABEL_LEFT, 14, LABEL_WIDTH, 18, 12, new Color(190, 211, 238, 255), false);
+        this._resourceLabel = this.createLabel("ResourceLabel", "", LABEL_LEFT, -5, LABEL_WIDTH, 18, 12, new Color(190, 211, 238, 255), false);
+        this._memoryLabel = this.createLabel("MemoryLabel", "", LABEL_LEFT, -24, LABEL_WIDTH, 18, 12, new Color(190, 211, 238, 255), false);
+        this._graphNode = this.ensureGraphNode(panelNode);
         this._detailButtonNode = this.createDetailButton(panelNode);
     }
 
@@ -121,7 +132,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         transform.setContentSize(PANEL_WIDTH, PANEL_HEIGHT);
 
         panelNode.setPosition(
-            -stageSize.width / 2 + PANEL_WIDTH / 2 + PANEL_MARGIN,
+            stageSize.width / 2 - PANEL_WIDTH / 2 - PANEL_MARGIN,
             stageSize.height / 2 - PANEL_HEIGHT / 2 - PANEL_MARGIN,
             0
         );
@@ -129,9 +140,9 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
     }
 
     private resolveStageSize(): StageSize {
-        const parentSize = this.node.parent?.getComponent(UITransform)?.contentSize;
-        if (parentSize && parentSize.width > 0 && parentSize.height > 0) {
-            return { width: parentSize.width, height: parentSize.height };
+        const visibleSize = view.getVisibleSize();
+        if (visibleSize.width > 0 && visibleSize.height > 0) {
+            return { width: visibleSize.width, height: visibleSize.height };
         }
 
         const designSize = view.getDesignResolutionSize();
@@ -139,9 +150,9 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
             return { width: designSize.width, height: designSize.height };
         }
 
-        const visibleSize = view.getVisibleSize();
-        if (visibleSize.width > 0 && visibleSize.height > 0) {
-            return { width: visibleSize.width, height: visibleSize.height };
+        const parentSize = this.node.parent?.getComponent(UITransform)?.contentSize;
+        if (parentSize && parentSize.width > 0 && parentSize.height > 0) {
+            return { width: parentSize.width, height: parentSize.height };
         }
 
         return { width: 960, height: 640 };
@@ -150,16 +161,16 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
     private drawPanel(panelNode: Node): void {
         const graphics = panelNode.getComponent(Graphics) ?? panelNode.addComponent(Graphics);
         graphics.clear();
-        graphics.fillColor = new Color(8, 17, 30, 236);
-        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 18);
+        graphics.fillColor = new Color(8, 17, 30, 250);
+        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 14);
         graphics.fill();
         graphics.lineWidth = 2;
         graphics.strokeColor = new Color(91, 153, 235, 255);
-        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 18);
+        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 14);
         graphics.stroke();
 
         graphics.fillColor = new Color(255, 198, 96, 255);
-        graphics.roundRect(-PANEL_WIDTH / 2 + 14, PANEL_HEIGHT / 2 - 14, PANEL_WIDTH - 28, 4, 2);
+        graphics.roundRect(-PANEL_WIDTH / 2 + 10, PANEL_HEIGHT / 2 - 12, PANEL_WIDTH - 20, 4, 2);
         graphics.fill();
     }
 
@@ -178,6 +189,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         labelNode.setPosition(posX, posY, 0);
         const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
         transform.setContentSize(width, height);
+        transform.setAnchorPoint(0, 0.5);
 
         const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
         label.string = text;
@@ -186,6 +198,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         label.color = color;
         label.isBold = bold;
         label.enableWrapText = false;
+        label.overflow = Label.Overflow.CLAMP;
         label.horizontalAlign = HORIZONTAL_ALIGN_LEFT;
         label.verticalAlign = VERTICAL_ALIGN_CENTER;
         return label;
@@ -193,7 +206,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
     private createDetailButton(parent: Node): Node {
         const buttonNode = this.ensureNode(parent, "DetailButton");
-        buttonNode.setPosition(82, 52, 0);
+        buttonNode.setPosition(78, 56, 0);
         buttonNode.getComponent(BlockInputEvents) ?? buttonNode.addComponent(BlockInputEvents);
 
         const transform = buttonNode.getComponent(UITransform) ?? buttonNode.addComponent(UITransform);
@@ -202,11 +215,11 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         const graphics = buttonNode.getComponent(Graphics) ?? buttonNode.addComponent(Graphics);
         graphics.clear();
         graphics.fillColor = new Color(24, 44, 72, 255);
-        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 10);
+        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 9);
         graphics.fill();
         graphics.lineWidth = 1.5;
         graphics.strokeColor = new Color(113, 177, 248, 255);
-        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 10);
+        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 9);
         graphics.stroke();
 
         const labelNode = this.ensureNode(buttonNode, "Label");
@@ -215,38 +228,32 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         labelTransform.setContentSize(DETAIL_BUTTON_WIDTH - 12, DETAIL_BUTTON_HEIGHT - 4);
         const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
         label.string = "详情";
-        label.fontSize = 14;
-        label.lineHeight = 18;
+        label.fontSize = 11;
+        label.lineHeight = 15;
         label.color = new Color(244, 248, 255, 255);
+        label.overflow = Label.Overflow.CLAMP;
         label.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
         label.verticalAlign = VERTICAL_ALIGN_CENTER;
         label.enableWrapText = false;
         return buttonNode;
     }
 
-    private bindInteractions(): void {
-        if (!this._detailButtonNode) {
-            return;
-        }
+    private ensureGraphNode(parent: Node): Node {
+        const graphNode = this.ensureNode(parent, "FrameTrendGraph");
+        graphNode.setPosition(0, -55, 0);
+        const transform = graphNode.getComponent(UITransform) ?? graphNode.addComponent(UITransform);
+        transform.setContentSize(GRAPH_WIDTH, GRAPH_HEIGHT);
+        return graphNode;
+    }
 
-        this._detailButtonNode.off(Node.EventType.TOUCH_END, this._openDetailsHandler, this);
-        this._detailButtonNode.on(Node.EventType.TOUCH_END, this._openDetailsHandler, this);
+    private bindInteractions(): void {
+        this.bindOpenDetailsNode(this._panelNode);
+        this.bindOpenDetailsNode(this._detailButtonNode);
     }
 
     private unbindInteractions(): void {
-        this._detailButtonNode?.off(Node.EventType.TOUCH_END, this._openDetailsHandler, this);
-    }
-
-    private updateFrameStats(deltaSeconds: number): void {
-        if (deltaSeconds <= 0) {
-            return;
-        }
-
-        const currentFps = 1 / deltaSeconds;
-        this._latestFrameMs = deltaSeconds * 1000;
-        this._smoothedFps = this._smoothedFps > 0
-            ? this._smoothedFps * 0.85 + currentFps * 0.15
-            : currentFps;
+        this.unbindOpenDetailsNode(this._panelNode);
+        this.unbindOpenDetailsNode(this._detailButtonNode);
     }
 
     private refreshProfiler(force: boolean): void {
@@ -255,12 +262,18 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         }
 
         try {
-            const diagnosticsModule =
-                FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
-                ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
-            const snapshot = diagnosticsModule.captureSnapshot({
-                activeAssetsOnly: true,
-                includeAssetHistory: false
+            const profilerModule =
+                FLFrameworkLaunch.tryGetModule(RuntimeProfilerModule)
+                ?? FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+            const snapshot = profilerModule.captureSnapshot({
+                diagnosticsOptions: {
+                    activeAssetsOnly: true,
+                    includeAssetHistory: false
+                },
+                includeDiagnostics: true,
+                logOptions: {
+                    limit: 5
+                }
             });
             this.applySnapshot(snapshot);
         } catch (error) {
@@ -268,25 +281,37 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         }
     }
 
-    private applySnapshot(snapshot: RuntimeSnapshot): void {
+    private applySnapshot(snapshot: RuntimeProfilerSnapshot): void {
+        const frame = snapshot.frame;
+        const severity = snapshot.health.severity;
+        if (this._titleLabel) {
+            this._titleLabel.string = severity === "ok" ? "Profiler" : severity === "warning" ? "Profiler WARN" : "Profiler ERR";
+            this._titleLabel.color = this.resolveProfilerHealthColor(severity);
+        }
+
         if (this._fpsLabel) {
-            this._fpsLabel.string = `FPS ${this._smoothedFps.toFixed(0)}  /  ${this._latestFrameMs.toFixed(1)} ms`;
-            this._fpsLabel.color = this._smoothedFps >= 50
+            this._fpsLabel.string = `FPS ${frame.currentFps.toFixed(0)}  Frame ${frame.currentFrameMs.toFixed(1)}ms`;
+            this._fpsLabel.color = severity === "ok"
                 ? new Color(142, 235, 171, 255)
-                : new Color(255, 202, 116, 255);
+                : severity === "warning"
+                    ? new Color(255, 202, 116, 255)
+                    : new Color(255, 154, 140, 255);
         }
 
         if (this._runtimeLabel) {
-            this._runtimeLabel.string = `运行 ${this.formatDuration(snapshot.uptimeMs)}  模块 ${snapshot.framework.moduleCount}  UI ${this.readUICount(snapshot)}`;
+            this._runtimeLabel.string = this.formatRenderLine(snapshot);
         }
 
         if (this._resourceLabel) {
-            this._resourceLabel.string = `资源 ${this.readAssetSummary(snapshot)}  Issue ${snapshot.issues.length}`;
+            this._resourceLabel.string = this.formatTimingLine(snapshot);
         }
 
         if (this._memoryLabel) {
-            this._memoryLabel.string = `内存 ${this.formatMemory(snapshot)}`;
+            this._memoryLabel.string = `Mem ${this.formatMemoryCompact(snapshot)}  GPU ${this.formatGpuMemoryCompact(snapshot)}  Log E${snapshot.logSummary.errorCount} W${snapshot.logSummary.warnCount}`;
+            this._memoryLabel.color = this.resolveProfilerHealthColor(severity, new Color(190, 211, 238, 255));
         }
+
+        this.drawFrameTrend(snapshot);
     }
 
     private applyError(error: unknown): void {
@@ -297,54 +322,192 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         if (this._runtimeLabel) {
             this._runtimeLabel.string = error instanceof Error ? error.message : String(error);
         }
+        this.drawFrameTrend(null);
     }
 
-    private readUICount(snapshot: RuntimeSnapshot): string {
-        const uiSection = snapshot.sections.find((section) => section.id === "ui");
-        const record = this.asRecord(uiSection?.data);
-        const ctrls = Array.isArray(record?.loadedUICtrls) ? record.loadedUICtrls : [];
-        return String(ctrls.length);
+    private drawFrameTrend(snapshot: RuntimeProfilerSnapshot | null): void {
+        if (!this._graphNode) {
+            return;
+        }
+
+        const graphics = this._graphNode.getComponent(Graphics) ?? this._graphNode.addComponent(Graphics);
+        graphics.clear();
+        graphics.fillColor = new Color(4, 10, 20, 230);
+        graphics.roundRect(-GRAPH_WIDTH / 2, -GRAPH_HEIGHT / 2, GRAPH_WIDTH, GRAPH_HEIGHT, 8);
+        graphics.fill();
+        graphics.lineWidth = 1;
+        graphics.strokeColor = new Color(36, 73, 118, 255);
+        graphics.roundRect(-GRAPH_WIDTH / 2, -GRAPH_HEIGHT / 2, GRAPH_WIDTH, GRAPH_HEIGHT, 8);
+        graphics.stroke();
+
+        const samples = snapshot?.frame.samples.slice(-GRAPH_MAX_BAR_COUNT) ?? [];
+        if (samples.length === 0) {
+            return;
+        }
+
+        const paddingX = 7;
+        const paddingY = 5;
+        const availableWidth = GRAPH_WIDTH - paddingX * 2;
+        const availableHeight = GRAPH_HEIGHT - paddingY * 2;
+        const barWidth = Math.max(2, availableWidth / GRAPH_MAX_BAR_COUNT - 1);
+        const firstX = -GRAPH_WIDTH / 2 + paddingX;
+        const baseY = -GRAPH_HEIGHT / 2 + paddingY;
+        const slowFrameThresholdMs = snapshot?.settings.slowFrameThresholdMs ?? 50;
+
+        samples.forEach((sample, index) => {
+            const normalizedFps = this.clampNumber(sample.fps / TARGET_FPS, 0.05, 1);
+            const barHeight = Math.max(2, availableHeight * normalizedFps);
+            graphics.fillColor = sample.deltaMs >= slowFrameThresholdMs
+                ? new Color(255, 121, 105, 255)
+                : sample.fps >= 50
+                    ? new Color(105, 226, 145, 255)
+                    : new Color(255, 197, 96, 255);
+            graphics.roundRect(firstX + index * (barWidth + 1), baseY, barWidth, barHeight, 1.5);
+            graphics.fill();
+        });
     }
 
-    private readAssetSummary(snapshot: RuntimeSnapshot): string {
-        const assetSection = snapshot.sections.find((section) => section.id === "asset");
-        const record = this.asRecord(assetSection?.data);
-        const summary = this.asRecord(record?.summary);
-        const total = Number(summary?.assetCount ?? 0);
-        const active = Number(summary?.activeAssetCount ?? summary?.currentRecordCount ?? 0);
-        return `${total}/${active}`;
-    }
-
-    private formatMemory(snapshot: RuntimeSnapshot): string {
+    private formatMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
         if (!snapshot.memory.supported) {
-            return "unsupported";
+            return "-";
         }
 
         const used = snapshot.memory.usedJSHeapSize ?? snapshot.memory.heapUsed ?? snapshot.memory.rss;
-        return used == null ? snapshot.memory.source : `${snapshot.memory.source} ${this.formatBytes(used)}`;
+        const total = snapshot.memory.totalJSHeapSize ?? snapshot.memory.heapTotal ?? snapshot.memory.jsHeapSizeLimit;
+        const usedText = this.formatBytesCompact(used);
+        if (usedText === "-") {
+            return "-";
+        }
+
+        const totalText = this.formatBytesCompact(total);
+        return totalText === "-" ? usedText : `${usedText}/${totalText}`;
     }
 
-    private formatDuration(milliseconds: number): string {
-        const seconds = Math.floor(milliseconds / 1000);
-        const minutes = Math.floor(seconds / 60);
-        return minutes > 0 ? `${minutes}m${seconds % 60}s` : `${seconds}s`;
+    private formatGpuMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
+        const render = snapshot.render;
+        if (!render.supported) {
+            return "-";
+        }
+
+        const total = (render.textureMemoryBytes ?? 0) + (render.bufferMemoryBytes ?? 0);
+        return total > 0 ? this.formatBytesCompact(total) : "-";
     }
 
-    private formatBytes(value: number): string {
+    private formatTextureMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
+        return snapshot.render.supported ? this.formatBytesCompact(snapshot.render.textureMemoryBytes) : "-";
+    }
+
+    private formatBufferMemoryCompact(snapshot: RuntimeProfilerSnapshot): string {
+        return snapshot.render.supported ? this.formatBytesCompact(snapshot.render.bufferMemoryBytes) : "-";
+    }
+
+    private formatRenderLine(snapshot: RuntimeProfilerSnapshot): string {
+        const render = snapshot.render;
+        if (!render.supported) {
+            return "DC -  Tri -  Vtx -";
+        }
+
+        return `DC ${this.formatCount(render.drawCalls)}  Tri ${this.formatCount(render.triangles)}  Vtx ${this.formatCount(render.vertices)}`;
+    }
+
+    private formatTimingLine(snapshot: RuntimeProfilerSnapshot): string {
+        const game = RuntimeProfilerModule.findRenderCounter(snapshot, "game")
+            ?? RuntimeProfilerModule.findRenderCounter(snapshot, "logic");
+        const render = RuntimeProfilerModule.findRenderCounter(snapshot, "render");
+        const physics = RuntimeProfilerModule.findRenderCounter(snapshot, "physics");
+        if (!game && !render && !physics) {
+            return `Tex ${this.formatTextureMemoryCompact(snapshot)}  Buf ${this.formatBufferMemoryCompact(snapshot)}`;
+        }
+
+        return [
+            `Game ${this.formatCounterCompact(game?.value, game?.unit)}`,
+            `R ${this.formatCounterCompact(render?.value, render?.unit)}`,
+            `Phys ${this.formatCounterCompact(physics?.value, physics?.unit)}`
+        ].join("  ");
+    }
+
+    private resolveProfilerHealthColor(severity: ProfilerHealthSeverity, okColor = new Color(142, 235, 171, 255)): Color {
+        if (severity === "error") {
+            return new Color(255, 154, 140, 255);
+        }
+        if (severity === "warning") {
+            return new Color(255, 202, 116, 255);
+        }
+        return okColor;
+    }
+
+    private formatCount(value: number | undefined): string {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return "-";
+        }
+
+        if (value >= 1000000) {
+            return `${(value / 1000000).toFixed(1)}m`;
+        }
+
+        if (value >= 1000) {
+            return `${(value / 1000).toFixed(1)}k`;
+        }
+
+        return String(Math.round(value));
+    }
+
+    private formatBytesCompact(value?: number): string {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return "-";
+        }
+
+        if (value >= 1024 * 1024 * 1024) {
+            return `${(value / 1024 / 1024 / 1024).toFixed(1)}G`;
+        }
+
         if (value >= 1024 * 1024) {
-            return `${(value / 1024 / 1024).toFixed(1)} MB`;
+            return `${(value / 1024 / 1024).toFixed(0)}M`;
         }
 
         if (value >= 1024) {
-            return `${(value / 1024).toFixed(1)} KB`;
+            return `${(value / 1024).toFixed(0)}K`;
         }
 
-        return `${value} B`;
+        return `${Math.round(value)}B`;
+    }
+
+    private formatCounterCompact(value: unknown, unit?: string): string {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return "-";
+        }
+
+        const normalizedUnit = unit?.toLowerCase();
+        if (normalizedUnit === "ms") {
+            return `${value.toFixed(value >= 10 ? 0 : 1)}ms`;
+        }
+        if (normalizedUnit === "s") {
+            return `${(value * 1000).toFixed(1)}ms`;
+        }
+        return `${value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)}${unit ?? ""}`;
+    }
+
+    private clampNumber(value: number, min: number, max: number): number {
+        return Math.min(max, Math.max(min, value));
     }
 
     private openDetails(): void {
+        const now = Date.now();
+        if (now < this._detailsOpenGuardUntil) {
+            return;
+        }
+        this._detailsOpenGuardUntil = now + 350;
+
         const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
-        if (uiModule.hasUICtrl(TEMPLATE_DEBUG_UI_ID) || uiModule.isLoadingUICtrl(TEMPLATE_DEBUG_UI_ID)) {
+        if (uiModule.hasUICtrl(TEMPLATE_DEBUG_UI_ID)) {
+            uiModule.activeUICtrl(uiModule.getUICtrl(TEMPLATE_DEBUG_UI_ID), {
+                source: "TemplateProfilerUICtrl",
+                openedFrom: "profiler-detail"
+            });
+            return;
+        }
+
+        if (uiModule.isLoadingUICtrl(TEMPLATE_DEBUG_UI_ID)) {
             return;
         }
 
@@ -356,10 +519,31 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         });
     }
 
+    private bindOpenDetailsNode(node: Node | null): void {
+        if (!node) {
+            return;
+        }
+
+        node.off(Node.EventType.TOUCH_END, this._openDetailsHandler, this);
+        node.on(Node.EventType.TOUCH_END, this._openDetailsHandler, this);
+        node.off(MOUSE_UP_EVENT, this._openDetailsHandler, this);
+        node.on(MOUSE_UP_EVENT, this._openDetailsHandler, this);
+    }
+
+    private unbindOpenDetailsNode(node: Node | null): void {
+        if (!node) {
+            return;
+        }
+
+        node.off(Node.EventType.TOUCH_END, this._openDetailsHandler, this);
+        node.off(MOUSE_UP_EVENT, this._openDetailsHandler, this);
+    }
+
     private ensureNode(parent: Node, nodeName: string): Node {
         const existing = parent.getChildByName(nodeName);
         if (existing) {
             existing.layer = parent.layer;
+            this.normalizeLayer(existing, parent.layer);
             return existing;
         }
 
@@ -369,7 +553,11 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         return node;
     }
 
-    private asRecord(value: unknown): Record<string, unknown> | null {
-        return typeof value === "object" && value != null ? value as Record<string, unknown> : null;
+    private normalizeLayer(node: Node, layer: number): void {
+        node.layer = layer;
+        for (const child of node.children) {
+            this.normalizeLayer(child, layer);
+        }
     }
+
 }

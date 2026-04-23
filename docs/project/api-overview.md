@@ -1,4 +1,4 @@
-﻿---
+---
 name: api-overview
 title: "fl-framework API 总览"
 tags: ["project", "api", "overview"]
@@ -23,6 +23,9 @@ import { xxx } from "fl-framework";
 
 ### 框架基础
 - `FLFrameworkLaunch`
+- `FLLogger`
+- `RuntimeProfilerModule`
+- `RuntimeDiagnosticsModule`
 - 基础异常、引用池、通用数据结构与工具能力
 
 ### 业务模块命名空间
@@ -84,6 +87,7 @@ import { xxx } from "fl-framework";
 - MVVM 模块：[../api/module-mvvm.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-mvvm.md)
 - 网络模块：[../api/module-network.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-network.md)
 - 运行时诊断模块：[../runtime-diagnostics-debug-module.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-debug-module.zh-CN.md)
+- Runtime Profiler 与移动端日志控制台：[../runtime-profiler-mobile-console.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-profiler-mobile-console.zh-CN.md)
 - 对象池模块：[../api/module-object-pool.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-object-pool.md)
 - 流程模块：[../api/module-procedure.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-procedure.md)
 - 任务模块：[../api/module-task.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-task.md)

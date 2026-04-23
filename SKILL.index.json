@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generated": "2026-04-21T10:03:59.514Z",
+  "generated": "2026-04-23T00:21:05.164Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
@@ -29,7 +29,7 @@
           "level": 2,
           "title": "文档导航",
           "start": 29,
-          "end": 1455
+          "end": 1569
         }
       }
     },
@@ -65,7 +65,7 @@
           "level": 2,
           "title": "当前 Cocos 范例补充",
           "start": 1706,
-          "end": 2077
+          "end": 2243
         }
       }
     },
@@ -229,37 +229,37 @@
           "level": 2,
           "title": "主要职责",
           "start": 133,
-          "end": 235
+          "end": 312
         },
         "API 文档": {
           "level": 2,
           "title": "API 文档",
-          "start": 235,
-          "end": 309
+          "start": 312,
+          "end": 386
         },
         "关键公开能力": {
           "level": 2,
           "title": "关键公开能力",
-          "start": 309,
-          "end": 506
+          "start": 386,
+          "end": 613
         },
         "依赖关系": {
           "level": 2,
           "title": "依赖关系",
-          "start": 506,
-          "end": 621
+          "start": 613,
+          "end": 728
         },
         "测试要求": {
           "level": 2,
           "title": "测试要求",
-          "start": 621,
-          "end": 716
+          "start": 728,
+          "end": 823
         },
         "关联文档": {
           "level": 2,
           "title": "关联文档",
-          "start": 716,
-          "end": 937
+          "start": 823,
+          "end": 1044
         }
       }
     },
@@ -283,25 +283,25 @@
           "level": 2,
           "title": "职责",
           "start": 40,
-          "end": 321
+          "end": 381
         },
         "关键文件": {
           "level": 2,
           "title": "关键文件",
-          "start": 321,
-          "end": 537
+          "start": 381,
+          "end": 690
         },
         "使用入口": {
           "level": 2,
           "title": "使用入口",
-          "start": 537,
-          "end": 815
+          "start": 690,
+          "end": 1223
         },
         "注意事项": {
           "level": 2,
           "title": "注意事项",
-          "start": 815,
-          "end": 1014
+          "start": 1223,
+          "end": 1595
         }
       }
     },

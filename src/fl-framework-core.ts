@@ -1,4 +1,4 @@
-﻿/*
+/*
  * @Author: Feeling
  * @Date: 2026-03-27
  * @LastEditTime: 2026-03-27
@@ -34,3 +34,4 @@ export * as taskInfra from "./task/task-infra";
 export { FsmModule } from "./fsm/fsm-module";
 export { ProcedureModule } from "./procedure/procedure-module";
 export { RuntimeDiagnosticsModule } from "./diagnostics/runtime-diagnostics-module";
+export { RuntimeProfilerModule } from "./diagnostics/runtime-profiler-module";
