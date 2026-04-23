@@ -693,6 +693,714 @@ declare module "src/base/singleton/fl-singleton" {
         static getInstance<T>(c?: Constructor<T>): T;
     }
 }
+declare module "src/diagnostics/runtime-diagnostics-types" {
+    import { FLFrameworkDiagnosticsSnapshot } from "src/base/fl-framework-launch";
+    /**
+     * 运行时诊断问题级别。
+     */
+    export type RuntimeDiagnosticsSeverity = "info" | "warning" | "error";
+    /**
+     * 运行时诊断指标。
+     */
+    export interface RuntimeDiagnosticsMetric {
+        /**
+         * 指标名称。
+         */
+        readonly name: string;
+        /**
+         * 指标展示名称。
+         */
+        readonly label?: string;
+        /**
+         * 指标值。
+         */
+        readonly value: number | string | boolean | null;
+        /**
+         * 指标单位。
+         */
+        readonly unit?: string;
+        /**
+         * 指标标签。
+         */
+        readonly tags?: Readonly<Record<string, string>>;
+    }
+    /**
+     * 运行时诊断问题。
+     */
+    export interface RuntimeDiagnosticsIssue {
+        /**
+         * 问题编号。
+         */
+        readonly id: string;
+        /**
+         * 问题来源。
+         */
+        readonly source: string;
+        /**
+         * 问题级别。
+         */
+        readonly severity: RuntimeDiagnosticsSeverity;
+        /**
+         * 问题描述。
+         */
+        readonly message: string;
+        /**
+         * 捕获时间戳。
+         */
+        readonly timestamp: number;
+        /**
+         * 问题附加数据。
+         */
+        readonly details?: unknown;
+    }
+    /**
+     * 运行时诊断区块。
+     */
+    export interface RuntimeDiagnosticsSection<TData = unknown> {
+        /**
+         * 区块编号。
+         */
+        readonly id: string;
+        /**
+         * 区块标题。
+         */
+        readonly title: string;
+        /**
+         * 捕获时间戳。
+         */
+        readonly capturedAt: number;
+        /**
+         * 区块指标列表。
+         */
+        readonly metrics?: RuntimeDiagnosticsMetric[];
+        /**
+         * 区块详细数据。
+         */
+        readonly data?: TData;
+        /**
+         * 区块问题列表。
+         */
+        readonly issues?: RuntimeDiagnosticsIssue[];
+    }
+    /**
+     * 运行时内存诊断快照。
+     */
+    export interface RuntimeMemorySnapshot {
+        /**
+         * 当前运行时是否支持内存采样。
+         */
+        readonly supported: boolean;
+        /**
+         * 内存数据来源。
+         */
+        readonly source: "performance.memory" | "process.memoryUsage" | "unsupported";
+        /**
+         * 已使用 JavaScript 堆内存字节数。
+         */
+        readonly usedJSHeapSize?: number;
+        /**
+         * JavaScript 堆总字节数。
+         */
+        readonly totalJSHeapSize?: number;
+        /**
+         * JavaScript 堆上限字节数。
+         */
+        readonly jsHeapSizeLimit?: number;
+        /**
+         * Node 进程 RSS 字节数。
+         */
+        readonly rss?: number;
+        /**
+         * Node 堆总字节数。
+         */
+        readonly heapTotal?: number;
+        /**
+         * Node 堆已使用字节数。
+         */
+        readonly heapUsed?: number;
+        /**
+         * Node external 字节数。
+         */
+        readonly external?: number;
+        /**
+         * Node ArrayBuffer 字节数。
+         */
+        readonly arrayBuffers?: number;
+    }
+    /**
+     * 运行时诊断采集选项。
+     */
+    export interface RuntimeDiagnosticsCaptureOptions {
+        /**
+         * 资源区块是否只采集当前活跃记录。
+         */
+        readonly activeAssetsOnly?: boolean;
+        /**
+         * 资源区块是否包含已释放历史记录。
+         */
+        readonly includeAssetHistory?: boolean;
+    }
+    /**
+     * 运行时诊断采集上下文。
+     */
+    export interface RuntimeDiagnosticsCaptureContext {
+        /**
+         * 当前快照序号。
+         */
+        readonly sequence: number;
+        /**
+         * 当前捕获时间戳。
+         */
+        readonly capturedAt: number;
+        /**
+         * 诊断模块运行时长，单位毫秒。
+         */
+        readonly uptimeMs: number;
+        /**
+         * 归一化后的采集选项。
+         */
+        readonly options: Required<RuntimeDiagnosticsCaptureOptions>;
+    }
+    /**
+     * 运行时诊断总快照。
+     */
+    export interface RuntimeDiagnosticsSnapshot {
+        /**
+         * 当前快照序号。
+         */
+        readonly sequence: number;
+        /**
+         * 捕获时间戳。
+         */
+        readonly capturedAt: number;
+        /**
+         * 诊断模块运行时长，单位毫秒。
+         */
+        readonly uptimeMs: number;
+        /**
+         * 框架模块链快照。
+         */
+        readonly framework: FLFrameworkDiagnosticsSnapshot;
+        /**
+         * 内存诊断快照。
+         */
+        readonly memory: RuntimeMemorySnapshot;
+        /**
+         * 各 provider 输出的诊断区块。
+         */
+        readonly sections: RuntimeDiagnosticsSection[];
+        /**
+         * 全局问题列表。
+         */
+        readonly issues: RuntimeDiagnosticsIssue[];
+    }
+}
+declare module "src/diagnostics/runtime-profiler-types" {
+    import { FLLogEntry, FLLogLevel } from "src/base/fl-logger";
+    import { RuntimeDiagnosticsCaptureOptions, RuntimeDiagnosticsSnapshot, RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
+    /**
+     * Runtime Profiler 计数器。
+     * 用于承载宿主引擎 Profiler 暴露的扩展指标，例如 Cocos 的 logic/render/physics/frame 耗时或内存计数。
+     */
+    export interface RuntimeProfilerCounter {
+        /** 计数器稳定名称。 */
+        readonly name: string;
+        /** 计数器展示名称。 */
+        readonly label?: string;
+        /** 当前计数器值。 */
+        readonly value: number | string | boolean | null;
+        /** 计数器单位。 */
+        readonly unit?: string;
+        /** 计数器数据来源。 */
+        readonly source?: string;
+    }
+    /**
+     * Runtime Profiler 计数器索引。
+     */
+    export interface RuntimeProfilerCounterMap {
+        /** 按计数器稳定名称索引的计数器。 */
+        readonly [name: string]: RuntimeProfilerCounter;
+    }
+    /**
+     * Runtime Profiler 可配置项。
+     */
+    export interface RuntimeProfilerOptions {
+        /** 最大帧采样数量。 */
+        readonly maxFrameSamples?: number;
+        /** 最大趋势采样数量。 */
+        readonly maxTrendSamples?: number;
+        /** 最大日志缓存数量。 */
+        readonly maxLogEntries?: number;
+        /** 最大时间线事件缓存数量。 */
+        readonly maxTimelineEvents?: number;
+        /** 最大资源归因记录数量。 */
+        readonly maxResourceAttributions?: number;
+        /** 慢帧阈值，单位毫秒。 */
+        readonly slowFrameThresholdMs?: number;
+        /** 健康告警阈值。 */
+        readonly healthThresholds?: RuntimeProfilerHealthThresholdOptions;
+    }
+    /**
+     * Runtime Profiler 当前生效配置。
+     */
+    export interface RuntimeProfilerSettings {
+        /** 最大帧采样数量。 */
+        readonly maxFrameSamples: number;
+        /** 最大趋势采样数量。 */
+        readonly maxTrendSamples: number;
+        /** 最大日志缓存数量。 */
+        readonly maxLogEntries: number;
+        /** 最大时间线事件缓存数量。 */
+        readonly maxTimelineEvents: number;
+        /** 最大资源归因记录数量。 */
+        readonly maxResourceAttributions: number;
+        /** 慢帧阈值，单位毫秒。 */
+        readonly slowFrameThresholdMs: number;
+        /** 健康告警阈值。 */
+        readonly healthThresholds: RuntimeProfilerHealthThresholds;
+    }
+    /**
+     * 引擎渲染性能统计。
+     */
+    export interface RuntimeProfilerRenderStats {
+        /** 当前运行环境是否提供渲染统计。 */
+        readonly supported: boolean;
+        /** 数据来源，例如 `cocos-gfx-device`、`unity-profiler`。 */
+        readonly source: string;
+        /** Draw Call 数量。 */
+        readonly drawCalls?: number;
+        /** Instance 数量。 */
+        readonly instances?: number;
+        /** 三角形数量。 */
+        readonly triangles?: number;
+        /** 顶点数量；如果引擎不直接暴露，可由适配器估算。 */
+        readonly vertices?: number;
+        /** 纹理显存/纹理内存，单位字节。 */
+        readonly textureMemoryBytes?: number;
+        /** Buffer 显存/缓冲内存，单位字节。 */
+        readonly bufferMemoryBytes?: number;
+        /** 渲染器名称。 */
+        readonly renderer?: string;
+        /** GPU/驱动厂商。 */
+        readonly vendor?: string;
+        /** 图形 API。 */
+        readonly gfxAPI?: string | number;
+        /** 宿主引擎 Profiler 原始计数器。 */
+        readonly counters?: readonly RuntimeProfilerCounter[];
+        /** 宿主引擎 Profiler 原始计数器索引，便于按名称读取。 */
+        readonly counterMap?: RuntimeProfilerCounterMap;
+        /** 采样备注，例如“顶点由三角面估算”。 */
+        readonly notes?: readonly string[];
+    }
+    /**
+     * Runtime Profiler 渲染采样器。
+     * 由 Cocos / Unity / Godot 等引擎适配层提供，核心模块只消费统一快照协议。
+     */
+    export interface IRuntimeProfilerRenderSampler {
+        /**
+         * 采集当前引擎渲染统计快照。
+         * @returns 渲染统计快照。
+         */
+        captureRenderStats(): RuntimeProfilerRenderStats;
+    }
+    /**
+     * 单帧性能采样。
+     */
+    export interface RuntimeProfilerFrameSample {
+        /** 采样时间戳，单位毫秒。 */
+        readonly timestamp: number;
+        /** 当前帧耗时，单位毫秒。 */
+        readonly deltaMs: number;
+        /** 当前帧换算 FPS。 */
+        readonly fps: number;
+    }
+    /**
+     * 帧性能统计摘要。
+     */
+    export interface RuntimeProfilerFrameStats {
+        /** 有效帧采样数量。 */
+        readonly sampleCount: number;
+        /** 最新 FPS。 */
+        readonly currentFps: number;
+        /** 平均 FPS。 */
+        readonly averageFps: number;
+        /** 最低 FPS。 */
+        readonly minFps: number;
+        /** 最高 FPS。 */
+        readonly maxFps: number;
+        /** 最新帧耗时，单位毫秒。 */
+        readonly currentFrameMs: number;
+        /** 平均帧耗时，单位毫秒。 */
+        readonly averageFrameMs: number;
+        /** 最小帧耗时，单位毫秒。 */
+        readonly minFrameMs: number;
+        /** 最大帧耗时，单位毫秒。 */
+        readonly maxFrameMs: number;
+        /** 慢帧数量。 */
+        readonly slowFrameCount: number;
+        /** 慢帧占比。 */
+        readonly slowFrameRatio: number;
+        /** 原始帧采样。 */
+        readonly samples: readonly RuntimeProfilerFrameSample[];
+    }
+    /**
+     * Runtime Profiler 日志查询条件。
+     */
+    export interface RuntimeProfilerLogQueryOptions {
+        /** 精确匹配日志等级。 */
+        readonly levels?: readonly FLLogLevel[];
+        /** 最低日志等级。 */
+        readonly minLevel?: FLLogLevel;
+        /** 文本搜索条件。 */
+        readonly searchText?: string;
+        /** 仅返回大于该序号的日志。 */
+        readonly sinceSequence?: number;
+        /** 返回数量上限。 */
+        readonly limit?: number;
+        /** 是否按新日志在前返回。 */
+        readonly reverse?: boolean;
+    }
+    /**
+     * Runtime Profiler 日志统计摘要。
+     */
+    export interface RuntimeProfilerLogSummary {
+        /** 当前缓冲中的日志总数。 */
+        readonly totalCount: number;
+        /** 本次查询可见日志数。 */
+        readonly visibleCount: number;
+        /** debug 数量。 */
+        readonly debugCount: number;
+        /** info 数量。 */
+        readonly infoCount: number;
+        /** warn 数量。 */
+        readonly warnCount: number;
+        /** error 数量。 */
+        readonly errorCount: number;
+        /** group 数量。 */
+        readonly groupCount: number;
+        /** groupEnd 数量。 */
+        readonly groupEndCount: number;
+    }
+    /** Runtime Profiler 时间线事件级别。 */
+    export type RuntimeProfilerTimelineSeverity = "info" | "warning" | "error";
+    /** Runtime Profiler 时间线事件分类。 */
+    export type RuntimeProfilerTimelineCategory = "framework" | "ui" | "asset" | "network" | "procedure" | "entity" | "objectPool" | "render" | "memory" | "log" | "custom";
+    /** Runtime Profiler 时间线事件输入。 */
+    export interface RuntimeProfilerTimelineEventInput {
+        /** 稳定事件分类；允许 adapter 使用自定义分类保持向前兼容。 */
+        readonly category: RuntimeProfilerTimelineCategory | string;
+        /** 事件名称。 */
+        readonly name: string;
+        /** 事件来源，例如模块、adapter 或系统名。 */
+        readonly source?: string;
+        /** 事件级别，默认 `info`。 */
+        readonly severity?: RuntimeProfilerTimelineSeverity;
+        /** 事件时间戳，单位毫秒，默认 `Date.now()`。 */
+        readonly timestamp?: number;
+        /** 事件持续时间，单位毫秒。 */
+        readonly durationMs?: number;
+        /** 归属对象类型，例如 `ui`、`entity`、`asset` 或 `network`。 */
+        readonly ownerType?: string;
+        /** 归属对象 id。 */
+        readonly ownerId?: string;
+        /** 关联 id，用于把一组事件串成同一条链路。 */
+        readonly correlationId?: string;
+        /** 过滤和聚合标签。 */
+        readonly tags?: readonly string[];
+        /** 结构化附加数据。移动端运行时应保持小对象。 */
+        readonly data?: Readonly<Record<string, unknown>>;
+    }
+    /** RuntimeProfilerModule 缓存的时间线事件。 */
+    export interface RuntimeProfilerTimelineEvent extends RuntimeProfilerTimelineEventInput {
+        /** Profiler 内单调递增事件序号。 */
+        readonly sequence: number;
+        /** 事件时间戳，单位毫秒。 */
+        readonly timestamp: number;
+        /** 事件级别。 */
+        readonly severity: RuntimeProfilerTimelineSeverity;
+    }
+    /** Runtime Profiler 时间线查询参数。 */
+    export interface RuntimeProfilerTimelineQueryOptions {
+        /** 按分类过滤。 */
+        readonly categories?: readonly string[];
+        /** 按级别过滤。 */
+        readonly severities?: readonly RuntimeProfilerTimelineSeverity[];
+        /** 按来源过滤。 */
+        readonly sources?: readonly string[];
+        /** 对分类、名称、来源、归属和标签做文本搜索。 */
+        readonly searchText?: string;
+        /** 仅返回序号大于该值的事件。 */
+        readonly sinceSequence?: number;
+        /** 返回数量上限。 */
+        readonly limit?: number;
+        /** 是否按新事件在前返回。 */
+        readonly reverse?: boolean;
+    }
+    /** 时间线分类摘要。 */
+    export interface RuntimeProfilerTimelineCategorySummary {
+        /** 时间线分类。 */
+        readonly category: string;
+        /** 该分类事件数量。 */
+        readonly count: number;
+        /** 该分类 warning 事件数量。 */
+        readonly warningCount: number;
+        /** 该分类 error 事件数量。 */
+        readonly errorCount: number;
+    }
+    /** 时间线摘要。 */
+    export interface RuntimeProfilerTimelineSummary {
+        /** 当前缓冲中的时间线事件总数。 */
+        readonly totalCount: number;
+        /** 本次查询可见时间线事件数。 */
+        readonly visibleCount: number;
+        /** 当前缓冲中的 warning 事件数量。 */
+        readonly warningCount: number;
+        /** 当前缓冲中的 error 事件数量。 */
+        readonly errorCount: number;
+        /** 按分类聚合的摘要。 */
+        readonly categories: readonly RuntimeProfilerTimelineCategorySummary[];
+    }
+    /** Runtime Profiler 资源类型。 */
+    export type RuntimeProfilerResourceKind = "bundle" | "asset" | "prefab" | "texture" | "buffer" | "material" | "audio" | "scene" | "script" | "custom";
+    /** Runtime Profiler 资源归因输入。 */
+    export interface RuntimeProfilerResourceAttributionInput {
+        /** 稳定归因 id，建议带模块前缀避免冲突。 */
+        readonly id: string;
+        /** 资源类型；允许 adapter 使用自定义类型保持向前兼容。 */
+        readonly kind: RuntimeProfilerResourceKind | string;
+        /** 资源 key、路径、url、bundle key 或引擎原生 id。 */
+        readonly key: string;
+        /** 来源，例如 `FLAssetModule`、`cocos` 或 `unity`。 */
+        readonly source?: string;
+        /** 所有者类型，例如 `ui`、`entity`、`procedure` 或 `system`。 */
+        readonly ownerType?: string;
+        /** 所有者 id。 */
+        readonly ownerId?: string;
+        /** 所有者展示名。 */
+        readonly ownerName?: string;
+        /** 引用计数。 */
+        readonly refCount?: number;
+        /** 估算 CPU/运行时内存，单位字节。 */
+        readonly sizeBytes?: number;
+        /** 估算 GPU 内存，单位字节。 */
+        readonly gpuMemoryBytes?: number;
+        /** 资源依赖 id 或 key。 */
+        readonly dependencies?: readonly string[];
+        /** 过滤和聚合标签。 */
+        readonly tags?: readonly string[];
+        /** 结构化附加数据。移动端运行时应保持小对象。 */
+        readonly data?: Readonly<Record<string, unknown>>;
+    }
+    /** RuntimeProfilerModule 缓存的资源归因记录。 */
+    export interface RuntimeProfilerResourceAttribution extends RuntimeProfilerResourceAttributionInput {
+        /** 最后更新时间戳，单位毫秒。 */
+        readonly lastUpdated: number;
+    }
+    /** Runtime Profiler 资源归因查询参数。 */
+    export interface RuntimeProfilerResourceQueryOptions {
+        /** 按资源类型过滤。 */
+        readonly kinds?: readonly string[];
+        /** 按所有者类型过滤。 */
+        readonly ownerTypes?: readonly string[];
+        /** 按来源过滤。 */
+        readonly sources?: readonly string[];
+        /** 对 id、类型、key、所有者、来源、依赖和标签做文本搜索。 */
+        readonly searchText?: string;
+        /** 返回数量上限。 */
+        readonly limit?: number;
+        /** 是否按最近更新在前返回。 */
+        readonly reverse?: boolean;
+    }
+    /** 资源归因分组摘要。 */
+    export interface RuntimeProfilerResourceGroupSummary {
+        /** 分组 key。 */
+        readonly key: string;
+        /** 分组记录数量。 */
+        readonly count: number;
+        /** 分组 CPU/运行时内存估算，单位字节。 */
+        readonly sizeBytes: number;
+        /** 分组 GPU 内存估算，单位字节。 */
+        readonly gpuMemoryBytes: number;
+    }
+    /** 资源归因摘要。 */
+    export interface RuntimeProfilerResourceSummary {
+        /** 当前缓冲中的资源归因记录总数。 */
+        readonly totalCount: number;
+        /** 本次查询可见资源归因记录数。 */
+        readonly visibleCount: number;
+        /** 可见资源 CPU/运行时内存估算总量，单位字节。 */
+        readonly totalSizeBytes: number;
+        /** 可见资源 GPU 内存估算总量，单位字节。 */
+        readonly totalGpuMemoryBytes: number;
+        /** 可见资源依赖数量。 */
+        readonly dependencyCount: number;
+        /** 按资源类型聚合的摘要。 */
+        readonly byKind: readonly RuntimeProfilerResourceGroupSummary[];
+        /** 按所有者类型聚合的摘要。 */
+        readonly byOwnerType: readonly RuntimeProfilerResourceGroupSummary[];
+    }
+    /** Runtime Profiler 健康状态。 */
+    export type RuntimeProfilerHealthSeverity = "ok" | "warning" | "error";
+    /** Runtime Profiler 健康告警。 */
+    export interface RuntimeProfilerHealthAlert {
+        /** 告警级别。 */
+        readonly severity: Exclude<RuntimeProfilerHealthSeverity, "ok">;
+        /** 告警来源。 */
+        readonly source: string;
+        /** 告警说明。 */
+        readonly message: string;
+    }
+    /** Runtime Profiler 健康摘要。 */
+    export interface RuntimeProfilerHealthSummary {
+        /** 当前最严重的健康状态。 */
+        readonly severity: RuntimeProfilerHealthSeverity;
+        /** 错误数量。 */
+        readonly errorCount: number;
+        /** 警告数量。 */
+        readonly warningCount: number;
+        /** 告警列表。 */
+        readonly alerts: readonly RuntimeProfilerHealthAlert[];
+    }
+    /** Runtime Profiler 健康阈值配置。 */
+    export interface RuntimeProfilerHealthThresholdOptions {
+        /** 平均 FPS 低于该值时产生 warning。 */
+        readonly warnAverageFps?: number;
+        /** 平均 FPS 低于该值时产生 error。 */
+        readonly errorAverageFps?: number;
+        /** 慢帧比例达到该值时产生 warning。 */
+        readonly warnSlowFrameRatio?: number;
+        /** 慢帧比例达到该值时产生 error。 */
+        readonly errorSlowFrameRatio?: number;
+        /** Draw Call 达到该值时产生 warning。 */
+        readonly warnDrawCalls?: number;
+        /** 三角形数量达到该值时产生 warning。 */
+        readonly warnTriangles?: number;
+        /** GPU/渲染资源内存达到该字节数时产生 warning。 */
+        readonly warnGpuMemoryBytes?: number;
+        /** GPU/渲染资源内存达到该字节数时产生 error。 */
+        readonly errorGpuMemoryBytes?: number;
+        /** 趋势窗口内内存上涨达到该字节数时产生 warning。 */
+        readonly warnMemoryGrowthBytes?: number;
+        /** 趋势窗口内内存上涨达到该字节数时产生 error。 */
+        readonly errorMemoryGrowthBytes?: number;
+    }
+    /** Runtime Profiler 生效健康阈值。 */
+    export interface RuntimeProfilerHealthThresholds {
+        /** 平均 FPS 低于该值时产生 warning。 */
+        readonly warnAverageFps: number;
+        /** 平均 FPS 低于该值时产生 error。 */
+        readonly errorAverageFps: number;
+        /** 慢帧比例达到该值时产生 warning。 */
+        readonly warnSlowFrameRatio: number;
+        /** 慢帧比例达到该值时产生 error。 */
+        readonly errorSlowFrameRatio: number;
+        /** Draw Call 达到该值时产生 warning。 */
+        readonly warnDrawCalls: number;
+        /** 三角形数量达到该值时产生 warning。 */
+        readonly warnTriangles: number;
+        /** GPU/渲染资源内存达到该字节数时产生 warning。 */
+        readonly warnGpuMemoryBytes: number;
+        /** GPU/渲染资源内存达到该字节数时产生 error。 */
+        readonly errorGpuMemoryBytes: number;
+        /** 趋势窗口内内存上涨达到该字节数时产生 warning。 */
+        readonly warnMemoryGrowthBytes: number;
+        /** 趋势窗口内内存上涨达到该字节数时产生 error。 */
+        readonly errorMemoryGrowthBytes: number;
+    }
+    /** Runtime Profiler 趋势采样。 */
+    export interface RuntimeProfilerTrendSample {
+        /** 采样时间戳，单位毫秒。 */
+        readonly timestamp: number;
+        /** JavaScript/进程内存采样，单位字节。 */
+        readonly jsMemoryBytes?: number;
+        /** GPU/渲染资源内存估算，单位字节。 */
+        readonly gpuMemoryBytes?: number;
+    }
+    /**
+     * Runtime Profiler 快照采集选项。
+     */
+    export interface RuntimeProfilerCaptureOptions {
+        /** 是否同时采集 RuntimeDiagnosticsModule 快照。 */
+        readonly includeDiagnostics?: boolean;
+        /** RuntimeDiagnosticsModule 快照参数。 */
+        readonly diagnosticsOptions?: RuntimeDiagnosticsCaptureOptions;
+        /** 日志查询参数。 */
+        readonly logOptions?: RuntimeProfilerLogQueryOptions;
+        /** 时间线查询参数。 */
+        readonly timelineOptions?: RuntimeProfilerTimelineQueryOptions;
+        /** 资源归因查询参数。 */
+        readonly resourceOptions?: RuntimeProfilerResourceQueryOptions;
+    }
+    /**
+     * Runtime Profiler 快照。
+     */
+    export interface RuntimeProfilerSnapshot {
+        /** Profiler 快照序号。 */
+        readonly sequence: number;
+        /** 采集时间戳，单位毫秒。 */
+        readonly capturedAt: number;
+        /** Profiler 已运行时长，单位毫秒。 */
+        readonly uptimeMs: number;
+        /** 当前 Profiler 配置。 */
+        readonly settings: RuntimeProfilerSettings;
+        /** 帧采样统计。 */
+        readonly frame: RuntimeProfilerFrameStats;
+        /** 引擎渲染统计。 */
+        readonly render: RuntimeProfilerRenderStats;
+        /** 内存摘要。 */
+        readonly memory: RuntimeMemorySnapshot;
+        /** 可选的结构化诊断快照。 */
+        readonly diagnostics: RuntimeDiagnosticsSnapshot | null;
+        /** 查询到的日志。 */
+        readonly logs: readonly FLLogEntry[];
+        /** 日志摘要。 */
+        readonly logSummary: RuntimeProfilerLogSummary;
+        /** 查询到的时间线事件。 */
+        readonly timeline: readonly RuntimeProfilerTimelineEvent[];
+        /** 时间线摘要。 */
+        readonly timelineSummary: RuntimeProfilerTimelineSummary;
+        /** 查询到的资源归因记录。 */
+        readonly resources: readonly RuntimeProfilerResourceAttribution[];
+        /** 资源归因摘要。 */
+        readonly resourceSummary: RuntimeProfilerResourceSummary;
+        /** 趋势采样。 */
+        readonly trends: readonly RuntimeProfilerTrendSample[];
+        /** 健康摘要。 */
+        readonly health: RuntimeProfilerHealthSummary;
+    }
+}
+declare module "src/base/fl-runtime-profiler-trace" {
+    import type { RuntimeProfilerResourceAttributionInput, RuntimeProfilerTimelineEventInput } from "src/diagnostics/runtime-profiler-types";
+    /**
+     * Runtime Profiler 运行时采集接收器。
+     * 放在 base 层，避免业务模块反向依赖 diagnostics。
+     */
+    export interface RuntimeProfilerTraceSink {
+        /**
+         * 记录一条运行时 Timeline 事件。
+         * @param input Timeline 事件输入。
+         * @returns 接收器自定义返回值。
+         */
+        recordTimelineEvent(input: RuntimeProfilerTimelineEventInput): unknown;
+        /**
+         * 写入或更新一条资源归因记录。
+         * @param input 资源归因输入。
+         * @returns 接收器自定义返回值。
+         */
+        upsertResourceAttribution(input: RuntimeProfilerResourceAttributionInput): unknown;
+        /**
+         * 删除一条资源归因记录。
+         * @param id 资源归因记录 id。
+         * @returns 接收器自定义返回值。
+         */
+        removeResourceAttribution?(id: string): unknown;
+    }
+    export function addRuntimeProfilerTraceSink(sink: RuntimeProfilerTraceSink): void;
+    export function removeRuntimeProfilerTraceSink(sink: RuntimeProfilerTraceSink): void;
+    export function recordRuntimeProfilerTimelineEvent(input: RuntimeProfilerTimelineEventInput): void;
+    export function upsertRuntimeProfilerResourceAttribution(input: RuntimeProfilerResourceAttributionInput): void;
+    export function removeRuntimeProfilerResourceAttribution(id: string): void;
+}
 declare module "src/base/fl-async-task-queue/fl-async-task-base" {
     import { IReference } from "src/base/reference-pool/i-reference";
     import { FLAsyncTaskData, FLAsyncTaskProgressor } from "src/base/fl-async-task-queue/fl-async-task-queue";
@@ -1231,6 +1939,7 @@ declare module "src/base/index" {
     export * from "src/base/framework/fl-framework-module";
     export * from "src/base/singleton/fl-singleton";
     export * from "src/base/fl-logger";
+    export * from "src/base/fl-runtime-profiler-trace";
     export * from "src/base/fl-async-task-queue/fl-async-task-queue";
     export * from "src/base/fl-async-task-queue/fl-async-task";
     export * from "src/base/fl-async-task-queue/fl-async-task-base";
@@ -2710,682 +3419,6 @@ declare module "adapter/cocos/entity/cocos-entity-helper" {
          */
         private resolveConfiguredComponentType;
         private resolveEntityComponent;
-    }
-}
-declare module "src/diagnostics/runtime-diagnostics-types" {
-    import { FLFrameworkDiagnosticsSnapshot } from "src/base/fl-framework-launch";
-    /**
-     * 运行时诊断问题级别。
-     */
-    export type RuntimeDiagnosticsSeverity = "info" | "warning" | "error";
-    /**
-     * 运行时诊断指标。
-     */
-    export interface RuntimeDiagnosticsMetric {
-        /**
-         * 指标名称。
-         */
-        readonly name: string;
-        /**
-         * 指标展示名称。
-         */
-        readonly label?: string;
-        /**
-         * 指标值。
-         */
-        readonly value: number | string | boolean | null;
-        /**
-         * 指标单位。
-         */
-        readonly unit?: string;
-        /**
-         * 指标标签。
-         */
-        readonly tags?: Readonly<Record<string, string>>;
-    }
-    /**
-     * 运行时诊断问题。
-     */
-    export interface RuntimeDiagnosticsIssue {
-        /**
-         * 问题编号。
-         */
-        readonly id: string;
-        /**
-         * 问题来源。
-         */
-        readonly source: string;
-        /**
-         * 问题级别。
-         */
-        readonly severity: RuntimeDiagnosticsSeverity;
-        /**
-         * 问题描述。
-         */
-        readonly message: string;
-        /**
-         * 捕获时间戳。
-         */
-        readonly timestamp: number;
-        /**
-         * 问题附加数据。
-         */
-        readonly details?: unknown;
-    }
-    /**
-     * 运行时诊断区块。
-     */
-    export interface RuntimeDiagnosticsSection<TData = unknown> {
-        /**
-         * 区块编号。
-         */
-        readonly id: string;
-        /**
-         * 区块标题。
-         */
-        readonly title: string;
-        /**
-         * 捕获时间戳。
-         */
-        readonly capturedAt: number;
-        /**
-         * 区块指标列表。
-         */
-        readonly metrics?: RuntimeDiagnosticsMetric[];
-        /**
-         * 区块详细数据。
-         */
-        readonly data?: TData;
-        /**
-         * 区块问题列表。
-         */
-        readonly issues?: RuntimeDiagnosticsIssue[];
-    }
-    /**
-     * 运行时内存诊断快照。
-     */
-    export interface RuntimeMemorySnapshot {
-        /**
-         * 当前运行时是否支持内存采样。
-         */
-        readonly supported: boolean;
-        /**
-         * 内存数据来源。
-         */
-        readonly source: "performance.memory" | "process.memoryUsage" | "unsupported";
-        /**
-         * 已使用 JavaScript 堆内存字节数。
-         */
-        readonly usedJSHeapSize?: number;
-        /**
-         * JavaScript 堆总字节数。
-         */
-        readonly totalJSHeapSize?: number;
-        /**
-         * JavaScript 堆上限字节数。
-         */
-        readonly jsHeapSizeLimit?: number;
-        /**
-         * Node 进程 RSS 字节数。
-         */
-        readonly rss?: number;
-        /**
-         * Node 堆总字节数。
-         */
-        readonly heapTotal?: number;
-        /**
-         * Node 堆已使用字节数。
-         */
-        readonly heapUsed?: number;
-        /**
-         * Node external 字节数。
-         */
-        readonly external?: number;
-        /**
-         * Node ArrayBuffer 字节数。
-         */
-        readonly arrayBuffers?: number;
-    }
-    /**
-     * 运行时诊断采集选项。
-     */
-    export interface RuntimeDiagnosticsCaptureOptions {
-        /**
-         * 资源区块是否只采集当前活跃记录。
-         */
-        readonly activeAssetsOnly?: boolean;
-        /**
-         * 资源区块是否包含已释放历史记录。
-         */
-        readonly includeAssetHistory?: boolean;
-    }
-    /**
-     * 运行时诊断采集上下文。
-     */
-    export interface RuntimeDiagnosticsCaptureContext {
-        /**
-         * 当前快照序号。
-         */
-        readonly sequence: number;
-        /**
-         * 当前捕获时间戳。
-         */
-        readonly capturedAt: number;
-        /**
-         * 诊断模块运行时长，单位毫秒。
-         */
-        readonly uptimeMs: number;
-        /**
-         * 归一化后的采集选项。
-         */
-        readonly options: Required<RuntimeDiagnosticsCaptureOptions>;
-    }
-    /**
-     * 运行时诊断总快照。
-     */
-    export interface RuntimeDiagnosticsSnapshot {
-        /**
-         * 当前快照序号。
-         */
-        readonly sequence: number;
-        /**
-         * 捕获时间戳。
-         */
-        readonly capturedAt: number;
-        /**
-         * 诊断模块运行时长，单位毫秒。
-         */
-        readonly uptimeMs: number;
-        /**
-         * 框架模块链快照。
-         */
-        readonly framework: FLFrameworkDiagnosticsSnapshot;
-        /**
-         * 内存诊断快照。
-         */
-        readonly memory: RuntimeMemorySnapshot;
-        /**
-         * 各 provider 输出的诊断区块。
-         */
-        readonly sections: RuntimeDiagnosticsSection[];
-        /**
-         * 全局问题列表。
-         */
-        readonly issues: RuntimeDiagnosticsIssue[];
-    }
-}
-declare module "src/diagnostics/runtime-profiler-types" {
-    import { FLLogEntry, FLLogLevel } from "src/base/fl-logger";
-    import { RuntimeDiagnosticsCaptureOptions, RuntimeDiagnosticsSnapshot, RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
-    /**
-     * Runtime Profiler 计数器。
-     * 用于承载宿主引擎 Profiler 暴露的扩展指标，例如 Cocos 的 logic/render/physics/frame 耗时或内存计数。
-     */
-    export interface RuntimeProfilerCounter {
-        /** 计数器稳定名称。 */
-        readonly name: string;
-        /** 计数器展示名称。 */
-        readonly label?: string;
-        /** 当前计数器值。 */
-        readonly value: number | string | boolean | null;
-        /** 计数器单位。 */
-        readonly unit?: string;
-        /** 计数器数据来源。 */
-        readonly source?: string;
-    }
-    /**
-     * Runtime Profiler 计数器索引。
-     */
-    export interface RuntimeProfilerCounterMap {
-        /** 按计数器稳定名称索引的计数器。 */
-        readonly [name: string]: RuntimeProfilerCounter;
-    }
-    /**
-     * Runtime Profiler 可配置项。
-     */
-    export interface RuntimeProfilerOptions {
-        /** 最大帧采样数量。 */
-        readonly maxFrameSamples?: number;
-        /** 最大趋势采样数量。 */
-        readonly maxTrendSamples?: number;
-        /** 最大日志缓存数量。 */
-        readonly maxLogEntries?: number;
-        /** 最大时间线事件缓存数量。 */
-        readonly maxTimelineEvents?: number;
-        /** 最大资源归因记录数量。 */
-        readonly maxResourceAttributions?: number;
-        /** 慢帧阈值，单位毫秒。 */
-        readonly slowFrameThresholdMs?: number;
-        /** 健康告警阈值。 */
-        readonly healthThresholds?: RuntimeProfilerHealthThresholdOptions;
-    }
-    /**
-     * Runtime Profiler 当前生效配置。
-     */
-    export interface RuntimeProfilerSettings {
-        /** 最大帧采样数量。 */
-        readonly maxFrameSamples: number;
-        /** 最大趋势采样数量。 */
-        readonly maxTrendSamples: number;
-        /** 最大日志缓存数量。 */
-        readonly maxLogEntries: number;
-        /** 最大时间线事件缓存数量。 */
-        readonly maxTimelineEvents: number;
-        /** 最大资源归因记录数量。 */
-        readonly maxResourceAttributions: number;
-        /** 慢帧阈值，单位毫秒。 */
-        readonly slowFrameThresholdMs: number;
-        /** 健康告警阈值。 */
-        readonly healthThresholds: RuntimeProfilerHealthThresholds;
-    }
-    /**
-     * 引擎渲染性能统计。
-     */
-    export interface RuntimeProfilerRenderStats {
-        /** 当前运行环境是否提供渲染统计。 */
-        readonly supported: boolean;
-        /** 数据来源，例如 `cocos-gfx-device`、`unity-profiler`。 */
-        readonly source: string;
-        /** Draw Call 数量。 */
-        readonly drawCalls?: number;
-        /** Instance 数量。 */
-        readonly instances?: number;
-        /** 三角形数量。 */
-        readonly triangles?: number;
-        /** 顶点数量；如果引擎不直接暴露，可由适配器估算。 */
-        readonly vertices?: number;
-        /** 纹理显存/纹理内存，单位字节。 */
-        readonly textureMemoryBytes?: number;
-        /** Buffer 显存/缓冲内存，单位字节。 */
-        readonly bufferMemoryBytes?: number;
-        /** 渲染器名称。 */
-        readonly renderer?: string;
-        /** GPU/驱动厂商。 */
-        readonly vendor?: string;
-        /** 图形 API。 */
-        readonly gfxAPI?: string | number;
-        /** 宿主引擎 Profiler 原始计数器。 */
-        readonly counters?: readonly RuntimeProfilerCounter[];
-        /** 宿主引擎 Profiler 原始计数器索引，便于按名称读取。 */
-        readonly counterMap?: RuntimeProfilerCounterMap;
-        /** 采样备注，例如“顶点由三角面估算”。 */
-        readonly notes?: readonly string[];
-    }
-    /**
-     * Runtime Profiler 渲染采样器。
-     * 由 Cocos / Unity / Godot 等引擎适配层提供，核心模块只消费统一快照协议。
-     */
-    export interface IRuntimeProfilerRenderSampler {
-        /**
-         * 采集当前引擎渲染统计快照。
-         * @returns 渲染统计快照。
-         */
-        captureRenderStats(): RuntimeProfilerRenderStats;
-    }
-    /**
-     * 单帧性能采样。
-     */
-    export interface RuntimeProfilerFrameSample {
-        /** 采样时间戳，单位毫秒。 */
-        readonly timestamp: number;
-        /** 当前帧耗时，单位毫秒。 */
-        readonly deltaMs: number;
-        /** 当前帧换算 FPS。 */
-        readonly fps: number;
-    }
-    /**
-     * 帧性能统计摘要。
-     */
-    export interface RuntimeProfilerFrameStats {
-        /** 有效帧采样数量。 */
-        readonly sampleCount: number;
-        /** 最新 FPS。 */
-        readonly currentFps: number;
-        /** 平均 FPS。 */
-        readonly averageFps: number;
-        /** 最低 FPS。 */
-        readonly minFps: number;
-        /** 最高 FPS。 */
-        readonly maxFps: number;
-        /** 最新帧耗时，单位毫秒。 */
-        readonly currentFrameMs: number;
-        /** 平均帧耗时，单位毫秒。 */
-        readonly averageFrameMs: number;
-        /** 最小帧耗时，单位毫秒。 */
-        readonly minFrameMs: number;
-        /** 最大帧耗时，单位毫秒。 */
-        readonly maxFrameMs: number;
-        /** 慢帧数量。 */
-        readonly slowFrameCount: number;
-        /** 慢帧占比。 */
-        readonly slowFrameRatio: number;
-        /** 原始帧采样。 */
-        readonly samples: readonly RuntimeProfilerFrameSample[];
-    }
-    /**
-     * Runtime Profiler 日志查询条件。
-     */
-    export interface RuntimeProfilerLogQueryOptions {
-        /** 精确匹配日志等级。 */
-        readonly levels?: readonly FLLogLevel[];
-        /** 最低日志等级。 */
-        readonly minLevel?: FLLogLevel;
-        /** 文本搜索条件。 */
-        readonly searchText?: string;
-        /** 仅返回大于该序号的日志。 */
-        readonly sinceSequence?: number;
-        /** 返回数量上限。 */
-        readonly limit?: number;
-        /** 是否按新日志在前返回。 */
-        readonly reverse?: boolean;
-    }
-    /**
-     * Runtime Profiler 日志统计摘要。
-     */
-    export interface RuntimeProfilerLogSummary {
-        /** 当前缓冲中的日志总数。 */
-        readonly totalCount: number;
-        /** 本次查询可见日志数。 */
-        readonly visibleCount: number;
-        /** debug 数量。 */
-        readonly debugCount: number;
-        /** info 数量。 */
-        readonly infoCount: number;
-        /** warn 数量。 */
-        readonly warnCount: number;
-        /** error 数量。 */
-        readonly errorCount: number;
-        /** group 数量。 */
-        readonly groupCount: number;
-        /** groupEnd 数量。 */
-        readonly groupEndCount: number;
-    }
-    /** Runtime Profiler 时间线事件级别。 */
-    export type RuntimeProfilerTimelineSeverity = "info" | "warning" | "error";
-    /** Runtime Profiler 时间线事件分类。 */
-    export type RuntimeProfilerTimelineCategory = "framework" | "ui" | "asset" | "network" | "procedure" | "entity" | "objectPool" | "render" | "memory" | "log" | "custom";
-    /** Runtime Profiler 时间线事件输入。 */
-    export interface RuntimeProfilerTimelineEventInput {
-        /** 稳定事件分类；允许 adapter 使用自定义分类保持向前兼容。 */
-        readonly category: RuntimeProfilerTimelineCategory | string;
-        /** 事件名称。 */
-        readonly name: string;
-        /** 事件来源，例如模块、adapter 或系统名。 */
-        readonly source?: string;
-        /** 事件级别，默认 `info`。 */
-        readonly severity?: RuntimeProfilerTimelineSeverity;
-        /** 事件时间戳，单位毫秒，默认 `Date.now()`。 */
-        readonly timestamp?: number;
-        /** 事件持续时间，单位毫秒。 */
-        readonly durationMs?: number;
-        /** 归属对象类型，例如 `ui`、`entity`、`asset` 或 `network`。 */
-        readonly ownerType?: string;
-        /** 归属对象 id。 */
-        readonly ownerId?: string;
-        /** 关联 id，用于把一组事件串成同一条链路。 */
-        readonly correlationId?: string;
-        /** 过滤和聚合标签。 */
-        readonly tags?: readonly string[];
-        /** 结构化附加数据。移动端运行时应保持小对象。 */
-        readonly data?: Readonly<Record<string, unknown>>;
-    }
-    /** RuntimeProfilerModule 缓存的时间线事件。 */
-    export interface RuntimeProfilerTimelineEvent extends RuntimeProfilerTimelineEventInput {
-        /** Profiler 内单调递增事件序号。 */
-        readonly sequence: number;
-        /** 事件时间戳，单位毫秒。 */
-        readonly timestamp: number;
-        /** 事件级别。 */
-        readonly severity: RuntimeProfilerTimelineSeverity;
-    }
-    /** Runtime Profiler 时间线查询参数。 */
-    export interface RuntimeProfilerTimelineQueryOptions {
-        /** 按分类过滤。 */
-        readonly categories?: readonly string[];
-        /** 按级别过滤。 */
-        readonly severities?: readonly RuntimeProfilerTimelineSeverity[];
-        /** 按来源过滤。 */
-        readonly sources?: readonly string[];
-        /** 对分类、名称、来源、归属和标签做文本搜索。 */
-        readonly searchText?: string;
-        /** 仅返回序号大于该值的事件。 */
-        readonly sinceSequence?: number;
-        /** 返回数量上限。 */
-        readonly limit?: number;
-        /** 是否按新事件在前返回。 */
-        readonly reverse?: boolean;
-    }
-    /** 时间线分类摘要。 */
-    export interface RuntimeProfilerTimelineCategorySummary {
-        /** 时间线分类。 */
-        readonly category: string;
-        /** 该分类事件数量。 */
-        readonly count: number;
-        /** 该分类 warning 事件数量。 */
-        readonly warningCount: number;
-        /** 该分类 error 事件数量。 */
-        readonly errorCount: number;
-    }
-    /** 时间线摘要。 */
-    export interface RuntimeProfilerTimelineSummary {
-        /** 当前缓冲中的时间线事件总数。 */
-        readonly totalCount: number;
-        /** 本次查询可见时间线事件数。 */
-        readonly visibleCount: number;
-        /** 当前缓冲中的 warning 事件数量。 */
-        readonly warningCount: number;
-        /** 当前缓冲中的 error 事件数量。 */
-        readonly errorCount: number;
-        /** 按分类聚合的摘要。 */
-        readonly categories: readonly RuntimeProfilerTimelineCategorySummary[];
-    }
-    /** Runtime Profiler 资源类型。 */
-    export type RuntimeProfilerResourceKind = "bundle" | "asset" | "prefab" | "texture" | "buffer" | "material" | "audio" | "scene" | "script" | "custom";
-    /** Runtime Profiler 资源归因输入。 */
-    export interface RuntimeProfilerResourceAttributionInput {
-        /** 稳定归因 id，建议带模块前缀避免冲突。 */
-        readonly id: string;
-        /** 资源类型；允许 adapter 使用自定义类型保持向前兼容。 */
-        readonly kind: RuntimeProfilerResourceKind | string;
-        /** 资源 key、路径、url、bundle key 或引擎原生 id。 */
-        readonly key: string;
-        /** 来源，例如 `FLAssetModule`、`cocos` 或 `unity`。 */
-        readonly source?: string;
-        /** 所有者类型，例如 `ui`、`entity`、`procedure` 或 `system`。 */
-        readonly ownerType?: string;
-        /** 所有者 id。 */
-        readonly ownerId?: string;
-        /** 所有者展示名。 */
-        readonly ownerName?: string;
-        /** 引用计数。 */
-        readonly refCount?: number;
-        /** 估算 CPU/运行时内存，单位字节。 */
-        readonly sizeBytes?: number;
-        /** 估算 GPU 内存，单位字节。 */
-        readonly gpuMemoryBytes?: number;
-        /** 资源依赖 id 或 key。 */
-        readonly dependencies?: readonly string[];
-        /** 过滤和聚合标签。 */
-        readonly tags?: readonly string[];
-        /** 结构化附加数据。移动端运行时应保持小对象。 */
-        readonly data?: Readonly<Record<string, unknown>>;
-    }
-    /** RuntimeProfilerModule 缓存的资源归因记录。 */
-    export interface RuntimeProfilerResourceAttribution extends RuntimeProfilerResourceAttributionInput {
-        /** 最后更新时间戳，单位毫秒。 */
-        readonly lastUpdated: number;
-    }
-    /** Runtime Profiler 资源归因查询参数。 */
-    export interface RuntimeProfilerResourceQueryOptions {
-        /** 按资源类型过滤。 */
-        readonly kinds?: readonly string[];
-        /** 按所有者类型过滤。 */
-        readonly ownerTypes?: readonly string[];
-        /** 按来源过滤。 */
-        readonly sources?: readonly string[];
-        /** 对 id、类型、key、所有者、来源、依赖和标签做文本搜索。 */
-        readonly searchText?: string;
-        /** 返回数量上限。 */
-        readonly limit?: number;
-        /** 是否按最近更新在前返回。 */
-        readonly reverse?: boolean;
-    }
-    /** 资源归因分组摘要。 */
-    export interface RuntimeProfilerResourceGroupSummary {
-        /** 分组 key。 */
-        readonly key: string;
-        /** 分组记录数量。 */
-        readonly count: number;
-        /** 分组 CPU/运行时内存估算，单位字节。 */
-        readonly sizeBytes: number;
-        /** 分组 GPU 内存估算，单位字节。 */
-        readonly gpuMemoryBytes: number;
-    }
-    /** 资源归因摘要。 */
-    export interface RuntimeProfilerResourceSummary {
-        /** 当前缓冲中的资源归因记录总数。 */
-        readonly totalCount: number;
-        /** 本次查询可见资源归因记录数。 */
-        readonly visibleCount: number;
-        /** 可见资源 CPU/运行时内存估算总量，单位字节。 */
-        readonly totalSizeBytes: number;
-        /** 可见资源 GPU 内存估算总量，单位字节。 */
-        readonly totalGpuMemoryBytes: number;
-        /** 可见资源依赖数量。 */
-        readonly dependencyCount: number;
-        /** 按资源类型聚合的摘要。 */
-        readonly byKind: readonly RuntimeProfilerResourceGroupSummary[];
-        /** 按所有者类型聚合的摘要。 */
-        readonly byOwnerType: readonly RuntimeProfilerResourceGroupSummary[];
-    }
-    /** Runtime Profiler 健康状态。 */
-    export type RuntimeProfilerHealthSeverity = "ok" | "warning" | "error";
-    /** Runtime Profiler 健康告警。 */
-    export interface RuntimeProfilerHealthAlert {
-        /** 告警级别。 */
-        readonly severity: Exclude<RuntimeProfilerHealthSeverity, "ok">;
-        /** 告警来源。 */
-        readonly source: string;
-        /** 告警说明。 */
-        readonly message: string;
-    }
-    /** Runtime Profiler 健康摘要。 */
-    export interface RuntimeProfilerHealthSummary {
-        /** 当前最严重的健康状态。 */
-        readonly severity: RuntimeProfilerHealthSeverity;
-        /** 错误数量。 */
-        readonly errorCount: number;
-        /** 警告数量。 */
-        readonly warningCount: number;
-        /** 告警列表。 */
-        readonly alerts: readonly RuntimeProfilerHealthAlert[];
-    }
-    /** Runtime Profiler 健康阈值配置。 */
-    export interface RuntimeProfilerHealthThresholdOptions {
-        /** 平均 FPS 低于该值时产生 warning。 */
-        readonly warnAverageFps?: number;
-        /** 平均 FPS 低于该值时产生 error。 */
-        readonly errorAverageFps?: number;
-        /** 慢帧比例达到该值时产生 warning。 */
-        readonly warnSlowFrameRatio?: number;
-        /** 慢帧比例达到该值时产生 error。 */
-        readonly errorSlowFrameRatio?: number;
-        /** Draw Call 达到该值时产生 warning。 */
-        readonly warnDrawCalls?: number;
-        /** 三角形数量达到该值时产生 warning。 */
-        readonly warnTriangles?: number;
-        /** GPU/渲染资源内存达到该字节数时产生 warning。 */
-        readonly warnGpuMemoryBytes?: number;
-        /** GPU/渲染资源内存达到该字节数时产生 error。 */
-        readonly errorGpuMemoryBytes?: number;
-        /** 趋势窗口内内存上涨达到该字节数时产生 warning。 */
-        readonly warnMemoryGrowthBytes?: number;
-        /** 趋势窗口内内存上涨达到该字节数时产生 error。 */
-        readonly errorMemoryGrowthBytes?: number;
-    }
-    /** Runtime Profiler 生效健康阈值。 */
-    export interface RuntimeProfilerHealthThresholds {
-        /** 平均 FPS 低于该值时产生 warning。 */
-        readonly warnAverageFps: number;
-        /** 平均 FPS 低于该值时产生 error。 */
-        readonly errorAverageFps: number;
-        /** 慢帧比例达到该值时产生 warning。 */
-        readonly warnSlowFrameRatio: number;
-        /** 慢帧比例达到该值时产生 error。 */
-        readonly errorSlowFrameRatio: number;
-        /** Draw Call 达到该值时产生 warning。 */
-        readonly warnDrawCalls: number;
-        /** 三角形数量达到该值时产生 warning。 */
-        readonly warnTriangles: number;
-        /** GPU/渲染资源内存达到该字节数时产生 warning。 */
-        readonly warnGpuMemoryBytes: number;
-        /** GPU/渲染资源内存达到该字节数时产生 error。 */
-        readonly errorGpuMemoryBytes: number;
-        /** 趋势窗口内内存上涨达到该字节数时产生 warning。 */
-        readonly warnMemoryGrowthBytes: number;
-        /** 趋势窗口内内存上涨达到该字节数时产生 error。 */
-        readonly errorMemoryGrowthBytes: number;
-    }
-    /** Runtime Profiler 趋势采样。 */
-    export interface RuntimeProfilerTrendSample {
-        /** 采样时间戳，单位毫秒。 */
-        readonly timestamp: number;
-        /** JavaScript/进程内存采样，单位字节。 */
-        readonly jsMemoryBytes?: number;
-        /** GPU/渲染资源内存估算，单位字节。 */
-        readonly gpuMemoryBytes?: number;
-    }
-    /**
-     * Runtime Profiler 快照采集选项。
-     */
-    export interface RuntimeProfilerCaptureOptions {
-        /** 是否同时采集 RuntimeDiagnosticsModule 快照。 */
-        readonly includeDiagnostics?: boolean;
-        /** RuntimeDiagnosticsModule 快照参数。 */
-        readonly diagnosticsOptions?: RuntimeDiagnosticsCaptureOptions;
-        /** 日志查询参数。 */
-        readonly logOptions?: RuntimeProfilerLogQueryOptions;
-        /** 时间线查询参数。 */
-        readonly timelineOptions?: RuntimeProfilerTimelineQueryOptions;
-        /** 资源归因查询参数。 */
-        readonly resourceOptions?: RuntimeProfilerResourceQueryOptions;
-    }
-    /**
-     * Runtime Profiler 快照。
-     */
-    export interface RuntimeProfilerSnapshot {
-        /** Profiler 快照序号。 */
-        readonly sequence: number;
-        /** 采集时间戳，单位毫秒。 */
-        readonly capturedAt: number;
-        /** Profiler 已运行时长，单位毫秒。 */
-        readonly uptimeMs: number;
-        /** 当前 Profiler 配置。 */
-        readonly settings: RuntimeProfilerSettings;
-        /** 帧采样统计。 */
-        readonly frame: RuntimeProfilerFrameStats;
-        /** 引擎渲染统计。 */
-        readonly render: RuntimeProfilerRenderStats;
-        /** 内存摘要。 */
-        readonly memory: RuntimeMemorySnapshot;
-        /** 可选的结构化诊断快照。 */
-        readonly diagnostics: RuntimeDiagnosticsSnapshot | null;
-        /** 查询到的日志。 */
-        readonly logs: readonly FLLogEntry[];
-        /** 日志摘要。 */
-        readonly logSummary: RuntimeProfilerLogSummary;
-        /** 查询到的时间线事件。 */
-        readonly timeline: readonly RuntimeProfilerTimelineEvent[];
-        /** 时间线摘要。 */
-        readonly timelineSummary: RuntimeProfilerTimelineSummary;
-        /** 查询到的资源归因记录。 */
-        readonly resources: readonly RuntimeProfilerResourceAttribution[];
-        /** 资源归因摘要。 */
-        readonly resourceSummary: RuntimeProfilerResourceSummary;
-        /** 趋势采样。 */
-        readonly trends: readonly RuntimeProfilerTrendSample[];
-        /** 健康摘要。 */
-        readonly health: RuntimeProfilerHealthSummary;
     }
 }
 declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
@@ -5389,6 +5422,11 @@ declare module "src/asset/fl-asset-module" {
         private sweepIdleBundles;
         private tryReleaseBundleRecord;
         private performBundleRelease;
+        private traceAssetCached;
+        private upsertAssetProfilerAttribution;
+        private removeAssetProfilerAttribution;
+        private traceAssetEvent;
+        private createAssetProfilerAttributionId;
         private validateBundleName;
         private resolveBundleReleasePolicy;
         private isResourcesBundleName;
@@ -6206,6 +6244,7 @@ declare module "src/object-pool/fl-object-pool-module" {
         private internalCreateObjectPool;
         private findTypeNamePair;
         private defaultObjectPoolSortFunction;
+        private traceObjectPoolEvent;
         /**
          * 释放对象池中的可释放对象。
         */
@@ -8118,6 +8157,7 @@ declare module "src/ui/ui-module" {
         private retainLoadedAssetSafely;
         private disposeAssetScopeSafely;
         private disposeUICtrlSessionScope;
+        private traceUIEvent;
     }
 }
 declare module "src/ui/index" {
@@ -9219,6 +9259,7 @@ declare module "src/entity/entity-module" {
         private retainLoadedAssetSafely;
         private disposeAssetScopeSafely;
         private disposeEntitySessionScope;
+        private traceEntityEvent;
     }
 }
 declare module "src/entity/event-args/index" {
@@ -11582,6 +11623,8 @@ declare module "src/network/impl/network-module" {
         private _scheduleReconnect;
         private _createReconnectContext;
         private createPendingReconnectDiagnosticsInfo;
+        private createChannelTraceData;
+        private traceNetworkEvent;
     }
 }
 declare module "src/network/decorator/net-decorator" {
@@ -12190,6 +12233,7 @@ declare module "src/diagnostics/runtime-diagnostics-module" {
     }
 }
 declare module "src/diagnostics/runtime-profiler-module" {
+    import { RuntimeProfilerTraceSink } from "src/base/fl-runtime-profiler-trace";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
     import { IRuntimeProfilerRenderSampler, RuntimeProfilerCaptureOptions, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
@@ -12197,7 +12241,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
      * 运行时 Profiler 模块。
      * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
      */
-    export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink {
+    export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink, RuntimeProfilerTraceSink {
         private _settings;
         private _renderSampler;
         private readonly _frameSamples;

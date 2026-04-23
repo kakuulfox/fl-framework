@@ -1,4 +1,9 @@
 ﻿import { Constructor } from "../base/data-struct/type";
+import {
+    recordRuntimeProfilerTimelineEvent,
+    removeRuntimeProfilerResourceAttribution,
+    upsertRuntimeProfilerResourceAttribution
+} from "../base/fl-runtime-profiler-trace";
 import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
@@ -543,6 +548,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this.bindAssetRecord(primaryKey, "", assetName, "runtime", assetType?.name || "", runtimeAsset);
         this.bindRuntimeAssetParent(primaryKey, options?.parentAssetOrKey ?? null);
         this.bindRuntimeAssetReleaseCallback(primaryKey, options?.onReleased ?? null);
+        this.traceAssetCached(primaryKey, "asset.runtime.registered");
         return primaryKey;
     }
 
@@ -635,6 +641,8 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                     this.unregisterAssetObjectKey(record.asset, record.assetKey);
                 }
                 record.updateAsset(null);
+                this.removeAssetProfilerAttribution(record.assetKey);
+                this.traceAssetEvent("asset.unloaded", record, "info");
                 this.cleanupReleasedAssetRecord(record.assetKey, record);
             }
             return;
@@ -646,6 +654,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
         const recordBundleName = kind === "bundle" ? assetName : bundleName;
         this.bindAssetRecord(primaryKey, recordBundleName, assetName, kind, assetType?.name || "", asset);
+        this.traceAssetCached(primaryKey, kind === "bundle" ? "asset.bundle.loaded" : "asset.loaded");
     }
 
     private bindAssetRecord(assetKey: string, bundleName: string, assetName: string, kind: AssetCacheKind, typeName: string, asset: Object): void {
@@ -738,6 +747,12 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                 }
             }
         }
+
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent("asset.retained", record, "info", {
+            refCountAfter,
+            refCountBefore
+        });
     }
 
     private afterRecordRelease(record: FLAssetRecord, refCountBefore: number, refCountAfter: number): void {
@@ -751,6 +766,12 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                 bundleRecord.release();
             }
         }
+
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent("asset.released", record, "info", {
+            refCountAfter,
+            refCountBefore
+        });
 
         if (refCountAfter <= 0 && record.state === FLAssetRecordState.Idle && !record.asset) {
             record.markReleased();
@@ -932,6 +953,8 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             return;
         }
 
+        this.removeAssetProfilerAttribution(assetKey);
+        this.traceAssetEvent("asset.record.released", record, "info");
         this.cleanupRuntimeAssetBinding(assetKey);
         this.runAssetReleaseCallbacks(assetKey);
         this.pruneReleasedHistoryRecords();
@@ -1063,6 +1086,90 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
+        this.removeAssetProfilerAttribution(bundleAssetKey);
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                bundleName: bundleRecord.bundleName
+            },
+            name: "asset.bundle.released",
+            ownerId: bundleRecord.bundleName,
+            ownerType: "bundle",
+            source: "FLAssetModule",
+            tags: ["asset", "bundle"]
+        });
+    }
+
+    private traceAssetCached(assetKey: string, eventName: string): void {
+        const record = this._assetRecordMap.get(assetKey);
+        if (!record) {
+            return;
+        }
+
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent(eventName, record, "info");
+    }
+
+    private upsertAssetProfilerAttribution(record: FLAssetRecord): void {
+        if (!record.asset) {
+            return;
+        }
+
+        upsertRuntimeProfilerResourceAttribution({
+            data: {
+                assetKey: record.assetKey,
+                assetName: record.assetName,
+                bundleName: record.bundleName,
+                isBackendRetained: record.isBackendRetained,
+                state: record.state,
+                typeName: record.typeName
+            },
+            dependencies: record.parentAssetKeys,
+            id: this.createAssetProfilerAttributionId(record.assetKey),
+            kind: record.kind,
+            key: record.assetKey,
+            ownerId: record.bundleName || record.kind,
+            ownerName: record.assetName,
+            ownerType: "asset-cache",
+            refCount: record.refCount,
+            source: "FLAssetModule",
+            tags: ["asset", record.kind]
+        });
+    }
+
+    private removeAssetProfilerAttribution(assetKey: string): void {
+        removeRuntimeProfilerResourceAttribution(this.createAssetProfilerAttributionId(assetKey));
+    }
+
+    private traceAssetEvent(
+        name: string,
+        record: FLAssetRecord,
+        severity: "info" | "warning" | "error" = "info",
+        data?: Readonly<Record<string, unknown>>
+    ): void {
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                assetKey: record.assetKey,
+                assetName: record.assetName,
+                bundleName: record.bundleName,
+                kind: record.kind,
+                refCount: record.refCount,
+                state: record.state,
+                typeName: record.typeName,
+                ...data
+            },
+            name,
+            ownerId: record.assetKey,
+            ownerType: "asset",
+            severity,
+            source: "FLAssetModule",
+            tags: ["asset", record.kind]
+        });
+    }
+
+    private createAssetProfilerAttributionId(assetKey: string): string {
+        return `fl-asset:${assetKey}`;
     }
 
     private validateBundleName(bundleName: string): string {

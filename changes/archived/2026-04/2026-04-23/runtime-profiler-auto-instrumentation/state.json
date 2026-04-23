@@ -1,0 +1,34 @@
+{
+  "version": "1.0",
+  "feature": "runtime-profiler-auto-instrumentation",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/base",
+    "src/diagnostics",
+    "src/asset",
+    "src/ui",
+    "src/entity",
+    "src/procedure",
+    "src/network",
+    "src/object-pool"
+  ],
+  "completed": [
+    "adr_complete",
+    "api_change_doc_complete",
+    "archived",
+    "code_review_complete",
+    "design_doc_complete",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-23T02:21:09.972Z"
+}

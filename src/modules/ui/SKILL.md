@@ -54,3 +54,9 @@ tags: ["module", "ui", "domain"]
 - 项目模块地图：[../../../docs/project/module-map.md](../../../docs/project/module-map.md)
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - 项目接入说明：[../../../docs/project-usage-guide.zh-CN.md](../../../docs/project-usage-guide.zh-CN.md)
+
+## Runtime Profiler 自动埋点
+
+- `UIModule` 在 UI group 注册、打开请求、加载成功/失败/取消、打开成功/失败、关闭完成和冻结/解冻时自动写入 profiler timeline。
+- UI 面板示例应通过框架 UI 流程打开，而不是直接依赖 Cocos 节点脚本私有状态；这样 Godot/Unity 接入也能复用同一套诊断语义。
+- 诊断面板展示 UI 状态时应消费 `RuntimeDiagnosticsModule`/`RuntimeProfilerModule` 快照，不要穿透访问 UI 模块内部字段。

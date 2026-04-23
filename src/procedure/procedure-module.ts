@@ -9,6 +9,7 @@
 
 import { Constructor } from "../base/data-struct/type";
 import { FLLogger } from "../base/fl-logger";
+import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { IFsm } from "../fsm/i-fsm";
@@ -61,7 +62,29 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
     startProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): void {
         this.ensureInitialized();
         FLLogger.info(`[framework][procedure] start ${procedureType.name}`);
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.start.request",
+            ownerId: procedureType.name,
+            ownerType: "procedure",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureName: procedureType.name
+            }
+        });
         this._procedureFsm.start(procedureType);
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.started",
+            ownerId: procedureType.name,
+            ownerType: "procedure",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureName: procedureType.name
+            }
+        });
     }
 
     /**
@@ -179,6 +202,18 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
             this._procedureFsm = null;
             throw error;
         }
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.initialized",
+            ownerId: "ProcedureModule",
+            ownerType: "procedure-module",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureCount: procedures.length,
+                procedures: procedures.map((procedure) => procedure.constructor.name)
+            }
+        });
     }
 
     /**

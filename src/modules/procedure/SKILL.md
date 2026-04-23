@@ -48,3 +48,9 @@ tags: ["module", "procedure", "domain"]
 - 项目模块地图：[../../../docs/project/module-map.md](../../../docs/project/module-map.md)
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - 关联模块：[../../../src/fsm/index.ts](../../../src/fsm/index.ts)
+
+## Runtime Profiler 自动埋点
+
+- `ProcedureModule` 在流程 FSM 初始化、启动请求和启动完成时自动写入 profiler timeline。
+- 启动链路、闪屏、登录、首页、框架说明等商业项目流程应通过 Procedure 驱动，便于诊断面板复盘当前阶段和切换历史。
+- 新流程接入时应确保流程名、模块初始化顺序和失败原因能通过 profiler 或 diagnostics 被定位。

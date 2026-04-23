@@ -8,6 +8,7 @@
  */
 
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../../base/data-struct/type";
+import { recordRuntimeProfilerTimelineEvent } from "../../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../../base/framework/fl-framework-module";
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
@@ -229,7 +230,13 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         this._pendingReconnectMap.delete(channelId);
         this._channelErrorMap.delete(channelId);
         this._reconnectGenerationMap.delete(channelId);
-        return this._channelMap.delete(channelId);
+        const removed = this._channelMap.delete(channelId);
+        if (removed) {
+            this.traceNetworkEvent("network.channel.destroyed", {
+                channelId
+            });
+        }
+        return removed;
     }
     createNetChannel(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): INetChannel {
         if (channelId == null) {
@@ -248,6 +255,10 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         channel.onNetChannelMissedHeartBeat = this._onNetChannelMissedHeartBeat.bind(this);
         channel.onNetChannelError = this._onNetChannelError.bind(this);
         this._channelMap.set(channelId, channel);
+        this.traceNetworkEvent("network.channel.created", {
+            channelId,
+            rpcTimeout
+        });
         return channel;
     }
 
@@ -280,6 +291,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     private _onNetChannelConnected(channel: NetChannelBase) {
         this._pendingReconnectMap.delete(channel.channelId);
         this._channelErrorMap.delete(channel.channelId);
+        this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -287,12 +299,17 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
 
     private _onNetChannelClosed(channel: NetChannelBase) {
         this._scheduleReconnect(channel);
+        this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
 
     private _onNetChannelMissedHeartBeat(channel: NetChannelBase, missCount: number) {
+        this.traceNetworkEvent("network.heartbeat.missed", {
+            ...this.createChannelTraceData(channel),
+            missCount
+        }, "warning");
         const eventArgs = NetworkMissHeartBeatEventArgs.create(channel, missCount);
         this._networkMissHeartBeatEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -303,6 +320,11 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             errorCode,
             errorMsg: errorMsg ?? null
         });
+        this.traceNetworkEvent("network.channel.error", {
+            ...this.createChannelTraceData(channel),
+            errorCode,
+            errorMsg
+        }, "error");
         const eventArgs = NetworkErrorEventArgs.create(channel, errorCode, errorMsg);
         this._networkErrorEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -402,6 +424,11 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             isConnecting: false,
             remainingDelaySeconds: delay
         });
+        this.traceNetworkEvent("network.reconnect.scheduled", {
+            ...this.createChannelTraceData(channel),
+            attempt: nextAttempt,
+            delaySeconds: delay
+        }, nextAttempt > 1 ? "warning" : "info");
     }
 
     private _createReconnectContext(channel: NetChannelBase, attempt: number): INetworkReconnectContext {
@@ -426,6 +453,37 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             isConnecting: record.isConnecting,
             remainingDelaySeconds: record.remainingDelaySeconds
         };
+    }
+
+    private createChannelTraceData(channel: NetChannelBase): Record<string, unknown> {
+        return {
+            active: channel.active,
+            channelId: channel.channelId,
+            closeSource: channel.lastCloseSource,
+            isConnected: channel.isConnected,
+            isConnecting: channel.isConnecting,
+            pendingSendMsgCount: channel.hasSendMsgCount,
+            receiveMsgCount: channel.receiveMsgCount,
+            sendMsgCount: channel.sendMsgCount,
+            state: channel.state
+        };
+    }
+
+    private traceNetworkEvent(
+        name: string,
+        data: Readonly<Record<string, unknown>>,
+        severity: "info" | "warning" | "error" = "info"
+    ): void {
+        recordRuntimeProfilerTimelineEvent({
+            category: "network",
+            data,
+            name,
+            ownerId: String(data.channelId ?? name),
+            ownerType: "network-channel",
+            severity,
+            source: "NetworkModule",
+            tags: ["network"]
+        });
     }
 
 }

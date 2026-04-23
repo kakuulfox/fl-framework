@@ -56,3 +56,9 @@ tags: ["module", "network", "domain"]
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - RPC 规范：[../../../docs/network-rpc-sequence-and-proto-spec.zh-CN.md](../../../docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
 - RPC 实施计划：[../../../docs/network-rpc-sequence-and-proto-plan.zh-CN.md](../../../docs/network-rpc-sequence-and-proto-plan.zh-CN.md)
+
+## Runtime Profiler 自动埋点
+
+- `NetworkModule` 在 channel 创建/销毁、连接、关闭、错误、心跳丢失和重连调度时自动写入 profiler timeline。
+- 网络诊断应暴露 channel、state、url、heartbeat、pending request、重连策略和错误摘要，便于移动端运行时排障。
+- 协议层或 adapter 可追加上下行字节、延迟、丢包和业务错误码，但不得绕开框架统一 timeline。

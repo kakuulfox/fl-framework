@@ -1561,6 +1561,46 @@ class FLSingleton {
     }
 }
 
+const runtimeProfilerTraceSinks = new Set();
+function addRuntimeProfilerTraceSink(sink) {
+    if (!sink) {
+        return;
+    }
+    runtimeProfilerTraceSinks.add(sink);
+}
+function removeRuntimeProfilerTraceSink(sink) {
+    runtimeProfilerTraceSinks.delete(sink);
+}
+function recordRuntimeProfilerTimelineEvent(input) {
+    for (const sink of runtimeProfilerTraceSinks) {
+        safeDispatch(() => sink.recordTimelineEvent(input));
+    }
+}
+function upsertRuntimeProfilerResourceAttribution(input) {
+    for (const sink of runtimeProfilerTraceSinks) {
+        safeDispatch(() => sink.upsertResourceAttribution(input));
+    }
+}
+function removeRuntimeProfilerResourceAttribution(id) {
+    if (!id) {
+        return;
+    }
+    for (const sink of runtimeProfilerTraceSinks) {
+        if (typeof sink.removeResourceAttribution !== "function") {
+            continue;
+        }
+        safeDispatch(() => sink.removeResourceAttribution(id));
+    }
+}
+function safeDispatch(callback) {
+    try {
+        callback();
+    }
+    catch {
+        // Profiler collection must never affect gameplay/runtime flow.
+    }
+}
+
 /*
  * @Author: Feeling
  * @Date: 2025-05-06 14:06:12
@@ -5072,6 +5112,7 @@ class FLAssetModule extends FLFrameworkModule {
         this.bindAssetRecord(primaryKey, "", assetName, "runtime", assetType?.name || "", runtimeAsset);
         this.bindRuntimeAssetParent(primaryKey, options?.parentAssetOrKey ?? null);
         this.bindRuntimeAssetReleaseCallback(primaryKey, options?.onReleased ?? null);
+        this.traceAssetCached(primaryKey, "asset.runtime.registered");
         return primaryKey;
     }
     loadAsset(bundleName, assetName, assetType, loadAssetCallback) {
@@ -5152,6 +5193,8 @@ class FLAssetModule extends FLFrameworkModule {
                     this.unregisterAssetObjectKey(record.asset, record.assetKey);
                 }
                 record.updateAsset(null);
+                this.removeAssetProfilerAttribution(record.assetKey);
+                this.traceAssetEvent("asset.unloaded", record, "info");
                 this.cleanupReleasedAssetRecord(record.assetKey, record);
             }
             return;
@@ -5161,6 +5204,7 @@ class FLAssetModule extends FLFrameworkModule {
         this.setAliasSource(assetName, scopedKey, asset);
         const recordBundleName = kind === "bundle" ? assetName : bundleName;
         this.bindAssetRecord(primaryKey, recordBundleName, assetName, kind, assetType?.name || "", asset);
+        this.traceAssetCached(primaryKey, kind === "bundle" ? "asset.bundle.loaded" : "asset.loaded");
     }
     bindAssetRecord(assetKey, bundleName, assetName, kind, typeName, asset) {
         let record = this._assetRecordMap.get(assetKey);
@@ -5239,6 +5283,11 @@ class FLAssetModule extends FLFrameworkModule {
                 }
             }
         }
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent("asset.retained", record, "info", {
+            refCountAfter,
+            refCountBefore
+        });
     }
     afterRecordRelease(record, refCountBefore, refCountAfter) {
         if (refCountBefore > 0 && refCountAfter === 0 && record.asset) {
@@ -5251,6 +5300,11 @@ class FLAssetModule extends FLFrameworkModule {
                 bundleRecord.release();
             }
         }
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent("asset.released", record, "info", {
+            refCountAfter,
+            refCountBefore
+        });
         if (refCountAfter <= 0 && record.state === FLAssetRecordState.Idle && !record.asset) {
             record.markReleased();
             this.cleanupReleasedAssetRecord(record.assetKey, record);
@@ -5396,6 +5450,8 @@ class FLAssetModule extends FLFrameworkModule {
         if (record.asset || record.refCount > 0) {
             return;
         }
+        this.removeAssetProfilerAttribution(assetKey);
+        this.traceAssetEvent("asset.record.released", record, "info");
         this.cleanupRuntimeAssetBinding(assetKey);
         this.runAssetReleaseCallbacks(assetKey);
         this.pruneReleasedHistoryRecords();
@@ -5504,6 +5560,78 @@ class FLAssetModule extends FLFrameworkModule {
         }
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
+        this.removeAssetProfilerAttribution(bundleAssetKey);
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                bundleName: bundleRecord.bundleName
+            },
+            name: "asset.bundle.released",
+            ownerId: bundleRecord.bundleName,
+            ownerType: "bundle",
+            source: "FLAssetModule",
+            tags: ["asset", "bundle"]
+        });
+    }
+    traceAssetCached(assetKey, eventName) {
+        const record = this._assetRecordMap.get(assetKey);
+        if (!record) {
+            return;
+        }
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent(eventName, record, "info");
+    }
+    upsertAssetProfilerAttribution(record) {
+        if (!record.asset) {
+            return;
+        }
+        upsertRuntimeProfilerResourceAttribution({
+            data: {
+                assetKey: record.assetKey,
+                assetName: record.assetName,
+                bundleName: record.bundleName,
+                isBackendRetained: record.isBackendRetained,
+                state: record.state,
+                typeName: record.typeName
+            },
+            dependencies: record.parentAssetKeys,
+            id: this.createAssetProfilerAttributionId(record.assetKey),
+            kind: record.kind,
+            key: record.assetKey,
+            ownerId: record.bundleName || record.kind,
+            ownerName: record.assetName,
+            ownerType: "asset-cache",
+            refCount: record.refCount,
+            source: "FLAssetModule",
+            tags: ["asset", record.kind]
+        });
+    }
+    removeAssetProfilerAttribution(assetKey) {
+        removeRuntimeProfilerResourceAttribution(this.createAssetProfilerAttributionId(assetKey));
+    }
+    traceAssetEvent(name, record, severity = "info", data) {
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                assetKey: record.assetKey,
+                assetName: record.assetName,
+                bundleName: record.bundleName,
+                kind: record.kind,
+                refCount: record.refCount,
+                state: record.state,
+                typeName: record.typeName,
+                ...data
+            },
+            name,
+            ownerId: record.assetKey,
+            ownerType: "asset",
+            severity,
+            source: "FLAssetModule",
+            tags: ["asset", record.kind]
+        });
+    }
+    createAssetProfilerAttributionId(assetKey) {
+        return `fl-asset:${assetKey}`;
     }
     validateBundleName(bundleName) {
         if (!bundleName) {
@@ -6850,7 +6978,11 @@ class FLObjectPoolModule extends FLFrameworkModule {
         const objectPool = this._objectPoolMap.get(objectPoolKey);
         if (objectPool) {
             objectPool.shutdown();
-            return this._objectPoolMap.delete(objectPoolKey);
+            const removed = this._objectPoolMap.delete(objectPoolKey);
+            if (removed) {
+                this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
+            }
+            return removed;
         }
         return false;
     }
@@ -6870,6 +7002,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
         }
         const objectPool = new ObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
         this._objectPoolMap.set(new TypeNamePair(type, name), objectPool);
+        this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;
     }
     findTypeNamePair(typeNamePair) {
@@ -6882,6 +7015,26 @@ class FLObjectPoolModule extends FLFrameworkModule {
     }
     defaultObjectPoolSortFunction(a, b) {
         return a.priority - b.priority;
+    }
+    traceObjectPoolEvent(name, objectPool) {
+        recordRuntimeProfilerTimelineEvent({
+            category: "objectPool",
+            data: {
+                allowMultiSpawn: objectPool.allowMultiSpawn,
+                canReleaseCount: objectPool.canReleaseCount,
+                capacity: objectPool.capacity,
+                count: objectPool.count,
+                fullName: objectPool.fullName,
+                name: objectPool.name,
+                objectTypeName: objectPool.objectType.name,
+                priority: objectPool.priority
+            },
+            name,
+            ownerId: objectPool.fullName,
+            ownerType: "object-pool",
+            source: "FLObjectPoolModule",
+            tags: ["objectPool"]
+        });
     }
     /**
      * 释放对象池中的可释放对象。
@@ -8681,6 +8834,10 @@ class UIModule extends FLFrameworkModule {
             return false;
         }
         this._uiGroupMap.set(uiGroupName, new UIGroup(uiGroupName, uiGroupDepth, uiGroupHelper));
+        this.traceUIEvent("ui.group.added", {
+            depth: uiGroupDepth,
+            groupName: uiGroupName
+        });
         return true;
     }
     /**
@@ -8860,6 +9017,15 @@ class UIModule extends FLFrameworkModule {
         }
         // bundleName = bundleName || "resources";
         const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            uiId: UIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
@@ -8902,6 +9068,15 @@ class UIModule extends FLFrameworkModule {
         }
         // bundleName = bundleName || "resources";
         const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            uiId: UIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
@@ -8965,6 +9140,12 @@ class UIModule extends FLFrameworkModule {
                 this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
                 ReferencePool.release(closeUICtrlCompleteEventArgs);
             }
+            this.traceUIEvent("ui.close.complete", {
+                assetName: uiCtrl.uiCtrlAssetName,
+                groupName: uiGroup.name,
+                shutdown: this._isShutdown,
+                uiId: uiCtrl.UIID
+            });
             this._recycleQueue.enqueue(uiCtrl);
         }
         if (closeError != null) {
@@ -9053,11 +9234,22 @@ class UIModule extends FLFrameworkModule {
         if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
             this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
             this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+            this.traceUIEvent("ui.load.cancelled", {
+                assetName,
+                groupName: openUICtrlInfo.uiGroup.name,
+                uiId: openUICtrlInfo.UIID
+            });
             ReferencePool.release(openUICtrlInfo);
             this._uiCtrlHelper.releaseUICtrl(asset, null);
             return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        this.traceUIEvent("ui.load.success", {
+            assetName,
+            durationMs: duration,
+            groupName: openUICtrlInfo.uiGroup.name,
+            uiId: openUICtrlInfo.UIID
+        });
         let uiCtrlInstanceObject = null;
         let instanceScope = null;
         try {
@@ -9095,6 +9287,13 @@ class UIModule extends FLFrameworkModule {
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
         const appendErrorMessage = `Load UI form failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        this.traceUIEvent("ui.load.failure", {
+            assetName,
+            errorMsg,
+            groupName: openUICtrlInfo.uiGroup.name,
+            status,
+            uiId: openUICtrlInfo.UIID
+        }, "error");
         if (!this._openUICtrlFailureEventHandler.isEmpty) {
             const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(openUICtrlInfo.UIID, assetName, openUICtrlInfo.uiGroup.name, openUICtrlInfo.pauseCoveredUICtrl, appendErrorMessage, openUICtrlInfo.userData);
             this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
@@ -9157,6 +9356,14 @@ class UIModule extends FLFrameworkModule {
                 this._openUICtrlSuccessEventHandler.fire(this, openUICtrlSuccessEventArgs);
                 ReferencePool.release(openUICtrlSuccessEventArgs);
             }
+            this.traceUIEvent("ui.open.success", {
+                assetName: uiFormAssetName,
+                durationMs: duration,
+                groupName: uiGroup.name,
+                isNewInstance,
+                pauseCoveredUIForm,
+                uiId: UIID
+            });
             return uiCtrl;
         }
         catch (error) {
@@ -9171,6 +9378,13 @@ class UIModule extends FLFrameworkModule {
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
+            this.traceUIEvent("ui.open.failure", {
+                assetName: uiFormAssetName,
+                error: error instanceof Error ? error.message : String(error),
+                groupName: uiGroup.name,
+                isNewInstance,
+                uiId: UIID
+            }, "error");
             throw error;
         }
     }
@@ -9312,6 +9526,12 @@ class UIModule extends FLFrameworkModule {
         this._freezeCoordinator.reconcile(loadedUICtrls, layerStateMap, (uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl), this._uiFreezeBackend);
     }
     notifyFreezeSessionStarted(uiCtrl, session) {
+        this.traceUIEvent("ui.freeze.started", {
+            assetName: uiCtrl.uiCtrlAssetName,
+            groupName: uiCtrl.uiGroup?.name,
+            hasSession: session != null,
+            uiId: uiCtrl.UIID
+        });
         try {
             uiCtrl.onFreezeStart?.(session);
         }
@@ -9319,6 +9539,12 @@ class UIModule extends FLFrameworkModule {
         }
     }
     notifyFreezeSessionEnded(uiCtrl, session) {
+        this.traceUIEvent("ui.freeze.ended", {
+            assetName: uiCtrl.uiCtrlAssetName,
+            groupName: uiCtrl.uiGroup?.name,
+            hasSession: session != null,
+            uiId: uiCtrl.UIID
+        });
         try {
             uiCtrl.onFreezeEnd?.(session);
         }
@@ -9476,6 +9702,18 @@ class UIModule extends FLFrameworkModule {
         const sessionScope = this._uiCtrlSessionScopeMap.get(uiCtrl) ?? fallbackScope ?? null;
         this._uiCtrlSessionScopeMap.delete(uiCtrl);
         this.disposeAssetScopeSafely(sessionScope);
+    }
+    traceUIEvent(name, data, severity = "info") {
+        recordRuntimeProfilerTimelineEvent({
+            category: "ui",
+            data,
+            name,
+            ownerId: String(data.uiId ?? data.groupName ?? data.assetName ?? name),
+            ownerType: data.uiId != null ? "ui" : "ui-group",
+            severity,
+            source: "UIModule",
+            tags: ["ui"]
+        });
     }
 }
 function cloneMaskPolicy(policy) {
@@ -10488,6 +10726,13 @@ class EntityModule extends FLFrameworkModule {
             return false;
         }
         this._entityGroupMap.set(entityGroupName, new EntityGroup(entityGroupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, this._objectPoolManager));
+        this.traceEntityEvent("entity.group.added", {
+            entityGroupName,
+            instanceAutoReleaseInterval,
+            instanceCapacity,
+            instanceExpireTime,
+            instancePriority
+        });
         return true;
     }
     hasEntity(entityId) {
@@ -10624,6 +10869,13 @@ class EntityModule extends FLFrameworkModule {
         const loadBundleName = prefabLoadConfig?.bundleName ?? null;
         const loadPrefabPath = prefabLoadConfig?.prefabPath ?? entityAssetName;
         const entityCacheAssetName = this.createEntityAssetCacheName(loadBundleName, loadPrefabPath);
+        this.traceEntityEvent("entity.show.request", {
+            bundleName: loadBundleName || "resources",
+            entityAssetName,
+            entityGroupName,
+            entityId,
+            prefabPath: loadPrefabPath
+        });
         const entityInstanceObject = entityGroup.spawnEntityInstanceObject(entityCacheAssetName);
         if (!entityInstanceObject) {
             //池子里没有，走资源加载逻辑
@@ -10651,8 +10903,15 @@ class EntityModule extends FLFrameworkModule {
             entityId = entity.id;
         }
         if (this.isLoadingEntity(entityId)) {
-            this._entityToReleaseOnLoadSet.add(this._entityBeingLoadedMap.get(entityId));
+            const serialId = this._entityBeingLoadedMap.get(entityId);
+            if (serialId != null) {
+                this._entityToReleaseOnLoadSet.add(serialId);
+            }
             this._entityBeingLoadedMap.delete(entityId);
+            this.traceEntityEvent("entity.load.cancelled", {
+                entityId,
+                serialId
+            });
             return;
         }
         const entityInfo = this._entityInfoMap.get(entityId);
@@ -10765,6 +11024,10 @@ class EntityModule extends FLFrameworkModule {
         parentEntityInfo.addChildEntity(_childEntity);
         _parentEntity.onAttached(_childEntity, userData);
         _childEntity.onAttachTo(_parentEntity, userData);
+        this.traceEntityEvent("entity.attached", {
+            childEntityId,
+            parentEntityId
+        });
     }
     detachEntity(childEntity, userData) {
         let childEntityId = -1;
@@ -10791,6 +11054,10 @@ class EntityModule extends FLFrameworkModule {
         parentEntityInfo.removeChildEntity(entity);
         parentEntity.onDetached(entity, userData);
         entity.onDetachFrom(parentEntity, userData);
+        this.traceEntityEvent("entity.detached", {
+            childEntityId,
+            parentEntityId: parentEntity.id
+        });
     }
     detachChildEntities(parentEntity, userData) {
         let entityId = -1;
@@ -10839,6 +11106,13 @@ class EntityModule extends FLFrameworkModule {
                 this._showEntitySuccessEventHandler.fire(this, showEntitySuccessEventArgs);
                 ReferencePool.release(showEntitySuccessEventArgs);
             }
+            this.traceEntityEvent("entity.show.success", {
+                durationMs: duration,
+                entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId,
+                isNewInstance
+            });
         }
         catch (error) {
             this.disposeEntitySessionScope(entity, sessionScope);
@@ -10849,6 +11123,12 @@ class EntityModule extends FLFrameworkModule {
                 this._showEntityFailureEventHandler.fire(this, showEntityFailureEventArgs);
                 ReferencePool.release(showEntityFailureEventArgs);
             }
+            this.traceEntityEvent("entity.show.failure", {
+                entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId,
+                error: error instanceof Error ? error.message : String(error)
+            }, "error");
             throw error;
         }
     }
@@ -10908,6 +11188,12 @@ class EntityModule extends FLFrameworkModule {
                 this._hideEntityCompleteEventHandler.fire(this, hideEntityCompleteEventArgs);
                 ReferencePool.release(hideEntityCompleteEventArgs);
             }
+            this.traceEntityEvent("entity.hide.complete", {
+                entityAssetName: entity.entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId: entity.id,
+                shutdown: this._isShutdown
+            });
             this._recycleQueue.enqueue(entityInfo);
         }
         if (hideError != null) {
@@ -10930,11 +11216,26 @@ class EntityModule extends FLFrameworkModule {
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
             this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            this.traceEntityEvent("entity.load.cancelled", {
+                assetName,
+                entityAssetName: showEntityInfo.entityAssetName,
+                entityGroupName: showEntityInfo.entityGroup.name,
+                entityId: showEntityInfo.entityId,
+                serialId: showEntityInfo.serialId
+            });
             ReferencePool.release(showEntityInfo);
             this._entityHelper.releaseEntity(asset, null);
             return;
         }
         this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        this.traceEntityEvent("entity.load.success", {
+            assetName,
+            durationMs: duration,
+            entityAssetName: showEntityInfo.entityAssetName,
+            entityGroupName: showEntityInfo.entityGroup.name,
+            entityId: showEntityInfo.entityId,
+            serialId: showEntityInfo.serialId
+        });
         let entityInstanceObject = null;
         let instanceScope = null;
         try {
@@ -10972,6 +11273,15 @@ class EntityModule extends FLFrameworkModule {
         }
         this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
         const appendErrorMessage = `Load entity failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        this.traceEntityEvent("entity.load.failure", {
+            assetName,
+            entityAssetName: showEntityInfo.entityAssetName,
+            entityGroupName: showEntityInfo.entityGroup.name,
+            entityId: showEntityInfo.entityId,
+            errorMsg,
+            serialId: showEntityInfo.serialId,
+            status
+        }, "error");
         if (!this._showEntityFailureEventHandler.isEmpty) {
             const openUICtrlFailureEventArgs = ShowEntityFailureEventArgs.create(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup.name, appendErrorMessage, showEntityInfo.userData);
             this._showEntityFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
@@ -11068,6 +11378,18 @@ class EntityModule extends FLFrameworkModule {
         const sessionScope = this._entitySessionScopeMap.get(entity) ?? fallbackScope ?? null;
         this._entitySessionScopeMap.delete(entity);
         this.disposeAssetScopeSafely(sessionScope);
+    }
+    traceEntityEvent(name, data, severity = "info") {
+        recordRuntimeProfilerTimelineEvent({
+            category: "entity",
+            data,
+            name,
+            ownerId: String(data.entityId ?? data.childEntityId ?? data.entityGroupName ?? name),
+            ownerType: data.entityId != null || data.childEntityId != null ? "entity" : "entity-group",
+            severity,
+            source: "EntityModule",
+            tags: ["entity"]
+        });
     }
 }
 
@@ -11192,7 +11514,29 @@ class ProcedureModule extends FLFrameworkModule {
     startProcedure(procedureType) {
         this.ensureInitialized();
         FLLogger.info(`[framework][procedure] start ${procedureType.name}`);
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.start.request",
+            ownerId: procedureType.name,
+            ownerType: "procedure",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureName: procedureType.name
+            }
+        });
         this._procedureFsm.start(procedureType);
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.started",
+            ownerId: procedureType.name,
+            ownerType: "procedure",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureName: procedureType.name
+            }
+        });
     }
     /**
      * 检查是否存在指定流程。
@@ -11304,6 +11648,18 @@ class ProcedureModule extends FLFrameworkModule {
             this._procedureFsm = null;
             throw error;
         }
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.initialized",
+            ownerId: "ProcedureModule",
+            ownerType: "procedure-module",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureCount: procedures.length,
+                procedures: procedures.map((procedure) => procedure.constructor.name)
+            }
+        });
     }
     /**
      * 确保流程系统已初始化。
@@ -24130,7 +24486,13 @@ class NetworkModule extends FLFrameworkModule {
         this._pendingReconnectMap.delete(channelId);
         this._channelErrorMap.delete(channelId);
         this._reconnectGenerationMap.delete(channelId);
-        return this._channelMap.delete(channelId);
+        const removed = this._channelMap.delete(channelId);
+        if (removed) {
+            this.traceNetworkEvent("network.channel.destroyed", {
+                channelId
+            });
+        }
+        return removed;
     }
     createNetChannel(channelId, networkChannelHelper, rpcTimeout) {
         if (channelId == null) {
@@ -24148,6 +24510,10 @@ class NetworkModule extends FLFrameworkModule {
         channel.onNetChannelMissedHeartBeat = this._onNetChannelMissedHeartBeat.bind(this);
         channel.onNetChannelError = this._onNetChannelError.bind(this);
         this._channelMap.set(channelId, channel);
+        this.traceNetworkEvent("network.channel.created", {
+            channelId,
+            rpcTimeout
+        });
         return channel;
     }
     cancelReconnect(channelId) {
@@ -24175,17 +24541,23 @@ class NetworkModule extends FLFrameworkModule {
     _onNetChannelConnected(channel) {
         this._pendingReconnectMap.delete(channel.channelId);
         this._channelErrorMap.delete(channel.channelId);
+        this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
     _onNetChannelClosed(channel) {
         this._scheduleReconnect(channel);
+        this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
     _onNetChannelMissedHeartBeat(channel, missCount) {
+        this.traceNetworkEvent("network.heartbeat.missed", {
+            ...this.createChannelTraceData(channel),
+            missCount
+        }, "warning");
         const eventArgs = NetworkMissHeartBeatEventArgs.create(channel, missCount);
         this._networkMissHeartBeatEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -24195,6 +24567,11 @@ class NetworkModule extends FLFrameworkModule {
             errorCode,
             errorMsg: errorMsg ?? null
         });
+        this.traceNetworkEvent("network.channel.error", {
+            ...this.createChannelTraceData(channel),
+            errorCode,
+            errorMsg
+        }, "error");
         const eventArgs = NetworkErrorEventArgs.create(channel, errorCode, errorMsg);
         this._networkErrorEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -24279,6 +24656,11 @@ class NetworkModule extends FLFrameworkModule {
             isConnecting: false,
             remainingDelaySeconds: delay
         });
+        this.traceNetworkEvent("network.reconnect.scheduled", {
+            ...this.createChannelTraceData(channel),
+            attempt: nextAttempt,
+            delaySeconds: delay
+        }, nextAttempt > 1 ? "warning" : "info");
     }
     _createReconnectContext(channel, attempt) {
         const lastError = this._channelErrorMap.get(channel.channelId);
@@ -24301,6 +24683,31 @@ class NetworkModule extends FLFrameworkModule {
             isConnecting: record.isConnecting,
             remainingDelaySeconds: record.remainingDelaySeconds
         };
+    }
+    createChannelTraceData(channel) {
+        return {
+            active: channel.active,
+            channelId: channel.channelId,
+            closeSource: channel.lastCloseSource,
+            isConnected: channel.isConnected,
+            isConnecting: channel.isConnecting,
+            pendingSendMsgCount: channel.hasSendMsgCount,
+            receiveMsgCount: channel.receiveMsgCount,
+            sendMsgCount: channel.sendMsgCount,
+            state: channel.state
+        };
+    }
+    traceNetworkEvent(name, data, severity = "info") {
+        recordRuntimeProfilerTimelineEvent({
+            category: "network",
+            data,
+            name,
+            ownerId: String(data.channelId ?? name),
+            ownerType: "network-channel",
+            severity,
+            source: "NetworkModule",
+            tags: ["network"]
+        });
     }
 }
 
@@ -25179,9 +25586,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._timelineSequence = 0;
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
+        addRuntimeProfilerTraceSink(this);
     }
     destroy() {
         FLLogger.removeLogSink(this);
+        removeRuntimeProfilerTraceSink(this);
         this._renderSampler = null;
         this._frameSamples.length = 0;
         this._trendSamples.length = 0;
@@ -34826,4 +35235,4 @@ const cocosAdapter = {
     bindMaskClose
 };
 
-export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerModule, Stack, TypeNamePair, UUIDGenerator, Variable, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, index$3 as diagnostics, ensureMaskNode, index$m as event, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui };
+export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerModule, Stack, TypeNamePair, UUIDGenerator, Variable, addRuntimeProfilerTraceSink, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, index$3 as diagnostics, ensureMaskNode, index$m as event, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, recordRuntimeProfilerTimelineEvent, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui, upsertRuntimeProfilerResourceAttribution };

@@ -2,6 +2,7 @@
 import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
+import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
@@ -221,6 +222,13 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             return false;
         }
         this._entityGroupMap.set(entityGroupName, new EntityGroup(entityGroupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, this._objectPoolManager));
+        this.traceEntityEvent("entity.group.added", {
+            entityGroupName,
+            instanceAutoReleaseInterval,
+            instanceCapacity,
+            instanceExpireTime,
+            instancePriority
+        });
         return true;
     }
     hasEntity(entityId: number): boolean;
@@ -364,6 +372,13 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         const loadBundleName = prefabLoadConfig?.bundleName ?? null;
         const loadPrefabPath = prefabLoadConfig?.prefabPath ?? entityAssetName;
         const entityCacheAssetName = this.createEntityAssetCacheName(loadBundleName, loadPrefabPath);
+        this.traceEntityEvent("entity.show.request", {
+            bundleName: loadBundleName || "resources",
+            entityAssetName,
+            entityGroupName,
+            entityId,
+            prefabPath: loadPrefabPath
+        });
         const entityInstanceObject = entityGroup.spawnEntityInstanceObject(entityCacheAssetName);
         if (!entityInstanceObject) {
             //池子里没有，走资源加载逻辑
@@ -392,8 +407,15 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             entityId = entity.id;
         }
         if (this.isLoadingEntity(entityId)) {
-            this._entityToReleaseOnLoadSet.add(this._entityBeingLoadedMap.get(entityId));
+            const serialId = this._entityBeingLoadedMap.get(entityId);
+            if (serialId != null) {
+                this._entityToReleaseOnLoadSet.add(serialId);
+            }
             this._entityBeingLoadedMap.delete(entityId);
+            this.traceEntityEvent("entity.load.cancelled", {
+                entityId,
+                serialId
+            });
             return;
         }
 
@@ -511,6 +533,10 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         parentEntityInfo.addChildEntity(_childEntity);
         _parentEntity.onAttached(_childEntity, userData);
         _childEntity.onAttachTo(_parentEntity, userData);
+        this.traceEntityEvent("entity.attached", {
+            childEntityId,
+            parentEntityId
+        });
     }
     detachEntity(childEntity: number | IEntity, userData?: Object): void {
         let childEntityId = -1;
@@ -536,6 +562,10 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         parentEntityInfo.removeChildEntity(entity);
         parentEntity.onDetached(entity, userData);
         entity.onDetachFrom(parentEntity, userData);
+        this.traceEntityEvent("entity.detached", {
+            childEntityId,
+            parentEntityId: parentEntity.id
+        });
     }
     detachChildEntities(parentEntity: number | IEntity, userData?: Object): void {
         let entityId = -1;
@@ -586,6 +616,13 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 this._showEntitySuccessEventHandler.fire(this, showEntitySuccessEventArgs);
                 ReferencePool.release(showEntitySuccessEventArgs);
             }
+            this.traceEntityEvent("entity.show.success", {
+                durationMs: duration,
+                entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId,
+                isNewInstance
+            });
         } catch (error) {
             this.disposeEntitySessionScope(entity, sessionScope);
             this.rollbackFailedEntityOpen(entityId, entityGroup, entity, entityInstance);
@@ -595,6 +632,12 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 this._showEntityFailureEventHandler.fire(this, showEntityFailureEventArgs);
                 ReferencePool.release(showEntityFailureEventArgs);
             }
+            this.traceEntityEvent("entity.show.failure", {
+                entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId,
+                error: error instanceof Error ? error.message : String(error)
+            }, "error");
             throw error;
         }
     }
@@ -655,6 +698,12 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 this._hideEntityCompleteEventHandler.fire(this, hideEntityCompleteEventArgs);
                 ReferencePool.release(hideEntityCompleteEventArgs);
             }
+            this.traceEntityEvent("entity.hide.complete", {
+                entityAssetName: entity.entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId: entity.id,
+                shutdown: this._isShutdown
+            });
             this._recycleQueue.enqueue(entityInfo);
         }
         if (hideError != null) {
@@ -678,11 +727,26 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
             this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            this.traceEntityEvent("entity.load.cancelled", {
+                assetName,
+                entityAssetName: showEntityInfo.entityAssetName,
+                entityGroupName: showEntityInfo.entityGroup.name,
+                entityId: showEntityInfo.entityId,
+                serialId: showEntityInfo.serialId
+            });
             ReferencePool.release(showEntityInfo);
             this._entityHelper.releaseEntity(asset, null);
             return;
         }
         this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        this.traceEntityEvent("entity.load.success", {
+            assetName,
+            durationMs: duration,
+            entityAssetName: showEntityInfo.entityAssetName,
+            entityGroupName: showEntityInfo.entityGroup.name,
+            entityId: showEntityInfo.entityId,
+            serialId: showEntityInfo.serialId
+        });
         let entityInstanceObject: EntityInstanceObject | null = null;
         let instanceScope: IAssetScope | null = null;
         try {
@@ -719,6 +783,15 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         }
         this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
         const appendErrorMessage = `Load entity failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        this.traceEntityEvent("entity.load.failure", {
+            assetName,
+            entityAssetName: showEntityInfo.entityAssetName,
+            entityGroupName: showEntityInfo.entityGroup.name,
+            entityId: showEntityInfo.entityId,
+            errorMsg,
+            serialId: showEntityInfo.serialId,
+            status
+        }, "error");
         if (!this._showEntityFailureEventHandler.isEmpty) {
             const openUICtrlFailureEventArgs = ShowEntityFailureEventArgs.create(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup.name, appendErrorMessage, showEntityInfo.userData);
             this._showEntityFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
@@ -838,6 +911,23 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         const sessionScope = this._entitySessionScopeMap.get(entity) ?? fallbackScope ?? null;
         this._entitySessionScopeMap.delete(entity);
         this.disposeAssetScopeSafely(sessionScope);
+    }
+
+    private traceEntityEvent(
+        name: string,
+        data: Readonly<Record<string, unknown>>,
+        severity: "info" | "warning" | "error" = "info"
+    ): void {
+        recordRuntimeProfilerTimelineEvent({
+            category: "entity",
+            data,
+            name,
+            ownerId: String(data.entityId ?? data.childEntityId ?? data.entityGroupName ?? name),
+            ownerType: data.entityId != null || data.childEntityId != null ? "entity" : "entity-group",
+            severity,
+            source: "EntityModule",
+            tags: ["entity"]
+        });
     }
 
 }

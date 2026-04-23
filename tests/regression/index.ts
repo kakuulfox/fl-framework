@@ -11,6 +11,11 @@ import { FLAssetHandle } from "../../src/asset/handle/fl-asset-handle";
 import { IAssetReleaseBackend } from "../../src/asset/interface/i-asset-release-backend";
 import { FlFrameworkException } from "../../src/base/framework/core/fl-framework-exception";
 import { FLLogger, FLLogEntry, IFLLogger, IFLLogSink } from "../../src/base/fl-logger";
+import {
+    recordRuntimeProfilerTimelineEvent,
+    removeRuntimeProfilerResourceAttribution,
+    upsertRuntimeProfilerResourceAttribution
+} from "../../src/base/fl-runtime-profiler-trace";
 import { BaseEventArgs } from "../../src/base/event-pool/base-event-args";
 import { EventPool } from "../../src/base/event-pool/event-pool";
 import { EventPoolModeType } from "../../src/base/event-pool/event-pool-mode-type";
@@ -5178,6 +5183,69 @@ async function testRuntimeProfilerTimelineAndResourceAttribution(): Promise<void
     }
 }
 
+async function testRuntimeProfilerTraceSinkRegistry(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        recordRuntimeProfilerTimelineEvent({
+            category: "custom",
+            name: "before-profiler"
+        });
+
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configure({
+            maxResourceAttributions: 10,
+            maxTimelineEvents: 10
+        });
+
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                assetKey: "runtime-profiler-auto"
+            },
+            name: "asset.auto-trace",
+            ownerId: "runtime-profiler-auto",
+            ownerType: "asset",
+            source: "test"
+        });
+        upsertRuntimeProfilerResourceAttribution({
+            id: "trace:runtime-profiler-auto",
+            key: "runtime-profiler-auto",
+            kind: "asset",
+            ownerId: "test-owner",
+            ownerType: "test",
+            source: "test"
+        });
+
+        assert.equal(profilerModule.getTimelineEvents({ searchText: "auto-trace" }).length, 1);
+        assert.equal(profilerModule.getResourceAttributions({ searchText: "runtime-profiler-auto" }).length, 1);
+
+        removeRuntimeProfilerResourceAttribution("trace:runtime-profiler-auto");
+        assert.equal(profilerModule.getResourceAttributions({ searchText: "runtime-profiler-auto" }).length, 0);
+
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule);
+        assetModule.registerRuntimeAsset("runtime-profiler-auto-asset", {});
+        assert.equal(profilerModule.getTimelineEvents({ searchText: "runtime.registered" }).length, 1);
+        assert.equal(profilerModule.getResourceAttributions({ searchText: "runtime-profiler-auto-asset" }).length, 1);
+
+        FLFrameworkLaunch.shutdown();
+        recordRuntimeProfilerTimelineEvent({
+            category: "custom",
+            name: "after-profiler-destroy"
+        });
+        upsertRuntimeProfilerResourceAttribution({
+            id: "trace:after-profiler-destroy",
+            key: "after-profiler-destroy",
+            kind: "custom"
+        });
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
     ReferencePool.clearAll();
 
@@ -8532,6 +8600,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime diagnostics aggregates provider issues", run: testRuntimeDiagnosticsAggregatesProviderIssues },
         { name: "runtime profiler captures frame stats and logs", run: testRuntimeProfilerCapturesFrameStatsAndLogs },
         { name: "runtime profiler captures timeline and resource attribution", run: testRuntimeProfilerTimelineAndResourceAttribution },
+        { name: "runtime profiler trace sink registry dispatches safely", run: testRuntimeProfilerTraceSinkRegistry },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

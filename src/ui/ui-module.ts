@@ -10,6 +10,7 @@
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
 import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
+import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
@@ -371,6 +372,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             return false;
         }
         this._uiGroupMap.set(uiGroupName, new UIGroup(uiGroupName, uiGroupDepth, uiGroupHelper));
+        this.traceUIEvent("ui.group.added", {
+            depth: uiGroupDepth,
+            groupName: uiGroupName
+        });
         return true;
     }
 
@@ -599,6 +604,15 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         // bundleName = bundleName || "resources";
         const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            uiId: UIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
@@ -670,6 +684,15 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         // bundleName = bundleName || "resources";
         const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            uiId: UIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
@@ -747,6 +770,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                 this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
                 ReferencePool.release(closeUICtrlCompleteEventArgs);
             }
+            this.traceUIEvent("ui.close.complete", {
+                assetName: uiCtrl.uiCtrlAssetName,
+                groupName: uiGroup.name,
+                shutdown: this._isShutdown,
+                uiId: uiCtrl.UIID
+            });
             this._recycleQueue.enqueue(uiCtrl);
         }
         if (closeError != null) {
@@ -840,11 +869,22 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
             this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
             this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+            this.traceUIEvent("ui.load.cancelled", {
+                assetName,
+                groupName: openUICtrlInfo.uiGroup.name,
+                uiId: openUICtrlInfo.UIID
+            });
             ReferencePool.release(openUICtrlInfo);
             this._uiCtrlHelper.releaseUICtrl(asset, null);
             return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        this.traceUIEvent("ui.load.success", {
+            assetName,
+            durationMs: duration,
+            groupName: openUICtrlInfo.uiGroup.name,
+            uiId: openUICtrlInfo.UIID
+        });
         let uiCtrlInstanceObject: UICtrlInstanceObject | null = null;
         let instanceScope: IAssetScope | null = null;
         try {
@@ -881,6 +921,13 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
         const appendErrorMessage = `Load UI form failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        this.traceUIEvent("ui.load.failure", {
+            assetName,
+            errorMsg,
+            groupName: openUICtrlInfo.uiGroup.name,
+            status,
+            uiId: openUICtrlInfo.UIID
+        }, "error");
         if (!this._openUICtrlFailureEventHandler.isEmpty) {
             const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(openUICtrlInfo.UIID, assetName, openUICtrlInfo.uiGroup.name, openUICtrlInfo.pauseCoveredUICtrl, appendErrorMessage, openUICtrlInfo.userData);
             this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
@@ -946,6 +993,14 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                 this._openUICtrlSuccessEventHandler.fire(this, openUICtrlSuccessEventArgs);
                 ReferencePool.release(openUICtrlSuccessEventArgs);
             }
+            this.traceUIEvent("ui.open.success", {
+                assetName: uiFormAssetName,
+                durationMs: duration,
+                groupName: uiGroup.name,
+                isNewInstance,
+                pauseCoveredUIForm,
+                uiId: UIID
+            });
             return uiCtrl;
         } catch (error) {
             this.disposeUICtrlSessionScope(uiCtrl, sessionScope);
@@ -959,6 +1014,13 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
+            this.traceUIEvent("ui.open.failure", {
+                assetName: uiFormAssetName,
+                error: error instanceof Error ? error.message : String(error),
+                groupName: uiGroup.name,
+                isNewInstance,
+                uiId: UIID
+            }, "error");
             throw error;
         }
     }
@@ -1124,6 +1186,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     private notifyFreezeSessionStarted(uiCtrl: IUICtrl, session: unknown): void {
+        this.traceUIEvent("ui.freeze.started", {
+            assetName: uiCtrl.uiCtrlAssetName,
+            groupName: uiCtrl.uiGroup?.name,
+            hasSession: session != null,
+            uiId: uiCtrl.UIID
+        });
         try {
             uiCtrl.onFreezeStart?.(session);
         } catch {
@@ -1131,6 +1199,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     private notifyFreezeSessionEnded(uiCtrl: IUICtrl, session: unknown): void {
+        this.traceUIEvent("ui.freeze.ended", {
+            assetName: uiCtrl.uiCtrlAssetName,
+            groupName: uiCtrl.uiGroup?.name,
+            hasSession: session != null,
+            uiId: uiCtrl.UIID
+        });
         try {
             uiCtrl.onFreezeEnd?.(session);
         } catch {
@@ -1313,6 +1387,23 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         const sessionScope = this._uiCtrlSessionScopeMap.get(uiCtrl) ?? fallbackScope ?? null;
         this._uiCtrlSessionScopeMap.delete(uiCtrl);
         this.disposeAssetScopeSafely(sessionScope);
+    }
+
+    private traceUIEvent(
+        name: string,
+        data: Readonly<Record<string, unknown>>,
+        severity: "info" | "warning" | "error" = "info"
+    ): void {
+        recordRuntimeProfilerTimelineEvent({
+            category: "ui",
+            data,
+            name,
+            ownerId: String(data.uiId ?? data.groupName ?? data.assetName ?? name),
+            ownerType: data.uiId != null ? "ui" : "ui-group",
+            severity,
+            source: "UIModule",
+            tags: ["ui"]
+        });
     }
 
 }

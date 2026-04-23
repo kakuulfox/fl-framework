@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-23T01:14:25.870Z",
+  "generated": "2026-04-23T02:21:10.338Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 155
+    "totalSections": 163
   },
   "modules": {
     "docs": {
@@ -200,7 +200,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 864,
-          "end": 1269
+          "end": 1270
+        },
+        "Runtime Profiler 自动埋点": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点",
+          "start": 1270,
+          "end": 1563
         }
       }
     },
@@ -259,7 +265,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 823,
-          "end": 1044
+          "end": 1045
+        },
+        "Runtime Profiler Trace Registry": {
+          "level": 2,
+          "title": "Runtime Profiler Trace Registry",
+          "start": 1045,
+          "end": 1448
         }
       }
     },
@@ -307,7 +319,13 @@
           "level": 2,
           "title": "Runtime Profiler Timeline 与资源归因",
           "start": 1596,
-          "end": 2007
+          "end": 2008
+        },
+        "Runtime Profiler 自动埋点消费": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点消费",
+          "start": 2008,
+          "end": 2273
         }
       }
     },
@@ -366,7 +384,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 730,
-          "end": 1009
+          "end": 1010
+        },
+        "Runtime Profiler 自动埋点": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点",
+          "start": 1010,
+          "end": 1255
         }
       }
     },
@@ -838,7 +862,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 864,
-          "end": 1307
+          "end": 1308
+        },
+        "Runtime Profiler 自动埋点": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点",
+          "start": 1308,
+          "end": 1543
         }
       }
     },
@@ -897,7 +927,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 677,
-          "end": 898
+          "end": 899
+        },
+        "Runtime Profiler 自动埋点": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点",
+          "start": 899,
+          "end": 1090
         }
       }
     },
@@ -956,7 +992,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 608,
-          "end": 851
+          "end": 852
+        },
+        "Runtime Profiler 自动埋点": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点",
+          "start": 852,
+          "end": 1066
         }
       }
     },
@@ -1080,7 +1122,13 @@
           "level": 2,
           "title": "关联文档",
           "start": 704,
-          "end": 983
+          "end": 984
+        },
+        "Runtime Profiler 自动埋点": {
+          "level": 2,
+          "title": "Runtime Profiler 自动埋点",
+          "start": 984,
+          "end": 1263
         }
       }
     },

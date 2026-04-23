@@ -18,6 +18,7 @@ export * from "./fl-framework-launch";
 export * from "./framework/fl-framework-module";
 export * from "./singleton/fl-singleton";
 export * from "./fl-logger";
+export * from "./fl-runtime-profiler-trace";
 export * from './fl-async-task-queue/fl-async-task-queue';
 export * from './fl-async-task-queue/fl-async-task';
 export * from './fl-async-task-queue/fl-async-task-base';

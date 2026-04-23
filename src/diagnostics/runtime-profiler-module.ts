@@ -1,4 +1,9 @@
 import { FLFrameworkLaunch } from "../base/fl-framework-launch";
+import {
+    addRuntimeProfilerTraceSink,
+    removeRuntimeProfilerTraceSink,
+    RuntimeProfilerTraceSink
+} from "../base/fl-runtime-profiler-trace";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { FLLogEntry, FLLogger, FLLogLevel, IFLLogSink } from "../base/fl-logger";
 import { RuntimeMemorySnapshot } from "./runtime-diagnostics-types";
@@ -63,7 +68,7 @@ const LOG_LEVEL_WEIGHT: Record<FLLogLevel, number> = {
  * 运行时 Profiler 模块。
  * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
  */
-export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink {
+export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink, RuntimeProfilerTraceSink {
     private _settings: RuntimeProfilerSettings = RuntimeProfilerModule.createDefaultSettings();
     private _renderSampler: IRuntimeProfilerRenderSampler | null = null;
     private readonly _frameSamples: RuntimeProfilerFrameSample[] = [];
@@ -86,10 +91,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._timelineSequence = 0;
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
+        addRuntimeProfilerTraceSink(this);
     }
 
     public override destroy(): void {
         FLLogger.removeLogSink(this);
+        removeRuntimeProfilerTraceSink(this);
         this._renderSampler = null;
         this._frameSamples.length = 0;
         this._trendSamples.length = 0;

@@ -65,3 +65,9 @@ const snapshot = profiler.captureSnapshot({
 - Resource Attribution：通过 `upsertResourceAttribution()` 记录资源 id、kind、key、owner、内存估算、GPU 内存估算、依赖和标签。
 
 引擎 adapter 不应直接把可视化 UI 当成数据源；应把运行事件和资源归因写入 RuntimeProfilerModule，再由 Cocos/Unity/Godot 的调试面板统一消费 `captureSnapshot()`。
+
+## Runtime Profiler 自动埋点消费
+
+- `RuntimeProfilerModule` 是框架运行态可视化的聚合端，负责消费 base trace registry 写入的 timeline 与资源归因。
+- 高频 HUD 只读取轻量快照；详情面板可读取 timeline、资源归因、日志、内存、渲染和各模块诊断区块。
+- 引擎 adapter 应只补充宿主可采样指标（例如 DC、Tri、Vtx、GPU/Texture/Buffer 内存、设备信息），不要把 UI 面板状态当作 profiler 数据源。

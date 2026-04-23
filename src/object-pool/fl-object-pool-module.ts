@@ -1,5 +1,6 @@
 import { Constructor, Predicate } from "../base/data-struct/type";
 import { TypeNamePair } from "../base/data-struct/type-name-pair";
+import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { FLObjectBase } from "./fl-object-base";
@@ -252,7 +253,11 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         const objectPool = this._objectPoolMap.get(objectPoolKey);
         if (objectPool) {
             objectPool.shutdown();
-            return this._objectPoolMap.delete(objectPoolKey);
+            const removed = this._objectPoolMap.delete(objectPoolKey);
+            if (removed) {
+                this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
+            }
+            return removed;
         }
         return false;
     }
@@ -274,6 +279,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         }
         const objectPool: ObjectPool<T> = new ObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
         this._objectPoolMap.set(new TypeNamePair(type, name), objectPool);
+        this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;
     }
 
@@ -289,6 +295,27 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
 
     private defaultObjectPoolSortFunction(a: ObjectPoolBase, b: ObjectPoolBase) {
         return a.priority - b.priority;
+    }
+
+    private traceObjectPoolEvent(name: string, objectPool: ObjectPoolBase): void {
+        recordRuntimeProfilerTimelineEvent({
+            category: "objectPool",
+            data: {
+                allowMultiSpawn: objectPool.allowMultiSpawn,
+                canReleaseCount: objectPool.canReleaseCount,
+                capacity: objectPool.capacity,
+                count: objectPool.count,
+                fullName: objectPool.fullName,
+                name: objectPool.name,
+                objectTypeName: objectPool.objectType.name,
+                priority: objectPool.priority
+            },
+            name,
+            ownerId: objectPool.fullName,
+            ownerType: "object-pool",
+            source: "FLObjectPoolModule",
+            tags: ["objectPool"]
+        });
     }
 
     /**

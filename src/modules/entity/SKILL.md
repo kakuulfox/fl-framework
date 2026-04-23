@@ -54,3 +54,9 @@ tags: ["module", "entity", "domain"]
 - 项目模块地图：[../../../docs/project/module-map.md](../../../docs/project/module-map.md)
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - 项目接入说明：[../../../docs/project-usage-guide.zh-CN.md](../../../docs/project-usage-guide.zh-CN.md)
+
+## Runtime Profiler 自动埋点
+
+- `EntityModule` 在实体 group 注册、show 请求、资源加载成功/失败/取消、attach/detach、show 成功/失败和 hide 完成时自动写入 profiler timeline。
+- 实体诊断应能回答“哪些实体正在显示、归属哪个 group、依赖哪些资源、是否处于加载或回收链路中”。
+- 引擎 adapter 负责补充宿主节点、场景层级和 prefab 资源映射，不应改变框架级实体生命周期语义。

@@ -52,3 +52,9 @@ tags: ["module", "object-pool", "domain"]
 - 项目模块地图：[../../../docs/project/module-map.md](../../../docs/project/module-map.md)
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - 源码索引：[../../SKILL.md](../../SKILL.md)
+
+## Runtime Profiler 自动埋点
+
+- `FLObjectPoolModule` 在对象池创建和销毁时自动写入 profiler timeline。
+- 对象池诊断应聚合池数量、对象总量、可释放对象、容量策略和复用热点，帮助定位内存与频繁分配问题。
+- UI、Entity、资源句柄等复用链路应优先复用对象池模块的数据，不在各 adapter 中重复维护私有统计。

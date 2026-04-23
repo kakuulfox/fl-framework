@@ -58,3 +58,9 @@ tags: ["module", "base", "domain"]
 - 项目模块地图：[../../../docs/project/module-map.md](../../../docs/project/module-map.md)
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - 源码索引：[../../SKILL.md](../../SKILL.md)
+
+## Runtime Profiler Trace Registry
+
+- `src/base/fl-runtime-profiler-trace.ts` 提供跨模块追踪入口，用于在业务模块不知道 `RuntimeProfilerModule` 是否已安装时安全记录 timeline 与资源归因。
+- `recordRuntimeProfilerTimelineEvent()`、`upsertRuntimeProfilerResourceAttribution()` 和 `removeRuntimeProfilerResourceAttribution()` 必须保持无副作用；未安装 profiler 或 sink 异常时不能影响正常运行链路。
+- 新增框架级运行态可视化能力时，优先通过该 registry 写入诊断数据，避免 Cocos/Unity/Godot adapter 各自重复埋点。
