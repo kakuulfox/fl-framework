@@ -18,7 +18,7 @@ export interface CocosUIFreezeDisplay {
 }
 
 /**
- * Callback that creates a visual freeze replacement for the current request.
+ * 为当前请求创建可视化 freeze 替身的回调。
  */
 export type CocosUIFreezeDisplayFactory = (request: Readonly<ui.UIFreezeRequest>) => CocosUIFreezeDisplay | null;
 
@@ -63,9 +63,8 @@ type CocosUIFreezeSession = ui.UIFreezeSession & {
 };
 
 /**
- * Cocos implementation of the framework freeze backend.
- * It owns host-node placement and session cleanup, while visual capture creation
- * is provided through adapter-level hooks.
+ * 框架 freeze 后端的 Cocos 实现。
+ * 负责宿主节点挂载与会话清理，可视化捕获由适配器层钩子提供。
  */
 export class CocosUIFreezeBackend implements ui.IUIFreezeBackend {
     private readonly _freezeRootName: string;
@@ -83,23 +82,23 @@ export class CocosUIFreezeBackend implements ui.IUIFreezeBackend {
     }
 
     /**
-     * Update the host parent used for lazily created freeze roots.
-     * @param hostParent Parent node.
+     * 更新延迟创建 freeze 根节点时使用的宿主父节点。
+     * @param hostParent 父节点。
      */
     public setHostParent(hostParent: Node | null): void {
         this._hostParent = hostParent;
     }
 
     /**
-     * Replace the explicit freeze root.
-     * @param freezeRoot Freeze host root.
+     * 替换显式指定的 freeze 根节点。
+     * @param freezeRoot freeze 宿主根节点。
      */
     public setFreezeRoot(freezeRoot: Node | null): void {
         this._freezeRoot = freezeRoot;
     }
 
     /**
-     * Access the current freeze root, if any.
+     * 获取当前 freeze 根节点；不存在时返回 `null`。
      */
     public get freezeRoot(): Node | null {
         return this._freezeRoot;

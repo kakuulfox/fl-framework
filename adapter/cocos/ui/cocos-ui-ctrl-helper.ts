@@ -24,31 +24,31 @@ export interface UIShowConfigRegistry {
 }
 
 /**
- * Cocos UI controller helper.
+ * Cocos UI 控制器辅助器。
  */
 export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     /**
-     * @param _registry UI config registry.
+     * @param _registry UI 配置注册表。
      */
     constructor(private readonly _registry: UIShowConfigRegistry) {
     }
 
     /**
-     * Instantiate a UI prefab.
-     * @param uiCtrlAssetName UI prefab asset.
-     * @returns Instantiated node.
+     * 实例化 UI 预制体。
+     * @param uiCtrlAssetName UI 预制体资源。
+     * @returns 实例化后的节点。
      */
     instantiateUICtrl(uiCtrlAssetName: Object): Object {
         return instantiate(uiCtrlAssetName as Prefab);
     }
 
     /**
-     * Create a UI controller instance.
-     * @param uiCtrlInstance UI instance object.
-     * @param uiGroup UI group.
-     * @param userData User data.
-     * @param context Creation context.
-     * @returns Created UI controller.
+     * 创建 UI 控制器实例。
+     * @param uiCtrlInstance UI 实例对象。
+     * @param uiGroup UI 分组。
+     * @param userData 用户数据。
+     * @param context 创建上下文。
+     * @returns 创建后的 UI 控制器。
      */
     createUICtrl(uiCtrlInstance: Object, uiGroup: ui.IUIGroup, userData: Object, context?: ui.IUICtrlCreateContext): ui.IUICtrl {
         const node = uiCtrlInstance as Node;
@@ -64,9 +64,9 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * Release a UI controller instance.
-     * @param uiCtrlAsset UI asset object.
-     * @param uiCtrlInstance UI instance object.
+     * 释放 UI 控制器实例。
+     * @param uiCtrlAsset UI 资源对象。
+     * @param uiCtrlInstance UI 实例对象。
      */
     releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void {
         void uiCtrlAsset;
@@ -79,9 +79,9 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * Resolve a show config by UI id.
-     * @param UIID UI identifier.
-     * @returns UI show config.
+     * 根据 UI 编号解析显示配置。
+     * @param UIID UI 编号。
+     * @returns UI 显示配置。
      */
     getUICtrlShowConfig(UIID: number): ui.UIShowConfig {
         const config = this._registry[UIID];
@@ -108,9 +108,9 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * Resolve a registry item from the creation context.
-     * @param context Controller creation context.
-     * @returns Matched UI config or `null`.
+     * 从创建上下文解析注册项。
+     * @param context 控制器创建上下文。
+     * @returns 匹配的 UI 配置；未命中时返回 `null`。
      */
     private resolveConfig(context?: ui.IUICtrlCreateContext): UIShowConfigRegistry[number] | null {
         if (!context) {
@@ -121,7 +121,7 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * Resolve a configured component declaration into a component constructor.
+     * 将配置中的组件声明解析为组件构造器。
      * @param component 组件构造器或 ccclass 名称。
      * @returns 可用于 `getComponent/addComponent` 的控制器类型。
      */
@@ -147,10 +147,10 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
     }
 
     /**
-     * Resolve or attach a controller component.
-     * @param node UI node.
-     * @param componentType Explicit component type.
-     * @returns UI controller instance.
+     * 解析或挂载控制器组件。
+     * @param node UI 节点。
+     * @param componentType 显式组件类型。
+     * @returns UI 控制器实例。
      */
     private resolveCtrlComponent(node: Node, componentType?: typeof CocosUICtrl): ui.IUICtrl {
         if (componentType) {

@@ -4,5 +4,7 @@ export * from "./runtime-diagnostics-default-providers";
 export * from "./runtime-diagnostics-module";
 export * from "./runtime-diagnostics-types";
 export * from "./runtime-memory-sampler";
+export * from "./runtime-profiler-default-sinks";
+export * from "./runtime-profiler-inspector-view";
 export * from "./runtime-profiler-module";
 export * from "./runtime-profiler-types";

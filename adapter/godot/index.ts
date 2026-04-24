@@ -41,8 +41,8 @@ import { GodotUICtrlHelper, GodotUIShowConfigRegistry } from "./ui/godot-ui-ctrl
 import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "./ui/godot-ui-group-helper";
 
 /**
- * Godot adapter function facade.
- * Keep only directly callable bridge functions here.
+ * Godot 适配器函数门面。
+ * 这里只保留可直接调用的桥接函数。
  */
 export const godotAdapter = {
     bindGodotFrameworkAdapters,

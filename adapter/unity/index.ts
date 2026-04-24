@@ -41,8 +41,8 @@ import { UnityUICtrlHelper, UnityUIShowConfigRegistry } from "./ui/unity-ui-ctrl
 import { UnityUIGroupHelper, UnityUIGroupHelperOptions } from "./ui/unity-ui-group-helper";
 
 /**
- * Unity adapter function facade.
- * Keep only directly callable bridge functions here.
+ * Unity 适配器函数门面。
+ * 这里只保留可直接调用的桥接函数。
  */
 export const unityAdapter = {
     bindUnityFrameworkAdapters,

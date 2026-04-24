@@ -4,21 +4,21 @@
  * @LastEditTime: 2026-04-09
  * @LastEditors: Codex
  * @FilePath: \fl-framework\src\ui\ui-show-config.ts
- * @Description: UI show config protocol.
+ * @Description: UI 显示配置协议。
  */
 
 /**
- * Semantic UI kind used by the commercial UI runtime.
+ * 商业 UI 运行时使用的语义化 UI 类型。
  */
 export type UIKind = "page" | "hud" | "popup" | "overlay" | "toast";
 
 /**
- * Standardized commercial UI layer names.
+ * 标准化商业 UI 层级名称。
  */
 export type UILayerName = "Page" | "HUD" | "Popup" | "Overlay" | "Toast";
 
 /**
- * Layer order from bottom to top.
+ * 从底到顶的 UI 层级顺序。
  */
 export const UI_LAYER_ORDER: readonly UILayerName[] = ["Page", "HUD", "Popup", "Overlay", "Toast"];
 
@@ -312,10 +312,10 @@ const DEFAULT_RUNTIME_FEATURES_BY_KIND: Partial<Record<UIKind, UIRuntimeFeatures
 };
 
 /**
- * Resolve layer name from explicit layer or semantic kind.
- * @param layer Explicit configured layer.
- * @param uiKind Semantic UI kind.
- * @returns Resolved layer name.
+ * 根据显式层级或语义类型解析 UI 层级名称。
+ * @param layer 显式配置的层级。
+ * @param uiKind 语义化 UI 类型。
+ * @returns 解析后的层级名称。
  */
 export function resolveUILayerName(layer?: UILayerName, uiKind?: UIKind): UILayerName | undefined {
     if (layer) {
@@ -330,10 +330,10 @@ export function resolveUILayerName(layer?: UILayerName, uiKind?: UIKind): UILaye
 }
 
 /**
- * Resolve semantic UI kind from explicit kind or layer.
- * @param uiKind Explicit configured UI kind.
- * @param layer Target layer.
- * @returns Resolved semantic UI kind.
+ * 根据显式类型或目标层级解析语义化 UI 类型。
+ * @param uiKind 显式配置的 UI 类型。
+ * @param layer 目标层级。
+ * @returns 解析后的语义化 UI 类型。
  */
 export function resolveUIKind(uiKind?: UIKind, layer?: UILayerName): UIKind | undefined {
     if (uiKind) {
@@ -348,18 +348,18 @@ export function resolveUIKind(uiKind?: UIKind, layer?: UILayerName): UIKind | un
 }
 
 /**
- * Clone a mask policy.
- * @param policy Source policy.
- * @returns Cloned policy or `undefined`.
+ * 克隆遮罩策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
  */
 export function cloneUIMaskPolicy(policy?: UIMaskPolicy): UIMaskPolicy | undefined {
     return policy ? { ...policy } : undefined;
 }
 
 /**
- * Clone a modal policy.
- * @param policy Source policy.
- * @returns Cloned policy or `undefined`.
+ * 克隆模态策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
  */
 export function cloneUIModalPolicy(policy?: UIModalPolicy): UIModalPolicy | undefined {
     return policy
@@ -371,67 +371,67 @@ export function cloneUIModalPolicy(policy?: UIModalPolicy): UIModalPolicy | unde
 }
 
 /**
- * Clone a close policy.
- * @param policy Source policy.
- * @returns Cloned policy or `undefined`.
+ * 克隆关闭策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
  */
 export function cloneUIClosePolicy(policy?: UIClosePolicy): UIClosePolicy | undefined {
     return policy ? { ...policy } : undefined;
 }
 
 /**
- * Clone runtime feature flags.
- * @param features Source features.
- * @returns Cloned features or `undefined`.
+ * 克隆运行时特性开关。
+ * @param features 源特性配置。
+ * @returns 克隆后的特性配置；没有输入时返回 `undefined`。
  */
 export function cloneUIRuntimeFeatures(features?: UIRuntimeFeatures): UIRuntimeFeatures | undefined {
     return features ? { ...features } : undefined;
 }
 
 /**
- * Get default mask policy by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default mask policy.
+ * 根据语义类型或层级获取默认遮罩策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认遮罩策略。
  */
 export function getDefaultUIMaskPolicy(uiKind?: UIKind, layer?: UILayerName): UIMaskPolicy | undefined {
     return cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 
 /**
- * Get default modal policy by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default modal policy.
+ * 根据语义类型或层级获取默认模态策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认模态策略。
  */
 export function getDefaultUIModalPolicy(uiKind?: UIKind, layer?: UILayerName): UIModalPolicy | undefined {
     return cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 
 /**
- * Get default close policy by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default close policy.
+ * 根据语义类型或层级获取默认关闭策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认关闭策略。
  */
 export function getDefaultUIClosePolicy(uiKind?: UIKind, layer?: UILayerName): UIClosePolicy | undefined {
     return cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 
 /**
- * Get default runtime features by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default runtime feature flags.
+ * 根据语义类型或层级获取默认运行时特性开关。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认运行时特性开关。
  */
 export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName): UIRuntimeFeatures | undefined {
     return cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 
 /**
- * Resolve the default legacy same-group pause flag.
- * @param showConfig Runtime UI config.
- * @returns Resolved pause flag.
+ * 解析兼容旧同组覆盖逻辑的默认暂停标记。
+ * @param showConfig 运行时 UI 配置。
+ * @returns 解析后的暂停标记。
  */
 export function resolveDefaultPauseCoveredUIForm(showConfig: Pick<UIShowConfig, "defaultPauseCoveredUIForm" | "modalPolicy">): boolean {
     if (showConfig.defaultPauseCoveredUIForm != null) {
@@ -442,10 +442,10 @@ export function resolveDefaultPauseCoveredUIForm(showConfig: Pick<UIShowConfig, 
 }
 
 /**
- * Normalize a UI show config into a runtime-ready config.
- * @param showConfig Base show config.
- * @param overrides Runtime overrides.
- * @returns Normalized runtime config.
+ * 将 UI 显示配置标准化为运行时可直接使用的配置。
+ * @param showConfig 基础显示配置。
+ * @param overrides 运行时覆盖配置。
+ * @returns 标准化后的运行时配置。
  */
 export function normalizeUIShowConfig(
     showConfig: UIShowConfig,

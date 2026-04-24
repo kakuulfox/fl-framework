@@ -54,7 +54,7 @@ export interface NetworkCodec {
 }
 
 /**
- * Default Cocos network channel helper.
+ * 默认 Cocos 网络通道辅助器。
  */
 export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHelper {
     constructor(private readonly _codec: NetworkCodec = new JsonNetworkCodec()) {
@@ -66,8 +66,8 @@ export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHel
     }
 
     /**
-     * Initialize the helper with a channel instance.
-     * @param channel Network channel instance.
+     * 使用网络通道实例初始化辅助器。
+     * @param channel 网络通道实例。
      */
     init(channel: net.INetChannel): void {
         this._channel = channel;
@@ -77,14 +77,14 @@ export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHel
     }
 
     /**
-     * Hook executed before connect.
+     * 连接前执行的钩子。
      */
     prepareConnect(): void {
     }
 }
 
 /**
- * Default JSON codec implementation.
+ * 默认 JSON 编解码实现。
  */
 export class JsonNetworkCodec implements NetworkCodec {
     private readonly _baseCodec = new class extends JsonNetworkCodecBase<EncodedPacket> {
@@ -115,7 +115,7 @@ export class JsonNetworkCodec implements NetworkCodec {
 }
 
 /**
- * Cocos message header handler.
+ * Cocos 消息头处理器。
  */
 class CocosMessageReceiveHeaderHandler implements net.IMessageReceiveHeaderHandler {
     msgHeaderLength = 0;
@@ -151,7 +151,7 @@ class CocosMessageReceiveHeaderHandler implements net.IMessageReceiveHeaderHandl
 }
 
 /**
- * Cocos message body handler.
+ * Cocos 消息体处理器。
  */
 class CocosMessageReceiveBodyHandler implements net.IMessageReceiveBodyHandler {
     constructor(private readonly _codec: NetworkCodec) {
@@ -169,7 +169,7 @@ class CocosMessageReceiveBodyHandler implements net.IMessageReceiveBodyHandler {
 }
 
 /**
- * Cocos message send handler.
+ * Cocos 消息发送处理器。
  */
 class CocosMessageSendHandler implements net.IMessageSendHandler {
     private _id = 0;
@@ -211,9 +211,9 @@ class CocosMessageSendHandler implements net.IMessageSendHandler {
     }
 
     /**
-     * Serialize a normalized packet into an `ArrayBuffer`.
-     * @param packet Normalized packet.
-     * @returns Binary payload ready to send.
+     * 将标准化协议包序列化为 `ArrayBuffer`。
+     * @param packet 标准化协议包。
+     * @returns 可直接发送的二进制负载。
      */
     private packetToArrayBuffer(packet: EncodedPacket): ArrayBuffer {
         return packetToJsonArrayBuffer(packet);

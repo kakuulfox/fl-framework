@@ -1,0 +1,38 @@
+{
+  "version": "1.0",
+  "feature": "runtime-profiler-control-plane-and-leak-rules",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/diagnostics",
+    "examples/cocos/cocos-start-template",
+    "tests/regression",
+    "src/modules/diagnostics",
+    "docs/runtime-profiler-mobile-console.zh-CN.md",
+    "docs/api"
+  ],
+  "optional_steps": [
+    "adr",
+    "design_doc",
+    "api_change_doc",
+    "code_review"
+  ],
+  "completed": [
+    "adr",
+    "api_change_doc",
+    "archived",
+    "code_review",
+    "design_doc",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-23T11:07:04.203Z"
+}

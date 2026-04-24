@@ -73,6 +73,6 @@ function safeDispatch(callback: () => unknown): void {
     try {
         callback();
     } catch {
-        // Profiler collection must never affect gameplay/runtime flow.
+        // Profiler 采集绝不能影响游戏逻辑或运行时流程。
     }
 }

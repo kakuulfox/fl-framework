@@ -1,0 +1,28 @@
+{
+  "version": "1.0",
+  "feature": "runtime-profiler-diagnostic-bundle-sinks",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/diagnostics",
+    "docs/runtime-profiler-mobile-console.zh-CN.md",
+    "tests/regression/index.ts"
+  ],
+  "completed": [
+    "api_change_doc",
+    "archived",
+    "code_review",
+    "design_doc",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-24T01:52:02.040Z"
+}

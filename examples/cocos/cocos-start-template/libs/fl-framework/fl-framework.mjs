@@ -1,4 +1,4 @@
-import { assetManager, resources, _decorator, Component, Prefab, SpriteFrame, Node, Sprite, Texture2D, instantiate, js, director, profiler, Layers, Camera, Canvas, UITransform, view, Graphics, BlockInputEvents, Widget, Color } from 'cc';
+import { assetManager, resources, _decorator, Component, Prefab, SpriteFrame, Node, Sprite, Texture2D, instantiate, js, director, sys, cclegacy, profiler, Layers, Camera, Canvas, UITransform, view, Graphics, BlockInputEvents, Widget, Color } from 'cc';
 
 class FCEventHandler {
     // 改用 Set 存储处理器
@@ -1597,7 +1597,7 @@ function safeDispatch(callback) {
         callback();
     }
     catch {
-        // Profiler collection must never affect gameplay/runtime flow.
+        // Profiler 采集绝不能影响游戏逻辑或运行时流程。
     }
 }
 
@@ -7078,10 +7078,10 @@ var index$j = /*#__PURE__*/Object.freeze({
  * @LastEditTime: 2026-04-09
  * @LastEditors: Codex
  * @FilePath: \fl-framework\src\ui\ui-show-config.ts
- * @Description: UI show config protocol.
+ * @Description: UI 显示配置协议。
  */
 /**
- * Layer order from bottom to top.
+ * 从底到顶的 UI 层级顺序。
  */
 const UI_LAYER_ORDER = ["Page", "HUD", "Popup", "Overlay", "Toast"];
 const UI_LAYER_BY_KIND = {
@@ -7196,10 +7196,10 @@ const DEFAULT_RUNTIME_FEATURES_BY_KIND = {
     }
 };
 /**
- * Resolve layer name from explicit layer or semantic kind.
- * @param layer Explicit configured layer.
- * @param uiKind Semantic UI kind.
- * @returns Resolved layer name.
+ * 根据显式层级或语义类型解析 UI 层级名称。
+ * @param layer 显式配置的层级。
+ * @param uiKind 语义化 UI 类型。
+ * @returns 解析后的层级名称。
  */
 function resolveUILayerName(layer, uiKind) {
     if (layer) {
@@ -7211,10 +7211,10 @@ function resolveUILayerName(layer, uiKind) {
     return UI_LAYER_BY_KIND[uiKind];
 }
 /**
- * Resolve semantic UI kind from explicit kind or layer.
- * @param uiKind Explicit configured UI kind.
- * @param layer Target layer.
- * @returns Resolved semantic UI kind.
+ * 根据显式类型或目标层级解析语义化 UI 类型。
+ * @param uiKind 显式配置的 UI 类型。
+ * @param layer 目标层级。
+ * @returns 解析后的语义化 UI 类型。
  */
 function resolveUIKind(uiKind, layer) {
     if (uiKind) {
@@ -7226,17 +7226,17 @@ function resolveUIKind(uiKind, layer) {
     return UI_KIND_BY_LAYER[layer];
 }
 /**
- * Clone a mask policy.
- * @param policy Source policy.
- * @returns Cloned policy or `undefined`.
+ * 克隆遮罩策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
  */
 function cloneUIMaskPolicy(policy) {
     return policy ? { ...policy } : undefined;
 }
 /**
- * Clone a modal policy.
- * @param policy Source policy.
- * @returns Cloned policy or `undefined`.
+ * 克隆模态策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
  */
 function cloneUIModalPolicy(policy) {
     return policy
@@ -7247,61 +7247,61 @@ function cloneUIModalPolicy(policy) {
         : undefined;
 }
 /**
- * Clone a close policy.
- * @param policy Source policy.
- * @returns Cloned policy or `undefined`.
+ * 克隆关闭策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
  */
 function cloneUIClosePolicy(policy) {
     return policy ? { ...policy } : undefined;
 }
 /**
- * Clone runtime feature flags.
- * @param features Source features.
- * @returns Cloned features or `undefined`.
+ * 克隆运行时特性开关。
+ * @param features 源特性配置。
+ * @returns 克隆后的特性配置；没有输入时返回 `undefined`。
  */
 function cloneUIRuntimeFeatures(features) {
     return features ? { ...features } : undefined;
 }
 /**
- * Get default mask policy by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default mask policy.
+ * 根据语义类型或层级获取默认遮罩策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认遮罩策略。
  */
 function getDefaultUIMaskPolicy(uiKind, layer) {
     return cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 /**
- * Get default modal policy by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default modal policy.
+ * 根据语义类型或层级获取默认模态策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认模态策略。
  */
 function getDefaultUIModalPolicy(uiKind, layer) {
     return cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 /**
- * Get default close policy by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default close policy.
+ * 根据语义类型或层级获取默认关闭策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认关闭策略。
  */
 function getDefaultUIClosePolicy(uiKind, layer) {
     return cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 /**
- * Get default runtime features by semantic kind or layer.
- * @param uiKind Semantic UI kind.
- * @param layer Target layer.
- * @returns Default runtime feature flags.
+ * 根据语义类型或层级获取默认运行时特性开关。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认运行时特性开关。
  */
 function getDefaultUIRuntimeFeatures(uiKind, layer) {
     return cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 /**
- * Resolve the default legacy same-group pause flag.
- * @param showConfig Runtime UI config.
- * @returns Resolved pause flag.
+ * 解析兼容旧同组覆盖逻辑的默认暂停标记。
+ * @param showConfig 运行时 UI 配置。
+ * @returns 解析后的暂停标记。
  */
 function resolveDefaultPauseCoveredUIForm(showConfig) {
     if (showConfig.defaultPauseCoveredUIForm != null) {
@@ -7310,10 +7310,10 @@ function resolveDefaultPauseCoveredUIForm(showConfig) {
     return showConfig.modalPolicy?.pauseBelow ?? false;
 }
 /**
- * Normalize a UI show config into a runtime-ready config.
- * @param showConfig Base show config.
- * @param overrides Runtime overrides.
- * @returns Normalized runtime config.
+ * 将 UI 显示配置标准化为运行时可直接使用的配置。
+ * @param showConfig 基础显示配置。
+ * @param overrides 运行时覆盖配置。
+ * @returns 标准化后的运行时配置。
  */
 function normalizeUIShowConfig(showConfig, overrides) {
     const resolvedLayer = resolveUILayerName(overrides?.layer ?? showConfig.layer, showConfig.uiKind);
@@ -8261,8 +8261,8 @@ class UIGroup {
 }
 
 /**
- * Coordinates runtime freeze sessions on top of computed modal layer state.
- * This class only depends on framework abstractions and never touches engine objects directly.
+ * 基于已计算的模态层级状态协调运行时 freeze 会话。
+ * 该类只依赖框架抽象，不直接触碰引擎对象。
  */
 class UIFreezeCoordinator {
     _activeSessionMap;
@@ -8274,11 +8274,11 @@ class UIFreezeCoordinator {
         this._operationVersionMap = new Map();
     }
     /**
-     * Reconcile desired freeze state for currently alive UI controllers.
-     * @param uiCtrls Loaded UI controllers.
-     * @param layerStateMap Current modal layer state.
-     * @param resolveShowConfig Resolve runtime show config.
-     * @param backend Current injected freeze backend.
+     * 对齐当前存活 UI 控制器期望的 freeze 状态。
+     * @param uiCtrls 已加载的 UI 控制器。
+     * @param layerStateMap 当前模态层级状态。
+     * @param resolveShowConfig 运行时显示配置解析器。
+     * @param backend 当前注入的 freeze 后端。
      */
     reconcile(uiCtrls, layerStateMap, resolveShowConfig, backend) {
         const aliveUICtrlSet = new Set();
@@ -8300,8 +8300,8 @@ class UIFreezeCoordinator {
         this.releaseStaleSessions(aliveUICtrlSet, desiredRequestMap, backend);
     }
     /**
-     * Release the freeze session associated with a UI controller.
-     * @param uiCtrl Target UI controller.
+     * 释放指定 UI 控制器关联的 freeze 会话。
+     * @param uiCtrl 目标 UI 控制器。
      */
     releaseForUICtrl(uiCtrl) {
         if (!uiCtrl) {
@@ -8316,7 +8316,7 @@ class UIFreezeCoordinator {
         this.releaseSessionRecord(record);
     }
     /**
-     * Release all managed freeze sessions and invalidate pending operations.
+     * 释放全部托管的 freeze 会话，并使待完成操作失效。
      */
     releaseAll() {
         const records = [...this._activeSessionMap.values()];
@@ -8477,14 +8477,14 @@ class UIFreezeCoordinator {
 }
 
 /**
- * Computes cross-layer modal effects for currently opened UI groups.
+ * 计算当前已打开 UI 分组产生的跨层级模态影响。
  */
 class UIModalCoordinator {
     /**
-     * Build modal layer state from current UI groups.
-     * @param uiGroups Current UI groups.
-     * @param resolveShowConfig Resolve runtime show config for a controller.
-     * @returns Computed layer state map.
+     * 根据当前 UI 分组构建模态层级状态。
+     * @param uiGroups 当前 UI 分组。
+     * @param resolveShowConfig 控制器运行时显示配置解析器。
+     * @returns 计算后的层级状态映射。
      */
     buildLayerState(uiGroups, resolveShowConfig) {
         const topCtrlsByLayer = this.collectTopCtrls(uiGroups, resolveShowConfig);
@@ -8701,9 +8701,9 @@ class UIModule extends FLFrameworkModule {
         }
     };
     /**
-     * Update UI module state.
-     * @param elapseSeconds Logical elapsed seconds.
-     * @param realElapseSec Real elapsed seconds.
+     * 更新 UI 模块状态。
+     * @param elapseSeconds 逻辑流逝时间，单位秒。
+     * @param realElapseSec 真实流逝时间，单位秒。
     */
     update(elapseSeconds, realElapseSec) {
         this.drainRecycleQueue();
@@ -9657,7 +9657,7 @@ class UIModule extends FLFrameworkModule {
         }
     }
     /**
-     * Drain the recycle queue and ensure onRecycle/unspawn is not skipped.
+     * 清空回收队列，确保 onRecycle/unspawn 不会被跳过。
      */
     drainRecycleQueue() {
         const errorCollector = new FLErrorCollector();
@@ -25536,6 +25536,579 @@ class RuntimeDiagnosticsModule extends FLFrameworkModule {
     }
 }
 
+const DEFAULT_MEMORY_SINK_ID = "profiler.memory";
+const DEFAULT_FILE_SINK_ID = "profiler.file";
+const DEFAULT_REMOTE_QUEUE_SINK_ID = "profiler.remoteQueue";
+const DEFAULT_MAX_MEMORY_BUNDLES = 8;
+const DEFAULT_MAX_FILE_PAYLOADS = 8;
+const DEFAULT_MAX_REMOTE_QUEUE_SIZE = 20;
+const DEFAULT_FILE_PREFIX = "fl-profiler";
+const DEFAULT_FILE_EXTENSION = "json";
+const DEFAULT_JSON_MIME_TYPE = "application/json";
+/** Runtime Profiler 内存诊断包 sink。 */
+class RuntimeProfilerMemoryDiagnosticBundleSink {
+    id;
+    kind = "memory";
+    enabled;
+    _maxBundles;
+    _bundles = [];
+    constructor(options) {
+        this.id = normalizeText(options?.id, DEFAULT_MEMORY_SINK_ID);
+        this.enabled = options?.enabled ?? true;
+        this._maxBundles = normalizePositiveInteger(options?.maxBundles, DEFAULT_MAX_MEMORY_BUNDLES);
+    }
+    dispatchDiagnosticBundle(bundle) {
+        this._bundles.push(bundle);
+        trimArrayHead(this._bundles, this._maxBundles);
+        return {
+            handled: true,
+            kind: this.kind,
+            message: "Stored diagnostic bundle in memory.",
+            metadata: {
+                maxBundles: this._maxBundles,
+                storedCount: this._bundles.length
+            },
+            sinkId: this.id,
+            success: true,
+            text: bundle.bundleId
+        };
+    }
+    getBundles() {
+        return [...this._bundles];
+    }
+    getLatestBundle() {
+        return this._bundles[this._bundles.length - 1] ?? null;
+    }
+    getBundle(bundleId) {
+        return this._bundles.find((bundle) => bundle.bundleId === bundleId) ?? null;
+    }
+    getBundleCount() {
+        return this._bundles.length;
+    }
+    clearBundles() {
+        this._bundles.length = 0;
+    }
+}
+/** Runtime Profiler 文件载荷诊断包 sink。 */
+class RuntimeProfilerFileDiagnosticBundleSink {
+    id;
+    kind = "file";
+    enabled;
+    _maxPayloads;
+    _filenamePrefix;
+    _extension;
+    _mimeType;
+    _prettyJson;
+    _clock;
+    _filenameFactory;
+    _payloads = [];
+    constructor(options) {
+        this.id = normalizeText(options?.id, DEFAULT_FILE_SINK_ID);
+        this.enabled = options?.enabled ?? true;
+        this._maxPayloads = normalizePositiveInteger(options?.maxPayloads, DEFAULT_MAX_FILE_PAYLOADS);
+        this._filenamePrefix = normalizeText(options?.filenamePrefix, DEFAULT_FILE_PREFIX);
+        this._extension = normalizeExtension(options?.extension, DEFAULT_FILE_EXTENSION);
+        this._mimeType = normalizeText(options?.mimeType, DEFAULT_JSON_MIME_TYPE);
+        this._prettyJson = options?.prettyJson ?? true;
+        this._clock = options?.clock ?? Date.now;
+        this._filenameFactory = options?.filenameFactory;
+    }
+    dispatchDiagnosticBundle(bundle) {
+        const payload = this.createPayload(bundle);
+        this._payloads.push(payload);
+        trimArrayHead(this._payloads, this._maxPayloads);
+        return {
+            handled: true,
+            kind: this.kind,
+            message: "Prepared diagnostic bundle file payload.",
+            metadata: {
+                filename: payload.filename,
+                maxPayloads: this._maxPayloads,
+                mimeType: payload.mimeType,
+                payloadCount: this._payloads.length,
+                sizeBytes: payload.sizeBytes
+            },
+            sinkId: this.id,
+            success: true,
+            text: payload.text
+        };
+    }
+    createPayload(bundle) {
+        const createdAt = this._clock();
+        const text = stringifyBundle(bundle, this._prettyJson);
+        const filename = sanitizeFilename(this._filenameFactory?.(bundle, createdAt) ?? this.createDefaultFilename(bundle, createdAt));
+        return {
+            bundleId: bundle.bundleId,
+            createdAt,
+            filename,
+            mimeType: this._mimeType,
+            sizeBytes: getUtf8ByteLength(text),
+            text
+        };
+    }
+    getPayloads() {
+        return [...this._payloads];
+    }
+    getLatestPayload() {
+        return this._payloads[this._payloads.length - 1] ?? null;
+    }
+    getPayloadCount() {
+        return this._payloads.length;
+    }
+    clearPayloads() {
+        this._payloads.length = 0;
+    }
+    createDefaultFilename(bundle, createdAt) {
+        const timestamp = new Date(createdAt).toISOString().replace(/[:.]/g, "-");
+        return `${this._filenamePrefix}-${bundle.bundleId}-${timestamp}.${this._extension}`;
+    }
+}
+/** Runtime Profiler 远程队列诊断包 sink。 */
+class RuntimeProfilerRemoteQueuedDiagnosticBundleSink {
+    id;
+    kind = "remote";
+    enabled;
+    _endpoint;
+    _maxQueueSize;
+    _prettyJson;
+    _clock;
+    _metadata;
+    _queue = [];
+    _sequence = 0;
+    constructor(options) {
+        this.id = normalizeText(options?.id, DEFAULT_REMOTE_QUEUE_SINK_ID);
+        this.enabled = options?.enabled ?? true;
+        this._endpoint = normalizeOptionalText(options?.endpoint);
+        this._maxQueueSize = normalizePositiveInteger(options?.maxQueueSize, DEFAULT_MAX_REMOTE_QUEUE_SIZE);
+        this._prettyJson = options?.prettyJson ?? false;
+        this._clock = options?.clock ?? Date.now;
+        this._metadata = cloneMetadata(options?.metadata);
+    }
+    dispatchDiagnosticBundle(bundle) {
+        const text = stringifyBundle(bundle, this._prettyJson);
+        const item = {
+            bundle,
+            endpoint: this._endpoint,
+            metadata: this._metadata,
+            queuedAt: this._clock(),
+            sequence: ++this._sequence,
+            sizeBytes: getUtf8ByteLength(text),
+            text
+        };
+        this._queue.push(item);
+        trimArrayHead(this._queue, this._maxQueueSize);
+        return {
+            handled: true,
+            kind: this.kind,
+            message: "Queued diagnostic bundle for remote upload.",
+            metadata: {
+                endpoint: this._endpoint ?? null,
+                maxQueueSize: this._maxQueueSize,
+                queueLength: this._queue.length,
+                sequence: item.sequence,
+                sizeBytes: item.sizeBytes
+            },
+            sinkId: this.id,
+            success: true,
+            text: bundle.bundleId,
+            url: this._endpoint
+        };
+    }
+    getQueue() {
+        return this._queue.map((item) => cloneQueuedBundle(item));
+    }
+    peekQueue() {
+        const item = this._queue[0];
+        return item ? cloneQueuedBundle(item) : null;
+    }
+    dequeue() {
+        const item = this._queue.shift();
+        return item ? cloneQueuedBundle(item) : null;
+    }
+    removeQueuedItem(sequence) {
+        const index = this._queue.findIndex((item) => item.sequence === sequence);
+        if (index < 0) {
+            return false;
+        }
+        this._queue.splice(index, 1);
+        return true;
+    }
+    getQueueLength() {
+        return this._queue.length;
+    }
+    clearQueue() {
+        this._queue.length = 0;
+    }
+}
+/**
+ * 创建默认诊断包 sink 套件。
+ * @param options 默认 sink 套件配置。
+ * @returns 默认诊断包 sink 套件。
+ */
+function createRuntimeProfilerDefaultDiagnosticBundleSinks(options) {
+    const all = [];
+    const memory = options?.memory === false ? undefined : new RuntimeProfilerMemoryDiagnosticBundleSink(options?.memory);
+    const file = options?.file === false ? undefined : new RuntimeProfilerFileDiagnosticBundleSink(options?.file);
+    const remoteQueue = options?.remoteQueue === false ? undefined : new RuntimeProfilerRemoteQueuedDiagnosticBundleSink(options?.remoteQueue);
+    if (memory) {
+        all.push(memory);
+    }
+    if (file) {
+        all.push(file);
+    }
+    if (remoteQueue) {
+        all.push(remoteQueue);
+    }
+    return {
+        all,
+        file,
+        memory,
+        remoteQueue
+    };
+}
+/**
+ * 创建并注册默认诊断包 sink 套件。
+ * @param registry 可注册诊断包 sink 的对象，通常是 RuntimeProfilerModule。
+ * @param options 默认 sink 套件配置。
+ * @returns 已创建并注册的默认诊断包 sink 套件。
+ */
+function registerRuntimeProfilerDefaultDiagnosticBundleSinks(registry, options) {
+    const sinks = createRuntimeProfilerDefaultDiagnosticBundleSinks(options);
+    for (const sink of sinks.all) {
+        registry.addDiagnosticBundleSink(sink);
+    }
+    return sinks;
+}
+function stringifyBundle(bundle, prettyJson) {
+    return JSON.stringify(bundle, null, prettyJson ? 2 : 0);
+}
+function normalizeText(value, fallback) {
+    const normalized = value?.trim();
+    return normalized && normalized.length > 0 ? normalized : fallback;
+}
+function normalizeOptionalText(value) {
+    const normalized = value?.trim();
+    return normalized && normalized.length > 0 ? normalized : undefined;
+}
+function normalizePositiveInteger(value, fallback) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+        return fallback;
+    }
+    return Math.max(1, Math.floor(value));
+}
+function normalizeExtension(value, fallback) {
+    const normalized = normalizeText(value, fallback).replace(/^\.+/, "");
+    return normalized.length > 0 ? normalized : fallback;
+}
+function sanitizeFilename(value) {
+    const sanitized = value.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
+    return sanitized.length > 0 ? sanitized : `${DEFAULT_FILE_PREFIX}.${DEFAULT_FILE_EXTENSION}`;
+}
+function getUtf8ByteLength(text) {
+    const encoderConstructor = globalThis.TextEncoder;
+    if (encoderConstructor) {
+        return new encoderConstructor().encode(text).length;
+    }
+    return unescape(encodeURIComponent(text)).length;
+}
+function trimArrayHead(items, maxLength) {
+    const overflow = items.length - maxLength;
+    if (overflow > 0) {
+        items.splice(0, overflow);
+    }
+}
+function cloneMetadata(metadata) {
+    if (!metadata) {
+        return {};
+    }
+    const result = {};
+    for (const [key, value] of Object.entries(metadata)) {
+        if (!key) {
+            continue;
+        }
+        if (value == null || typeof value === "string" || typeof value === "boolean") {
+            result[key] = value;
+            continue;
+        }
+        if (typeof value === "number" && Number.isFinite(value)) {
+            result[key] = value;
+        }
+    }
+    return result;
+}
+function cloneQueuedBundle(item) {
+    return {
+        ...item,
+        metadata: { ...item.metadata }
+    };
+}
+
+const DEFAULT_PAGE_SIZE = 24;
+const DEFAULT_WRAP_COLUMN = 96;
+const MIN_PAGE_SIZE = 1;
+const MAX_PAGE_SIZE = 240;
+const MIN_WRAP_COLUMN = 24;
+const MAX_WRAP_COLUMN = 240;
+/** 按 id 查找 Inspector panel；不存在时回退到第一个可用 panel。 */
+function findRuntimeProfilerInspectorPanel(inspector, panelId) {
+    const id = panelId?.trim();
+    if (id) {
+        const matched = inspector.panels.find((panel) => panel.id === id);
+        if (matched) {
+            return matched;
+        }
+    }
+    return inspector.panels[0] ?? null;
+}
+/** 从 Inspector 快照构建跨引擎可用的分页视图模型。 */
+function createRuntimeProfilerInspectorView(inspector, options = {}) {
+    const selectedPanel = findRuntimeProfilerInspectorPanel(inspector, options.panelId);
+    const selectedPanelId = selectedPanel?.id ?? null;
+    const tabs = inspector.panels.map((panel) => createTab(panel, panel.id === selectedPanelId));
+    const rawLines = selectedPanel ? buildPanelLines(selectedPanel, options.includePanelHeader !== false) : [];
+    const filter = options.filter ?? "all";
+    const searchText = options.searchText?.trim() ?? "";
+    const matchedLines = filterLines(rawLines, filter, searchText);
+    const wrapColumn = resolveInteger(options.wrapColumn, DEFAULT_WRAP_COLUMN, MIN_WRAP_COLUMN, MAX_WRAP_COLUMN);
+    const renderedLines = wrapLines(matchedLines, wrapColumn);
+    const page = createPage(renderedLines, rawLines.length, matchedLines.length, options);
+    const copyText = buildCopyText(inspector, selectedPanel, matchedLines, filter, searchText);
+    const emptyMessage = selectedPanel
+        ? "No matching inspector lines."
+        : "No inspector panels are available.";
+    return {
+        actions: selectedPanel?.actions?.map((action) => ({ ...action })) ?? [],
+        capturedAt: inspector.capturedAt,
+        copyText,
+        emptyMessage,
+        entries: selectedPanel?.entries.map((entry) => ({ ...entry })) ?? [],
+        filterHints: normalizeHints(["all", "warning", "error", ...(selectedPanel?.filterHints ?? [])]),
+        page,
+        panelCount: inspector.panelCount,
+        searchHints: normalizeHints(selectedPanel?.searchHints ?? []),
+        selectedPanel: selectedPanel ? clonePanel(selectedPanel) : null,
+        selectedPanelId,
+        sequence: inspector.sequence,
+        severity: inspector.severity,
+        tabs,
+        title: inspector.title,
+        visuals: selectedPanel?.visuals?.map((visual) => cloneVisual(visual)) ?? []
+    };
+}
+function createTab(panel, selected) {
+    return {
+        actionCount: panel.actions?.length ?? 0,
+        alertCount: panel.alertCount,
+        entryCount: panel.entries.length,
+        id: panel.id,
+        issueCount: panel.issueCount,
+        label: panel.title,
+        lineCount: panel.lines.length,
+        selected,
+        severity: panel.severity,
+        title: panel.title,
+        visualCount: panel.visuals?.length ?? 0
+    };
+}
+function buildPanelLines(panel, includeHeader) {
+    const lines = [];
+    if (includeHeader) {
+        lines.push(`${panel.title} / ${panel.source}`);
+        lines.push(`Severity ${panel.severity}  Alerts ${panel.alertCount}  Issues ${panel.issueCount}`);
+        if (panel.summary.trim().length > 0) {
+            lines.push(panel.summary);
+        }
+        if (panel.entries.length > 0) {
+            lines.push("");
+            lines.push("Metrics");
+            lines.push(...panel.entries.map((entry) => {
+                const severity = entry.severity && entry.severity !== "ok" ? ` [${entry.severity}]` : "";
+                const detail = entry.detail ? `  ${entry.detail}` : "";
+                return `- ${entry.label}: ${formatEntryValue(entry)}${severity}${detail}`;
+            }));
+        }
+        lines.push("");
+    }
+    if (panel.lines.length > 0) {
+        lines.push("Details");
+        lines.push(...panel.lines);
+    }
+    else {
+        lines.push("Details", "- No detail lines.");
+    }
+    return lines;
+}
+function filterLines(lines, filter, searchText) {
+    const normalizedSearch = searchText.toLowerCase();
+    return lines.filter((line) => {
+        const normalized = line.toLowerCase();
+        if (filter === "warning" && !lineMatchesWarningOrError(normalized)) {
+            return false;
+        }
+        if (filter === "error" && !lineMatchesError(normalized)) {
+            return false;
+        }
+        return normalizedSearch.length === 0 || normalized.includes(normalizedSearch);
+    });
+}
+function lineMatchesWarningOrError(normalizedLine) {
+    return normalizedLine.includes("warn")
+        || normalizedLine.includes("warning")
+        || normalizedLine.includes("error")
+        || normalizedLine.includes("[warning]")
+        || normalizedLine.includes("[error]");
+}
+function lineMatchesError(normalizedLine) {
+    return normalizedLine.includes("error") || normalizedLine.includes("[error]");
+}
+function wrapLines(lines, wrapColumn) {
+    const wrapped = [];
+    for (const line of lines) {
+        wrapped.push(...wrapLine(line, wrapColumn));
+    }
+    return wrapped.length > 0 ? wrapped : ["No matching content."];
+}
+function wrapLine(line, maxUnits) {
+    if (line.length === 0) {
+        return [""];
+    }
+    const result = [];
+    let current = "";
+    let currentUnits = 0;
+    for (const char of Array.from(line)) {
+        const charUnits = measureTextUnits(char);
+        if (current.length > 0 && currentUnits + charUnits > maxUnits) {
+            result.push(current.trimEnd());
+            current = char.trimStart();
+            currentUnits = measureLineUnits(current);
+            continue;
+        }
+        current += char;
+        currentUnits += charUnits;
+    }
+    result.push(current);
+    return result;
+}
+function createPage(renderedLines, totalLineCount, matchedLineCount, options) {
+    const pageSize = resolveInteger(options.pageSize, DEFAULT_PAGE_SIZE, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+    const renderedLineCount = renderedLines.length;
+    const pageCount = Math.max(1, Math.ceil(renderedLineCount / pageSize));
+    const pageIndex = resolveInteger(options.pageIndex, 0, 0, pageCount - 1);
+    const start = pageIndex * pageSize;
+    const endExclusive = Math.min(renderedLineCount, start + pageSize);
+    const visible = renderedLines.slice(start, endExclusive);
+    const startLine = renderedLineCount === 0 ? 0 : start + 1;
+    const endLine = endExclusive;
+    const hiddenBefore = start;
+    const hiddenAfter = Math.max(0, renderedLineCount - endExclusive);
+    return {
+        endLine,
+        hasNextPage: pageIndex < pageCount - 1,
+        hasPreviousPage: pageIndex > 0,
+        hiddenAfter,
+        hiddenBefore,
+        hint: buildPageHint(startLine, endLine, renderedLineCount, hiddenBefore, hiddenAfter),
+        lines: visible,
+        matchedLineCount,
+        pageCount,
+        pageIndex,
+        pageSize,
+        renderedLineCount,
+        startLine,
+        totalLineCount,
+        visibleLineCount: visible.length
+    };
+}
+function buildPageHint(startLine, endLine, renderedLineCount, hiddenBefore, hiddenAfter) {
+    if (renderedLineCount <= 0) {
+        return "No lines";
+    }
+    const range = `Lines ${startLine}-${endLine}/${renderedLineCount}`;
+    if (hiddenBefore > 0 && hiddenAfter > 0) {
+        return `${range}  |  up ${hiddenBefore} / down ${hiddenAfter}`;
+    }
+    if (hiddenBefore > 0) {
+        return `${range}  |  up ${hiddenBefore}`;
+    }
+    if (hiddenAfter > 0) {
+        return `${range}  |  down ${hiddenAfter}`;
+    }
+    return range;
+}
+function buildCopyText(inspector, panel, lines, filter, searchText) {
+    const header = [
+        inspector.title,
+        `Generated: ${new Date(inspector.capturedAt).toISOString()}`,
+        `Panel: ${panel ? `${panel.title} (${panel.id})` : "none"}`,
+        `Filter: ${filter}${searchText ? ` / search=${searchText}` : ""}`,
+        ""
+    ];
+    return [...header, ...lines].join("\n").trimEnd();
+}
+function formatEntryValue(entry) {
+    if (entry.value == null) {
+        return "-";
+    }
+    if (typeof entry.value === "number") {
+        const value = Number.isInteger(entry.value) ? String(entry.value) : entry.value.toFixed(2);
+        return entry.unit ? `${value}${entry.unit}` : value;
+    }
+    return entry.unit ? `${String(entry.value)}${entry.unit}` : String(entry.value);
+}
+function clonePanel(panel) {
+    return {
+        ...panel,
+        actions: panel.actions?.map((action) => ({ ...action })),
+        entries: panel.entries.map((entry) => ({ ...entry })),
+        filterHints: panel.filterHints ? [...panel.filterHints] : undefined,
+        lines: [...panel.lines],
+        searchHints: panel.searchHints ? [...panel.searchHints] : undefined,
+        visuals: panel.visuals?.map((visual) => cloneVisual(visual))
+    };
+}
+function cloneVisual(visual) {
+    return {
+        ...visual,
+        columns: visual.columns ? [...visual.columns] : undefined,
+        edges: visual.edges?.map((edge) => ({ ...edge })),
+        nodes: visual.nodes?.map((node) => ({ ...node })),
+        rows: visual.rows?.map((row) => [...row]),
+        series: visual.series?.map((series) => ({
+            ...series,
+            points: series.points.map((point) => ({ ...point }))
+        }))
+    };
+}
+function normalizeHints(hints) {
+    const result = [];
+    for (const hint of hints) {
+        const normalized = hint.trim();
+        if (normalized.length > 0 && !result.includes(normalized)) {
+            result.push(normalized);
+        }
+    }
+    return result;
+}
+function resolveInteger(value, fallback, min, max) {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        return clampInteger(fallback, min, max);
+    }
+    return clampInteger(Math.floor(value), min, max);
+}
+function clampInteger(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+}
+function measureLineUnits(value) {
+    let total = 0;
+    for (const char of Array.from(value)) {
+        total += measureTextUnits(char);
+    }
+    return total;
+}
+function measureTextUnits(char) {
+    return char.charCodeAt(0) > 255 ? 2 : 1;
+}
+
 const DEFAULT_MAX_FRAME_SAMPLES = 120;
 const DEFAULT_MAX_TREND_SAMPLES = 120;
 const DEFAULT_MAX_LOG_ENTRIES = 300;
@@ -25552,10 +26125,13 @@ const DEFAULT_WARN_GPU_MEMORY_BYTES = 256 * 1024 * 1024;
 const DEFAULT_ERROR_GPU_MEMORY_BYTES = 512 * 1024 * 1024;
 const DEFAULT_WARN_MEMORY_GROWTH_BYTES = 24 * 1024 * 1024;
 const DEFAULT_ERROR_MEMORY_GROWTH_BYTES = 96 * 1024 * 1024;
+const DEFAULT_WARN_SUSTAINED_MEMORY_GROWTH_BYTES = 32 * 1024 * 1024;
+const DEFAULT_ERROR_SUSTAINED_MEMORY_GROWTH_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MONITOR_ENABLED = true;
 const DEFAULT_ALLOW_IN_RELEASE = false;
 const DEFAULT_SAMPLING_INTERVAL_MS = 500;
 const DEFAULT_PANEL_REFRESH_INTERVAL_MS = 500;
+const DEFAULT_MIN_SUSTAINED_TREND_WINDOW_MS = 30_000;
 const DEFAULT_REMOTE_UPLOAD_ENABLED = false;
 const DEFAULT_MONITOR_MAX_PANEL_LINES = 64;
 const DEFAULT_MONITOR_MAX_LOG_LINES = 120;
@@ -25572,22 +26148,35 @@ const DEFAULT_WARN_RESOURCE_COUNT = 120;
 const DEFAULT_ERROR_RESOURCE_COUNT = 260;
 const DEFAULT_WARN_RESOURCE_GROWTH_COUNT = 40;
 const DEFAULT_ERROR_RESOURCE_GROWTH_COUNT = 120;
+const DEFAULT_WARN_SUSTAINED_RESOURCE_GROWTH_COUNT = 24;
+const DEFAULT_ERROR_SUSTAINED_RESOURCE_GROWTH_COUNT = 80;
 const DEFAULT_WARN_RESOURCE_MEMORY_BYTES = 128 * 1024 * 1024;
 const DEFAULT_ERROR_RESOURCE_MEMORY_BYTES = 384 * 1024 * 1024;
 const DEFAULT_WARN_RESOURCE_GPU_MEMORY_BYTES = 128 * 1024 * 1024;
 const DEFAULT_ERROR_RESOURCE_GPU_MEMORY_BYTES = 384 * 1024 * 1024;
+const DEFAULT_WARN_SUSTAINED_RESOURCE_MEMORY_GROWTH_BYTES = 64 * 1024 * 1024;
+const DEFAULT_ERROR_SUSTAINED_RESOURCE_MEMORY_GROWTH_BYTES = 192 * 1024 * 1024;
+const DEFAULT_WARN_SUSTAINED_RESOURCE_GPU_MEMORY_GROWTH_BYTES = 64 * 1024 * 1024;
+const DEFAULT_ERROR_SUSTAINED_RESOURCE_GPU_MEMORY_GROWTH_BYTES = 192 * 1024 * 1024;
 const DEFAULT_WARN_ACTIVE_UI_COUNT = 12;
 const DEFAULT_WARN_ACTIVE_UI_GROWTH_COUNT = 4;
 const DEFAULT_ERROR_ACTIVE_UI_GROWTH_COUNT = 8;
+const DEFAULT_WARN_SUSTAINED_ACTIVE_UI_GROWTH_COUNT = 3;
+const DEFAULT_ERROR_SUSTAINED_ACTIVE_UI_GROWTH_COUNT = 6;
 const DEFAULT_WARN_ACTIVE_ENTITY_COUNT = 250;
 const DEFAULT_WARN_ACTIVE_ENTITY_GROWTH_COUNT = 60;
 const DEFAULT_ERROR_ACTIVE_ENTITY_GROWTH_COUNT = 160;
+const DEFAULT_WARN_SUSTAINED_ACTIVE_ENTITY_GROWTH_COUNT = 40;
+const DEFAULT_ERROR_SUSTAINED_ACTIVE_ENTITY_GROWTH_COUNT = 120;
 const DEFAULT_WARN_ACTIVE_OBJECT_POOL_COUNT = 500;
 const DEFAULT_WARN_ACTIVE_OBJECT_POOL_GROWTH_COUNT = 80;
 const DEFAULT_ERROR_ACTIVE_OBJECT_POOL_GROWTH_COUNT = 200;
+const DEFAULT_WARN_SUSTAINED_ACTIVE_OBJECT_POOL_GROWTH_COUNT = 60;
+const DEFAULT_ERROR_SUSTAINED_ACTIVE_OBJECT_POOL_GROWTH_COUNT = 180;
 const DEFAULT_WARN_NETWORK_ISSUE_COUNT = 1;
 const DEFAULT_WARN_DIAGNOSTICS_ISSUE_COUNT = 1;
 const DEFAULT_ERROR_DIAGNOSTICS_ISSUE_COUNT = 4;
+const MIN_TREND_SAMPLES_FOR_SUSTAINED_RULE = 6;
 const LOG_LEVEL_WEIGHT = {
     debug: 0,
     info: 1,
@@ -25602,6 +26191,7 @@ const LOG_LEVEL_WEIGHT = {
  */
 class RuntimeProfilerModule extends FLFrameworkModule {
     _settings = RuntimeProfilerModule.createDefaultSettings();
+    _hostAdapter = null;
     _renderSampler = null;
     _memorySampler = null;
     _frameSamples = [];
@@ -25609,6 +26199,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     _logs = [];
     _timelineEvents = [];
     _resourceAttributions = new Map();
+    _diagnosticBundleSinks = new Map();
     _ruleTrendValues = new Map();
     _sequence = 0;
     _timelineSequence = 0;
@@ -25620,6 +26211,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._logs.length = 0;
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
+        this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
@@ -25630,6 +26222,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     destroy() {
         FLLogger.removeLogSink(this);
         removeRuntimeProfilerTraceSink(this);
+        this._hostAdapter = null;
         this._renderSampler = null;
         this._memorySampler = null;
         this._frameSamples.length = 0;
@@ -25637,6 +26230,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._logs.length = 0;
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
+        this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
     }
     update(elapseSeconds, realElapseSec) {
@@ -25683,6 +26277,131 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         return this.cloneMonitorSettings(this._settings.monitor);
     }
     /**
+     * 设置跨引擎 profiler 宿主 adapter。
+     * @param adapter 宿主 adapter；传入 null 可清除宿主扩展。
+     */
+    setHostAdapter(adapter) {
+        this._hostAdapter = adapter;
+    }
+    /**
+     * 注册诊断包分发 sink。
+     * @param sink 业务、adapter 或测试提供的诊断包接收器。
+     */
+    addDiagnosticBundleSink(sink) {
+        const id = sink?.id?.trim();
+        if (!id) {
+            throw new Error("Runtime profiler diagnostic bundle sink id is required.");
+        }
+        if (typeof sink.dispatchDiagnosticBundle !== "function") {
+            throw new Error(`Runtime profiler diagnostic bundle sink ${id} is missing dispatchDiagnosticBundle().`);
+        }
+        this._diagnosticBundleSinks.set(id, sink);
+    }
+    /**
+     * 移除诊断包分发 sink。
+     * @param id sink id。
+     * @returns 是否移除了已注册 sink。
+     */
+    removeDiagnosticBundleSink(id) {
+        const normalizedId = id.trim();
+        return normalizedId.length > 0 ? this._diagnosticBundleSinks.delete(normalizedId) : false;
+    }
+    /**
+     * 清空全部诊断包分发 sink。
+     */
+    clearDiagnosticBundleSinks() {
+        this._diagnosticBundleSinks.clear();
+    }
+    /**
+     * 获取当前注册的诊断包分发 sink id。
+     */
+    getDiagnosticBundleSinkIds() {
+        return [...this._diagnosticBundleSinks.keys()];
+    }
+    /**
+     * 采集当前 profiler 控制面板快照。
+     * @returns 可被运行时 UI、远程诊断或引擎示例直接展示的控制项。
+     */
+    captureControlSnapshot() {
+        const settings = this.createSettingsSnapshot();
+        const monitor = settings.monitor;
+        const ruleThresholds = { ...monitor.rules };
+        const items = [
+            this.createControlItem("monitor.enabled", "Monitor Enabled", "monitor", monitor.enabled, "boolean", true, "Enable runtime profiler sampling and rules."),
+            this.createControlItem("monitor.allowInRelease", "Allow In Release", "monitor", monitor.allowInRelease, "boolean", DEFAULT_ALLOW_IN_RELEASE, "Allow profiler in release builds when the project explicitly opts in."),
+            this.createControlItem("monitor.remoteUploadEnabled", "Remote Upload", "monitor", monitor.remoteUploadEnabled, "boolean", DEFAULT_REMOTE_UPLOAD_ENABLED, "Allow future remote uploader integrations to send profiler reports."),
+            this.createControlItem("diagnostic.bundleSinkCount", "Bundle Sinks", "diagnostic", this._diagnosticBundleSinks.size, "readonly", 0, "Registered diagnostic bundle sinks."),
+            this.createControlItem("monitor.samplingIntervalMs", "Sampling Interval", "sampling", monitor.samplingIntervalMs, "number", DEFAULT_SAMPLING_INTERVAL_MS, "Recommended runtime sampling cadence.", "ms"),
+            this.createControlItem("monitor.panelRefreshIntervalMs", "Panel Refresh", "sampling", monitor.panelRefreshIntervalMs, "number", DEFAULT_PANEL_REFRESH_INTERVAL_MS, "Recommended profiler panel refresh cadence.", "ms"),
+            this.createControlItem("monitor.minSustainedTrendWindowMs", "Trend Warmup Window", "sampling", monitor.minSustainedTrendWindowMs, "number", DEFAULT_MIN_SUSTAINED_TREND_WINDOW_MS, "Minimum retained trend window before sustained-growth leak rules become active.", "ms"),
+            this.createControlItem("monitor.maxPanelLines", "Max Panel Lines", "ui", monitor.maxPanelLines, "number", DEFAULT_MONITOR_MAX_PANEL_LINES, "Maximum text lines per inspector panel."),
+            this.createControlItem("monitor.maxLogLines", "Max Log Lines", "ui", monitor.maxLogLines, "number", DEFAULT_MONITOR_MAX_LOG_LINES, "Maximum log lines shown by log panels."),
+            this.createControlItem("monitor.captureLogPayloads", "Capture Log Payloads", "logs", monitor.captureLogPayloads, "boolean", DEFAULT_CAPTURE_LOG_PAYLOADS, "Capture raw logger payloads after sanitization."),
+            this.createControlItem("monitor.redactLogText", "Redact Log Text", "logs", monitor.redactLogText, "boolean", DEFAULT_REDACT_LOG_TEXT, "Sanitize secrets in buffered and exported log text."),
+            this.createControlItem("monitor.logRedactionPatternCount", "Redaction Patterns", "logs", monitor.logRedactionPatterns.length, "readonly", DEFAULT_LOG_REDACTION_PATTERNS.length, "Active log redaction pattern count."),
+            this.createControlItem("rules.thresholdCount", "Rule Thresholds", "rules", Object.keys(ruleThresholds).length, "readonly", Object.keys(RuntimeProfilerModule.createDefaultRuleThresholds()).length, "Active profiler rule threshold count."),
+            this.createControlItem("rules.warnSustainedMemoryGrowthBytes", "Warn Sustained Memory Growth", "rules", ruleThresholds.warnSustainedMemoryGrowthBytes, "number", DEFAULT_WARN_SUSTAINED_MEMORY_GROWTH_BYTES, "Memory leak warning threshold across the trend window.", "bytes"),
+            this.createControlItem("rules.errorSustainedMemoryGrowthBytes", "Error Sustained Memory Growth", "rules", ruleThresholds.errorSustainedMemoryGrowthBytes, "number", DEFAULT_ERROR_SUSTAINED_MEMORY_GROWTH_BYTES, "Memory leak error threshold across the trend window.", "bytes")
+        ];
+        return {
+            actions: [
+                {
+                    description: "Toggle runtime profiler sampling and rule evaluation.",
+                    enabled: true,
+                    id: "controls.toggleMonitor",
+                    kind: "toggle",
+                    label: "Toggle Monitor",
+                    targetKey: "monitor.enabled",
+                    value: monitor.enabled
+                },
+                {
+                    description: "Update runtime profiler sampling interval in milliseconds.",
+                    enabled: true,
+                    id: "controls.configure",
+                    kind: "configure",
+                    label: "Configure Sampling",
+                    requiresValue: true,
+                    targetKey: "monitor.samplingIntervalMs",
+                    value: monitor.samplingIntervalMs
+                },
+                {
+                    description: "Enable or disable remote upload readiness.",
+                    enabled: true,
+                    id: "controls.remoteUpload",
+                    kind: "remoteUpload",
+                    label: "Remote Upload",
+                    targetKey: "monitor.remoteUploadEnabled",
+                    value: monitor.remoteUploadEnabled
+                },
+                {
+                    description: "Export the current inspector report as plain text.",
+                    enabled: true,
+                    id: "controls.copyReport",
+                    kind: "copyReport",
+                    label: "Copy Report"
+                },
+                {
+                    description: "Export the current runtime diagnostic bundle as JSON.",
+                    enabled: true,
+                    id: "controls.copyBundle",
+                    kind: "copyBundle",
+                    label: "Copy Bundle"
+                },
+                {
+                    description: "Dispatch the current runtime diagnostic bundle to registered sinks.",
+                    enabled: monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
+                    id: "controls.dispatchBundle",
+                    kind: "dispatchBundle",
+                    label: "Dispatch Bundle"
+                }
+            ],
+            capturedAt: Date.now(),
+            items,
+            ruleThresholds,
+            settings
+        };
+    }
+    /**
      * 设置引擎渲染采样器。
      * @param sampler 渲染采样器；传入 null 可禁用渲染统计。
      */
@@ -25695,6 +26414,68 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      */
     setMemorySampler(sampler) {
         this._memorySampler = sampler;
+    }
+    /**
+     * 通过统一 action execution 协议执行 profiler 动作。
+     * @param request 动作执行请求。
+     * @returns 动作执行结果。
+     */
+    executeInspectorAction(request) {
+        const actionId = request.actionId?.trim();
+        if (!actionId) {
+            return this.createActionExecutionResult(request, null, {
+                handled: false,
+                message: "Action id is required.",
+                success: false
+            });
+        }
+        const controls = this.captureControlSnapshot();
+        const inspector = this.captureInspectorSnapshot(request.inspectorOptions);
+        const action = this.findInspectorAction(actionId, controls, inspector);
+        const context = {
+            action,
+            controls,
+            inspector,
+            request,
+            settings: this.createSettingsSnapshot()
+        };
+        const builtInResult = this.executeBuiltInInspectorAction(request, context);
+        if (builtInResult) {
+            return builtInResult;
+        }
+        if (typeof this._hostAdapter?.executeProfilerAction === "function") {
+            try {
+                const result = this._hostAdapter.executeProfilerAction(request, context);
+                if (result) {
+                    return this.createActionExecutionResult(request, action, result);
+                }
+            }
+            catch (error) {
+                return this.createActionExecutionResult(request, action, {
+                    handled: true,
+                    message: error instanceof Error ? error.message : String(error),
+                    success: false
+                });
+            }
+        }
+        return this.createActionExecutionResult(request, action, {
+            handled: false,
+            message: `Unsupported profiler action: ${actionId}`,
+            success: false
+        });
+    }
+    /**
+     * 更新指定 control item 的值。
+     * @param controlKey 控制项 key。
+     * @param value 新值。
+     * @returns 动作执行结果。
+     */
+    updateControlValue(controlKey, value) {
+        return this.executeInspectorAction({
+            actionId: "controls.configure",
+            controlKey,
+            value
+        });
     }
     /**
      * 按名称查找渲染计数器。
@@ -25898,10 +26679,24 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const memory = this.captureMemoryStats(capturedAt, render);
         const timeline = this.getTimelineEvents(options?.timelineOptions);
         const resources = this.getResourceAttributions(options?.resourceOptions);
-        this.recordTrendSample(capturedAt, memory, render);
+        const diagnostics = options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
+        const resourceSummary = this.buildResourceSummary(resources);
+        const timelineSummary = this.buildTimelineSummary(timeline);
+        this.recordTrendSample(capturedAt, memory, render, {
+            activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
+            activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
+            activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
+            diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
+            errorLogCount: logSummary.errorCount,
+            networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
+            resourceCount: resourceSummary.totalCount,
+            resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
+            resourceSizeBytes: resourceSummary.totalSizeBytes,
+            warnLogCount: logSummary.warnCount
+        });
         return {
             capturedAt,
-            diagnostics: options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null,
+            diagnostics,
             frame,
             health: this.buildHealthSummary(frame, render, memory, logSummary),
             logs,
@@ -25909,11 +26704,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             memory,
             render,
             resources,
-            resourceSummary: this.buildResourceSummary(resources),
+            resourceSummary,
             sequence: ++this._sequence,
             settings: this.createSettingsSnapshot(),
             timeline,
-            timelineSummary: this.buildTimelineSummary(timeline),
+            timelineSummary,
             trends: this._trendSamples.map((sample) => ({ ...sample })),
             uptimeMs: Math.max(0, capturedAt - this._startTime)
         };
@@ -25977,6 +26772,14 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         };
     }
     /**
+     * 采集一份可直接交给跨引擎运行时 UI 消费的 inspector view model。
+     * @param options Inspector 采集与 view-model 分页、过滤、搜索配置。
+     * @returns 可渲染的 inspector view model。
+     */
+    captureInspectorView(options) {
+        return createRuntimeProfilerInspectorView(this.captureInspectorSnapshot(options), options);
+    }
+    /**
      * 导出一份纯文本 Runtime Inspector 报告。
      * @param options Inspector 采集选项。
      * @returns 可复制或上传的纯文本 Inspector 报告。
@@ -25984,21 +26787,471 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     exportInspectorText(options) {
         return this.captureInspectorSnapshot(options).text;
     }
+    /**
+     * 采集宿主环境信息。
+     * @returns 可进入诊断包的宿主环境快照。
+     */
+    captureEnvironmentInfo() {
+        const fallback = this.createDefaultEnvironmentInfo();
+        if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
+            return {
+                ...fallback,
+                notes: ["No host adapter environment sampler registered."]
+            };
+        }
+        try {
+            return this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+        }
+        catch (error) {
+            return {
+                ...fallback,
+                notes: [`Environment sampler failed: ${error instanceof Error ? error.message : String(error)}`]
+            };
+        }
+    }
+    /**
+     * 创建跨引擎运行诊断包。
+     * @param options 诊断包采集选项。
+     * @returns 适合玩家反馈、QA 附件或远程上报的结构化诊断包。
+     */
+    createDiagnosticBundle(options) {
+        const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
+        const inspector = this.captureInspectorSnapshot({
+            ...options,
+            title
+        });
+        const controls = this.captureControlSnapshot();
+        const environment = this.captureEnvironmentInfo();
+        const generatedAt = inspector.capturedAt;
+        const bundleId = options?.bundleId?.trim() || `fl-profiler-${inspector.sequence}-${generatedAt}`;
+        const reportSummaryLines = this.buildReportSummaryLines(inspector.snapshot, options);
+        const report = {
+            generatedAt,
+            snapshot: inspector.snapshot,
+            summaryLines: reportSummaryLines,
+            text: [title, `Generated: ${new Date(generatedAt).toISOString()}`, "", ...reportSummaryLines].join("\n"),
+            title
+        };
+        const summaryLines = this.buildDiagnosticBundleSummaryLines({
+            bundleId,
+            controls,
+            environment,
+            inspector,
+            report
+        });
+        return {
+            buildId: this.normalizeOptionalText(options?.buildId),
+            bundleId,
+            controls,
+            environment,
+            generatedAt,
+            inspector,
+            metadata: this.cloneMetadata(options?.metadata),
+            report,
+            runtimeId: this.normalizeOptionalText(options?.runtimeId),
+            schemaVersion: "fl.profiler.bundle.v1",
+            sessionId: this.normalizeOptionalText(options?.sessionId),
+            summaryLines,
+            tags: this.normalizeTags(options?.tags),
+            text: [title, `Generated: ${new Date(generatedAt).toISOString()}`, "", ...summaryLines].join("\n"),
+            title
+        };
+    }
+    /**
+     * 导出跨引擎运行诊断包 JSON。
+     * @param options 诊断包采集选项。
+     * @returns 可复制、上传或作为玩家反馈附件的 JSON 字符串。
+     */
+    exportDiagnosticBundleJson(options) {
+        return JSON.stringify(this.createDiagnosticBundle(options), null, 2);
+    }
+    /**
+     * 生成并分发诊断包到已注册 sink。
+     * @param options 诊断包采集与分发选项。
+     * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
+     */
+    dispatchDiagnosticBundle(options) {
+        const bundle = this.createDiagnosticBundle(options);
+        const requestedSinkIds = this.normalizeDiagnosticBundleSinkIds(options?.sinkIds);
+        const results = [];
+        if (requestedSinkIds.length > 0) {
+            for (const sinkId of requestedSinkIds) {
+                const sink = this._diagnosticBundleSinks.get(sinkId);
+                if (!sink) {
+                    results.push({
+                        handled: false,
+                        message: `Diagnostic bundle sink not found: ${sinkId}`,
+                        sinkId,
+                        success: false
+                    });
+                    continue;
+                }
+                results.push(this.dispatchDiagnosticBundleToSink(sinkId, sink, bundle));
+            }
+        }
+        else {
+            for (const [sinkId, sink] of this._diagnosticBundleSinks) {
+                if (sink.enabled === false) {
+                    continue;
+                }
+                results.push(this.dispatchDiagnosticBundleToSink(sinkId, sink, bundle));
+            }
+            if (results.length === 0) {
+                results.push({
+                    handled: false,
+                    message: "No diagnostic bundle sinks registered or enabled.",
+                    sinkId: "<none>",
+                    success: false
+                });
+            }
+        }
+        return this.createDiagnosticBundleDispatchSummary(bundle, results);
+    }
+    executeBuiltInInspectorAction(request, context) {
+        const action = context.action;
+        const actionId = request.actionId.trim();
+        const kind = action?.kind ?? this.resolveActionKindFromId(actionId);
+        const targetKey = request.controlKey?.trim() || action?.targetKey?.trim();
+        switch (kind) {
+            case "toggle":
+                if (!targetKey) {
+                    return this.createActionExecutionResult(request, action, {
+                        handled: true,
+                        message: `Toggle action ${actionId} is missing targetKey.`,
+                        success: false
+                    });
+                }
+                return this.executeControlMutation(request, action, targetKey, request.value, true);
+            case "configure":
+                if (!targetKey) {
+                    return this.createActionExecutionResult(request, action, {
+                        handled: true,
+                        message: `Configure action ${actionId} is missing targetKey.`,
+                        success: false
+                    });
+                }
+                return this.executeControlMutation(request, action, targetKey, request.value, false);
+            case "remoteUpload":
+                return this.executeControlMutation(request, action, targetKey || "monitor.remoteUploadEnabled", request.value, true);
+            case "clearLogs":
+                this.clearLogs();
+                return this.createActionExecutionResult(request, action, {
+                    handled: true,
+                    message: "Runtime profiler logs cleared.",
+                    success: true
+                });
+            case "copyReport": {
+                const text = this.exportInspectorText(request.inspectorOptions);
+                return this.createActionExecutionResult(request, action, {
+                    handled: true,
+                    message: "Runtime profiler inspector text exported.",
+                    success: true,
+                    text
+                });
+            }
+            case "copyBundle": {
+                const bundle = this.createDiagnosticBundle(request.bundleOptions ?? request.inspectorOptions);
+                return this.createActionExecutionResult(request, action, {
+                    bundle,
+                    handled: true,
+                    message: "Runtime profiler diagnostic bundle exported.",
+                    success: true,
+                    text: JSON.stringify(bundle, null, 2)
+                });
+            }
+            case "dispatchBundle": {
+                const dispatch = this.dispatchDiagnosticBundle(request.dispatchOptions ?? request.bundleOptions ?? request.inspectorOptions);
+                const requireSuccess = request.dispatchOptions?.requireSuccess ?? true;
+                const success = requireSuccess
+                    ? dispatch.successCount > 0 && dispatch.failureCount === 0
+                    : dispatch.failureCount === 0;
+                return this.createActionExecutionResult(request, action, {
+                    bundle: dispatch.bundle,
+                    dispatch,
+                    handled: true,
+                    message: success
+                        ? "Runtime profiler diagnostic bundle dispatched."
+                        : "Runtime profiler diagnostic bundle dispatch failed.",
+                    success,
+                    text: dispatch.text
+                });
+            }
+            default:
+                return null;
+        }
+    }
+    dispatchDiagnosticBundleToSink(sinkId, sink, bundle) {
+        try {
+            const result = sink.dispatchDiagnosticBundle(bundle);
+            if (!result) {
+                return {
+                    handled: false,
+                    kind: sink.kind,
+                    message: `Diagnostic bundle sink did not handle bundle: ${sinkId}`,
+                    sinkId,
+                    success: false
+                };
+            }
+            const resultSinkId = result.sinkId?.trim() || sinkId;
+            return {
+                handled: Boolean(result.handled),
+                kind: result.kind ?? sink.kind,
+                message: result.message,
+                metadata: this.cloneMetadata(result.metadata),
+                path: this.normalizeOptionalText(result.path),
+                sinkId: resultSinkId,
+                success: Boolean(result.success),
+                text: result.text,
+                url: this.normalizeOptionalText(result.url)
+            };
+        }
+        catch (error) {
+            return {
+                handled: true,
+                kind: sink.kind,
+                message: error instanceof Error ? error.message : String(error),
+                sinkId,
+                success: false
+            };
+        }
+    }
+    createDiagnosticBundleDispatchSummary(bundle, results) {
+        const handledCount = results.filter((result) => result.handled).length;
+        const successCount = results.filter((result) => result.success).length;
+        const failureCount = results.filter((result) => !result.success).length;
+        const lines = [
+            `Bundle Dispatch: ${bundle.bundleId}`,
+            `Generated: ${new Date(bundle.generatedAt).toISOString()}`,
+            `Results: success=${successCount}, failure=${failureCount}, handled=${handledCount}`,
+            "",
+            ...results.map((result) => {
+                const status = result.success ? "success" : "failed";
+                const target = result.url ?? result.path ?? result.text ?? result.message ?? "";
+                return `- ${result.sinkId} [${result.kind ?? "custom"}] ${status}${target ? `: ${target}` : ""}`;
+            })
+        ];
+        return {
+            bundle,
+            failureCount,
+            handledCount,
+            results: [...results],
+            successCount,
+            text: lines.join("\n")
+        };
+    }
+    normalizeDiagnosticBundleSinkIds(sinkIds) {
+        if (!sinkIds) {
+            return [];
+        }
+        return [...new Set(sinkIds.map((sinkId) => sinkId.trim()).filter((sinkId) => sinkId.length > 0))];
+    }
+    executeControlMutation(request, action, controlKey, inputValue, allowToggleFallback) {
+        const controlSnapshot = this.captureControlSnapshot();
+        const controlItem = controlSnapshot.items.find((item) => item.key === controlKey) ?? null;
+        if (!controlItem) {
+            return this.createActionExecutionResult(request, action, {
+                controlKey,
+                handled: true,
+                message: `Unknown control key: ${controlKey}`,
+                success: false
+            });
+        }
+        if (!controlItem.editable) {
+            return this.createActionExecutionResult(request, action, {
+                controlKey,
+                handled: true,
+                message: `Control item is readonly: ${controlKey}`,
+                success: false
+            });
+        }
+        const normalizedValue = this.normalizeControlMutationValue(controlItem, inputValue, allowToggleFallback);
+        if (normalizedValue === undefined) {
+            return this.createActionExecutionResult(request, action, {
+                controlKey,
+                handled: true,
+                message: `Invalid control value for ${controlKey}.`,
+                success: false
+            });
+        }
+        const settings = this.applyControlMutation(controlKey, normalizedValue);
+        if (!settings) {
+            return this.createActionExecutionResult(request, action, {
+                controlKey,
+                handled: true,
+                message: `Control mutation is not supported yet: ${controlKey}`,
+                success: false
+            });
+        }
+        return this.createActionExecutionResult(request, action, {
+            controlKey,
+            handled: true,
+            message: `Updated ${controlKey}.`,
+            success: true,
+            value: normalizedValue
+        });
+    }
+    normalizeControlMutationValue(item, value, allowToggleFallback) {
+        switch (item.type) {
+            case "boolean":
+                if (typeof value === "boolean") {
+                    return value;
+                }
+                if (typeof value === "string") {
+                    const normalized = value.trim().toLowerCase();
+                    if (normalized === "true" || normalized === "1" || normalized === "on") {
+                        return true;
+                    }
+                    if (normalized === "false" || normalized === "0" || normalized === "off") {
+                        return false;
+                    }
+                }
+                if (allowToggleFallback && typeof item.value === "boolean") {
+                    return !item.value;
+                }
+                return undefined;
+            case "number": {
+                const parsedValue = typeof value === "number"
+                    ? value
+                    : typeof value === "string" && value.trim().length > 0
+                        ? Number(value)
+                        : NaN;
+                return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : undefined;
+            }
+            case "text":
+                return typeof value === "string" ? value : undefined;
+            default:
+                return undefined;
+        }
+    }
+    applyControlMutation(controlKey, value) {
+        switch (controlKey) {
+            case "monitor.enabled":
+                return this.configureMonitor({ enabled: value === true });
+            case "monitor.allowInRelease":
+                return this.configureMonitor({ allowInRelease: value === true });
+            case "monitor.remoteUploadEnabled":
+                return this.configureMonitor({ remoteUploadEnabled: value === true });
+            case "monitor.samplingIntervalMs":
+                return this.configureMonitor({ samplingIntervalMs: typeof value === "number" ? value : undefined });
+            case "monitor.panelRefreshIntervalMs":
+                return this.configureMonitor({ panelRefreshIntervalMs: typeof value === "number" ? value : undefined });
+            case "monitor.minSustainedTrendWindowMs":
+                return this.configureMonitor({ minSustainedTrendWindowMs: typeof value === "number" ? value : undefined });
+            case "monitor.maxPanelLines":
+                return this.configureMonitor({ maxPanelLines: typeof value === "number" ? value : undefined });
+            case "monitor.maxLogLines":
+                return this.configureMonitor({ maxLogLines: typeof value === "number" ? value : undefined });
+            case "monitor.captureLogPayloads":
+                return this.configureMonitor({ captureLogPayloads: value === true });
+            case "monitor.redactLogText":
+                return this.configureMonitor({ redactLogText: value === true });
+            default:
+                if (!controlKey.startsWith("rules.") || typeof value !== "number") {
+                    return null;
+                }
+                return this.configureMonitor({
+                    rules: {
+                        [controlKey.slice("rules.".length)]: value
+                    }
+                });
+        }
+    }
+    createActionExecutionResult(request, action, partial) {
+        return {
+            actionId: request.actionId,
+            bundle: partial.bundle,
+            controls: partial.controls ?? this.captureControlSnapshot(),
+            dispatch: partial.dispatch,
+            handled: partial.handled,
+            inspector: partial.inspector ?? this.captureInspectorSnapshot(request.inspectorOptions),
+            kind: partial.kind ?? action?.kind,
+            message: partial.message,
+            controlKey: partial.controlKey,
+            settings: partial.settings ?? this.createSettingsSnapshot(),
+            success: partial.success,
+            text: partial.text,
+            value: partial.value
+        };
+    }
+    findInspectorAction(actionId, controls, inspector) {
+        return controls.actions.find((action) => action.id === actionId)
+            ?? inspector.panels.flatMap((panel) => panel.actions ?? []).find((action) => action.id === actionId)
+            ?? null;
+    }
+    resolveActionKindFromId(actionId) {
+        if (actionId.endsWith(".copyReport") || actionId === "controls.copyReport") {
+            return "copyReport";
+        }
+        if (actionId.endsWith(".copyBundle") || actionId === "controls.copyBundle") {
+            return "copyBundle";
+        }
+        if (actionId.endsWith(".dispatchBundle") || actionId === "controls.dispatchBundle") {
+            return "dispatchBundle";
+        }
+        if (actionId === "clearLogs" || actionId.endsWith(".clearLogs")) {
+            return "clearLogs";
+        }
+        if (actionId === "controls.toggleMonitor") {
+            return "toggle";
+        }
+        if (actionId === "controls.configure") {
+            return "configure";
+        }
+        if (actionId === "controls.remoteUpload") {
+            return "remoteUpload";
+        }
+        return undefined;
+    }
     captureDiagnosticsSnapshot(options) {
         const diagnosticsModule = FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
             ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
         return diagnosticsModule.captureSnapshot(options?.diagnosticsOptions);
     }
+    createDefaultEnvironmentInfo() {
+        const globalScope = globalThis;
+        const runtime = globalScope.process?.versions?.node
+            ? "node"
+            : globalScope.navigator
+                ? "browser"
+                : "unknown";
+        return {
+            buildType: globalScope.process?.env?.NODE_ENV,
+            language: globalScope.navigator?.language,
+            platform: globalScope.navigator?.platform,
+            runtime,
+            userAgent: globalScope.navigator?.userAgent
+        };
+    }
+    mergeEnvironmentInfo(fallback, value) {
+        if (!value) {
+            return fallback;
+        }
+        const notes = [
+            ...(fallback.notes ?? []),
+            ...(value.notes ?? [])
+        ];
+        const metadata = {
+            ...(fallback.metadata ?? {}),
+            ...(value.metadata ?? {})
+        };
+        return {
+            ...fallback,
+            ...value,
+            metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+            notes: notes.length > 0 ? notes : undefined
+        };
+    }
     captureRenderStats() {
-        if (!this._renderSampler) {
+        const sampler = this._hostAdapter?.captureRenderStats ? this._hostAdapter : this._renderSampler;
+        if (!sampler) {
             return {
                 supported: false,
                 source: "none",
-                notes: ["No render sampler registered."]
+                notes: ["No render sampler or host adapter registered."]
             };
         }
         try {
-            return this._renderSampler.captureRenderStats();
+            return sampler.captureRenderStats();
         }
         catch (error) {
             return {
@@ -26011,11 +27264,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     captureMemoryStats(capturedAt, render) {
         const baseMemory = captureRuntimeMemorySnapshot();
         const renderMemory = this.createRenderMemorySnapshot(render);
-        if (!this._memorySampler) {
+        const sampler = this._hostAdapter?.captureMemoryStats ? this._hostAdapter : this._memorySampler;
+        if (!sampler) {
             return this.normalizeMemorySnapshot(this.mergeMemorySnapshots(baseMemory, renderMemory));
         }
         try {
-            const hostMemory = this._memorySampler.captureMemoryStats({
+            const hostMemory = sampler.captureMemoryStats({
                 baseMemory,
                 capturedAt,
                 render
@@ -26381,6 +27635,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const resourceGpuBytes = snapshot.resourceSummary.totalGpuMemoryBytes;
         const gpuBytes = snapshot.memory.gpuMemoryBytes ?? this.resolveGpuMemoryBytes(snapshot.render);
         const memoryGrowthBytes = this.resolveMemoryGrowthBytes();
+        const memoryTrend = this.resolveTrendEvidence((sample) => this.sumOptionalNumbers(sample.jsMemoryBytes, sample.gpuMemoryBytes) ?? sample.usedMemoryBytes ?? null, "bytes");
+        const resourceCountTrend = this.resolveTrendEvidence((sample) => sample.resourceCount ?? null);
+        const resourceMemoryTrend = this.resolveTrendEvidence((sample) => sample.resourceSizeBytes ?? null, "bytes");
+        const resourceGpuTrend = this.resolveTrendEvidence((sample) => sample.resourceGpuMemoryBytes ?? null, "bytes");
+        const activeUiTrend = this.resolveTrendEvidence((sample) => sample.activeUiCount ?? null);
+        const activeEntityTrend = this.resolveTrendEvidence((sample) => sample.activeEntityCount ?? null);
+        const activeObjectPoolTrend = this.resolveTrendEvidence((sample) => sample.activeObjectPoolCount ?? null);
         const resourceCountGrowth = this.resolveRuleGrowth("resources.count", snapshot.resourceSummary.totalCount);
         const activeUiGrowth = this.resolveRuleGrowth("ui.active_count", activeUiCount);
         const activeEntityGrowth = this.resolveRuleGrowth("entity.active_count", activeEntityCount);
@@ -26459,6 +27720,18 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 warnThreshold: rules.warnResourceGrowthCount
             }),
             this.evaluateHighValueRule({
+                detail: resourceCountTrend ? "Sustained resource count growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedResourceGrowthCount,
+                id: "resources.sustained_count_growth",
+                label: "Resource Sustained Growth",
+                message: "Resource record sustained growth is within target range.",
+                scope: "resources",
+                trend: resourceCountTrend ?? undefined,
+                value: resourceCountTrend?.delta ?? null,
+                warningMessage: "Resource records kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedResourceGrowthCount
+            }),
+            this.evaluateHighValueRule({
                 errorThreshold: rules.errorResourceMemoryBytes,
                 id: "resources.cpu_memory",
                 label: "Resource CPU Memory",
@@ -26470,6 +27743,19 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 warnThreshold: rules.warnResourceMemoryBytes
             }),
             this.evaluateHighValueRule({
+                detail: resourceMemoryTrend ? "Sustained CPU-side resource memory growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedResourceMemoryGrowthBytes,
+                id: "resources.sustained_cpu_memory_growth",
+                label: "Resource CPU Memory Growth",
+                message: "Resource CPU memory sustained growth is within target range.",
+                scope: "resources",
+                trend: resourceMemoryTrend ?? undefined,
+                unit: "bytes",
+                value: resourceMemoryTrend?.delta ?? null,
+                warningMessage: "Resource CPU memory kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedResourceMemoryGrowthBytes
+            }),
+            this.evaluateHighValueRule({
                 errorThreshold: rules.errorResourceGpuMemoryBytes,
                 id: "resources.gpu_memory",
                 label: "Resource GPU Memory",
@@ -26479,6 +27765,19 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 value: resourceGpuBytes,
                 warningMessage: "Resource GPU memory is above threshold.",
                 warnThreshold: rules.warnResourceGpuMemoryBytes
+            }),
+            this.evaluateHighValueRule({
+                detail: resourceGpuTrend ? "Sustained GPU-side resource memory growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedResourceGpuMemoryGrowthBytes,
+                id: "resources.sustained_gpu_memory_growth",
+                label: "Resource GPU Memory Growth",
+                message: "Resource GPU memory sustained growth is within target range.",
+                scope: "resources",
+                trend: resourceGpuTrend ?? undefined,
+                unit: "bytes",
+                value: resourceGpuTrend?.delta ?? null,
+                warningMessage: "Resource GPU memory kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedResourceGpuMemoryGrowthBytes
             }),
             this.evaluateHighValueRule({
                 errorThreshold: this._settings.healthThresholds.errorGpuMemoryBytes,
@@ -26503,6 +27802,19 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 warnThreshold: this._settings.healthThresholds.warnMemoryGrowthBytes
             }),
             this.evaluateHighValueRule({
+                detail: memoryTrend ? "Sustained total memory growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedMemoryGrowthBytes,
+                id: "memory.sustained_growth",
+                label: "Sustained Memory Growth",
+                message: "Sustained memory growth is within target range.",
+                scope: "memory",
+                trend: memoryTrend ?? undefined,
+                unit: "bytes",
+                value: memoryTrend?.delta ?? null,
+                warningMessage: "Memory kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedMemoryGrowthBytes
+            }),
+            this.evaluateHighValueRule({
                 id: "ui.active_count",
                 label: "Active UI",
                 message: "Active UI count is within target range.",
@@ -26520,6 +27832,18 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 value: activeUiGrowth,
                 warningMessage: "Active UI count grew quickly since last inspector sample.",
                 warnThreshold: rules.warnActiveUiGrowthCount
+            }),
+            this.evaluateHighValueRule({
+                detail: activeUiTrend ? "Sustained active UI growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedActiveUiGrowthCount,
+                id: "ui.sustained_active_growth",
+                label: "Sustained Active UI Growth",
+                message: "Sustained active UI growth is within target range.",
+                scope: "ui",
+                trend: activeUiTrend ?? undefined,
+                value: activeUiTrend?.delta ?? null,
+                warningMessage: "Active UI count kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedActiveUiGrowthCount
             }),
             this.evaluateHighValueRule({
                 id: "entity.active_count",
@@ -26541,6 +27865,18 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 warnThreshold: rules.warnActiveEntityGrowthCount
             }),
             this.evaluateHighValueRule({
+                detail: activeEntityTrend ? "Sustained active entity growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedActiveEntityGrowthCount,
+                id: "entity.sustained_active_growth",
+                label: "Sustained Active Entity Growth",
+                message: "Sustained active entity growth is within target range.",
+                scope: "entity",
+                trend: activeEntityTrend ?? undefined,
+                value: activeEntityTrend?.delta ?? null,
+                warningMessage: "Active entity count kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedActiveEntityGrowthCount
+            }),
+            this.evaluateHighValueRule({
                 id: "object_pool.active_count",
                 label: "Object Pool Objects",
                 message: "Object pool object count is within target range.",
@@ -26558,6 +27894,18 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 value: activeObjectPoolGrowth,
                 warningMessage: "Object pool object count grew quickly since last inspector sample.",
                 warnThreshold: rules.warnActiveObjectPoolGrowthCount
+            }),
+            this.evaluateHighValueRule({
+                detail: activeObjectPoolTrend ? "Sustained active object-pool growth across retained trend samples." : this.getSustainedTrendWarmupDetail(),
+                errorThreshold: rules.errorSustainedActiveObjectPoolGrowthCount,
+                id: "object_pool.sustained_active_growth",
+                label: "Sustained Object Pool Growth",
+                message: "Sustained object pool growth is within target range.",
+                scope: "objectPool",
+                trend: activeObjectPoolTrend ?? undefined,
+                value: activeObjectPoolTrend?.delta ?? null,
+                warningMessage: "Object pool object count kept growing across the retained trend window.",
+                warnThreshold: rules.warnSustainedActiveObjectPoolGrowthCount
             }),
             this.evaluateHighValueRule({
                 id: "network.issues",
@@ -26583,6 +27931,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     buildInspectorPanels(snapshot, ruleResults, options) {
         const panels = [
             this.buildOverviewInspectorPanel(snapshot, options),
+            this.buildControlInspectorPanel(options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
             this.buildMemoryInspectorPanel(snapshot, options),
@@ -26635,6 +27984,40 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             title: "Overview"
         });
     }
+    buildControlInspectorPanel(options) {
+        const controls = this.captureControlSnapshot();
+        const entries = controls.items.slice(0, 10).map((item) => ({
+            detail: item.description,
+            label: item.label,
+            name: item.key,
+            unit: item.unit,
+            value: item.type === "number" && item.unit === "bytes"
+                ? this.formatBytes(typeof item.value === "number" ? item.value : undefined)
+                : item.value
+        }));
+        const lines = [
+            `Monitor enabled=${String(controls.settings.monitor.enabled)} / release=${String(controls.settings.monitor.allowInRelease)} / remote=${String(controls.settings.monitor.remoteUploadEnabled)}`,
+            `Sampling ${controls.settings.monitor.samplingIntervalMs}ms / panel refresh ${controls.settings.monitor.panelRefreshIntervalMs}ms`,
+            `Panel lines ${controls.settings.monitor.maxPanelLines} / log lines ${controls.settings.monitor.maxLogLines}`,
+            `Log payloads ${String(controls.settings.monitor.captureLogPayloads)} / redact ${String(controls.settings.monitor.redactLogText)} / patterns ${controls.settings.monitor.logRedactionPatterns.length}`,
+            "",
+            "Rule Thresholds"
+        ];
+        lines.push(...Object.entries(controls.ruleThresholds).slice(0, 20).map(([key, value]) => `- ${key}: ${typeof value === "number" && key.toLowerCase().includes("bytes") ? this.formatBytes(value) : value}`));
+        return this.createInspectorPanel({
+            actions: [...controls.actions],
+            alertCount: 0,
+            entries,
+            id: "controls",
+            issueCount: 0,
+            lines,
+            options,
+            severity: "ok",
+            source: "profiler.controls",
+            summary: `Sampling ${controls.settings.monitor.samplingIntervalMs}ms, refresh ${controls.settings.monitor.panelRefreshIntervalMs}ms, rules ${Object.keys(controls.ruleThresholds).length}`,
+            title: "Controls"
+        });
+    }
     buildRulesInspectorPanel(ruleResults, options) {
         const warningCount = ruleResults.filter((result) => result.severity === "warning").length;
         const errorCount = ruleResults.filter((result) => result.severity === "error").length;
@@ -26649,9 +28032,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             ? ruleResults.map((result) => {
                 const valueText = result.value == null ? "" : ` value=${this.formatInspectorValue(result.value, result.unit)}`;
                 const thresholdText = result.threshold == null ? "" : ` threshold=${this.formatInspectorValue(result.threshold, result.unit)}`;
-                return `- [${result.severity}] ${result.scope}/${result.id}: ${result.message}${valueText}${thresholdText}`;
+                const detailText = result.detail ? ` detail=${result.detail}` : "";
+                const trendText = result.trend ? ` trend=${this.formatRuleTrendEvidence(result.trend)}` : "";
+                return `- [${result.severity}] ${result.scope}/${result.id}: ${result.message}${valueText}${thresholdText}${detailText}${trendText}`;
             })
             : ["No profiler rules configured."];
+        lines.unshift("规则用于把帧率、日志、资源增长、UI/实体/对象池增长等运行态信号转成可告警问题。");
         return this.createInspectorPanel({
             actions: this.createDefaultInspectorActions("rules"),
             alertCount: issueCount,
@@ -26692,7 +28078,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Triangles ${this.formatCount(render.triangles ?? 0)} / Vertices ${this.formatCount(render.vertices ?? 0)}`,
             `Nodes ${this.formatCount(render.nodeCount ?? 0)} / Materials ${this.formatCount(render.materialCount ?? 0)} / Shaders ${this.formatCount(render.shaderCount ?? 0)}`,
             `CPU Frame ${this.formatInspectorValue(render.cpuFrameMs ?? null, "ms")} / GPU Frame ${this.formatInspectorValue(render.gpuFrameMs ?? null, "ms")}`,
-            `Renderer ${render.renderer ?? "-"} / Vendor ${render.vendor ?? "-"} / API ${String(render.gfxAPI ?? "-")}`
+            `Renderer ${render.renderer ?? "-"} / Vendor ${render.vendor ?? "-"} / API ${String(render.gfxAPI ?? "-")}`,
+            "图例：FPS 曲线越高越好；Frame ms 曲线越高代表单帧越慢，超过慢帧阈值会转成告警。"
         ];
         if (render.counters?.length) {
             lines.push("", "Counters");
@@ -26731,7 +28118,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Used ${this.formatBytes(memory.usedMemoryBytes)} / Total ${this.formatBytes(memory.totalMemoryBytes)} / Free ${this.formatBytes(memory.freeMemoryBytes)}`,
             `JS Heap ${this.formatBytes(memory.usedJSHeapSize ?? memory.heapUsed)} / Limit ${this.formatBytes(memory.jsHeapSizeLimit)}`,
             `Native ${this.formatBytes(memory.nativeMemoryBytes)} / Managed ${this.formatBytes(memory.managedMemoryBytes)} / Audio ${this.formatBytes(memory.audioMemoryBytes)}`,
-            `GPU ${this.formatBytes(memory.gpuMemoryBytes)} / Texture ${this.formatBytes(memory.textureMemoryBytes)} / Buffer ${this.formatBytes(memory.bufferMemoryBytes)}`
+            `GPU ${this.formatBytes(memory.gpuMemoryBytes)} / Texture ${this.formatBytes(memory.textureMemoryBytes)} / Buffer ${this.formatBytes(memory.bufferMemoryBytes)}`,
+            "图例：绿=Used/运行时已用内存，蓝=GPU/渲染资源估算；Texture 和 Buffer 是 GPU 的可用细分。"
         ];
         if (memory.metrics?.length) {
             lines.push("", "Metrics");
@@ -26766,7 +28154,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             { label: "Deps", name: "dependencyCount", value: summary.dependencyCount }
         ];
         const lines = [
-            `Records ${summary.visibleCount}/${summary.totalCount} / CPU ${this.formatBytes(summary.totalSizeBytes)} / GPU ${this.formatBytes(summary.totalGpuMemoryBytes)} / deps ${summary.dependencyCount}`
+            `Records ${summary.visibleCount}/${summary.totalCount} / CPU ${this.formatBytes(summary.totalSizeBytes)} / GPU ${this.formatBytes(summary.totalGpuMemoryBytes)} / deps ${summary.dependencyCount}`,
+            "图例：黄=资源归属，绿=资源记录，蓝=依赖节点；线表示拥有或依赖关系。"
         ];
         if (summary.byKind.length > 0) {
             lines.push("", "By Kind");
@@ -26806,6 +28195,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             { label: "Error", name: "errorCount", severity: summary.errorCount > 0 ? "error" : "ok", value: summary.errorCount }
         ];
         const lines = [`Events ${summary.visibleCount}/${summary.totalCount} / W${summary.warningCount} / E${summary.errorCount}`];
+        lines.push("时间线记录 UI、资源、流程、网络、日志等事件，用于还原玩家运行路径。");
         if (summary.categories.length > 0) {
             lines.push("", "Categories");
             lines.push(...summary.categories.slice(0, maxTimelineLines).map((category) => `- ${category.category}: ${category.count} (W${category.warningCount}/E${category.errorCount})`));
@@ -26841,7 +28231,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             { label: "Error", name: "errorCount", severity: summary.errorCount > 0 ? "error" : "ok", value: summary.errorCount }
         ];
         const lines = [
-            `Logs ${summary.visibleCount}/${summary.totalCount} / debug ${summary.debugCount} / info ${summary.infoCount} / warn ${summary.warnCount} / error ${summary.errorCount}`
+            `Logs ${summary.visibleCount}/${summary.totalCount} / debug ${summary.debugCount} / info ${summary.infoCount} / warn ${summary.warnCount} / error ${summary.errorCount}`,
+            "日志窗口用于移动端现场排查；导出诊断包时默认会脱敏 token、密码、邮箱等敏感片段。"
         ];
         if (snapshot.logs.length > 0) {
             lines.push("", "Recent");
@@ -26947,12 +28338,32 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             { enabled: true, id: `${panelId}.filter`, kind: "filter", label: "Filter" },
             { enabled: true, id: `${panelId}.search`, kind: "search", label: "Search" },
             { enabled: true, id: `${panelId}.page`, kind: "page", label: "Page" },
-            { enabled: true, id: `${panelId}.copyReport`, kind: "copyReport", label: "Copy Report" }
+            { enabled: true, id: `${panelId}.copyReport`, kind: "copyReport", label: "Copy Report" },
+            { enabled: true, id: `${panelId}.copyBundle`, kind: "copyBundle", label: "Copy Bundle" },
+            {
+                enabled: this._settings.monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
+                id: `${panelId}.dispatchBundle`,
+                kind: "dispatchBundle",
+                label: "Dispatch Bundle"
+            }
         ];
+    }
+    createControlItem(key, label, category, value, type, defaultValue, description, unit) {
+        return {
+            category,
+            defaultValue,
+            description,
+            editable: type !== "readonly",
+            key,
+            label,
+            type,
+            unit,
+            value
+        };
     }
     buildRulesTableVisual(ruleResults) {
         return {
-            columns: ["scope", "id", "severity", "value", "threshold"],
+            columns: ["scope", "id", "severity", "value", "threshold", "trend"],
             id: "rules.table",
             kind: "table",
             rows: ruleResults.map((result) => [
@@ -26960,7 +28371,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 result.id,
                 result.severity,
                 this.formatInspectorValue(result.value ?? null, result.unit),
-                result.threshold == null ? "-" : this.formatInspectorValue(result.threshold, result.unit)
+                result.threshold == null ? "-" : this.formatInspectorValue(result.threshold, result.unit),
+                result.trend ? this.formatRuleTrendEvidence(result.trend) : "-"
             ]),
             summary: `Rules ${ruleResults.length}`,
             title: "Rule Results"
@@ -27003,18 +28415,15 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const trends = snapshot.trends.slice(-40);
         const series = [
             this.createChartSeries("used", "Used", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.usedMemoryBytes)), { unit: "bytes" }),
-            this.createChartSeries("js", "JS", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.jsMemoryBytes)), { unit: "bytes" }),
-            this.createChartSeries("gpu", "GPU", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.gpuMemoryBytes)), { unit: "bytes" }),
-            this.createChartSeries("texture", "Texture", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.textureMemoryBytes)), { unit: "bytes" }),
-            this.createChartSeries("buffer", "Buffer", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.bufferMemoryBytes)), { unit: "bytes" })
+            this.createChartSeries("gpu", "GPU", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.gpuMemoryBytes)), { unit: "bytes" })
         ].filter((item) => item.points.length > 0);
         return [
             {
                 id: "memory.trend",
                 kind: "sparkline",
                 series,
-                summary: `Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)}`,
-                title: "Memory Trend"
+                summary: `Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} / GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)} / Texture ${this.formatBytes(snapshot.memory.textureMemoryBytes)} / Buffer ${this.formatBytes(snapshot.memory.bufferMemoryBytes)}`,
+                title: "Memory Used / GPU"
             }
         ];
     }
@@ -27237,8 +28646,216 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             return [this.truncateText(this.stringifyCompact(data), 240)];
         }
         if (record.initialized === false) {
-            return [`Module not initialized: ${String(record.moduleName ?? sectionId)}`];
+            return [`模块未初始化：${String(record.moduleName ?? sectionId)}`];
         }
+        switch (sectionId) {
+            case "framework":
+                return this.summarizeFrameworkInspectorData(record);
+            case "asset":
+                return this.summarizeAssetInspectorData(record);
+            case "ui":
+                return this.summarizeUIInspectorData(record);
+            case "entity":
+                return this.summarizeEntityInspectorData(record);
+            case "procedure":
+                return this.summarizeProcedureInspectorData(record);
+            case "network":
+                return this.summarizeNetworkInspectorData(record);
+            case "objectPool":
+                return this.summarizeObjectPoolInspectorData(record);
+            default:
+                return this.summarizeGenericInspectorData(record);
+        }
+    }
+    summarizeFrameworkInspectorData(record) {
+        const modules = this.readRecordArray(record, "modules");
+        const lines = [
+            `模块链路：${this.readNumber(record, "moduleCount", modules.length)} 个模块，按优先级和链表顺序参与 update / shutdown。`
+        ];
+        if (modules.length > 0) {
+            lines.push("", "模块顺序");
+            lines.push(...modules.slice(0, 14).map((module) => {
+                const order = this.readNumber(module, "order", 0);
+                const name = this.readText(module, "name", "unknown");
+                const priority = this.readNumber(module, "priority", 0);
+                return `- #${order} ${name}  priority=${priority}`;
+            }));
+        }
+        return lines;
+    }
+    summarizeAssetInspectorData(record) {
+        const summary = this.asRecord(record.summary) ?? {};
+        const assetGraph = this.readRecordArray(record, "assetGraph");
+        const bundleGraph = this.readRecordArray(record, "bundleGraph");
+        const scopeInfos = this.readRecordArray(record, "scopeInfos");
+        const backendRetainedIdleAssetKeys = this.readTextArray(record, "backendRetainedIdleAssetKeys");
+        const unloadBlockedBundleNames = this.readTextArray(record, "unloadBlockedBundleNames");
+        const lines = [
+            `资源大盘：记录 ${this.readNumber(summary, "assetCount", assetGraph.length)} / 当前 ${this.readNumber(summary, "currentRecordCount")} / 历史 ${this.readNumber(summary, "historyRecordCount")} / 活跃 ${this.readNumber(summary, "activeAssetCount")}`,
+            `持有关系：逻辑持有 ${this.readNumber(summary, "retainedAssetCount")} / 空闲 ${this.readNumber(summary, "idleAssetCount")} / 后端保留 ${this.readNumber(summary, "backendRetainedAssetCount")} / 空闲后端保留 ${backendRetainedIdleAssetKeys.length}`,
+            `Bundle：总数 ${this.readNumber(summary, "bundleCount", bundleGraph.length)} / 已加载 ${this.readNumber(summary, "loadedBundleCount")} / 可卸载 ${this.readNumber(summary, "unloadableBundleCount")} / 卸载阻塞 ${unloadBlockedBundleNames.length}`,
+            `作用域：${this.readNumber(summary, "scopeCount", scopeInfos.length)} 个 scope，用于定位 UI、实体、流程或业务系统仍持有哪些资源。`
+        ];
+        if (unloadBlockedBundleNames.length > 0) {
+            lines.push("", "卸载阻塞 Bundle");
+            lines.push(...unloadBlockedBundleNames.slice(0, 8).map((bundleName) => `- ${bundleName}`));
+        }
+        if (backendRetainedIdleAssetKeys.length > 0) {
+            lines.push("", "逻辑空闲但底层仍保留");
+            lines.push(...backendRetainedIdleAssetKeys.slice(0, 8).map((assetKey) => `- ${assetKey}`));
+        }
+        if (assetGraph.length > 0) {
+            lines.push("", "资源明细 Top");
+            lines.push(...assetGraph
+                .slice()
+                .sort((left, right) => this.readNumber(right, "refCount") - this.readNumber(left, "refCount"))
+                .slice(0, 10)
+                .map((asset) => {
+                const ownerCount = this.readTextArray(asset, "ownerScopeIds").length;
+                const parentCount = this.readTextArray(asset, "parentAssetKeys").length;
+                return `- ${this.readText(asset, "assetKey")}  bundle=${this.readText(asset, "bundleName")}  state=${this.readText(asset, "state")}  ref=${this.readNumber(asset, "refCount")}  owners=${ownerCount}  deps=${parentCount}  backend=${this.formatBoolean(asset.isBackendRetained)}`;
+            }));
+        }
+        if (scopeInfos.length > 0) {
+            lines.push("", "作用域 Top");
+            lines.push(...scopeInfos
+                .slice()
+                .sort((left, right) => this.readTextArray(right, "assetKeys").length - this.readTextArray(left, "assetKeys").length)
+                .slice(0, 8)
+                .map((scope) => `- ${this.readText(scope, "name", this.readText(scope, "id"))}  id=${this.readText(scope, "id")}  assets=${this.readTextArray(scope, "assetKeys").length}  disposed=${this.formatBoolean(scope.isDisposed)}`));
+        }
+        lines.push("", "排查建议：先看阻塞 Bundle 和空闲后端保留；再按作用域反查是谁仍持有资源。");
+        return lines;
+    }
+    summarizeUIInspectorData(record) {
+        const groups = this.readRecordArray(record, "groups");
+        const controls = this.readRecordArray(record, "loadedUICtrls");
+        const loadingIds = this.readTextArray(record, "loadingUIIds");
+        const releaseIds = this.readTextArray(record, "releaseOnLoadUIIds");
+        const lines = [
+            `UI 状态：分组 ${this.readNumber(record, "uiGroupCount", groups.length)} / 已加载 ${this.readNumber(record, "loadedUICtrlCount", controls.length)} / 加载中 ${this.readNumber(record, "loadingUICtrlCount", loadingIds.length)} / 待加载后关闭 ${this.readNumber(record, "releaseOnLoadUICtrlCount", releaseIds.length)}`,
+            `Freeze 后端：${this.formatBoolean(record.freezeBackendReady)}，用于被遮挡 UI 的重特效暂停与恢复。`
+        ];
+        if (groups.length > 0) {
+            lines.push("", "分组栈");
+            lines.push(...groups
+                .slice()
+                .sort((left, right) => this.readNumber(left, "depth") - this.readNumber(right, "depth"))
+                .slice(0, 10)
+                .map((group) => `- ${this.readText(group, "name")}  depth=${this.readNumber(group, "depth")}  count=${this.readNumber(group, "uiCtrlCount")}  pause=${this.formatBoolean(group.pause)}  top=${this.readText(group, "currentAssetName", "-")}`));
+        }
+        if (controls.length > 0) {
+            lines.push("", "已加载 UI");
+            lines.push(...controls
+                .slice()
+                .sort((left, right) => this.readNumber(left, "depthInGroup") - this.readNumber(right, "depthInGroup"))
+                .slice(0, 12)
+                .map((ctrl) => {
+                const flags = [
+                    this.readBoolean(ctrl, "covered") ? "covered" : "visible",
+                    this.readBoolean(ctrl, "paused") ? "paused" : "active",
+                    this.readBoolean(ctrl, "coveredByModal") ? "modal" : "",
+                    this.readBoolean(ctrl, "heavyEffectsSuspended") ? "fx-paused" : ""
+                ].filter(Boolean).join(",");
+                return `- #${this.readNumber(ctrl, "uiId")} ${this.readText(ctrl, "assetName")}  group=${this.readText(ctrl, "groupName")}  depth=${this.readNumber(ctrl, "depthInGroup")}  ${flags}`;
+            }));
+        }
+        if (loadingIds.length > 0) {
+            lines.push("", `加载中 UI：${loadingIds.slice(0, 12).join(", ")}`);
+        }
+        if (releaseIds.length > 0) {
+            lines.push(`待加载后关闭 UI：${releaseIds.slice(0, 12).join(", ")}`);
+        }
+        lines.push("", "排查建议：确认顶层组、modal 覆盖、freeze 状态是否与预期一致；异常留存通常从 loadedUICtrls 和 releaseOnLoadUIIds 开始看。");
+        return lines;
+    }
+    summarizeEntityInspectorData(record) {
+        const groups = this.readRecordArray(record, "groups");
+        const entities = this.readRecordArray(record, "entities");
+        const loadingIds = this.readTextArray(record, "loadingEntityIds");
+        const releaseIds = this.readTextArray(record, "releaseOnLoadEntityIds");
+        const lines = [
+            `实体状态：分组 ${this.readNumber(record, "entityGroupCount", groups.length)} / 已加载 ${this.readNumber(record, "entityCount", entities.length)} / 加载中 ${this.readNumber(record, "loadingEntityCount", loadingIds.length)} / 待加载后隐藏 ${this.readNumber(record, "releaseOnLoadEntityCount", releaseIds.length)}`
+        ];
+        if (groups.length > 0) {
+            lines.push("", "实体分组");
+            lines.push(...groups.slice(0, 10).map((group) => `- ${this.readText(group, "name")}  entities=${this.readNumber(group, "entityCount")}  pool=${this.readNumber(group, "instanceCapacity")}  expire=${this.readNumber(group, "instanceExpireTime")}s  priority=${this.readNumber(group, "instancePriority")}`));
+        }
+        if (entities.length > 0) {
+            lines.push("", "已加载实体");
+            lines.push(...entities.slice(0, 12).map((entity) => {
+                const children = this.readTextArray(entity, "childEntityIds");
+                return `- #${this.readNumber(entity, "entityId")} ${this.readText(entity, "assetName")}  group=${this.readText(entity, "groupName")}  status=${this.readText(entity, "status")}  parent=${this.readText(entity, "parentEntityId", "-")}  children=${children.length}`;
+            }));
+        }
+        if (loadingIds.length > 0) {
+            lines.push("", `加载中实体：${loadingIds.slice(0, 12).join(", ")}`);
+        }
+        if (releaseIds.length > 0) {
+            lines.push(`待加载后隐藏实体：${releaseIds.slice(0, 12).join(", ")}`);
+        }
+        lines.push("", "排查建议：实体泄漏优先检查分组容量、父子关系和 releaseOnLoadEntityIds。");
+        return lines;
+    }
+    summarizeProcedureInspectorData(record) {
+        const procedures = this.readRecordArray(record, "procedures");
+        const lines = [
+            `流程状态：initialized=${this.formatBoolean(record.initialized)} / running=${this.formatBoolean(record.running)} / count=${this.readNumber(record, "procedureCount", procedures.length)}`,
+            `当前流程：${this.readText(record, "currentProcedureName", "-")} / 停留 ${this.formatSeconds(this.readNumber(record, "currentProcedureStayTime"))}`
+        ];
+        if (procedures.length > 0) {
+            lines.push("", "流程列表");
+            lines.push(...procedures.slice(0, 12).map((procedure) => `- ${this.readBoolean(procedure, "current") ? "*" : " "} ${this.readText(procedure, "name")}`));
+        }
+        lines.push("", "排查建议：卡流程时先确认 running/currentProcedureName，再查时间线里的 procedure 事件。");
+        return lines;
+    }
+    summarizeNetworkInspectorData(record) {
+        const channels = this.readRecordArray(record, "channels");
+        const reconnects = this.readRecordArray(record, "pendingReconnects");
+        const lines = [
+            `网络状态：通道 ${this.readNumber(record, "channelCount", channels.length)} / 待重连 ${this.readNumber(record, "pendingReconnectCount", reconnects.length)} / 自动重连 ${this.formatBoolean(record.reconnectPolicyEnabled)}`
+        ];
+        if (channels.length > 0) {
+            lines.push("", "通道明细");
+            lines.push(...channels.slice(0, 12).map((channel) => {
+                const reconnect = this.asRecord(channel.pendingReconnect);
+                const reconnectText = reconnect
+                    ? `reconnect#${this.readNumber(reconnect, "attempt")} ${this.readNumber(reconnect, "remainingDelaySeconds").toFixed(1)}s`
+                    : "reconnect=-";
+                const errorText = channel.lastErrorCode == null ? "" : ` error=${this.readText(channel, "lastErrorCode")} ${this.readText(channel, "lastErrorMessage", "")}`;
+                return `- #${this.readNumber(channel, "channelId")} state=${this.readText(channel, "state")} active=${this.formatBoolean(channel.active)} connected=${this.formatBoolean(channel.isConnected)} connecting=${this.formatBoolean(channel.isConnecting)} send=${this.readNumber(channel, "sendMsgCount")} recv=${this.readNumber(channel, "receiveMsgCount")} pending=${this.readNumber(channel, "pendingSendMsgCount")} hbMiss=${this.readNumber(channel, "missedHeartBeatCount")} ${reconnectText}${errorText}`;
+            }));
+        }
+        if (reconnects.length > 0) {
+            lines.push("", "待重连队列");
+            lines.push(...reconnects.slice(0, 8).map((reconnect) => `- channel=${this.readNumber(reconnect, "channelId")} attempt=${this.readNumber(reconnect, "attempt")} generation=${this.readNumber(reconnect, "generation")} delay=${this.readNumber(reconnect, "remainingDelaySeconds").toFixed(1)}s connecting=${this.formatBoolean(reconnect.isConnecting)}`));
+        }
+        lines.push("", "排查建议：活跃但未连接且没有 pendingReconnect 的通道，应优先检查业务断线处理和重连策略。");
+        return lines;
+    }
+    summarizeObjectPoolInspectorData(record) {
+        const pools = this.readRecordArray(record, "pools");
+        const lines = [
+            `对象池状态：池 ${this.readNumber(record, "poolCount", pools.length)} / 对象 ${this.readNumber(record, "objectCount")} / 可释放 ${this.readNumber(record, "canReleaseObjectCount")}`
+        ];
+        if (pools.length > 0) {
+            lines.push("", "池明细 Top");
+            lines.push(...pools
+                .slice()
+                .sort((left, right) => this.readNumber(right, "count") - this.readNumber(left, "count"))
+                .slice(0, 12)
+                .map((pool) => {
+                const capacity = this.readNumber(pool, "capacity");
+                const count = this.readNumber(pool, "count");
+                const pressure = capacity > 0 ? `${Math.round((count / capacity) * 100)}%` : "unlimited";
+                return `- ${this.readText(pool, "fullName", this.readText(pool, "name"))}  type=${this.readText(pool, "objectTypeName")}  count=${count}  releasable=${this.readNumber(pool, "canReleaseCount")}  capacity=${capacity}  pressure=${pressure}  multi=${this.formatBoolean(pool.allowMultiSpawn)}`;
+            }));
+        }
+        lines.push("", "排查建议：count 长期上涨但 canRelease 低，通常是业务持有未还；超过 capacity 则检查释放策略和池容量。");
+        return lines;
+    }
+    summarizeGenericInspectorData(record) {
         const lines = [];
         const primitiveEntries = Object.entries(record)
             .filter(([, value]) => value == null || typeof value === "string" || typeof value === "number" || typeof value === "boolean")
@@ -27277,49 +28894,150 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         return parts.length > 0 ? parts.join(", ") : this.truncateText(this.stringifyCompact(record), 160);
     }
+    readRecordArray(record, key) {
+        const value = record[key];
+        return Array.isArray(value)
+            ? value.map((item) => this.asRecord(item)).filter((item) => item != null)
+            : [];
+    }
+    readTextArray(record, key) {
+        const value = record[key];
+        return Array.isArray(value)
+            ? value.map((item) => String(item))
+            : [];
+    }
+    readNumber(record, key, fallback = 0) {
+        const value = record[key];
+        return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+    }
+    readText(record, key, fallback = "-") {
+        const value = record[key];
+        return value == null ? fallback : String(value);
+    }
+    readBoolean(record, key) {
+        return record[key] === true;
+    }
+    formatBoolean(value) {
+        if (value === true) {
+            return "是";
+        }
+        if (value === false) {
+            return "否";
+        }
+        return "-";
+    }
+    formatSeconds(value) {
+        return `${Number.isFinite(value) ? value.toFixed(2) : "0.00"}s`;
+    }
+    buildDiagnosticBundleSummaryLines(input) {
+        const snapshot = input.inspector.snapshot;
+        const render = snapshot.render;
+        const memory = snapshot.memory;
+        const environment = input.environment;
+        const environmentParts = [
+            environment.engine,
+            environment.engineVersion,
+            environment.runtime,
+            environment.platform,
+            environment.os
+        ].filter((item) => item != null && String(item).length > 0);
+        const lines = [
+            `Bundle: ${input.bundleId}`,
+            `Severity: ${input.inspector.severity} / alerts ${input.inspector.alertCount} / issues ${input.inspector.issueCount}`,
+            `Profiler: sequence ${snapshot.sequence} / uptime ${this.formatDuration(snapshot.uptimeMs)} / panels ${input.inspector.panelCount}`,
+            `Environment: ${environmentParts.length > 0 ? environmentParts.join(" / ") : "-"}`,
+            `Render: source=${render.source} / supported=${String(render.supported)} / DC ${this.formatCount(render.drawCalls ?? 0)} / Tri ${this.formatCount(render.triangles ?? 0)} / Vtx ${this.formatCount(render.vertices ?? 0)}`,
+            `Memory: used ${this.formatBytes(memory.usedMemoryBytes)} / total ${this.formatBytes(memory.totalMemoryBytes)} / GPU ${this.formatBytes(memory.gpuMemoryBytes)} / texture ${this.formatBytes(memory.textureMemoryBytes)} / buffer ${this.formatBytes(memory.bufferMemoryBytes)}`,
+            `Logs: total ${snapshot.logSummary.totalCount} / warn ${snapshot.logSummary.warnCount} / error ${snapshot.logSummary.errorCount}`,
+            `Resources: total ${snapshot.resourceSummary.totalCount} / CPU ${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)} / GPU ${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Controls: monitor=${String(input.controls.settings.monitor.enabled)} / remote=${String(input.controls.settings.monitor.remoteUploadEnabled)} / sampling=${input.controls.settings.monitor.samplingIntervalMs}ms`,
+            `Report lines: ${input.report.summaryLines.length}`
+        ];
+        if (environment.notes?.length) {
+            lines.push("", "Environment Notes:", ...environment.notes.map((note) => `- ${note}`));
+        }
+        return lines;
+    }
+    normalizeOptionalText(value) {
+        const normalized = value?.trim();
+        return normalized ? normalized : undefined;
+    }
+    normalizeTags(tags) {
+        if (!tags) {
+            return [];
+        }
+        return [...new Set(tags.map((tag) => tag.trim()).filter((tag) => tag.length > 0))];
+    }
+    cloneMetadata(metadata) {
+        if (!metadata) {
+            return {};
+        }
+        const result = {};
+        for (const [key, value] of Object.entries(metadata)) {
+            if (!key) {
+                continue;
+            }
+            if (value == null || typeof value === "string" || typeof value === "boolean") {
+                result[key] = value;
+                continue;
+            }
+            if (typeof value === "number" && Number.isFinite(value)) {
+                result[key] = value;
+            }
+        }
+        return result;
+    }
     evaluateHighValueRule(input) {
         if (input.value == null || !Number.isFinite(input.value)) {
             return this.createRuleResult({
+                detail: input.detail,
                 id: input.id,
                 label: input.label,
                 message: `${input.label} is not available in the current snapshot.`,
                 scope: input.scope,
                 severity: "ok",
+                trend: input.trend,
                 unit: input.unit,
                 value: null
             });
         }
         if (input.errorThreshold != null && input.value >= input.errorThreshold) {
             return this.createRuleResult({
+                detail: input.detail,
                 id: input.id,
                 label: input.label,
                 message: input.errorMessage ?? input.warningMessage,
                 scope: input.scope,
                 severity: "error",
                 threshold: input.errorThreshold,
+                trend: input.trend,
                 unit: input.unit,
                 value: input.value
             });
         }
         if (input.value >= input.warnThreshold) {
             return this.createRuleResult({
+                detail: input.detail,
                 id: input.id,
                 label: input.label,
                 message: input.warningMessage,
                 scope: input.scope,
                 severity: "warning",
                 threshold: input.warnThreshold,
+                trend: input.trend,
                 unit: input.unit,
                 value: input.value
             });
         }
         return this.createRuleResult({
+            detail: input.detail,
             id: input.id,
             label: input.label,
             message: input.message,
             scope: input.scope,
             severity: "ok",
             threshold: input.warnThreshold,
+            trend: input.trend,
             unit: input.unit,
             value: input.value
         });
@@ -27327,46 +29045,54 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     evaluateLowValueRule(input) {
         if (input.value == null || !Number.isFinite(input.value) || input.value <= 0) {
             return this.createRuleResult({
+                detail: input.detail,
                 id: input.id,
                 label: input.label,
                 message: `${input.label} is not available in the current snapshot.`,
                 scope: input.scope,
                 severity: "ok",
+                trend: input.trend,
                 unit: input.unit,
                 value: input.value ?? null
             });
         }
         if (input.errorThreshold != null && input.value <= input.errorThreshold) {
             return this.createRuleResult({
+                detail: input.detail,
                 id: input.id,
                 label: input.label,
                 message: input.errorMessage ?? input.warningMessage,
                 scope: input.scope,
                 severity: "error",
                 threshold: input.errorThreshold,
+                trend: input.trend,
                 unit: input.unit,
                 value: input.value
             });
         }
         if (input.value <= input.warnThreshold) {
             return this.createRuleResult({
+                detail: input.detail,
                 id: input.id,
                 label: input.label,
                 message: input.warningMessage,
                 scope: input.scope,
                 severity: "warning",
                 threshold: input.warnThreshold,
+                trend: input.trend,
                 unit: input.unit,
                 value: input.value
             });
         }
         return this.createRuleResult({
+            detail: input.detail,
             id: input.id,
             label: input.label,
             message: input.message,
             scope: input.scope,
             severity: "ok",
             threshold: input.warnThreshold,
+            trend: input.trend,
             unit: input.unit,
             value: input.value
         });
@@ -27375,7 +29101,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         return { ...input };
     }
     countSectionIssues(snapshot, sectionId) {
-        const section = this.findDiagnosticsSection(snapshot, sectionId);
+        return this.countDiagnosticsSectionIssues(snapshot.diagnostics, sectionId);
+    }
+    countDiagnosticsSectionIssues(diagnostics, sectionId) {
+        const section = this.findDiagnosticsSectionById(diagnostics, sectionId);
         return section?.issues?.filter((issue) => issue.severity !== "info").length ?? 0;
     }
     resolveRuleGrowth(key, currentValue) {
@@ -27386,8 +29115,45 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._ruleTrendValues.set(key, currentValue);
         return previousValue == null ? 0 : Math.max(0, currentValue - previousValue);
     }
+    resolveTrendEvidence(selector, unit) {
+        const values = this._trendSamples
+            .map((sample) => ({
+            timestamp: sample.timestamp,
+            value: selector(sample)
+        }))
+            .filter((sample) => sample.value != null && Number.isFinite(sample.value));
+        if (values.length < MIN_TREND_SAMPLES_FOR_SUSTAINED_RULE) {
+            return null;
+        }
+        const baseline = values[0];
+        const current = values[values.length - 1];
+        const windowMs = Math.max(0, current.timestamp - baseline.timestamp);
+        if (windowMs < this._settings.monitor.minSustainedTrendWindowMs) {
+            return null;
+        }
+        return {
+            baseline: baseline.value,
+            current: current.value,
+            delta: Math.max(0, current.value - baseline.value),
+            sampleCount: values.length,
+            unit,
+            windowMs
+        };
+    }
+    getSustainedTrendWarmupDetail() {
+        return `Need at least ${MIN_TREND_SAMPLES_FOR_SUSTAINED_RULE} samples and ${this.formatDuration(this._settings.monitor.minSustainedTrendWindowMs)} trend window before sustained-growth rules become active.`;
+    }
+    formatRuleTrendEvidence(trend) {
+        const baselineText = this.formatInspectorValue(trend.baseline, trend.unit);
+        const currentText = this.formatInspectorValue(trend.current, trend.unit);
+        const deltaText = this.formatInspectorValue(trend.delta, trend.unit);
+        return `${baselineText} -> ${currentText} (delta ${deltaText}, ${trend.sampleCount} samples / ${this.formatDuration(trend.windowMs)})`;
+    }
     readSectionNumber(snapshot, sectionId, names) {
-        const section = this.findDiagnosticsSection(snapshot, sectionId);
+        return this.readDiagnosticsSectionNumber(snapshot.diagnostics, sectionId, names);
+    }
+    readDiagnosticsSectionNumber(diagnostics, sectionId, names) {
+        const section = this.findDiagnosticsSectionById(diagnostics, sectionId);
         if (!section) {
             return null;
         }
@@ -27404,7 +29170,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         return this.readNumberFromData(section.data, normalizedNames, 0);
     }
     findDiagnosticsSection(snapshot, sectionId) {
-        return snapshot.diagnostics?.sections.find((section) => section.id === sectionId) ?? null;
+        return this.findDiagnosticsSectionById(snapshot.diagnostics, sectionId);
+    }
+    findDiagnosticsSectionById(diagnostics, sectionId) {
+        return diagnostics?.sections.find((section) => section.id === sectionId) ?? null;
     }
     readNumberFromData(value, normalizedNames, depth) {
         if (depth > 3) {
@@ -27609,17 +29378,27 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         ];
         return fields.some((field) => field?.toLowerCase().includes(searchText));
     }
-    recordTrendSample(capturedAt, memory, render) {
+    recordTrendSample(capturedAt, memory, render, runtime) {
         const usedMemoryBytes = memory.usedMemoryBytes ?? memory.usedJSHeapSize ?? memory.heapUsed ?? memory.rss;
-        const jsMemoryBytes = usedMemoryBytes;
+        const jsMemoryBytes = memory.usedJSHeapSize ?? memory.heapUsed ?? usedMemoryBytes;
         const gpuMemoryBytes = memory.gpuMemoryBytes ?? (render.supported ? this.resolveGpuMemoryBytes(render) : undefined);
         this._trendSamples.push({
+            activeEntityCount: runtime.activeEntityCount ?? undefined,
+            activeObjectPoolCount: runtime.activeObjectPoolCount ?? undefined,
+            activeUiCount: runtime.activeUiCount ?? undefined,
             bufferMemoryBytes: memory.bufferMemoryBytes ?? render.bufferMemoryBytes,
+            diagnosticsIssueCount: runtime.diagnosticsIssueCount,
+            errorLogCount: runtime.errorLogCount,
             gpuMemoryBytes,
             jsMemoryBytes,
+            networkIssueCount: runtime.networkIssueCount,
+            resourceCount: runtime.resourceCount,
+            resourceGpuMemoryBytes: runtime.resourceGpuMemoryBytes,
+            resourceSizeBytes: runtime.resourceSizeBytes,
             textureMemoryBytes: memory.textureMemoryBytes ?? render.textureMemoryBytes,
             timestamp: capturedAt,
-            usedMemoryBytes
+            usedMemoryBytes,
+            warnLogCount: runtime.warnLogCount
         });
         this.trimTrendSamples();
     }
@@ -27729,14 +29508,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         return (render.textureMemoryBytes ?? 0) + (render.bufferMemoryBytes ?? 0);
     }
     resolveMemoryGrowthBytes() {
-        if (this._trendSamples.length < 6) {
-            return 0;
-        }
-        const first = this._trendSamples[0];
-        const latest = this._trendSamples[this._trendSamples.length - 1];
-        const firstTotal = (first.jsMemoryBytes ?? 0) + (first.gpuMemoryBytes ?? 0);
-        const latestTotal = (latest.jsMemoryBytes ?? 0) + (latest.gpuMemoryBytes ?? 0);
-        return Math.max(0, latestTotal - firstTotal);
+        return this.resolveTrendEvidence((sample) => this.sumOptionalNumbers(sample.jsMemoryBytes, sample.gpuMemoryBytes) ?? sample.usedMemoryBytes ?? null, "bytes")?.delta ?? 0;
     }
     formatBytes(value) {
         if (value == null || !Number.isFinite(value)) {
@@ -27760,6 +29532,9 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         return String(Math.round(value));
     }
     formatDuration(valueMs) {
+        if (valueMs < 1000) {
+            return `${Math.max(0, Math.round(valueMs))}ms`;
+        }
         const totalSeconds = Math.max(0, Math.floor(valueMs / 1000));
         const minutes = Math.floor(totalSeconds / 60);
         const seconds = totalSeconds % 60;
@@ -27853,6 +29628,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         return value;
     }
+    resolveNonNegativeNumber(value, fallback) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+            return fallback;
+        }
+        return value;
+    }
     resolveHealthThresholds(value, fallback) {
         return {
             errorAverageFps: this.resolvePositiveNumber(value?.errorAverageFps, fallback.errorAverageFps),
@@ -27875,6 +29656,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             logRedactionPatterns: value?.logRedactionPatterns ? [...value.logRedactionPatterns] : [...fallback.logRedactionPatterns],
             maxLogLines: this.resolvePositiveInteger(value?.maxLogLines, fallback.maxLogLines),
             maxPanelLines: this.resolvePositiveInteger(value?.maxPanelLines, fallback.maxPanelLines),
+            minSustainedTrendWindowMs: this.resolveNonNegativeNumber(value?.minSustainedTrendWindowMs, fallback.minSustainedTrendWindowMs),
             panelRefreshIntervalMs: this.resolvePositiveInteger(value?.panelRefreshIntervalMs, fallback.panelRefreshIntervalMs),
             redactLogText: value?.redactLogText ?? fallback.redactLogText,
             remoteUploadEnabled: value?.remoteUploadEnabled ?? fallback.remoteUploadEnabled,
@@ -27893,6 +29675,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             errorResourceGrowthCount: this.resolvePositiveInteger(value?.errorResourceGrowthCount, fallback.errorResourceGrowthCount),
             errorResourceGpuMemoryBytes: this.resolvePositiveNumber(value?.errorResourceGpuMemoryBytes, fallback.errorResourceGpuMemoryBytes),
             errorResourceMemoryBytes: this.resolvePositiveNumber(value?.errorResourceMemoryBytes, fallback.errorResourceMemoryBytes),
+            errorSustainedActiveEntityGrowthCount: this.resolvePositiveInteger(value?.errorSustainedActiveEntityGrowthCount, fallback.errorSustainedActiveEntityGrowthCount),
+            errorSustainedActiveObjectPoolGrowthCount: this.resolvePositiveInteger(value?.errorSustainedActiveObjectPoolGrowthCount, fallback.errorSustainedActiveObjectPoolGrowthCount),
+            errorSustainedActiveUiGrowthCount: this.resolvePositiveInteger(value?.errorSustainedActiveUiGrowthCount, fallback.errorSustainedActiveUiGrowthCount),
+            errorSustainedMemoryGrowthBytes: this.resolvePositiveNumber(value?.errorSustainedMemoryGrowthBytes, fallback.errorSustainedMemoryGrowthBytes),
+            errorSustainedResourceGpuMemoryGrowthBytes: this.resolvePositiveNumber(value?.errorSustainedResourceGpuMemoryGrowthBytes, fallback.errorSustainedResourceGpuMemoryGrowthBytes),
+            errorSustainedResourceGrowthCount: this.resolvePositiveInteger(value?.errorSustainedResourceGrowthCount, fallback.errorSustainedResourceGrowthCount),
+            errorSustainedResourceMemoryGrowthBytes: this.resolvePositiveNumber(value?.errorSustainedResourceMemoryGrowthBytes, fallback.errorSustainedResourceMemoryGrowthBytes),
             warnActiveEntityCount: this.resolvePositiveInteger(value?.warnActiveEntityCount, fallback.warnActiveEntityCount),
             warnActiveEntityGrowthCount: this.resolvePositiveInteger(value?.warnActiveEntityGrowthCount, fallback.warnActiveEntityGrowthCount),
             warnActiveObjectPoolCount: this.resolvePositiveInteger(value?.warnActiveObjectPoolCount, fallback.warnActiveObjectPoolCount),
@@ -27905,7 +29694,14 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             warnResourceCount: this.resolvePositiveInteger(value?.warnResourceCount, fallback.warnResourceCount),
             warnResourceGrowthCount: this.resolvePositiveInteger(value?.warnResourceGrowthCount, fallback.warnResourceGrowthCount),
             warnResourceGpuMemoryBytes: this.resolvePositiveNumber(value?.warnResourceGpuMemoryBytes, fallback.warnResourceGpuMemoryBytes),
-            warnResourceMemoryBytes: this.resolvePositiveNumber(value?.warnResourceMemoryBytes, fallback.warnResourceMemoryBytes)
+            warnResourceMemoryBytes: this.resolvePositiveNumber(value?.warnResourceMemoryBytes, fallback.warnResourceMemoryBytes),
+            warnSustainedActiveEntityGrowthCount: this.resolvePositiveInteger(value?.warnSustainedActiveEntityGrowthCount, fallback.warnSustainedActiveEntityGrowthCount),
+            warnSustainedActiveObjectPoolGrowthCount: this.resolvePositiveInteger(value?.warnSustainedActiveObjectPoolGrowthCount, fallback.warnSustainedActiveObjectPoolGrowthCount),
+            warnSustainedActiveUiGrowthCount: this.resolvePositiveInteger(value?.warnSustainedActiveUiGrowthCount, fallback.warnSustainedActiveUiGrowthCount),
+            warnSustainedMemoryGrowthBytes: this.resolvePositiveNumber(value?.warnSustainedMemoryGrowthBytes, fallback.warnSustainedMemoryGrowthBytes),
+            warnSustainedResourceGpuMemoryGrowthBytes: this.resolvePositiveNumber(value?.warnSustainedResourceGpuMemoryGrowthBytes, fallback.warnSustainedResourceGpuMemoryGrowthBytes),
+            warnSustainedResourceGrowthCount: this.resolvePositiveInteger(value?.warnSustainedResourceGrowthCount, fallback.warnSustainedResourceGrowthCount),
+            warnSustainedResourceMemoryGrowthBytes: this.resolvePositiveNumber(value?.warnSustainedResourceMemoryGrowthBytes, fallback.warnSustainedResourceMemoryGrowthBytes)
         };
     }
     createSettingsSnapshot() {
@@ -27956,6 +29752,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             logRedactionPatterns: [...DEFAULT_LOG_REDACTION_PATTERNS],
             maxLogLines: DEFAULT_MONITOR_MAX_LOG_LINES,
             maxPanelLines: DEFAULT_MONITOR_MAX_PANEL_LINES,
+            minSustainedTrendWindowMs: DEFAULT_MIN_SUSTAINED_TREND_WINDOW_MS,
             panelRefreshIntervalMs: DEFAULT_PANEL_REFRESH_INTERVAL_MS,
             redactLogText: DEFAULT_REDACT_LOG_TEXT,
             remoteUploadEnabled: DEFAULT_REMOTE_UPLOAD_ENABLED,
@@ -27974,6 +29771,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             errorResourceGrowthCount: DEFAULT_ERROR_RESOURCE_GROWTH_COUNT,
             errorResourceGpuMemoryBytes: DEFAULT_ERROR_RESOURCE_GPU_MEMORY_BYTES,
             errorResourceMemoryBytes: DEFAULT_ERROR_RESOURCE_MEMORY_BYTES,
+            errorSustainedActiveEntityGrowthCount: DEFAULT_ERROR_SUSTAINED_ACTIVE_ENTITY_GROWTH_COUNT,
+            errorSustainedActiveObjectPoolGrowthCount: DEFAULT_ERROR_SUSTAINED_ACTIVE_OBJECT_POOL_GROWTH_COUNT,
+            errorSustainedActiveUiGrowthCount: DEFAULT_ERROR_SUSTAINED_ACTIVE_UI_GROWTH_COUNT,
+            errorSustainedMemoryGrowthBytes: DEFAULT_ERROR_SUSTAINED_MEMORY_GROWTH_BYTES,
+            errorSustainedResourceGpuMemoryGrowthBytes: DEFAULT_ERROR_SUSTAINED_RESOURCE_GPU_MEMORY_GROWTH_BYTES,
+            errorSustainedResourceGrowthCount: DEFAULT_ERROR_SUSTAINED_RESOURCE_GROWTH_COUNT,
+            errorSustainedResourceMemoryGrowthBytes: DEFAULT_ERROR_SUSTAINED_RESOURCE_MEMORY_GROWTH_BYTES,
             warnActiveEntityCount: DEFAULT_WARN_ACTIVE_ENTITY_COUNT,
             warnActiveEntityGrowthCount: DEFAULT_WARN_ACTIVE_ENTITY_GROWTH_COUNT,
             warnActiveObjectPoolCount: DEFAULT_WARN_ACTIVE_OBJECT_POOL_COUNT,
@@ -27986,7 +29790,14 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             warnResourceCount: DEFAULT_WARN_RESOURCE_COUNT,
             warnResourceGrowthCount: DEFAULT_WARN_RESOURCE_GROWTH_COUNT,
             warnResourceGpuMemoryBytes: DEFAULT_WARN_RESOURCE_GPU_MEMORY_BYTES,
-            warnResourceMemoryBytes: DEFAULT_WARN_RESOURCE_MEMORY_BYTES
+            warnResourceMemoryBytes: DEFAULT_WARN_RESOURCE_MEMORY_BYTES,
+            warnSustainedActiveEntityGrowthCount: DEFAULT_WARN_SUSTAINED_ACTIVE_ENTITY_GROWTH_COUNT,
+            warnSustainedActiveObjectPoolGrowthCount: DEFAULT_WARN_SUSTAINED_ACTIVE_OBJECT_POOL_GROWTH_COUNT,
+            warnSustainedActiveUiGrowthCount: DEFAULT_WARN_SUSTAINED_ACTIVE_UI_GROWTH_COUNT,
+            warnSustainedMemoryGrowthBytes: DEFAULT_WARN_SUSTAINED_MEMORY_GROWTH_BYTES,
+            warnSustainedResourceGpuMemoryGrowthBytes: DEFAULT_WARN_SUSTAINED_RESOURCE_GPU_MEMORY_GROWTH_BYTES,
+            warnSustainedResourceGrowthCount: DEFAULT_WARN_SUSTAINED_RESOURCE_GROWTH_COUNT,
+            warnSustainedResourceMemoryGrowthBytes: DEFAULT_WARN_SUSTAINED_RESOURCE_MEMORY_GROWTH_BYTES
         };
     }
 }
@@ -27994,7 +29805,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
 var index$3 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     RuntimeDiagnosticsModule: RuntimeDiagnosticsModule,
+    RuntimeProfilerFileDiagnosticBundleSink: RuntimeProfilerFileDiagnosticBundleSink,
+    RuntimeProfilerMemoryDiagnosticBundleSink: RuntimeProfilerMemoryDiagnosticBundleSink,
     RuntimeProfilerModule: RuntimeProfilerModule,
+    RuntimeProfilerRemoteQueuedDiagnosticBundleSink: RuntimeProfilerRemoteQueuedDiagnosticBundleSink,
     captureRuntimeMemorySnapshot: captureRuntimeMemorySnapshot,
     createAssetDiagnosticsProvider: createAssetDiagnosticsProvider,
     createDefaultRuntimeDiagnosticsProviders: createDefaultRuntimeDiagnosticsProviders,
@@ -28003,7 +29817,11 @@ var index$3 = /*#__PURE__*/Object.freeze({
     createNetworkDiagnosticsProvider: createNetworkDiagnosticsProvider,
     createObjectPoolDiagnosticsProvider: createObjectPoolDiagnosticsProvider,
     createProcedureDiagnosticsProvider: createProcedureDiagnosticsProvider,
-    createUIDiagnosticsProvider: createUIDiagnosticsProvider
+    createRuntimeProfilerDefaultDiagnosticBundleSinks: createRuntimeProfilerDefaultDiagnosticBundleSinks,
+    createRuntimeProfilerInspectorView: createRuntimeProfilerInspectorView,
+    createUIDiagnosticsProvider: createUIDiagnosticsProvider,
+    findRuntimeProfilerInspectorPanel: findRuntimeProfilerInspectorPanel,
+    registerRuntimeProfilerDefaultDiagnosticBundleSinks: registerRuntimeProfilerDefaultDiagnosticBundleSinks
 });
 
 /*
@@ -34457,7 +36275,7 @@ var index = /*#__PURE__*/Object.freeze({
 });
 
 /**
- * Shared logical address resolver.
+ * 通用逻辑资源地址解析器。
  */
 class LogicalAssetAddressResolver {
     _defaultPackageName;
@@ -34465,9 +36283,9 @@ class LogicalAssetAddressResolver {
         this._defaultPackageName = options?.defaultPackageName || "resources";
     }
     /**
-     * Resolve the caller-provided logical address.
-     * @param request Resolution request.
-     * @returns Normalized address result.
+     * 解析调用方传入的逻辑资源地址。
+     * @param request 地址解析请求。
+     * @returns 标准化后的地址结果。
      */
     resolve(request) {
         const packageName = normalizePackageName(request.bundleName, this._defaultPackageName);
@@ -34485,19 +36303,19 @@ class LogicalAssetAddressResolver {
     }
 }
 /**
- * Normalize a logical package name.
- * @param bundleName Original package name.
- * @param defaultPackageName Default package name.
- * @returns Normalized package name.
+ * 标准化逻辑包名。
+ * @param bundleName 原始包名。
+ * @param defaultPackageName 默认包名。
+ * @returns 标准化后的包名。
  */
 function normalizePackageName(bundleName, defaultPackageName = "resources") {
     const name = (bundleName || "").trim();
     return name || defaultPackageName;
 }
 /**
- * Normalize an asset path.
- * @param assetName Original asset name or path.
- * @returns Normalized asset path.
+ * 标准化资源路径。
+ * @param assetName 原始资源名或路径。
+ * @returns 标准化后的资源路径。
  */
 function normalizeAssetPath(assetName) {
     const path = (assetName || "").trim();
@@ -34507,19 +36325,19 @@ function normalizeAssetPath(assetName) {
     return path.replace(/\\/g, "/");
 }
 /**
- * Build a unified logical address.
- * @param packageName Logical package name.
- * @param assetPath Logical asset path.
- * @returns Logical address string.
+ * 构建统一逻辑地址。
+ * @param packageName 逻辑包名。
+ * @param assetPath 逻辑资源路径。
+ * @returns 逻辑地址字符串。
  */
 function createLogicalAddress(packageName, assetPath) {
     return `${normalizePackageName(packageName)}/${normalizeAssetPath(assetPath)}`;
 }
 /**
- * Build a unified cache key.
- * @param packageName Logical package name.
- * @param assetPath Logical asset path.
- * @returns Cache key string.
+ * 构建统一缓存键。
+ * @param packageName 逻辑包名。
+ * @param assetPath 逻辑资源路径。
+ * @returns 缓存键字符串。
  */
 function createAssetCacheKey(packageName, assetPath) {
     return `${normalizePackageName(packageName)}_${normalizeAssetPath(assetPath)}`;
@@ -35548,6 +37366,26 @@ class CocosEntityHelper {
  * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
  */
 class CocosRuntimeProfilerRenderSampler {
+    captureEnvironmentInfo() {
+        const root = director.root;
+        const device = root?.device;
+        const sysInfo = sys;
+        const legacy = cclegacy;
+        const globalScope = globalThis;
+        return {
+            engine: "cocos",
+            engineVersion: this.readText(legacy.ENGINE_VERSION),
+            gfxAPI: device?.gfxAPI,
+            language: this.readText(sysInfo.language) ?? this.readText(globalScope.navigator?.language),
+            notes: ["Cocos environment info is sampled from cc.sys, cclegacy and director.root.device."],
+            os: this.readText(sysInfo.os),
+            platform: this.readText(sysInfo.platform) ?? this.readText(globalScope.navigator?.platform),
+            renderer: this.readText(device?.renderer),
+            runtime: sysInfo.isNative ? "native" : sysInfo.isBrowser ? "browser" : undefined,
+            userAgent: this.readText(globalScope.navigator?.userAgent),
+            vendor: this.readText(device?.vendor)
+        };
+    }
     captureRenderStats() {
         const root = director.root;
         const device = root?.device;
@@ -35938,7 +37776,7 @@ class JsonNetworkCodecBase {
 }
 
 /**
- * Default Cocos network channel helper.
+ * 默认 Cocos 网络通道辅助器。
  */
 class CocosNetworkChannelHelper extends BaseNetworkChannelHelper {
     _codec;
@@ -35950,8 +37788,8 @@ class CocosNetworkChannelHelper extends BaseNetworkChannelHelper {
         return "arraybuffer";
     }
     /**
-     * Initialize the helper with a channel instance.
-     * @param channel Network channel instance.
+     * 使用网络通道实例初始化辅助器。
+     * @param channel 网络通道实例。
      */
     init(channel) {
         this._channel = channel;
@@ -35960,13 +37798,13 @@ class CocosNetworkChannelHelper extends BaseNetworkChannelHelper {
         this._channel.registerSendHandler(new CocosMessageSendHandler(this._codec));
     }
     /**
-     * Hook executed before connect.
+     * 连接前执行的钩子。
      */
     prepareConnect() {
     }
 }
 /**
- * Default JSON codec implementation.
+ * 默认 JSON 编解码实现。
  */
 class JsonNetworkCodec {
     _baseCodec = new class extends JsonNetworkCodecBase {
@@ -35991,7 +37829,7 @@ class JsonNetworkCodec {
     }
 }
 /**
- * Cocos message header handler.
+ * Cocos 消息头处理器。
  */
 class CocosMessageReceiveHeaderHandler {
     _codec;
@@ -36027,7 +37865,7 @@ class CocosMessageReceiveHeaderHandler {
     }
 }
 /**
- * Cocos message body handler.
+ * Cocos 消息体处理器。
  */
 class CocosMessageReceiveBodyHandler {
     _codec;
@@ -36046,7 +37884,7 @@ class CocosMessageReceiveBodyHandler {
     }
 }
 /**
- * Cocos message send handler.
+ * Cocos 消息发送处理器。
  */
 class CocosMessageSendHandler {
     _codec;
@@ -36083,9 +37921,9 @@ class CocosMessageSendHandler {
         }
     }
     /**
-     * Serialize a normalized packet into an `ArrayBuffer`.
-     * @param packet Normalized packet.
-     * @returns Binary payload ready to send.
+     * 将标准化协议包序列化为 `ArrayBuffer`。
+     * @param packet 标准化协议包。
+     * @returns 可直接发送的二进制负载。
      */
     packetToArrayBuffer(packet) {
         return packetToJsonArrayBuffer(packet);
@@ -36093,9 +37931,8 @@ class CocosMessageSendHandler {
 }
 
 /**
- * Cocos implementation of the framework freeze backend.
- * It owns host-node placement and session cleanup, while visual capture creation
- * is provided through adapter-level hooks.
+ * 框架 freeze 后端的 Cocos 实现。
+ * 负责宿主节点挂载与会话清理，可视化捕获由适配器层钩子提供。
  */
 class CocosUIFreezeBackend {
     _freezeRootName;
@@ -36111,21 +37948,21 @@ class CocosUIFreezeBackend {
         this._destroyDisplayNodeOnRelease = options?.destroyDisplayNodeOnRelease ?? true;
     }
     /**
-     * Update the host parent used for lazily created freeze roots.
-     * @param hostParent Parent node.
+     * 更新延迟创建 freeze 根节点时使用的宿主父节点。
+     * @param hostParent 父节点。
      */
     setHostParent(hostParent) {
         this._hostParent = hostParent;
     }
     /**
-     * Replace the explicit freeze root.
-     * @param freezeRoot Freeze host root.
+     * 替换显式指定的 freeze 根节点。
+     * @param freezeRoot freeze 宿主根节点。
      */
     setFreezeRoot(freezeRoot) {
         this._freezeRoot = freezeRoot;
     }
     /**
-     * Access the current freeze root, if any.
+     * 获取当前 freeze 根节点；不存在时返回 `null`。
      */
     get freezeRoot() {
         return this._freezeRoot;
@@ -36280,20 +38117,20 @@ let CocosUICtrl = class CocosUICtrl extends Component {
         return this._pauseCoveredUICtrl;
     }
     /**
-     * Runtime creation context resolved by the framework.
+     * 框架解析出的运行时创建上下文。
      */
     get createContext() {
         return this._createContext;
     }
     /**
-     * Read-only runtime creation context for host-level integrations.
+     * 提供给宿主侧集成使用的只读运行时创建上下文。
      */
     get runtimeCreateContext() {
         return this._createContext;
     }
     /**
-     * Bind runtime creation context for subclasses that need protocol data.
-     * @param context Resolved runtime creation context.
+     * 绑定运行时创建上下文，供需要协议数据的子类使用。
+     * @param context 已解析的运行时创建上下文。
      */
     setCreateContext(context) {
         this._createContext = context ?? null;
@@ -36398,31 +38235,31 @@ CocosUICtrl = __decorate([
 ], CocosUICtrl);
 
 /**
- * Cocos UI controller helper.
+ * Cocos UI 控制器辅助器。
  */
 class CocosUICtrlHelper {
     _registry;
     /**
-     * @param _registry UI config registry.
+     * @param _registry UI 配置注册表。
      */
     constructor(_registry) {
         this._registry = _registry;
     }
     /**
-     * Instantiate a UI prefab.
-     * @param uiCtrlAssetName UI prefab asset.
-     * @returns Instantiated node.
+     * 实例化 UI 预制体。
+     * @param uiCtrlAssetName UI 预制体资源。
+     * @returns 实例化后的节点。
      */
     instantiateUICtrl(uiCtrlAssetName) {
         return instantiate(uiCtrlAssetName);
     }
     /**
-     * Create a UI controller instance.
-     * @param uiCtrlInstance UI instance object.
-     * @param uiGroup UI group.
-     * @param userData User data.
-     * @param context Creation context.
-     * @returns Created UI controller.
+     * 创建 UI 控制器实例。
+     * @param uiCtrlInstance UI 实例对象。
+     * @param uiGroup UI 分组。
+     * @param userData 用户数据。
+     * @param context 创建上下文。
+     * @returns 创建后的 UI 控制器。
      */
     createUICtrl(uiCtrlInstance, uiGroup, userData, context) {
         const node = uiCtrlInstance;
@@ -36436,9 +38273,9 @@ class CocosUICtrlHelper {
         return ctrl;
     }
     /**
-     * Release a UI controller instance.
-     * @param uiCtrlAsset UI asset object.
-     * @param uiCtrlInstance UI instance object.
+     * 释放 UI 控制器实例。
+     * @param uiCtrlAsset UI 资源对象。
+     * @param uiCtrlInstance UI 实例对象。
      */
     releaseUICtrl(uiCtrlAsset, uiCtrlInstance) {
         const node = uiCtrlInstance;
@@ -36448,9 +38285,9 @@ class CocosUICtrlHelper {
         node.destroy();
     }
     /**
-     * Resolve a show config by UI id.
-     * @param UIID UI identifier.
-     * @returns UI show config.
+     * 根据 UI 编号解析显示配置。
+     * @param UIID UI 编号。
+     * @returns UI 显示配置。
      */
     getUICtrlShowConfig(UIID) {
         const config = this._registry[UIID];
@@ -36475,9 +38312,9 @@ class CocosUICtrlHelper {
         };
     }
     /**
-     * Resolve a registry item from the creation context.
-     * @param context Controller creation context.
-     * @returns Matched UI config or `null`.
+     * 从创建上下文解析注册项。
+     * @param context 控制器创建上下文。
+     * @returns 匹配的 UI 配置；未命中时返回 `null`。
      */
     resolveConfig(context) {
         if (!context) {
@@ -36486,7 +38323,7 @@ class CocosUICtrlHelper {
         return this._registry[context.UIID] ?? null;
     }
     /**
-     * Resolve a configured component declaration into a component constructor.
+     * 将配置中的组件声明解析为组件构造器。
      * @param component 组件构造器或 ccclass 名称。
      * @returns 可用于 `getComponent/addComponent` 的控制器类型。
      */
@@ -36507,10 +38344,10 @@ class CocosUICtrlHelper {
         return resolvedType;
     }
     /**
-     * Resolve or attach a controller component.
-     * @param node UI node.
-     * @param componentType Explicit component type.
-     * @returns UI controller instance.
+     * 解析或挂载控制器组件。
+     * @param node UI 节点。
+     * @param componentType 显式组件类型。
+     * @returns UI 控制器实例。
      */
     resolveCtrlComponent(node, componentType) {
         if (componentType) {
@@ -36658,8 +38495,7 @@ function bootstrapCocosFramework(options) {
     const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
     const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
     const profilerSampler = new CocosRuntimeProfilerRenderSampler();
-    profilerModule.setRenderSampler(profilerSampler);
-    profilerModule.setMemorySampler(profilerSampler);
+    profilerModule.setHostAdapter(profilerSampler);
     const pageRoot = options.pageRoot ?? options.uiRoot;
     const hudRoot = options.hudRoot ?? pageRoot;
     const popupRoot = options.popupRoot ?? pageRoot;
@@ -36848,10 +38684,10 @@ function closeTopmostResponsiveCocosUI(options) {
 
 const MASK_CLOSE_BINDING_KEY = "__flFrameworkMaskCloseBinding";
 /**
- * Ensure a standardized mask node exists under the popup root.
- * @param root Popup root node.
- * @param nodeName Mask node name.
- * @returns Mask node.
+ * 确保弹窗根节点下存在标准化遮罩节点。
+ * @param root 弹窗根节点。
+ * @param nodeName 遮罩节点名称。
+ * @returns 遮罩节点。
  */
 function ensureMaskNode(root, nodeName = "Mask") {
     const existing = root.getChildByName(nodeName);
@@ -36866,10 +38702,10 @@ function ensureMaskNode(root, nodeName = "Mask") {
     return maskNode;
 }
 /**
- * Apply standardized mask visuals and input blocking.
- * @param maskNode Mask node.
- * @param maskPolicy Mask policy.
- * @param referenceNode Optional sizing reference node.
+ * 应用标准化遮罩显示与输入阻断。
+ * @param maskNode 遮罩节点。
+ * @param maskPolicy 遮罩策略。
+ * @param referenceNode 可选尺寸参考节点。
  */
 function applyMaskVisual(maskNode, maskPolicy, referenceNode) {
     const enabled = maskPolicy?.enabled ?? true;
@@ -36895,11 +38731,11 @@ function applyMaskVisual(maskNode, maskPolicy, referenceNode) {
     graphics.fill();
 }
 /**
- * Bind or unbind mask tap close behavior.
- * @param maskNode Mask node.
- * @param handler Close callback.
- * @param closePolicy Close policy.
- * @param maskPolicy Optional mask policy fallback.
+ * 绑定或解绑遮罩点击关闭行为。
+ * @param maskNode 遮罩节点。
+ * @param handler 关闭回调。
+ * @param closePolicy 关闭策略。
+ * @param maskPolicy 可选的遮罩策略回退配置。
  */
 function bindMaskClose(maskNode, handler, closePolicy, maskPolicy) {
     const binding = maskNode[MASK_CLOSE_BINDING_KEY];
@@ -36968,8 +38804,8 @@ function clampOpacity(opacity) {
 }
 
 /**
- * Cocos adapter function facade.
- * Keep only directly callable bridge functions here.
+ * Cocos 适配器函数门面。
+ * 这里只保留可直接调用的桥接函数。
  */
 const cocosAdapter = {
     bootstrapCocosFramework,
@@ -36982,4 +38818,4 @@ const cocosAdapter = {
     bindMaskClose
 };
 
-export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerModule, Stack, TypeNamePair, UUIDGenerator, Variable, addRuntimeProfilerTraceSink, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, index$3 as diagnostics, ensureMaskNode, index$m as event, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, recordRuntimeProfilerTimelineEvent, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui, upsertRuntimeProfilerResourceAttribution };
+export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, TypeNamePair, UUIDGenerator, Variable, addRuntimeProfilerTraceSink, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$3 as diagnostics, ensureMaskNode, index$m as event, findRuntimeProfilerInspectorPanel, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, recordRuntimeProfilerTimelineEvent, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui, upsertRuntimeProfilerResourceAttribution };

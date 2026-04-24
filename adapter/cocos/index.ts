@@ -38,8 +38,8 @@ import { CocosUIGroupHelper } from "./ui/cocos-ui-group-helper";
 import { applyMaskVisual, bindMaskClose, ensureMaskNode } from "./ui/cocos-ui-mask-helper";
 
 /**
- * Cocos adapter function facade.
- * Keep only directly callable bridge functions here.
+ * Cocos 适配器函数门面。
+ * 这里只保留可直接调用的桥接函数。
  */
 export const cocosAdapter = {
     bootstrapCocosFramework,

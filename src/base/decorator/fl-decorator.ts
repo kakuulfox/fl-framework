@@ -10,10 +10,10 @@ import { FlFrameworkException } from "../framework/core/fl-framework-exception";
  */
 
 /**
- * Ensure a subclass method calls the parent implementation.
- * @param target Target object.
- * @param methodName Method name.
- * @param descriptor Property descriptor.
+ * 确保子类方法调用了父类实现。
+ * @param target 目标对象。
+ * @param methodName 方法名。
+ * @param descriptor 属性描述符。
  */
 export function CheckSuperCall(
     target: Object,

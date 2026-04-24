@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-23T07:01:20.039Z",
+  "generated": "2026-04-24T02:21:58.383Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 165
+    "totalSections": 169
   },
   "modules": {
     "docs": {
@@ -65,7 +65,7 @@
           "level": 2,
           "title": "当前 Cocos 范例补充",
           "start": 1706,
-          "end": 2243
+          "end": 2918
         }
       }
     },
@@ -297,49 +297,73 @@
           "level": 2,
           "title": "职责",
           "start": 40,
-          "end": 493
+          "end": 581
         },
         "关键文件": {
           "level": 2,
           "title": "关键文件",
-          "start": 493,
-          "end": 802
+          "start": 581,
+          "end": 890
         },
         "使用入口": {
           "level": 2,
           "title": "使用入口",
-          "start": 802,
-          "end": 2014
+          "start": 890,
+          "end": 2102
         },
         "Runtime Profiler Inspector": {
           "level": 2,
           "title": "Runtime Profiler Inspector",
-          "start": 2014,
-          "end": 3292
+          "start": 2102,
+          "end": 3442
         },
         "Monitor 配置与规则检测": {
           "level": 2,
           "title": "Monitor 配置与规则检测",
-          "start": 3292,
-          "end": 4169
+          "start": 3442,
+          "end": 4862
         },
         "Timeline 与资源归因": {
           "level": 2,
           "title": "Timeline 与资源归因",
-          "start": 4169,
-          "end": 4597
+          "start": 4862,
+          "end": 5290
         },
         "MemorySampler 与宿主指标": {
           "level": 2,
           "title": "MemorySampler 与宿主指标",
-          "start": 4597,
-          "end": 5259
+          "start": 5290,
+          "end": 6054
         },
         "使用建议": {
           "level": 2,
           "title": "使用建议",
-          "start": 5259,
-          "end": 5745
+          "start": 6054,
+          "end": 6540
+        },
+        "Diagnostic Bundle 现场包": {
+          "level": 2,
+          "title": "Diagnostic Bundle 现场包",
+          "start": 6540,
+          "end": 7233
+        },
+        "Diagnostic Bundle Sink / Dispatch": {
+          "level": 2,
+          "title": "Diagnostic Bundle Sink / Dispatch",
+          "start": 7233,
+          "end": 7850
+        },
+        "Default Diagnostic Bundle Sinks": {
+          "level": 2,
+          "title": "Default Diagnostic Bundle Sinks",
+          "start": 7850,
+          "end": 8582
+        },
+        "Inspector View Model": {
+          "level": 2,
+          "title": "Inspector View Model",
+          "start": 8582,
+          "end": 9258
         }
       }
     },

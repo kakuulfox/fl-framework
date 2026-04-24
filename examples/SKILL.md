@@ -37,4 +37,8 @@ tags: ["examples", "project", "cocos", "unity"]
 - `cocos-start-template` 已提供默认可见 Profiler HUD：`template-profiler` 通过 `TEMPLATE_PROFILER_UI_ID`、`ui/template-profiler`、`TemplateProfilerUICtrl` 接入，并由 `TemplateHomeProcedure` 自动打开。
 - `template-profiler` 数据来自框架通用 `RuntimeProfilerModule`，用于演示 FPS、慢帧、内存、日志和结构化诊断的标准消费方式。
 - `cocos-start-template` 已提供玩家可见运行诊断详情页：`template-debug` 通过 `TEMPLATE_DEBUG_UI_ID`、`ui/template-debug`、`TemplateDebugUICtrl` 接入，入口包括 Profiler “详情”、首页“运行诊断”、HUD 工具面板和快捷键 `D`。
+- `template-debug` 左侧导航现在默认直接消费 `captureInspectorSnapshot().panels`，示例层只额外插入 `history` 合成页，用来证明 Cocos 页面对 profiler inspector protocol 的直接消费方式。
+- `template-debug` 工具栏现在会直接调用 `RuntimeProfilerModule.executeInspectorAction()`，执行 monitor toggle、remote upload、clear logs 和 copy report，而不是在示例层重复实现动作语义。
+- `bootstrapCocosFramework()` 现通过 `RuntimeProfilerModule.setHostAdapter(new CocosRuntimeProfilerRenderSampler())` 注册统一宿主 profiler contract，为后续 Godot adapter 复用同一套接线方式做准备。
 - `template-debug` 包含移动端日志页签，读取 `RuntimeProfilerModule` 的日志环形缓冲，适合真机无外部控制台时排障。
+- `template-debug` 的 controls panel 现在直接消费 `captureControlSnapshot()`，并通过 `updateControlValue()` 提供 category 切换、Find 搜索提示、All/Writable 过滤、Fine/Coarse 数值步进、Off/On 和 Reset，作为跨引擎 profiler control plane 的示例接线方式。

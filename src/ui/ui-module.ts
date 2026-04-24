@@ -232,9 +232,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     /**
-     * Update UI module state.
-     * @param elapseSeconds Logical elapsed seconds.
-     * @param realElapseSec Real elapsed seconds.
+     * 更新 UI 模块状态。
+     * @param elapseSeconds 逻辑流逝时间，单位秒。
+     * @param realElapseSec 真实流逝时间，单位秒。
     */
     public override update(elapseSeconds: number, realElapseSec: number): void {
         this.drainRecycleQueue();
@@ -1329,7 +1329,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     /**
-     * Drain the recycle queue and ensure onRecycle/unspawn is not skipped.
+     * 清空回收队列，确保 onRecycle/unspawn 不会被跳过。
      */
     private drainRecycleQueue(): void {
         const errorCollector = new FLErrorCollector();

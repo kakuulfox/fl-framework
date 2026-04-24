@@ -1,9 +1,11 @@
-import { director, profiler } from "cc";
+import { cclegacy, director, profiler, sys } from "cc";
 import {
+    IRuntimeProfilerHostAdapter,
     IRuntimeProfilerMemorySampler,
     IRuntimeProfilerRenderSampler,
     RuntimeProfilerMemorySamplerContext,
     RuntimeProfilerCounter,
+    RuntimeProfilerEnvironmentInfo,
     RuntimeProfilerRenderStats
 } from "../../../src/diagnostics/runtime-profiler-types";
 import { RuntimeMemorySnapshot } from "../../../src/diagnostics/runtime-diagnostics-types";
@@ -57,11 +59,47 @@ type CocosNodeLike = {
     readonly children?: readonly CocosNodeLike[];
 };
 
+type CocosSysLike = {
+    readonly isBrowser?: boolean;
+    readonly isNative?: boolean;
+    readonly language?: string;
+    readonly os?: string;
+    readonly platform?: string | number;
+};
+
 /**
  * Cocos 渲染统计采样器。
  * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
  */
-export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
+export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAdapter, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
+    captureEnvironmentInfo(): RuntimeProfilerEnvironmentInfo {
+        const root = director.root;
+        const device = root?.device as CocosDeviceLike | null | undefined;
+        const sysInfo = sys as unknown as CocosSysLike;
+        const legacy = cclegacy as unknown as { readonly ENGINE_VERSION?: string };
+        const globalScope = globalThis as unknown as {
+            readonly navigator?: {
+                readonly language?: string;
+                readonly platform?: string;
+                readonly userAgent?: string;
+            };
+        };
+
+        return {
+            engine: "cocos",
+            engineVersion: this.readText(legacy.ENGINE_VERSION),
+            gfxAPI: device?.gfxAPI,
+            language: this.readText(sysInfo.language) ?? this.readText(globalScope.navigator?.language),
+            notes: ["Cocos environment info is sampled from cc.sys, cclegacy and director.root.device."],
+            os: this.readText(sysInfo.os),
+            platform: this.readText(sysInfo.platform) ?? this.readText(globalScope.navigator?.platform),
+            renderer: this.readText(device?.renderer),
+            runtime: sysInfo.isNative ? "native" : sysInfo.isBrowser ? "browser" : undefined,
+            userAgent: this.readText(globalScope.navigator?.userAgent),
+            vendor: this.readText(device?.vendor)
+        };
+    }
+
     captureRenderStats(): RuntimeProfilerRenderStats {
         const root = director.root;
         const device = root?.device as CocosDeviceLike | null | undefined;

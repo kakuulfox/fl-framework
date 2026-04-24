@@ -197,3 +197,197 @@ RuntimeProfilerModule 现在新增框架级 Timeline 与资源归因能力，用
 Cocos 示例 `template-debug` 已改为优先消费这套协议：左侧是模块导航，右侧有过滤、搜索、上一页、下一页和导出入口；资源页绘制依赖图，性能/内存页绘制曲线，日志页使用脱敏后的 profiler 日志数据。导出入口会输出 `exportInspectorText()` 生成的文本报告，适合移动端复制、上传或玩家反馈附件。
 
 Cocos adapter 继续通过 `CocosRuntimeProfilerRenderSampler` 注册到 `RuntimeProfilerModule`，现在除 Draw Calls、Instances、Triangles、Texture/Buffer memory 外，还会尽量补充 Batch、Node、Material、Shader、CPU/GPU frame 等字段。无法从 Cocos 公开 API 读取的字段保持为空，并通过 notes 说明来源，避免伪造指标。
+
+## 11. 2026-04-23：Control Plane 与持续增长规则
+
+`RuntimeProfilerModule` 现在增加了更接近专业 profiler 的控制面板协议和长期趋势规则，为后续 Godot/Unity 接入复用同一套运行态事实：
+
+### Control Plane
+
+- `captureControlSnapshot()`：返回 `RuntimeProfilerControlSnapshot`。
+- 内容包含：`enabled`、`allowInRelease`、`samplingIntervalMs`、`panelRefreshIntervalMs`、`remoteUploadEnabled`、`maxPanelLines`、`maxLogLines`、`captureLogPayloads`、`redactLogText`、redaction pattern 数量和规则阈值摘要。
+- `captureInspectorSnapshot()` 会自动生成 `controls` panel，Cocos/Godot/Unity 调试 UI 不再需要自己拼 monitor 配置。
+- `RuntimeProfilerInspectorAction` 现在带 `targetKey`、`requiresValue` 和 `description`，面板可直接识别 toggle / configure / copy / clear 的真实语义。
+- `executeInspectorAction(request)` / `updateControlValue(key, value)`：统一动作执行入口，示例 UI、远程调试页和自动化脚本都应走这层，不再直接改内部状态。
+- `setHostAdapter(adapter)`：宿主 adapter contract，会统一承接 render sampling、memory sampling 和宿主特有 profiler actions；`setRenderSampler()` / `setMemorySampler()` 继续兼容旧接入。
+
+### 持续增长规则
+
+`RuntimeProfilerTrendSample` 不再只记录内存，还会记录：
+
+- 资源：`resourceCount`、`resourceSizeBytes`、`resourceGpuMemoryBytes`
+- 运行态：`activeUiCount`、`activeEntityCount`、`activeObjectPoolCount`
+- 问题与日志：`networkIssueCount`、`diagnosticsIssueCount`、`warnLogCount`、`errorLogCount`
+
+新增规则输出趋势证据 `baseline/current/delta/sampleCount/windowMs`：
+
+- `memory.sustained_growth`
+- `resources.sustained_count_growth`
+- `resources.sustained_cpu_memory_growth`
+- `resources.sustained_gpu_memory_growth`
+- `ui.sustained_active_growth`
+- `entity.sustained_active_growth`
+- `object_pool.sustained_active_growth`
+
+这类规则用于发现“持续涨、不回落”的泄漏信号，而不是只看单次跳变。单次增长规则仍然保留，适合发现一次性暴涨。
+## 12. 2026-04-24：Diagnostic Bundle 现场包协议
+
+`RuntimeProfilerModule` 现在提供跨引擎诊断包能力，用于玩家反馈、QA 附件、远程上报和自动化压测留档：
+
+- `captureEnvironmentInfo()`：读取宿主 adapter 提供的 engine、engineVersion、runtime、platform、os、renderer、vendor、gfxAPI、userAgent、buildType 和自定义 metadata。
+- `createDiagnosticBundle(options)`：一次性生成 `RuntimeProfilerDiagnosticBundle`，包含 `controls`、`inspector`、`report`、环境信息、tags、metadata 和文本摘要。
+- `exportDiagnosticBundleJson(options)`：直接导出可上传或落盘的 JSON 字符串。
+- `copyBundle` action：通过 `executeInspectorAction({ actionId: "overview.copyBundle" })` 可导出完整 JSON bundle，和现有 `copyReport` 文本报告并存。
+
+诊断包协议版本固定为 `fl.profiler.bundle.v1`。业务侧可以传入 `bundleId`、`sessionId`、`buildId`、`runtimeId`、`tags` 和 `metadata`，但不要放明文账号、token、手机号等隐私信息。日志仍沿用 profiler 的脱敏策略，默认不保留原始 `message/optionalParams`。
+
+Cocos adapter 已通过 `CocosRuntimeProfilerRenderSampler.captureEnvironmentInfo()` 接入基础环境采样；Godot/Unity adapter 后续应实现同一 `IRuntimeProfilerHostAdapter.captureEnvironmentInfo()` 合约，而不是在各自 UI 中拼私有字段。
+
+## 13. 2026-04-24：Diagnostic Bundle Sink 与分发管道
+
+`RuntimeProfilerModule` 在诊断包生成能力之上新增了框架级分发出口，避免 Cocos/Godot/Unity 示例 UI 各自硬编码上传、落盘或玩家反馈逻辑。
+
+核心 API：
+
+```ts
+import { FLFrameworkLaunch, RuntimeProfilerModule } from "fl-framework";
+
+const profiler = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+
+profiler.addDiagnosticBundleSink({
+  id: "qa-upload",
+  kind: "remote",
+  dispatchDiagnosticBundle(bundle) {
+    // 建议在这里入队或交给业务网络层；核心保持同步、跨引擎、无传输依赖。
+    queueUpload(bundle);
+    return {
+      sinkId: "qa-upload",
+      kind: "remote",
+      handled: true,
+      success: true,
+      message: "queued",
+      url: "https://qa.example.com/profiler"
+    };
+  }
+});
+
+const summary = profiler.dispatchDiagnosticBundle({
+  bundleId: "player-feedback-001",
+  includeDiagnostics: true,
+  sinkIds: ["qa-upload"],
+  tags: ["mobile", "feedback"]
+});
+```
+
+新增能力：
+
+- `addDiagnosticBundleSink(sink)`：注册内存、文件、远程或自定义 sink。
+- `removeDiagnosticBundleSink(id)` / `clearDiagnosticBundleSinks()` / `getDiagnosticBundleSinkIds()`：管理分发目标。
+- `dispatchDiagnosticBundle(options)`：生成一次 `RuntimeProfilerDiagnosticBundle` 并分发到指定 sink；未传 `sinkIds` 时分发到全部启用 sink。
+- `RuntimeProfilerDiagnosticBundleDispatchSummary`：返回 bundle、每个 sink 的结果、成功/失败/接管数量和可复制文本摘要。
+- `dispatchBundle` action：`executeInspectorAction({ actionId: "overview.dispatchBundle" })` 可让运行时 UI、远程面板或自动化脚本走同一条框架 action 管道。
+
+设计边界：
+
+- 核心模块不内置 HTTP、文件系统、压缩、鉴权或重试，避免把引擎和业务后台耦合进框架内核。
+- 远程上传如果是异步流程，sink 应同步返回 `queued` 或业务自定义结果，并在 sink 内部处理队列、重试和错误上报。
+- `remoteUploadEnabled` 是运行策略开关；UI 可以用它控制 `dispatchBundle` 是否可点，但业务代码仍可直接调用 `dispatchDiagnosticBundle()` 做自动化留档。
+- Cocos/Godot adapter 后续只需要提供 host metrics、环境信息和可选 sink，不需要改核心诊断包协议。
+
+## 14. 2026-04-24：默认 Diagnostic Bundle Sink 套件
+
+框架现在提供开箱即用的默认诊断包 sink，解决“能生成 bundle，但每个项目都要自己写留档/上传管道”的问题。
+
+```ts
+import {
+  FLFrameworkLaunch,
+  RuntimeProfilerModule,
+  registerRuntimeProfilerDefaultDiagnosticBundleSinks
+} from "fl-framework";
+
+const profiler = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+const sinks = registerRuntimeProfilerDefaultDiagnosticBundleSinks(profiler, {
+  memory: { maxBundles: 8 },
+  file: { filenamePrefix: "my-game-profiler" },
+  remoteQueue: {
+    endpoint: "app://qa-feedback",
+    maxQueueSize: 20,
+    metadata: { channel: "qa" }
+  }
+});
+
+profiler.configureMonitor({ remoteUploadEnabled: true });
+profiler.executeInspectorAction({
+  actionId: "controls.dispatchBundle",
+  dispatchOptions: {
+    bundleId: "player-feedback-001",
+    includeDiagnostics: true
+  }
+});
+
+const latestFile = sinks.file?.getLatestPayload();
+const uploadItem = sinks.remoteQueue?.dequeue();
+```
+
+默认 sink：
+
+- `RuntimeProfilerMemoryDiagnosticBundleSink`：保留最近 N 个 `RuntimeProfilerDiagnosticBundle`，适合调试面板详情、QA 临时回看、自动化断言。
+- `RuntimeProfilerFileDiagnosticBundleSink`：生成文件载荷，包括 `filename`、`mimeType`、`text`、`sizeBytes`、`createdAt`；浏览器下载、原生保存、Godot/Cocos 文件系统由 adapter 或业务层消费该 payload。
+- `RuntimeProfilerRemoteQueuedDiagnosticBundleSink`：把 bundle JSON 入队，返回 `endpoint`、队列序号和字节数；真实 HTTP、鉴权、重试、离线缓存由业务网络层 dequeue 后处理。
+- `createRuntimeProfilerDefaultDiagnosticBundleSinks()`：只创建套件，不注册。
+- `registerRuntimeProfilerDefaultDiagnosticBundleSinks()`：创建并注册到 `RuntimeProfilerModule`，适合项目启动流程一行接入。
+
+边界仍然保持清晰：核心不直接写文件、不直接发 HTTP、不绑定浏览器下载 API。这样 Cocos、Godot、Unity 和后续原生平台都能使用同一套 profiler bundle 协议，只在各自 adapter 或业务项目里完成平台侧 I/O。
+## 15. 2026-04-24：Inspector View Model
+
+Runtime Profiler 现在提供跨引擎 Inspector 视图模型层，用于把 `RuntimeProfilerInspectorSnapshot` 转成 UI 可以直接绘制的页面状态。Cocos、Godot、Unity 或商业项目内置 profiler 不需要重复实现详情文本过滤、搜索、换行和分页。
+
+```ts
+import {
+  FLFrameworkLaunch,
+  RuntimeProfilerModule,
+  createRuntimeProfilerInspectorView
+} from "fl-framework";
+
+const profiler = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+const inspector = profiler.captureInspectorSnapshot({
+  includeDiagnostics: true,
+  maxPanelLines: 120,
+  logOptions: { limit: 80, reverse: true }
+});
+
+const view = createRuntimeProfilerInspectorView(inspector, {
+  panelId: "logs",
+  filter: "warning",
+  searchText: "network",
+  pageIndex: 0,
+  pageSize: 18,
+  wrapColumn: 64
+});
+
+renderTabs(view.tabs);
+renderLines(view.page.lines);
+renderGraphs(view.visuals);
+renderActions(view.actions);
+copyToClipboard(view.copyText);
+```
+
+也可以直接使用模块便捷入口：
+
+```ts
+const view = profiler.captureInspectorView({
+  panelId: "resources",
+  pageSize: 20,
+  wrapColumn: 72,
+  includeDiagnostics: true
+});
+```
+
+核心字段：
+- `tabs`：所有 panel 的导航状态，包含 severity、alert/issue 数量、entry/line/visual/action 数量。
+- `selectedPanel` / `entries` / `visuals` / `actions`：当前 panel 的结构化展示数据。
+- `page`：过滤、搜索、换行后的分页结果，包含 pageIndex、pageCount、hiddenBefore、hiddenAfter、hint 和 lines。
+- `filterHints` / `searchHints`：UI 可直接做按钮、输入联想或移动端快捷筛选。
+- `copyText`：当前 panel 的可复制文本，适合移动端日志窗口、玩家反馈、QA 粘贴和远程上报预览。
+
+设计边界：view model 只负责跨引擎展示协议，不持有 Cocos/Godot 节点，不做真实剪贴板、下载、上传或窗口布局。引擎示例只负责把同一份 view model 画出来。

@@ -110,6 +110,13 @@ import { createGodotNetworkChannel } from "../../adapter/godot/network/godot-net
 import { GodotUICtrlHelper } from "../../adapter/godot/ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper } from "../../adapter/godot/ui/godot-ui-group-helper";
 import { RuntimeDiagnosticsModule } from "../../src/diagnostics/runtime-diagnostics-module";
+import {
+    RuntimeProfilerFileDiagnosticBundleSink,
+    RuntimeProfilerMemoryDiagnosticBundleSink,
+    RuntimeProfilerRemoteQueuedDiagnosticBundleSink,
+    registerRuntimeProfilerDefaultDiagnosticBundleSinks
+} from "../../src/diagnostics/runtime-profiler-default-sinks";
+import { createRuntimeProfilerInspectorView } from "../../src/diagnostics/runtime-profiler-inspector-view";
 import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-module";
 
 type RegressionCase = {
@@ -4999,6 +5006,9 @@ async function testRuntimeProfilerCapturesFrameStatsAndLogs(): Promise<void> {
         assert.equal(snapshot.health.severity, "error");
         assert.ok(snapshot.health.alerts.some((alert) => alert.source === "Log"));
         assert.equal(snapshot.trends.length, 1);
+        assert.equal(snapshot.trends[0].warnLogCount, 1);
+        assert.equal(snapshot.trends[0].errorLogCount, 1);
+        assert.equal(snapshot.trends[0].resourceCount, 0);
 
         profilerModule.setRenderSampler({
             captureRenderStats: () => ({
@@ -5180,6 +5190,9 @@ async function testRuntimeProfilerTimelineAndResourceAttribution(): Promise<void
         assert.equal(snapshot.resourceSummary.dependencyCount, 2);
         assert.equal(snapshot.settings.maxTimelineEvents, 3);
         assert.equal(snapshot.settings.maxResourceAttributions, 2);
+        assert.equal(snapshot.trends[snapshot.trends.length - 1].resourceCount, 1);
+        assert.equal(snapshot.trends[snapshot.trends.length - 1].resourceSizeBytes, 768);
+        assert.equal(snapshot.trends[snapshot.trends.length - 1].resourceGpuMemoryBytes, 256);
 
         profilerModule.clearTimelineEvents();
         profilerModule.clearResourceAttributions();
@@ -5262,11 +5275,19 @@ async function testRuntimeProfilerMemorySamplerAndReport(): Promise<void> {
 
     try {
         const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        let memoryCaptureCount = 0;
         profilerModule.configure({
             maxLogEntries: 20,
             maxResourceAttributions: 20,
             maxTimelineEvents: 20,
             maxTrendSamples: 20
+        });
+        profilerModule.configureMonitor({
+            minSustainedTrendWindowMs: 0,
+            rules: {
+                errorSustainedMemoryGrowthBytes: 64 * 1024,
+                warnSustainedMemoryGrowthBytes: 8 * 1024
+            }
         });
         profilerModule.setRenderSampler({
             captureRenderStats: () => ({
@@ -5281,19 +5302,20 @@ async function testRuntimeProfilerMemorySamplerAndReport(): Promise<void> {
         });
         profilerModule.setMemorySampler({
             captureMemoryStats: (context) => {
+                const growthStep = memoryCaptureCount++;
                 assert.equal(context.render.textureMemoryBytes, 4 * 1024);
                 return {
                     audioMemoryBytes: 512,
                     bufferMemoryBytes: context.render.bufferMemoryBytes,
-                    gpuMemoryBytes: 6 * 1024,
+                    gpuMemoryBytes: (6 + growthStep * 2) * 1024,
                     nativeMemoryBytes: 3 * 1024,
                     notes: ["host memory ready"],
                     source: "test-memory",
                     supported: true,
                     textureMemoryBytes: context.render.textureMemoryBytes,
                     totalMemoryBytes: 64 * 1024,
-                    usedJSHeapSize: 8 * 1024,
-                    usedMemoryBytes: 18 * 1024
+                    usedJSHeapSize: (8 + growthStep * 6) * 1024,
+                    usedMemoryBytes: (18 + growthStep * 8) * 1024
                 };
             }
         });
@@ -5322,8 +5344,9 @@ async function testRuntimeProfilerMemorySamplerAndReport(): Promise<void> {
         assert.equal(snapshot.memory.bufferMemoryBytes, 2 * 1024);
         assert.equal(snapshot.memory.audioMemoryBytes, 512);
         assert.equal(snapshot.trends.length, 1);
-        assert.equal(snapshot.trends[0].jsMemoryBytes, 18 * 1024);
+        assert.equal(snapshot.trends[0].jsMemoryBytes, 8 * 1024);
         assert.equal(snapshot.trends[0].gpuMemoryBytes, 6 * 1024);
+        assert.equal(snapshot.trends[0].resourceCount, 1);
 
         const report = profilerModule.createReport({
             logOptions: { limit: 5 },
@@ -5338,6 +5361,23 @@ async function testRuntimeProfilerMemorySamplerAndReport(): Promise<void> {
         assert.equal(report.text.includes("profiler report warning"), true);
         assert.equal(report.text.includes("texture:test-report"), true);
         assert.equal(profilerModule.exportReportText({ title: "Profiler Text" }).startsWith("Profiler Text"), true);
+
+        for (let index = 0; index < 5; index++) {
+            profilerModule.captureSnapshot({
+                includeDiagnostics: false,
+                logOptions: { limit: 5 },
+                resourceOptions: { limit: 5 }
+            });
+        }
+        const sustainedInspector = profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
+        assert.equal(
+            sustainedInspector.ruleResults.some((result) =>
+                result.id === "memory.sustained_growth"
+                && result.severity !== "ok"
+                && (result.trend?.delta ?? 0) > 0
+            ),
+            true
+        );
     } finally {
         FLFrameworkLaunch.shutdown();
         FLLogger.clearLogSinks();
@@ -5359,8 +5399,11 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         const monitorSettings = profilerModule.configureMonitor({
             maxLogLines: 6,
             maxPanelLines: 12,
+            minSustainedTrendWindowMs: 0,
             panelRefreshIntervalMs: 250,
             rules: {
+                warnSustainedResourceGrowthCount: 2,
+                warnSustainedResourceMemoryGrowthBytes: 1024,
                 warnLogCount: 1,
                 warnResourceGrowthCount: 1,
                 warnResourceCount: 1,
@@ -5369,6 +5412,13 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         });
         assert.equal(monitorSettings.monitor.panelRefreshIntervalMs, 250);
         assert.equal(profilerModule.getMonitorOptions().rules.warnLogCount, 1);
+        const controlSnapshot = profilerModule.captureControlSnapshot();
+        assert.equal(controlSnapshot.items.some((item) => item.key === "monitor.samplingIntervalMs"), true);
+        assert.equal(controlSnapshot.actions.some((action) => action.kind === "toggle"), true);
+        assert.equal(controlSnapshot.actions.some((action) => action.id === "controls.toggleMonitor" && action.targetKey === "monitor.enabled"), true);
+        FLFrameworkLaunch.getModule(FLAssetModule);
+        FLFrameworkLaunch.getModule(FLObjectPoolModule);
+        FLFrameworkLaunch.getModule(UIModule);
         profilerModule.setRenderSampler({
             captureRenderStats: () => ({
                 batches: 10,
@@ -5417,6 +5467,7 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(inspector.title, "Runtime Inspector Test");
         assert.equal(inspector.snapshot.diagnostics != null, true);
         assert.equal(panelIds.has("overview"), true);
+        assert.equal(panelIds.has("controls"), true);
         assert.equal(panelIds.has("rules"), true);
         assert.equal(panelIds.has("performance"), true);
         assert.equal(panelIds.has("memory"), true);
@@ -5444,24 +5495,455 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(inspector.panels.find((panel) => panel.id === "memory")?.visuals?.some((visual) => visual.id === "memory.trend"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "resources")?.visuals?.some((visual) => visual.kind === "resourceGraph" && (visual.nodes?.length ?? 0) > 0 && (visual.edges?.length ?? 0) > 0), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.actions?.some((action) => action.kind === "copyReport"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.actions?.some((action) => action.kind === "copyBundle"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.visuals?.some((visual) => visual.kind === "logList"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "controls")?.actions?.some((action) => action.kind === "toggle"), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "framework")?.lines.some((line) => line.includes("模块链路")), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "asset")?.lines.some((line) => line.includes("资源大盘")), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "ui")?.lines.some((line) => line.includes("UI 状态")), true);
         assert.equal(profilerModule.exportInspectorText({ title: "Inspector Text" }).startsWith("Inspector Text"), true);
 
+        for (let index = 0; index < 6; index++) {
+            profilerModule.upsertResourceAttribution({
+                id: `asset:inspector-${index + 2}`,
+                key: `assets/inspector-${index + 2}`,
+                kind: "asset",
+                ownerId: "100",
+                ownerType: "ui",
+                sizeBytes: 256 + index * 128,
+                source: "test"
+            });
+            profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
+        }
         profilerModule.upsertResourceAttribution({
-            id: "asset:inspector-2",
-            key: "assets/inspector-2",
+            id: "asset:inspector-final",
+            key: "assets/inspector-final",
             kind: "asset",
             ownerId: "100",
             ownerType: "ui",
-            sizeBytes: 256,
+            sizeBytes: 1536,
             source: "test"
         });
         const growthInspector = profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
         assert.equal(growthInspector.ruleResults.some((result) => result.id === "resources.count_growth" && result.severity === "warning"), true);
+        assert.equal(growthInspector.ruleResults.some((result) => result.id === "resources.sustained_count_growth" && result.severity === "warning"), true);
+        assert.equal(growthInspector.ruleResults.some((result) => result.id === "resources.sustained_cpu_memory_growth" && result.severity === "warning"), true);
 
         profilerModule.configureMonitor({ enabled: false });
         const disabledInspector = profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
         assert.equal(disabledInspector.ruleResults[0]?.id, "monitor.disabled");
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
+async function testRuntimeProfilerBuildsInspectorViewModel(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("view-model warning searchable-marker");
+        FLLogger.error("view-model error fatal-marker");
+
+        const inspector = profilerModule.captureInspectorSnapshot({
+            logOptions: { limit: 10, reverse: true },
+            maxLogLines: 10,
+            maxPanelLines: 80,
+            title: "Inspector View Test"
+        });
+        const logsView = createRuntimeProfilerInspectorView(inspector, {
+            filter: "warning",
+            pageIndex: 0,
+            pageSize: 2,
+            panelId: "logs",
+            searchText: "view-model",
+            wrapColumn: 36
+        });
+
+        assert.equal(logsView.title, "Inspector View Test");
+        assert.equal(logsView.selectedPanelId, "logs");
+        assert.equal(logsView.tabs.some((tab) => tab.id === "logs" && tab.selected), true);
+        assert.equal(logsView.page.pageSize, 2);
+        assert.equal(logsView.page.pageCount >= 1, true);
+        assert.equal(logsView.page.renderedLineCount >= logsView.page.visibleLineCount, true);
+        assert.equal(logsView.page.lines.some((line) => line.toLowerCase().includes("view-model")), true);
+        assert.equal(logsView.copyText.includes("Inspector View Test"), true);
+        assert.equal(logsView.copyText.includes("search=view-model"), true);
+        assert.equal(logsView.actions.some((action) => action.kind === "copyReport"), true);
+        assert.equal(logsView.filterHints.includes("warning"), true);
+
+        const methodView = profilerModule.captureInspectorView({
+            filter: "error",
+            maxLogLines: 10,
+            maxPanelLines: 80,
+            pageSize: 5,
+            panelId: "logs",
+            searchText: "fatal-marker",
+            title: "Inspector View Method"
+        });
+        assert.equal(methodView.selectedPanelId, "logs");
+        assert.equal(methodView.copyText.includes("fatal-marker"), true);
+        assert.equal(methodView.page.lines.some((line) => line.toLowerCase().includes("error") || line.includes("No matching")), true);
+
+        const fallbackView = createRuntimeProfilerInspectorView(inspector, { panelId: "missing-panel" });
+        assert.equal(fallbackView.selectedPanelId, inspector.panels[0]?.id ?? null);
+        assert.equal(typeof frameworkExports.createRuntimeProfilerInspectorView, "function");
+        assert.equal(typeof frameworkExports.diagnostics.createRuntimeProfilerInspectorView, "function");
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
+async function testRuntimeProfilerExecutesInspectorActionsAndHostAdapterContract(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        let renderCaptureCount = 0;
+        let memoryCaptureCount = 0;
+        let hostActionCount = 0;
+
+        profilerModule.setHostAdapter({
+            captureEnvironmentInfo: () => ({
+                buildType: "test",
+                engine: "test-engine",
+                engineVersion: "1.0.0",
+                gfxAPI: "mock-gfx",
+                metadata: {
+                    shard: "regression"
+                },
+                platform: "test-platform",
+                renderer: "mock-renderer",
+                runtime: "node"
+            }),
+            captureMemoryStats: () => {
+                memoryCaptureCount++;
+                return {
+                    bufferMemoryBytes: 256,
+                    gpuMemoryBytes: 768,
+                    source: "host-memory",
+                    supported: true,
+                    textureMemoryBytes: 512,
+                    usedMemoryBytes: 4096
+                };
+            },
+            captureRenderStats: () => {
+                renderCaptureCount++;
+                return {
+                    drawCalls: 7,
+                    source: "host-render",
+                    supported: true,
+                    triangles: 240,
+                    vertices: 720
+                };
+            },
+            executeProfilerAction: (request) => {
+                if (request.actionId !== "host.customAction") {
+                    return null;
+                }
+                hostActionCount++;
+                return {
+                    actionId: request.actionId,
+                    handled: true,
+                    message: "host action executed",
+                    success: true,
+                    value: "ok"
+                };
+            }
+        });
+
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("runtime-profiler-action-test");
+
+        const snapshot = profilerModule.captureSnapshot({ includeDiagnostics: false });
+        assert.equal(snapshot.render.source, "host-render");
+        assert.equal(snapshot.memory.source.includes("host-memory"), true);
+        assert.equal(renderCaptureCount > 0, true);
+        assert.equal(memoryCaptureCount > 0, true);
+        assert.equal(profilerModule.captureEnvironmentInfo().engine, "test-engine");
+
+        const toggleOffResult = profilerModule.executeInspectorAction({ actionId: "controls.toggleMonitor" });
+        assert.equal(toggleOffResult.handled, true);
+        assert.equal(toggleOffResult.success, true);
+        assert.equal(toggleOffResult.controls?.settings.monitor.enabled, false);
+
+        const toggleOnResult = profilerModule.executeInspectorAction({ actionId: "controls.toggleMonitor" });
+        assert.equal(toggleOnResult.success, true);
+        assert.equal(toggleOnResult.controls?.settings.monitor.enabled, true);
+
+        const configureResult = profilerModule.executeInspectorAction({
+            actionId: "controls.configure",
+            controlKey: "monitor.samplingIntervalMs",
+            value: 333
+        });
+        assert.equal(configureResult.success, true);
+        assert.equal(profilerModule.getMonitorOptions().samplingIntervalMs, 333);
+
+        const remoteUploadResult = profilerModule.executeInspectorAction({ actionId: "controls.remoteUpload" });
+        assert.equal(remoteUploadResult.success, true);
+        assert.equal(profilerModule.getMonitorOptions().remoteUploadEnabled, true);
+        assert.equal(profilerModule.captureControlSnapshot().actions.some((action) => action.kind === "dispatchBundle"), true);
+
+        const noSinkDispatchResult = profilerModule.executeInspectorAction({
+            actionId: "controls.dispatchBundle",
+            dispatchOptions: {
+                bundleId: "no-sink-bundle",
+                includeDiagnostics: false
+            }
+        });
+        assert.equal(noSinkDispatchResult.success, false);
+        assert.equal(noSinkDispatchResult.dispatch?.failureCount, 1);
+        assert.equal(noSinkDispatchResult.dispatch?.results[0]?.sinkId, "<none>");
+
+        const copyResult = profilerModule.executeInspectorAction({
+            actionId: "logs.copyReport",
+            inspectorOptions: {
+                includeDiagnostics: false,
+                title: "Action Export"
+            }
+        });
+        assert.equal(copyResult.success, true);
+        assert.equal(copyResult.text?.includes("Action Export"), true);
+
+        const bundle = profilerModule.createDiagnosticBundle({
+            buildId: "build-1",
+            bundleId: "bundle-1",
+            includeDiagnostics: false,
+            metadata: {
+                invalid: Number.NaN,
+                scene: "home"
+            },
+            runtimeId: "runtime-1",
+            sessionId: "session-1",
+            tags: ["qa", "qa", " mobile "],
+            title: "Bundle Export"
+        });
+        assert.equal(bundle.schemaVersion, "fl.profiler.bundle.v1");
+        assert.equal(bundle.bundleId, "bundle-1");
+        assert.equal(bundle.sessionId, "session-1");
+        assert.equal(bundle.buildId, "build-1");
+        assert.equal(bundle.runtimeId, "runtime-1");
+        assert.equal(bundle.environment.engine, "test-engine");
+        assert.deepEqual(bundle.tags, ["qa", "mobile"]);
+        assert.equal(bundle.metadata.scene, "home");
+        assert.equal("invalid" in bundle.metadata, false);
+        assert.equal(bundle.report.text.includes("Bundle Export"), true);
+        assert.equal(bundle.text.includes("Bundle: bundle-1"), true);
+
+        const bundleJson = profilerModule.exportDiagnosticBundleJson({
+            bundleId: "bundle-json",
+            includeDiagnostics: false,
+            title: "Bundle Json"
+        });
+        const parsedBundle = JSON.parse(bundleJson) as { schemaVersion?: string; bundleId?: string; environment?: { engine?: string } };
+        assert.equal(parsedBundle.schemaVersion, "fl.profiler.bundle.v1");
+        assert.equal(parsedBundle.bundleId, "bundle-json");
+        assert.equal(parsedBundle.environment?.engine, "test-engine");
+
+        const copyBundleResult = profilerModule.executeInspectorAction({
+            actionId: "overview.copyBundle",
+            bundleOptions: {
+                bundleId: "action-bundle",
+                includeDiagnostics: false,
+                title: "Action Bundle"
+            }
+        });
+        assert.equal(copyBundleResult.success, true);
+        assert.equal(copyBundleResult.bundle?.bundleId, "action-bundle");
+        assert.equal(copyBundleResult.text?.includes("\"schemaVersion\": \"fl.profiler.bundle.v1\""), true);
+
+        let dispatchedBundleId = "";
+        let disabledSinkCalled = false;
+        profilerModule.addDiagnosticBundleSink({
+            dispatchDiagnosticBundle: (nextBundle) => {
+                dispatchedBundleId = nextBundle.bundleId;
+                return {
+                    handled: true,
+                    kind: "memory",
+                    message: "stored in memory",
+                    metadata: {
+                        bytes: nextBundle.text.length
+                    },
+                    sinkId: "memory-sink",
+                    success: true,
+                    text: "stored"
+                };
+            },
+            id: " memory-sink ",
+            kind: "memory"
+        });
+        profilerModule.addDiagnosticBundleSink({
+            dispatchDiagnosticBundle: () => {
+                disabledSinkCalled = true;
+                return {
+                    handled: true,
+                    sinkId: "disabled-sink",
+                    success: true
+                };
+            },
+            enabled: false,
+            id: "disabled-sink",
+            kind: "custom"
+        });
+        assert.deepEqual(profilerModule.getDiagnosticBundleSinkIds(), ["memory-sink", "disabled-sink"]);
+
+        const dispatchSummary = profilerModule.dispatchDiagnosticBundle({
+            bundleId: "dispatch-bundle",
+            includeDiagnostics: false,
+            title: "Dispatch Bundle"
+        });
+        assert.equal(dispatchSummary.bundle.bundleId, "dispatch-bundle");
+        assert.equal(dispatchSummary.successCount, 1);
+        assert.equal(dispatchSummary.failureCount, 0);
+        assert.equal(dispatchSummary.results[0]?.metadata?.bytes, dispatchSummary.bundle.text.length);
+        assert.equal(dispatchedBundleId, "dispatch-bundle");
+        assert.equal(disabledSinkCalled, false);
+
+        const missingSinkSummary = profilerModule.dispatchDiagnosticBundle({
+            bundleId: "missing-sink-bundle",
+            includeDiagnostics: false,
+            sinkIds: ["missing-sink"]
+        });
+        assert.equal(missingSinkSummary.successCount, 0);
+        assert.equal(missingSinkSummary.failureCount, 1);
+        assert.equal(missingSinkSummary.results[0]?.handled, false);
+
+        const dispatchActionResult = profilerModule.executeInspectorAction({
+            actionId: "overview.dispatchBundle",
+            dispatchOptions: {
+                bundleId: "action-dispatch-bundle",
+                includeDiagnostics: false,
+                sinkIds: ["memory-sink"]
+            }
+        });
+        assert.equal(dispatchActionResult.success, true);
+        assert.equal(dispatchActionResult.dispatch?.bundle.bundleId, "action-dispatch-bundle");
+        assert.equal(dispatchActionResult.dispatch?.successCount, 1);
+        assert.equal(dispatchActionResult.text?.includes("memory-sink"), true);
+        assert.equal(profilerModule.removeDiagnosticBundleSink("memory-sink"), true);
+        profilerModule.clearDiagnosticBundleSinks();
+        assert.equal(profilerModule.getDiagnosticBundleSinkIds().length, 0);
+
+        const clearLogsResult = profilerModule.executeInspectorAction({ actionId: "clearLogs" });
+        assert.equal(clearLogsResult.success, true);
+        assert.equal(profilerModule.captureSnapshot({ includeDiagnostics: false }).logSummary.totalCount, 0);
+
+        const hostResult = profilerModule.executeInspectorAction({ actionId: "host.customAction" });
+        assert.equal(hostResult.success, true);
+        assert.equal(hostResult.value, "ok");
+        assert.equal(hostActionCount, 1);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
+async function testRuntimeProfilerDefaultDiagnosticBundleSinks(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        assert.equal(typeof frameworkExports.registerRuntimeProfilerDefaultDiagnosticBundleSinks, "function");
+        assert.equal(typeof frameworkExports.diagnostics.RuntimeProfilerMemoryDiagnosticBundleSink, "function");
+
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configureMonitor({ remoteUploadEnabled: true });
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("runtime-profiler-default-sink-test");
+
+        const memorySink = new RuntimeProfilerMemoryDiagnosticBundleSink({
+            id: "memory-default",
+            maxBundles: 2
+        });
+        const fileSink = new RuntimeProfilerFileDiagnosticBundleSink({
+            clock: () => 1000,
+            filenameFactory: (bundle) => `qa:${bundle.bundleId}.json`,
+            id: "file-default",
+            maxPayloads: 1
+        });
+        const remoteSink = new RuntimeProfilerRemoteQueuedDiagnosticBundleSink({
+            endpoint: "https://qa.example.invalid/profiler",
+            id: "remote-default",
+            maxQueueSize: 2,
+            metadata: {
+                channel: "qa"
+            }
+        });
+
+        profilerModule.addDiagnosticBundleSink(memorySink);
+        profilerModule.addDiagnosticBundleSink(fileSink);
+        profilerModule.addDiagnosticBundleSink(remoteSink);
+
+        const firstDispatch = profilerModule.dispatchDiagnosticBundle({
+            bundleId: "default-a",
+            includeDiagnostics: false,
+            sinkIds: ["memory-default", "file-default", "remote-default"],
+            title: "Default Sink A"
+        });
+        assert.equal(firstDispatch.successCount, 3);
+        assert.equal(firstDispatch.failureCount, 0);
+        assert.equal(memorySink.getLatestBundle()?.bundleId, "default-a");
+        assert.equal(fileSink.getLatestPayload()?.filename, "qa_default-a.json");
+        assert.equal(fileSink.getLatestPayload()?.text.includes("\"schemaVersion\": \"fl.profiler.bundle.v1\""), true);
+        assert.equal(remoteSink.peekQueue()?.bundle.bundleId, "default-a");
+        assert.equal(remoteSink.peekQueue()?.metadata.channel, "qa");
+
+        profilerModule.dispatchDiagnosticBundle({ bundleId: "default-b", includeDiagnostics: false });
+        profilerModule.dispatchDiagnosticBundle({ bundleId: "default-c", includeDiagnostics: false });
+        assert.equal(memorySink.getBundleCount(), 2);
+        assert.equal(memorySink.getBundle("default-a"), null);
+        assert.equal(fileSink.getPayloadCount(), 1);
+        assert.equal(fileSink.getLatestPayload()?.bundleId, "default-c");
+        assert.equal(remoteSink.getQueueLength(), 2);
+        assert.equal(remoteSink.peekQueue()?.bundle.bundleId, "default-b");
+        const dequeued = remoteSink.dequeue();
+        assert.equal(dequeued?.bundle.bundleId, "default-b");
+        assert.equal(remoteSink.getQueueLength(), 1);
+        assert.equal(remoteSink.removeQueuedItem(remoteSink.peekQueue()?.sequence ?? -1), true);
+        assert.equal(remoteSink.getQueueLength(), 0);
+        memorySink.clearBundles();
+        fileSink.clearPayloads();
+        remoteSink.clearQueue();
+        assert.equal(memorySink.getBundleCount(), 0);
+        assert.equal(fileSink.getPayloadCount(), 0);
+        assert.equal(remoteSink.getQueueLength(), 0);
+
+        profilerModule.clearDiagnosticBundleSinks();
+        const defaultSinks = registerRuntimeProfilerDefaultDiagnosticBundleSinks(profilerModule, {
+            file: false,
+            memory: {
+                id: "helper-memory",
+                maxBundles: 1
+            },
+            remoteQueue: {
+                endpoint: "app://feedback",
+                id: "helper-remote",
+                maxQueueSize: 1
+            }
+        });
+        assert.deepEqual(profilerModule.getDiagnosticBundleSinkIds(), ["helper-memory", "helper-remote"]);
+        assert.equal(defaultSinks.all.length, 2);
+
+        const actionResult = profilerModule.executeInspectorAction({
+            actionId: "controls.dispatchBundle",
+            dispatchOptions: {
+                bundleId: "helper-bundle",
+                includeDiagnostics: false,
+                sinkIds: ["helper-memory", "helper-remote"]
+            }
+        });
+        assert.equal(actionResult.success, true);
+        assert.equal(actionResult.dispatch?.successCount, 2);
+        assert.equal(defaultSinks.memory?.getLatestBundle()?.bundleId, "helper-bundle");
+        assert.equal(defaultSinks.remoteQueue?.peekQueue()?.endpoint, "app://feedback");
     } finally {
         FLFrameworkLaunch.shutdown();
         FLLogger.clearLogSinks();
@@ -8826,6 +9308,9 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime profiler trace sink registry dispatches safely", run: testRuntimeProfilerTraceSinkRegistry },
         { name: "runtime profiler captures memory sampler and report", run: testRuntimeProfilerMemorySamplerAndReport },
         { name: "runtime profiler captures framework inspector snapshot", run: testRuntimeProfilerCapturesFrameworkInspectorSnapshot },
+        { name: "runtime profiler builds inspector view model", run: testRuntimeProfilerBuildsInspectorViewModel },
+        { name: "runtime profiler executes inspector actions and host adapter contract", run: testRuntimeProfilerExecutesInspectorActionsAndHostAdapterContract },
+        { name: "runtime profiler default diagnostic bundle sinks", run: testRuntimeProfilerDefaultDiagnosticBundleSinks },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

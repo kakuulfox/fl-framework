@@ -158,6 +158,147 @@ export interface IRuntimeProfilerMemorySampler {
     captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
 }
 
+/** Runtime Profiler 元数据值。 */
+export type RuntimeProfilerMetadataValue = string | number | boolean | null;
+
+/**
+ * Runtime Profiler 宿主环境信息。
+ * 由 Cocos / Unity / Godot adapter 或业务项目补充，用于诊断包定位运行环境。
+ */
+export interface RuntimeProfilerEnvironmentInfo {
+    /** 宿主引擎名称，例如 `cocos`、`godot`、`unity`。 */
+    readonly engine?: string;
+    /** 宿主引擎版本。 */
+    readonly engineVersion?: string;
+    /** 运行时名称，例如 `browser`、`native`、`node`。 */
+    readonly runtime?: string;
+    /** 平台标识，例如 `web-desktop`、`android`、`ios`。 */
+    readonly platform?: string | number;
+    /** 操作系统标识。 */
+    readonly os?: string;
+    /** 语言环境。 */
+    readonly language?: string;
+    /** 渲染器名称。 */
+    readonly renderer?: string;
+    /** GPU/驱动厂商。 */
+    readonly vendor?: string;
+    /** 图形 API。 */
+    readonly gfxAPI?: string | number;
+    /** 浏览器 userAgent；原生平台可为空。 */
+    readonly userAgent?: string;
+    /** 应用版本或业务版本。 */
+    readonly appVersion?: string;
+    /** 构建类型，例如 `development`、`release`。 */
+    readonly buildType?: string;
+    /** 宿主环境采样备注。 */
+    readonly notes?: readonly string[];
+    /** 项目自定义环境元数据。 */
+    readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+}
+
+/**
+ * Runtime Profiler 宿主动作执行请求。
+ * 由运行时 UI、远程调试面板或测试代码发起，核心模块和宿主 adapter 共同消费。
+ */
+export interface RuntimeProfilerActionExecutionRequest {
+    /** 动作稳定 id。 */
+    readonly actionId: string;
+    /** 目标面板 id；没有时可由 actionId 反推。 */
+    readonly panelId?: string;
+    /** 目标控制项 key。 */
+    readonly controlKey?: string;
+    /** 动作输入值。 */
+    readonly value?: RuntimeProfilerControlValue;
+    /** 导出 / copy inspector 时可复用的 inspector 采集配置。 */
+    readonly inspectorOptions?: RuntimeProfilerInspectorOptions;
+    /** 导出 runtime report 时可复用的报告配置。 */
+    readonly reportOptions?: RuntimeProfilerReportOptions;
+    /** 导出诊断包时可复用的诊断包配置。 */
+    readonly bundleOptions?: RuntimeProfilerDiagnosticBundleOptions;
+    /** 分发诊断包时可复用的分发配置。 */
+    readonly dispatchOptions?: RuntimeProfilerDiagnosticBundleDispatchOptions;
+}
+
+/**
+ * Runtime Profiler 宿主动作执行上下文。
+ * 核心模块会把当前 controls / inspector / settings 快照统一传给宿主 adapter。
+ */
+export interface RuntimeProfilerActionExecutionContext {
+    /** 原始请求。 */
+    readonly request: RuntimeProfilerActionExecutionRequest;
+    /** 匹配到的动作声明。 */
+    readonly action: RuntimeProfilerInspectorAction | null;
+    /** 当前 controls 快照。 */
+    readonly controls: RuntimeProfilerControlSnapshot;
+    /** 当前 inspector 快照。 */
+    readonly inspector: RuntimeProfilerInspectorSnapshot;
+    /** 当前 profiler 配置。 */
+    readonly settings: RuntimeProfilerSettings;
+}
+
+/** Runtime Profiler 动作执行结果。 */
+export interface RuntimeProfilerActionExecutionResult {
+    /** 动作稳定 id。 */
+    readonly actionId: string;
+    /** 是否已被核心模块或宿主 adapter 接管。 */
+    readonly handled: boolean;
+    /** 是否执行成功。 */
+    readonly success: boolean;
+    /** 动作类型。 */
+    readonly kind?: RuntimeProfilerInspectorActionKind;
+    /** 目标控制项 key。 */
+    readonly controlKey?: string;
+    /** 动作执行后返回的值。 */
+    readonly value?: RuntimeProfilerControlValue;
+    /** 动作返回的文本，例如 copy report。 */
+    readonly text?: string;
+    /** 动作执行消息。 */
+    readonly message?: string;
+    /** 执行后配置快照。 */
+    readonly settings?: RuntimeProfilerSettings;
+    /** 执行后 controls 快照。 */
+    readonly controls?: RuntimeProfilerControlSnapshot;
+    /** 执行后 inspector 快照。 */
+    readonly inspector?: RuntimeProfilerInspectorSnapshot;
+    /** 执行后生成的诊断包。 */
+    readonly bundle?: RuntimeProfilerDiagnosticBundle;
+    /** 执行后生成的诊断包分发摘要。 */
+    readonly dispatch?: RuntimeProfilerDiagnosticBundleDispatchSummary;
+}
+
+/**
+ * Runtime Profiler 跨引擎宿主 adapter。
+ * 用一套协议承接 render / memory sampling 以及宿主特有 profiler 动作。
+ */
+export interface IRuntimeProfilerHostAdapter {
+    /**
+     * 采集宿主环境信息。
+     * @returns 运行环境信息；取不到的字段应保持为空，不伪造数据。
+     */
+    captureEnvironmentInfo?(): RuntimeProfilerEnvironmentInfo;
+    /**
+     * 采集当前引擎渲染统计快照。
+     * @returns 渲染统计快照。
+     */
+    captureRenderStats?(): RuntimeProfilerRenderStats;
+    /**
+     * 采集当前宿主内存统计快照。
+     * @param context 内存采样上下文。
+     * @returns 内存统计快照。
+     */
+    captureMemoryStats?(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
+    /**
+     * 执行宿主特有 profiler 动作。
+     * @param request 动作执行请求。
+     * @param context 动作执行上下文。
+     * @returns 宿主动作执行结果；返回 null / undefined 表示未处理。
+     */
+    executeProfilerAction?(
+        request: RuntimeProfilerActionExecutionRequest,
+        context: RuntimeProfilerActionExecutionContext
+    ): RuntimeProfilerActionExecutionResult | null | undefined;
+}
+
 /**
  * 单帧性能采样。
  */
@@ -558,6 +699,34 @@ export interface RuntimeProfilerRuleThresholdOptions {
     readonly warnResourceGrowthCount?: number;
     /** error 级资源记录数量单次增长阈值。 */
     readonly errorResourceGrowthCount?: number;
+    /** warning 级内存持续增长阈值，单位字节。 */
+    readonly warnSustainedMemoryGrowthBytes?: number;
+    /** error 级内存持续增长阈值，单位字节。 */
+    readonly errorSustainedMemoryGrowthBytes?: number;
+    /** warning 级资源数量持续增长阈值。 */
+    readonly warnSustainedResourceGrowthCount?: number;
+    /** error 级资源数量持续增长阈值。 */
+    readonly errorSustainedResourceGrowthCount?: number;
+    /** warning 级资源 CPU 内存持续增长阈值，单位字节。 */
+    readonly warnSustainedResourceMemoryGrowthBytes?: number;
+    /** error 级资源 CPU 内存持续增长阈值，单位字节。 */
+    readonly errorSustainedResourceMemoryGrowthBytes?: number;
+    /** warning 级资源 GPU 内存持续增长阈值，单位字节。 */
+    readonly warnSustainedResourceGpuMemoryGrowthBytes?: number;
+    /** error 级资源 GPU 内存持续增长阈值，单位字节。 */
+    readonly errorSustainedResourceGpuMemoryGrowthBytes?: number;
+    /** warning 级 UI 活跃数量持续增长阈值。 */
+    readonly warnSustainedActiveUiGrowthCount?: number;
+    /** error 级 UI 活跃数量持续增长阈值。 */
+    readonly errorSustainedActiveUiGrowthCount?: number;
+    /** warning 级实体活跃数量持续增长阈值。 */
+    readonly warnSustainedActiveEntityGrowthCount?: number;
+    /** error 级实体活跃数量持续增长阈值。 */
+    readonly errorSustainedActiveEntityGrowthCount?: number;
+    /** warning 级对象池活跃数量持续增长阈值。 */
+    readonly warnSustainedActiveObjectPoolGrowthCount?: number;
+    /** error 级对象池活跃数量持续增长阈值。 */
+    readonly errorSustainedActiveObjectPoolGrowthCount?: number;
     /** warning 级网络问题数量阈值。 */
     readonly warnNetworkIssueCount?: number;
     /** warning 级诊断问题数量阈值。 */
@@ -606,6 +775,34 @@ export interface RuntimeProfilerRuleThresholds {
     readonly warnResourceGrowthCount: number;
     /** error 级资源记录数量单次增长阈值。 */
     readonly errorResourceGrowthCount: number;
+    /** warning 级内存持续增长阈值，单位字节。 */
+    readonly warnSustainedMemoryGrowthBytes: number;
+    /** error 级内存持续增长阈值，单位字节。 */
+    readonly errorSustainedMemoryGrowthBytes: number;
+    /** warning 级资源数量持续增长阈值。 */
+    readonly warnSustainedResourceGrowthCount: number;
+    /** error 级资源数量持续增长阈值。 */
+    readonly errorSustainedResourceGrowthCount: number;
+    /** warning 级资源 CPU 内存持续增长阈值，单位字节。 */
+    readonly warnSustainedResourceMemoryGrowthBytes: number;
+    /** error 级资源 CPU 内存持续增长阈值，单位字节。 */
+    readonly errorSustainedResourceMemoryGrowthBytes: number;
+    /** warning 级资源 GPU 内存持续增长阈值，单位字节。 */
+    readonly warnSustainedResourceGpuMemoryGrowthBytes: number;
+    /** error 级资源 GPU 内存持续增长阈值，单位字节。 */
+    readonly errorSustainedResourceGpuMemoryGrowthBytes: number;
+    /** warning 级 UI 活跃数量持续增长阈值。 */
+    readonly warnSustainedActiveUiGrowthCount: number;
+    /** error 级 UI 活跃数量持续增长阈值。 */
+    readonly errorSustainedActiveUiGrowthCount: number;
+    /** warning 级实体活跃数量持续增长阈值。 */
+    readonly warnSustainedActiveEntityGrowthCount: number;
+    /** error 级实体活跃数量持续增长阈值。 */
+    readonly errorSustainedActiveEntityGrowthCount: number;
+    /** warning 级对象池活跃数量持续增长阈值。 */
+    readonly warnSustainedActiveObjectPoolGrowthCount: number;
+    /** error 级对象池活跃数量持续增长阈值。 */
+    readonly errorSustainedActiveObjectPoolGrowthCount: number;
     /** warning 级网络问题数量阈值。 */
     readonly warnNetworkIssueCount: number;
     /** warning 级诊断问题数量阈值。 */
@@ -624,6 +821,8 @@ export interface RuntimeProfilerMonitorOptions {
     readonly samplingIntervalMs?: number;
     /** 建议面板刷新间隔，单位毫秒。 */
     readonly panelRefreshIntervalMs?: number;
+    /** 持续趋势规则最小观察窗口，单位毫秒；用于避免冷启动阶段误判为泄漏。 */
+    readonly minSustainedTrendWindowMs?: number;
     /** 是否允许远程上报。 */
     readonly remoteUploadEnabled?: boolean;
     /** 面板详情最大行数。 */
@@ -650,6 +849,8 @@ export interface RuntimeProfilerMonitorSettings {
     readonly samplingIntervalMs: number;
     /** 建议面板刷新间隔，单位毫秒。 */
     readonly panelRefreshIntervalMs: number;
+    /** 持续趋势规则最小观察窗口，单位毫秒；用于避免冷启动阶段误判为泄漏。 */
+    readonly minSustainedTrendWindowMs: number;
     /** 是否允许远程上报。 */
     readonly remoteUploadEnabled: boolean;
     /** 面板详情最大行数。 */
@@ -664,6 +865,64 @@ export interface RuntimeProfilerMonitorSettings {
     readonly logRedactionPatterns: readonly string[];
     /** 内置规则阈值。 */
     readonly rules: RuntimeProfilerRuleThresholds;
+}
+
+/** Runtime Profiler 控制项值。 */
+export type RuntimeProfilerControlValue = string | number | boolean | null;
+
+/** Runtime Profiler 控制项类型。 */
+export type RuntimeProfilerControlItemType = "boolean" | "number" | "text" | "readonly";
+
+/** Runtime Profiler 控制项。 */
+export interface RuntimeProfilerControlItem {
+    /** 控制项稳定 key。 */
+    readonly key: string;
+    /** 控制项展示名称。 */
+    readonly label: string;
+    /** 控制项分类。 */
+    readonly category?: string;
+    /** 当前值。 */
+    readonly value: RuntimeProfilerControlValue;
+    /** 默认值或建议值。 */
+    readonly defaultValue?: RuntimeProfilerControlValue;
+    /** 控制项类型。 */
+    readonly type: RuntimeProfilerControlItemType;
+    /** 数值单位。 */
+    readonly unit?: string;
+    /** UI 是否允许直接编辑。 */
+    readonly editable: boolean;
+    /** 控制项说明。 */
+    readonly description?: string;
+}
+
+/** Runtime Profiler 控制面板快照。 */
+export interface RuntimeProfilerControlSnapshot {
+    /** 采集时间戳，单位毫秒。 */
+    readonly capturedAt: number;
+    /** 当前 profiler 设置快照。 */
+    readonly settings: RuntimeProfilerSettings;
+    /** 控制项列表。 */
+    readonly items: readonly RuntimeProfilerControlItem[];
+    /** 控制面板可用动作。 */
+    readonly actions: readonly RuntimeProfilerInspectorAction[];
+    /** 当前生效规则阈值。 */
+    readonly ruleThresholds: RuntimeProfilerRuleThresholds;
+}
+
+/** Runtime Profiler 规则趋势证据。 */
+export interface RuntimeProfilerRuleTrendEvidence {
+    /** 趋势窗口首个有效值。 */
+    readonly baseline: number;
+    /** 趋势窗口最新值。 */
+    readonly current: number;
+    /** 首尾差值，负数会被规则视为 0 增长。 */
+    readonly delta: number;
+    /** 趋势窗口有效采样数。 */
+    readonly sampleCount: number;
+    /** 趋势窗口跨度，单位毫秒。 */
+    readonly windowMs: number;
+    /** 数值单位。 */
+    readonly unit?: string;
 }
 
 /** Runtime Profiler 规则检测结果。 */
@@ -686,6 +945,8 @@ export interface RuntimeProfilerRuleResult {
     readonly unit?: string;
     /** 规则补充信息。 */
     readonly detail?: string;
+    /** 规则趋势证据。 */
+    readonly trend?: RuntimeProfilerRuleTrendEvidence;
 }
 
 /** Runtime Profiler Inspector 可视化类型。 */
@@ -768,7 +1029,12 @@ export type RuntimeProfilerInspectorActionKind =
     | "search"
     | "page"
     | "copyReport"
-    | "clearLogs";
+    | "copyBundle"
+    | "dispatchBundle"
+    | "clearLogs"
+    | "toggle"
+    | "configure"
+    | "remoteUpload";
 
 /** Runtime Profiler Inspector UI 可选动作。 */
 export interface RuntimeProfilerInspectorAction {
@@ -782,6 +1048,12 @@ export interface RuntimeProfilerInspectorAction {
     readonly value?: string | number | boolean | null;
     /** 当前动作是否可用。 */
     readonly enabled?: boolean;
+    /** 动作关联的控制项 key。 */
+    readonly targetKey?: string;
+    /** 动作是否需要外部提供 value。 */
+    readonly requiresValue?: boolean;
+    /** 动作补充说明。 */
+    readonly description?: string;
 }
 
 /** Runtime Profiler Inspector 可视化数据。 */
@@ -820,6 +1092,26 @@ export interface RuntimeProfilerTrendSample {
     readonly textureMemoryBytes?: number;
     /** Buffer 内存采样，单位字节。 */
     readonly bufferMemoryBytes?: number;
+    /** 当前资源归因记录数量。 */
+    readonly resourceCount?: number;
+    /** 当前资源 CPU/运行时内存估算，单位字节。 */
+    readonly resourceSizeBytes?: number;
+    /** 当前资源 GPU 内存估算，单位字节。 */
+    readonly resourceGpuMemoryBytes?: number;
+    /** 当前活跃 UI 数量。 */
+    readonly activeUiCount?: number;
+    /** 当前活跃实体数量。 */
+    readonly activeEntityCount?: number;
+    /** 当前对象池活跃对象数量。 */
+    readonly activeObjectPoolCount?: number;
+    /** 当前网络诊断问题数量。 */
+    readonly networkIssueCount?: number;
+    /** 当前诊断问题数量。 */
+    readonly diagnosticsIssueCount?: number;
+    /** 当前 warning 日志数量。 */
+    readonly warnLogCount?: number;
+    /** 当前 error 日志数量。 */
+    readonly errorLogCount?: number;
 }
 
 /**
@@ -959,6 +1251,127 @@ export interface RuntimeProfilerInspectorSnapshot {
     /** 关联诊断问题总数。*/
     readonly issueCount: number;
     /** 可复制或上传的纯文本 Inspector 报告。*/
+    readonly text: string;
+}
+
+/**
+ * Runtime Profiler 诊断包导出选项。
+ * 诊断包用于玩家反馈、QA 附件、远程上报和自动化压测留档。
+ */
+export interface RuntimeProfilerDiagnosticBundleOptions extends RuntimeProfilerInspectorOptions {
+    /** 诊断包稳定 id；未传入时由核心生成。 */
+    readonly bundleId?: string;
+    /** 会话 id，例如一次启动或一次压测 run。 */
+    readonly sessionId?: string;
+    /** 构建 id 或 CI 产物 id。 */
+    readonly buildId?: string;
+    /** 业务侧运行时 id，可用于关联服务器会话或匿名玩家反馈。 */
+    readonly runtimeId?: string;
+    /** 标签，例如 `qa`、`mobile`、`boss-fight`。 */
+    readonly tags?: readonly string[];
+    /** 业务自定义元数据；不要放明文账号、token 或隐私信息。 */
+    readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+}
+
+/** Runtime Profiler 诊断包。 */
+export interface RuntimeProfilerDiagnosticBundle {
+    /** 诊断包协议版本。 */
+    readonly schemaVersion: "fl.profiler.bundle.v1";
+    /** 诊断包稳定 id。 */
+    readonly bundleId: string;
+    /** 诊断包标题。 */
+    readonly title: string;
+    /** 生成时间戳，单位毫秒。 */
+    readonly generatedAt: number;
+    /** 可选会话 id。 */
+    readonly sessionId?: string;
+    /** 可选构建 id。 */
+    readonly buildId?: string;
+    /** 可选运行时 id。 */
+    readonly runtimeId?: string;
+    /** 标签。 */
+    readonly tags: readonly string[];
+    /** 业务自定义元数据。 */
+    readonly metadata: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+    /** 宿主环境信息。 */
+    readonly environment: RuntimeProfilerEnvironmentInfo;
+    /** 控制面板快照。 */
+    readonly controls: RuntimeProfilerControlSnapshot;
+    /** Inspector 快照。 */
+    readonly inspector: RuntimeProfilerInspectorSnapshot;
+    /** 文本报告和结构化报告。 */
+    readonly report: RuntimeProfilerReport;
+    /** 诊断包摘要行。 */
+    readonly summaryLines: readonly string[];
+    /** 适合复制、粘贴或附件预览的文本摘要。 */
+    readonly text: string;
+}
+
+/** Runtime Profiler 诊断包分发目标类型。 */
+export type RuntimeProfilerDiagnosticBundleSinkKind = "memory" | "file" | "remote" | "custom";
+
+/** Runtime Profiler 诊断包分发结果。 */
+export interface RuntimeProfilerDiagnosticBundleDispatchResult {
+    /** 接收诊断包的 sink id。 */
+    readonly sinkId: string;
+    /** sink 类型。 */
+    readonly kind?: RuntimeProfilerDiagnosticBundleSinkKind | string;
+    /** sink 是否接管了本次分发。 */
+    readonly handled: boolean;
+    /** sink 是否成功完成或成功入队。 */
+    readonly success: boolean;
+    /** 分发消息。 */
+    readonly message?: string;
+    /** 远程上报地址。 */
+    readonly url?: string;
+    /** 本地或沙盒落盘路径。 */
+    readonly path?: string;
+    /** 适合 UI 展示或复制的返回文本。 */
+    readonly text?: string;
+    /** sink 返回的结构化元数据。 */
+    readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+}
+
+/**
+ * Runtime Profiler 诊断包 sink。
+ * 远程上传如果需要异步重试，建议在 sink 内部入队并同步返回 queued 结果。
+ */
+export interface IRuntimeProfilerDiagnosticBundleSink {
+    /** 稳定 sink id。 */
+    readonly id: string;
+    /** sink 类型。 */
+    readonly kind?: RuntimeProfilerDiagnosticBundleSinkKind | string;
+    /** 是否启用；显式 false 时不会被默认分发选中。 */
+    readonly enabled?: boolean;
+    /**
+     * 分发诊断包。
+     * @param bundle 已生成的诊断包。
+     * @returns 分发结果；返回 null / undefined 表示未处理。
+     */
+    dispatchDiagnosticBundle(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundleDispatchResult | null | undefined;
+}
+
+/** Runtime Profiler 诊断包分发配置。 */
+export interface RuntimeProfilerDiagnosticBundleDispatchOptions extends RuntimeProfilerDiagnosticBundleOptions {
+    /** 指定 sink id；为空时分发到全部启用 sink。 */
+    readonly sinkIds?: readonly string[];
+    /** 是否要求至少一个 sink 成功；默认 true。 */
+    readonly requireSuccess?: boolean;
+}
+
+/** Runtime Profiler 诊断包分发摘要。 */
+export interface RuntimeProfilerDiagnosticBundleDispatchSummary {
+    /** 本次生成并分发的诊断包。 */
+    readonly bundle: RuntimeProfilerDiagnosticBundle;
+    /** 每个 sink 的分发结果。 */
+    readonly results: readonly RuntimeProfilerDiagnosticBundleDispatchResult[];
+    /** 接管本次分发的 sink 数量。 */
+    readonly handledCount: number;
+    /** 成功完成或成功入队的 sink 数量。 */
+    readonly successCount: number;
+    /** 失败或未处理的 sink 数量。 */
+    readonly failureCount: number;
+    /** 适合复制、日志或 UI 展示的分发摘要。 */
     readonly text: string;
 }
 

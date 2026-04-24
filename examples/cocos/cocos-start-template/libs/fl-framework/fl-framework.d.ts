@@ -1087,6 +1087,138 @@ declare module "src/diagnostics/runtime-profiler-types" {
          */
         captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
     }
+    /** Runtime Profiler 元数据值。 */
+    export type RuntimeProfilerMetadataValue = string | number | boolean | null;
+    /**
+     * Runtime Profiler 宿主环境信息。
+     * 由 Cocos / Unity / Godot adapter 或业务项目补充，用于诊断包定位运行环境。
+     */
+    export interface RuntimeProfilerEnvironmentInfo {
+        /** 宿主引擎名称，例如 `cocos`、`godot`、`unity`。 */
+        readonly engine?: string;
+        /** 宿主引擎版本。 */
+        readonly engineVersion?: string;
+        /** 运行时名称，例如 `browser`、`native`、`node`。 */
+        readonly runtime?: string;
+        /** 平台标识，例如 `web-desktop`、`android`、`ios`。 */
+        readonly platform?: string | number;
+        /** 操作系统标识。 */
+        readonly os?: string;
+        /** 语言环境。 */
+        readonly language?: string;
+        /** 渲染器名称。 */
+        readonly renderer?: string;
+        /** GPU/驱动厂商。 */
+        readonly vendor?: string;
+        /** 图形 API。 */
+        readonly gfxAPI?: string | number;
+        /** 浏览器 userAgent；原生平台可为空。 */
+        readonly userAgent?: string;
+        /** 应用版本或业务版本。 */
+        readonly appVersion?: string;
+        /** 构建类型，例如 `development`、`release`。 */
+        readonly buildType?: string;
+        /** 宿主环境采样备注。 */
+        readonly notes?: readonly string[];
+        /** 项目自定义环境元数据。 */
+        readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+    }
+    /**
+     * Runtime Profiler 宿主动作执行请求。
+     * 由运行时 UI、远程调试面板或测试代码发起，核心模块和宿主 adapter 共同消费。
+     */
+    export interface RuntimeProfilerActionExecutionRequest {
+        /** 动作稳定 id。 */
+        readonly actionId: string;
+        /** 目标面板 id；没有时可由 actionId 反推。 */
+        readonly panelId?: string;
+        /** 目标控制项 key。 */
+        readonly controlKey?: string;
+        /** 动作输入值。 */
+        readonly value?: RuntimeProfilerControlValue;
+        /** 导出 / copy inspector 时可复用的 inspector 采集配置。 */
+        readonly inspectorOptions?: RuntimeProfilerInspectorOptions;
+        /** 导出 runtime report 时可复用的报告配置。 */
+        readonly reportOptions?: RuntimeProfilerReportOptions;
+        /** 导出诊断包时可复用的诊断包配置。 */
+        readonly bundleOptions?: RuntimeProfilerDiagnosticBundleOptions;
+        /** 分发诊断包时可复用的分发配置。 */
+        readonly dispatchOptions?: RuntimeProfilerDiagnosticBundleDispatchOptions;
+    }
+    /**
+     * Runtime Profiler 宿主动作执行上下文。
+     * 核心模块会把当前 controls / inspector / settings 快照统一传给宿主 adapter。
+     */
+    export interface RuntimeProfilerActionExecutionContext {
+        /** 原始请求。 */
+        readonly request: RuntimeProfilerActionExecutionRequest;
+        /** 匹配到的动作声明。 */
+        readonly action: RuntimeProfilerInspectorAction | null;
+        /** 当前 controls 快照。 */
+        readonly controls: RuntimeProfilerControlSnapshot;
+        /** 当前 inspector 快照。 */
+        readonly inspector: RuntimeProfilerInspectorSnapshot;
+        /** 当前 profiler 配置。 */
+        readonly settings: RuntimeProfilerSettings;
+    }
+    /** Runtime Profiler 动作执行结果。 */
+    export interface RuntimeProfilerActionExecutionResult {
+        /** 动作稳定 id。 */
+        readonly actionId: string;
+        /** 是否已被核心模块或宿主 adapter 接管。 */
+        readonly handled: boolean;
+        /** 是否执行成功。 */
+        readonly success: boolean;
+        /** 动作类型。 */
+        readonly kind?: RuntimeProfilerInspectorActionKind;
+        /** 目标控制项 key。 */
+        readonly controlKey?: string;
+        /** 动作执行后返回的值。 */
+        readonly value?: RuntimeProfilerControlValue;
+        /** 动作返回的文本，例如 copy report。 */
+        readonly text?: string;
+        /** 动作执行消息。 */
+        readonly message?: string;
+        /** 执行后配置快照。 */
+        readonly settings?: RuntimeProfilerSettings;
+        /** 执行后 controls 快照。 */
+        readonly controls?: RuntimeProfilerControlSnapshot;
+        /** 执行后 inspector 快照。 */
+        readonly inspector?: RuntimeProfilerInspectorSnapshot;
+        /** 执行后生成的诊断包。 */
+        readonly bundle?: RuntimeProfilerDiagnosticBundle;
+        /** 执行后生成的诊断包分发摘要。 */
+        readonly dispatch?: RuntimeProfilerDiagnosticBundleDispatchSummary;
+    }
+    /**
+     * Runtime Profiler 跨引擎宿主 adapter。
+     * 用一套协议承接 render / memory sampling 以及宿主特有 profiler 动作。
+     */
+    export interface IRuntimeProfilerHostAdapter {
+        /**
+         * 采集宿主环境信息。
+         * @returns 运行环境信息；取不到的字段应保持为空，不伪造数据。
+         */
+        captureEnvironmentInfo?(): RuntimeProfilerEnvironmentInfo;
+        /**
+         * 采集当前引擎渲染统计快照。
+         * @returns 渲染统计快照。
+         */
+        captureRenderStats?(): RuntimeProfilerRenderStats;
+        /**
+         * 采集当前宿主内存统计快照。
+         * @param context 内存采样上下文。
+         * @returns 内存统计快照。
+         */
+        captureMemoryStats?(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
+        /**
+         * 执行宿主特有 profiler 动作。
+         * @param request 动作执行请求。
+         * @param context 动作执行上下文。
+         * @returns 宿主动作执行结果；返回 null / undefined 表示未处理。
+         */
+        executeProfilerAction?(request: RuntimeProfilerActionExecutionRequest, context: RuntimeProfilerActionExecutionContext): RuntimeProfilerActionExecutionResult | null | undefined;
+    }
     /**
      * 单帧性能采样。
      */
@@ -1433,6 +1565,34 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly warnResourceGrowthCount?: number;
         /** error 级资源记录数量单次增长阈值。 */
         readonly errorResourceGrowthCount?: number;
+        /** warning 级内存持续增长阈值，单位字节。 */
+        readonly warnSustainedMemoryGrowthBytes?: number;
+        /** error 级内存持续增长阈值，单位字节。 */
+        readonly errorSustainedMemoryGrowthBytes?: number;
+        /** warning 级资源数量持续增长阈值。 */
+        readonly warnSustainedResourceGrowthCount?: number;
+        /** error 级资源数量持续增长阈值。 */
+        readonly errorSustainedResourceGrowthCount?: number;
+        /** warning 级资源 CPU 内存持续增长阈值，单位字节。 */
+        readonly warnSustainedResourceMemoryGrowthBytes?: number;
+        /** error 级资源 CPU 内存持续增长阈值，单位字节。 */
+        readonly errorSustainedResourceMemoryGrowthBytes?: number;
+        /** warning 级资源 GPU 内存持续增长阈值，单位字节。 */
+        readonly warnSustainedResourceGpuMemoryGrowthBytes?: number;
+        /** error 级资源 GPU 内存持续增长阈值，单位字节。 */
+        readonly errorSustainedResourceGpuMemoryGrowthBytes?: number;
+        /** warning 级 UI 活跃数量持续增长阈值。 */
+        readonly warnSustainedActiveUiGrowthCount?: number;
+        /** error 级 UI 活跃数量持续增长阈值。 */
+        readonly errorSustainedActiveUiGrowthCount?: number;
+        /** warning 级实体活跃数量持续增长阈值。 */
+        readonly warnSustainedActiveEntityGrowthCount?: number;
+        /** error 级实体活跃数量持续增长阈值。 */
+        readonly errorSustainedActiveEntityGrowthCount?: number;
+        /** warning 级对象池活跃数量持续增长阈值。 */
+        readonly warnSustainedActiveObjectPoolGrowthCount?: number;
+        /** error 级对象池活跃数量持续增长阈值。 */
+        readonly errorSustainedActiveObjectPoolGrowthCount?: number;
         /** warning 级网络问题数量阈值。 */
         readonly warnNetworkIssueCount?: number;
         /** warning 级诊断问题数量阈值。 */
@@ -1480,6 +1640,34 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly warnResourceGrowthCount: number;
         /** error 级资源记录数量单次增长阈值。 */
         readonly errorResourceGrowthCount: number;
+        /** warning 级内存持续增长阈值，单位字节。 */
+        readonly warnSustainedMemoryGrowthBytes: number;
+        /** error 级内存持续增长阈值，单位字节。 */
+        readonly errorSustainedMemoryGrowthBytes: number;
+        /** warning 级资源数量持续增长阈值。 */
+        readonly warnSustainedResourceGrowthCount: number;
+        /** error 级资源数量持续增长阈值。 */
+        readonly errorSustainedResourceGrowthCount: number;
+        /** warning 级资源 CPU 内存持续增长阈值，单位字节。 */
+        readonly warnSustainedResourceMemoryGrowthBytes: number;
+        /** error 级资源 CPU 内存持续增长阈值，单位字节。 */
+        readonly errorSustainedResourceMemoryGrowthBytes: number;
+        /** warning 级资源 GPU 内存持续增长阈值，单位字节。 */
+        readonly warnSustainedResourceGpuMemoryGrowthBytes: number;
+        /** error 级资源 GPU 内存持续增长阈值，单位字节。 */
+        readonly errorSustainedResourceGpuMemoryGrowthBytes: number;
+        /** warning 级 UI 活跃数量持续增长阈值。 */
+        readonly warnSustainedActiveUiGrowthCount: number;
+        /** error 级 UI 活跃数量持续增长阈值。 */
+        readonly errorSustainedActiveUiGrowthCount: number;
+        /** warning 级实体活跃数量持续增长阈值。 */
+        readonly warnSustainedActiveEntityGrowthCount: number;
+        /** error 级实体活跃数量持续增长阈值。 */
+        readonly errorSustainedActiveEntityGrowthCount: number;
+        /** warning 级对象池活跃数量持续增长阈值。 */
+        readonly warnSustainedActiveObjectPoolGrowthCount: number;
+        /** error 级对象池活跃数量持续增长阈值。 */
+        readonly errorSustainedActiveObjectPoolGrowthCount: number;
         /** warning 级网络问题数量阈值。 */
         readonly warnNetworkIssueCount: number;
         /** warning 级诊断问题数量阈值。 */
@@ -1497,6 +1685,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly samplingIntervalMs?: number;
         /** 建议面板刷新间隔，单位毫秒。 */
         readonly panelRefreshIntervalMs?: number;
+        /** 持续趋势规则最小观察窗口，单位毫秒；用于避免冷启动阶段误判为泄漏。 */
+        readonly minSustainedTrendWindowMs?: number;
         /** 是否允许远程上报。 */
         readonly remoteUploadEnabled?: boolean;
         /** 面板详情最大行数。 */
@@ -1522,6 +1712,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly samplingIntervalMs: number;
         /** 建议面板刷新间隔，单位毫秒。 */
         readonly panelRefreshIntervalMs: number;
+        /** 持续趋势规则最小观察窗口，单位毫秒；用于避免冷启动阶段误判为泄漏。 */
+        readonly minSustainedTrendWindowMs: number;
         /** 是否允许远程上报。 */
         readonly remoteUploadEnabled: boolean;
         /** 面板详情最大行数。 */
@@ -1536,6 +1728,59 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly logRedactionPatterns: readonly string[];
         /** 内置规则阈值。 */
         readonly rules: RuntimeProfilerRuleThresholds;
+    }
+    /** Runtime Profiler 控制项值。 */
+    export type RuntimeProfilerControlValue = string | number | boolean | null;
+    /** Runtime Profiler 控制项类型。 */
+    export type RuntimeProfilerControlItemType = "boolean" | "number" | "text" | "readonly";
+    /** Runtime Profiler 控制项。 */
+    export interface RuntimeProfilerControlItem {
+        /** 控制项稳定 key。 */
+        readonly key: string;
+        /** 控制项展示名称。 */
+        readonly label: string;
+        /** 控制项分类。 */
+        readonly category?: string;
+        /** 当前值。 */
+        readonly value: RuntimeProfilerControlValue;
+        /** 默认值或建议值。 */
+        readonly defaultValue?: RuntimeProfilerControlValue;
+        /** 控制项类型。 */
+        readonly type: RuntimeProfilerControlItemType;
+        /** 数值单位。 */
+        readonly unit?: string;
+        /** UI 是否允许直接编辑。 */
+        readonly editable: boolean;
+        /** 控制项说明。 */
+        readonly description?: string;
+    }
+    /** Runtime Profiler 控制面板快照。 */
+    export interface RuntimeProfilerControlSnapshot {
+        /** 采集时间戳，单位毫秒。 */
+        readonly capturedAt: number;
+        /** 当前 profiler 设置快照。 */
+        readonly settings: RuntimeProfilerSettings;
+        /** 控制项列表。 */
+        readonly items: readonly RuntimeProfilerControlItem[];
+        /** 控制面板可用动作。 */
+        readonly actions: readonly RuntimeProfilerInspectorAction[];
+        /** 当前生效规则阈值。 */
+        readonly ruleThresholds: RuntimeProfilerRuleThresholds;
+    }
+    /** Runtime Profiler 规则趋势证据。 */
+    export interface RuntimeProfilerRuleTrendEvidence {
+        /** 趋势窗口首个有效值。 */
+        readonly baseline: number;
+        /** 趋势窗口最新值。 */
+        readonly current: number;
+        /** 首尾差值，负数会被规则视为 0 增长。 */
+        readonly delta: number;
+        /** 趋势窗口有效采样数。 */
+        readonly sampleCount: number;
+        /** 趋势窗口跨度，单位毫秒。 */
+        readonly windowMs: number;
+        /** 数值单位。 */
+        readonly unit?: string;
     }
     /** Runtime Profiler 规则检测结果。 */
     export interface RuntimeProfilerRuleResult {
@@ -1557,6 +1802,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly unit?: string;
         /** 规则补充信息。 */
         readonly detail?: string;
+        /** 规则趋势证据。 */
+        readonly trend?: RuntimeProfilerRuleTrendEvidence;
     }
     /** Runtime Profiler Inspector 可视化类型。 */
     export type RuntimeProfilerInspectorVisualKind = "sparkline" | "barChart" | "resourceGraph" | "logList" | "table";
@@ -1623,7 +1870,7 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly label?: string;
     }
     /** Runtime Profiler Inspector 动作类型。 */
-    export type RuntimeProfilerInspectorActionKind = "filter" | "search" | "page" | "copyReport" | "clearLogs";
+    export type RuntimeProfilerInspectorActionKind = "filter" | "search" | "page" | "copyReport" | "copyBundle" | "dispatchBundle" | "clearLogs" | "toggle" | "configure" | "remoteUpload";
     /** Runtime Profiler Inspector UI 可选动作。 */
     export interface RuntimeProfilerInspectorAction {
         /** 动作稳定 id。 */
@@ -1636,6 +1883,12 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly value?: string | number | boolean | null;
         /** 当前动作是否可用。 */
         readonly enabled?: boolean;
+        /** 动作关联的控制项 key。 */
+        readonly targetKey?: string;
+        /** 动作是否需要外部提供 value。 */
+        readonly requiresValue?: boolean;
+        /** 动作补充说明。 */
+        readonly description?: string;
     }
     /** Runtime Profiler Inspector 可视化数据。 */
     export interface RuntimeProfilerInspectorVisual {
@@ -1672,6 +1925,26 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly textureMemoryBytes?: number;
         /** Buffer 内存采样，单位字节。 */
         readonly bufferMemoryBytes?: number;
+        /** 当前资源归因记录数量。 */
+        readonly resourceCount?: number;
+        /** 当前资源 CPU/运行时内存估算，单位字节。 */
+        readonly resourceSizeBytes?: number;
+        /** 当前资源 GPU 内存估算，单位字节。 */
+        readonly resourceGpuMemoryBytes?: number;
+        /** 当前活跃 UI 数量。 */
+        readonly activeUiCount?: number;
+        /** 当前活跃实体数量。 */
+        readonly activeEntityCount?: number;
+        /** 当前对象池活跃对象数量。 */
+        readonly activeObjectPoolCount?: number;
+        /** 当前网络诊断问题数量。 */
+        readonly networkIssueCount?: number;
+        /** 当前诊断问题数量。 */
+        readonly diagnosticsIssueCount?: number;
+        /** 当前 warning 日志数量。 */
+        readonly warnLogCount?: number;
+        /** 当前 error 日志数量。 */
+        readonly errorLogCount?: number;
     }
     /**
      * Runtime Profiler 快照采集选项。
@@ -1804,6 +2077,120 @@ declare module "src/diagnostics/runtime-profiler-types" {
         /** 关联诊断问题总数。*/
         readonly issueCount: number;
         /** 可复制或上传的纯文本 Inspector 报告。*/
+        readonly text: string;
+    }
+    /**
+     * Runtime Profiler 诊断包导出选项。
+     * 诊断包用于玩家反馈、QA 附件、远程上报和自动化压测留档。
+     */
+    export interface RuntimeProfilerDiagnosticBundleOptions extends RuntimeProfilerInspectorOptions {
+        /** 诊断包稳定 id；未传入时由核心生成。 */
+        readonly bundleId?: string;
+        /** 会话 id，例如一次启动或一次压测 run。 */
+        readonly sessionId?: string;
+        /** 构建 id 或 CI 产物 id。 */
+        readonly buildId?: string;
+        /** 业务侧运行时 id，可用于关联服务器会话或匿名玩家反馈。 */
+        readonly runtimeId?: string;
+        /** 标签，例如 `qa`、`mobile`、`boss-fight`。 */
+        readonly tags?: readonly string[];
+        /** 业务自定义元数据；不要放明文账号、token 或隐私信息。 */
+        readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+    }
+    /** Runtime Profiler 诊断包。 */
+    export interface RuntimeProfilerDiagnosticBundle {
+        /** 诊断包协议版本。 */
+        readonly schemaVersion: "fl.profiler.bundle.v1";
+        /** 诊断包稳定 id。 */
+        readonly bundleId: string;
+        /** 诊断包标题。 */
+        readonly title: string;
+        /** 生成时间戳，单位毫秒。 */
+        readonly generatedAt: number;
+        /** 可选会话 id。 */
+        readonly sessionId?: string;
+        /** 可选构建 id。 */
+        readonly buildId?: string;
+        /** 可选运行时 id。 */
+        readonly runtimeId?: string;
+        /** 标签。 */
+        readonly tags: readonly string[];
+        /** 业务自定义元数据。 */
+        readonly metadata: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+        /** 宿主环境信息。 */
+        readonly environment: RuntimeProfilerEnvironmentInfo;
+        /** 控制面板快照。 */
+        readonly controls: RuntimeProfilerControlSnapshot;
+        /** Inspector 快照。 */
+        readonly inspector: RuntimeProfilerInspectorSnapshot;
+        /** 文本报告和结构化报告。 */
+        readonly report: RuntimeProfilerReport;
+        /** 诊断包摘要行。 */
+        readonly summaryLines: readonly string[];
+        /** 适合复制、粘贴或附件预览的文本摘要。 */
+        readonly text: string;
+    }
+    /** Runtime Profiler 诊断包分发目标类型。 */
+    export type RuntimeProfilerDiagnosticBundleSinkKind = "memory" | "file" | "remote" | "custom";
+    /** Runtime Profiler 诊断包分发结果。 */
+    export interface RuntimeProfilerDiagnosticBundleDispatchResult {
+        /** 接收诊断包的 sink id。 */
+        readonly sinkId: string;
+        /** sink 类型。 */
+        readonly kind?: RuntimeProfilerDiagnosticBundleSinkKind | string;
+        /** sink 是否接管了本次分发。 */
+        readonly handled: boolean;
+        /** sink 是否成功完成或成功入队。 */
+        readonly success: boolean;
+        /** 分发消息。 */
+        readonly message?: string;
+        /** 远程上报地址。 */
+        readonly url?: string;
+        /** 本地或沙盒落盘路径。 */
+        readonly path?: string;
+        /** 适合 UI 展示或复制的返回文本。 */
+        readonly text?: string;
+        /** sink 返回的结构化元数据。 */
+        readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+    }
+    /**
+     * Runtime Profiler 诊断包 sink。
+     * 远程上传如果需要异步重试，建议在 sink 内部入队并同步返回 queued 结果。
+     */
+    export interface IRuntimeProfilerDiagnosticBundleSink {
+        /** 稳定 sink id。 */
+        readonly id: string;
+        /** sink 类型。 */
+        readonly kind?: RuntimeProfilerDiagnosticBundleSinkKind | string;
+        /** 是否启用；显式 false 时不会被默认分发选中。 */
+        readonly enabled?: boolean;
+        /**
+         * 分发诊断包。
+         * @param bundle 已生成的诊断包。
+         * @returns 分发结果；返回 null / undefined 表示未处理。
+         */
+        dispatchDiagnosticBundle(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundleDispatchResult | null | undefined;
+    }
+    /** Runtime Profiler 诊断包分发配置。 */
+    export interface RuntimeProfilerDiagnosticBundleDispatchOptions extends RuntimeProfilerDiagnosticBundleOptions {
+        /** 指定 sink id；为空时分发到全部启用 sink。 */
+        readonly sinkIds?: readonly string[];
+        /** 是否要求至少一个 sink 成功；默认 true。 */
+        readonly requireSuccess?: boolean;
+    }
+    /** Runtime Profiler 诊断包分发摘要。 */
+    export interface RuntimeProfilerDiagnosticBundleDispatchSummary {
+        /** 本次生成并分发的诊断包。 */
+        readonly bundle: RuntimeProfilerDiagnosticBundle;
+        /** 每个 sink 的分发结果。 */
+        readonly results: readonly RuntimeProfilerDiagnosticBundleDispatchResult[];
+        /** 接管本次分发的 sink 数量。 */
+        readonly handledCount: number;
+        /** 成功完成或成功入队的 sink 数量。 */
+        readonly successCount: number;
+        /** 失败或未处理的 sink 数量。 */
+        readonly failureCount: number;
+        /** 适合复制、日志或 UI 展示的分发摘要。 */
         readonly text: string;
     }
     /**
@@ -3226,7 +3613,7 @@ declare module "src/asset/enum/fl-load-asset-status" {
 }
 declare module "adapter/common/asset-address-resolver" {
     /**
-     * Supported asset address operations.
+     * 支持的资源地址操作类型。
      */
     export type AssetAddressOperation = "asset" | "prefab" | "bundle";
     /**
@@ -3278,43 +3665,43 @@ declare module "adapter/common/asset-address-resolver" {
         defaultPackageName?: string;
     }
     /**
-     * Shared logical address resolver.
+     * 通用逻辑资源地址解析器。
      */
     export class LogicalAssetAddressResolver implements IAssetAddressResolver {
         private readonly _defaultPackageName;
         constructor(options?: LogicalAssetAddressResolverOptions);
         /**
-         * Resolve the caller-provided logical address.
-         * @param request Resolution request.
-         * @returns Normalized address result.
+         * 解析调用方传入的逻辑资源地址。
+         * @param request 地址解析请求。
+         * @returns 标准化后的地址结果。
          */
         resolve(request: AssetAddressRequest): ResolvedAssetAddress;
     }
     /**
-     * Normalize a logical package name.
-     * @param bundleName Original package name.
-     * @param defaultPackageName Default package name.
-     * @returns Normalized package name.
+     * 标准化逻辑包名。
+     * @param bundleName 原始包名。
+     * @param defaultPackageName 默认包名。
+     * @returns 标准化后的包名。
      */
     export function normalizePackageName(bundleName: string | null | undefined, defaultPackageName?: string): string;
     /**
-     * Normalize an asset path.
-     * @param assetName Original asset name or path.
-     * @returns Normalized asset path.
+     * 标准化资源路径。
+     * @param assetName 原始资源名或路径。
+     * @returns 标准化后的资源路径。
      */
     export function normalizeAssetPath(assetName: string | null | undefined): string;
     /**
-     * Build a unified logical address.
-     * @param packageName Logical package name.
-     * @param assetPath Logical asset path.
-     * @returns Logical address string.
+     * 构建统一逻辑地址。
+     * @param packageName 逻辑包名。
+     * @param assetPath 逻辑资源路径。
+     * @returns 逻辑地址字符串。
      */
     export function createLogicalAddress(packageName: string, assetPath: string): string;
     /**
-     * Build a unified cache key.
-     * @param packageName Logical package name.
-     * @param assetPath Logical asset path.
-     * @returns Cache key string.
+     * 构建统一缓存键。
+     * @param packageName 逻辑包名。
+     * @param assetPath 逻辑资源路径。
+     * @returns 缓存键字符串。
      */
     export function createAssetCacheKey(packageName: string, assetPath: string): string;
 }
@@ -3897,13 +4284,14 @@ declare module "adapter/cocos/entity/cocos-entity-helper" {
     }
 }
 declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
-    import { IRuntimeProfilerMemorySampler, IRuntimeProfilerRenderSampler, RuntimeProfilerMemorySamplerContext, RuntimeProfilerRenderStats } from "src/diagnostics/runtime-profiler-types";
+    import { IRuntimeProfilerHostAdapter, IRuntimeProfilerMemorySampler, IRuntimeProfilerRenderSampler, RuntimeProfilerMemorySamplerContext, RuntimeProfilerEnvironmentInfo, RuntimeProfilerRenderStats } from "src/diagnostics/runtime-profiler-types";
     import { RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
     /**
      * Cocos 渲染统计采样器。
      * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
      */
-    export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
+    export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAdapter, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
+        captureEnvironmentInfo(): RuntimeProfilerEnvironmentInfo;
         captureRenderStats(): RuntimeProfilerRenderStats;
         captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
         private collectProfilerCounters;
@@ -4036,24 +4424,24 @@ declare module "adapter/cocos/network/cocos-network-channel-helper" {
         parseBody(packet: EncodedPacket): net.IResponseMessage;
     }
     /**
-     * Default Cocos network channel helper.
+     * 默认 Cocos 网络通道辅助器。
      */
     export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHelper {
         private readonly _codec;
         constructor(_codec?: NetworkCodec);
         get binaryType(): BinaryType;
         /**
-         * Initialize the helper with a channel instance.
-         * @param channel Network channel instance.
+         * 使用网络通道实例初始化辅助器。
+         * @param channel 网络通道实例。
          */
         init(channel: net.INetChannel): void;
         /**
-         * Hook executed before connect.
+         * 连接前执行的钩子。
          */
         prepareConnect(): void;
     }
     /**
-     * Default JSON codec implementation.
+     * 默认 JSON 编解码实现。
      */
     export class JsonNetworkCodec implements NetworkCodec {
         private readonly _baseCodec;
@@ -4080,7 +4468,7 @@ declare module "adapter/cocos/ui/cocos-ui-freeze-backend" {
         release?: () => void;
     }
     /**
-     * Callback that creates a visual freeze replacement for the current request.
+     * 为当前请求创建可视化 freeze 替身的回调。
      */
     export type CocosUIFreezeDisplayFactory = (request: Readonly<ui.UIFreezeRequest>) => CocosUIFreezeDisplay | null;
     /**
@@ -4112,9 +4500,8 @@ declare module "adapter/cocos/ui/cocos-ui-freeze-backend" {
         destroyDisplayNodeOnRelease?: boolean;
     }
     /**
-     * Cocos implementation of the framework freeze backend.
-     * It owns host-node placement and session cleanup, while visual capture creation
-     * is provided through adapter-level hooks.
+     * 框架 freeze 后端的 Cocos 实现。
+     * 负责宿主节点挂载与会话清理，可视化捕获由适配器层钩子提供。
      */
     export class CocosUIFreezeBackend implements ui.IUIFreezeBackend {
         private readonly _freezeRootName;
@@ -4124,17 +4511,17 @@ declare module "adapter/cocos/ui/cocos-ui-freeze-backend" {
         private _hostParent;
         constructor(options?: CocosUIFreezeBackendOptions);
         /**
-         * Update the host parent used for lazily created freeze roots.
-         * @param hostParent Parent node.
+         * 更新延迟创建 freeze 根节点时使用的宿主父节点。
+         * @param hostParent 父节点。
          */
         setHostParent(hostParent: Node | null): void;
         /**
-         * Replace the explicit freeze root.
-         * @param freezeRoot Freeze host root.
+         * 替换显式指定的 freeze 根节点。
+         * @param freezeRoot freeze 宿主根节点。
          */
         setFreezeRoot(freezeRoot: Node | null): void;
         /**
-         * Access the current freeze root, if any.
+         * 获取当前 freeze 根节点；不存在时返回 `null`。
          */
         get freezeRoot(): Node | null;
         getCapability(request: Readonly<ui.UIFreezeRequest>): ui.UIFreezeCapability;
@@ -4173,16 +4560,16 @@ declare module "adapter/cocos/ui/cocos-ui-ctrl" {
         /** 获取是否在被覆盖时暂停。 */
         get pauseCoverdUICtrl(): boolean;
         /**
-         * Runtime creation context resolved by the framework.
+         * 框架解析出的运行时创建上下文。
          */
         protected get createContext(): ui.IUICtrlCreateContext | null;
         /**
-         * Read-only runtime creation context for host-level integrations.
+         * 提供给宿主侧集成使用的只读运行时创建上下文。
          */
         get runtimeCreateContext(): ui.IUICtrlCreateContext | null;
         /**
-         * Bind runtime creation context for subclasses that need protocol data.
-         * @param context Resolved runtime creation context.
+         * 绑定运行时创建上下文，供需要协议数据的子类使用。
+         * @param context 已解析的运行时创建上下文。
          */
         setCreateContext(context?: ui.IUICtrlCreateContext): void;
         /**
@@ -4272,58 +4659,58 @@ declare module "adapter/cocos/ui/cocos-ui-ctrl-helper" {
         };
     }
     /**
-     * Cocos UI controller helper.
+     * Cocos UI 控制器辅助器。
      */
     export class CocosUICtrlHelper implements ui.IUICtrlHelper {
         private readonly _registry;
         /**
-         * @param _registry UI config registry.
+         * @param _registry UI 配置注册表。
          */
         constructor(_registry: UIShowConfigRegistry);
         /**
-         * Instantiate a UI prefab.
-         * @param uiCtrlAssetName UI prefab asset.
-         * @returns Instantiated node.
+         * 实例化 UI 预制体。
+         * @param uiCtrlAssetName UI 预制体资源。
+         * @returns 实例化后的节点。
          */
         instantiateUICtrl(uiCtrlAssetName: Object): Object;
         /**
-         * Create a UI controller instance.
-         * @param uiCtrlInstance UI instance object.
-         * @param uiGroup UI group.
-         * @param userData User data.
-         * @param context Creation context.
-         * @returns Created UI controller.
+         * 创建 UI 控制器实例。
+         * @param uiCtrlInstance UI 实例对象。
+         * @param uiGroup UI 分组。
+         * @param userData 用户数据。
+         * @param context 创建上下文。
+         * @returns 创建后的 UI 控制器。
          */
         createUICtrl(uiCtrlInstance: Object, uiGroup: ui.IUIGroup, userData: Object, context?: ui.IUICtrlCreateContext): ui.IUICtrl;
         /**
-         * Release a UI controller instance.
-         * @param uiCtrlAsset UI asset object.
-         * @param uiCtrlInstance UI instance object.
+         * 释放 UI 控制器实例。
+         * @param uiCtrlAsset UI 资源对象。
+         * @param uiCtrlInstance UI 实例对象。
          */
         releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void;
         /**
-         * Resolve a show config by UI id.
-         * @param UIID UI identifier.
-         * @returns UI show config.
+         * 根据 UI 编号解析显示配置。
+         * @param UIID UI 编号。
+         * @returns UI 显示配置。
          */
         getUICtrlShowConfig(UIID: number): ui.UIShowConfig;
         /**
-         * Resolve a registry item from the creation context.
-         * @param context Controller creation context.
-         * @returns Matched UI config or `null`.
+         * 从创建上下文解析注册项。
+         * @param context 控制器创建上下文。
+         * @returns 匹配的 UI 配置；未命中时返回 `null`。
          */
         private resolveConfig;
         /**
-         * Resolve a configured component declaration into a component constructor.
+         * 将配置中的组件声明解析为组件构造器。
          * @param component 组件构造器或 ccclass 名称。
          * @returns 可用于 `getComponent/addComponent` 的控制器类型。
          */
         private resolveConfiguredComponentType;
         /**
-         * Resolve or attach a controller component.
-         * @param node UI node.
-         * @param componentType Explicit component type.
-         * @returns UI controller instance.
+         * 解析或挂载控制器组件。
+         * @param node UI 节点。
+         * @param componentType 显式组件类型。
+         * @returns UI 控制器实例。
          */
         private resolveCtrlComponent;
     }
@@ -4558,25 +4945,25 @@ declare module "adapter/cocos/ui/cocos-ui-mask-helper" {
     import { Node } from "cc";
     import { ui } from "src/fl-framework-core";
     /**
-     * Ensure a standardized mask node exists under the popup root.
-     * @param root Popup root node.
-     * @param nodeName Mask node name.
-     * @returns Mask node.
+     * 确保弹窗根节点下存在标准化遮罩节点。
+     * @param root 弹窗根节点。
+     * @param nodeName 遮罩节点名称。
+     * @returns 遮罩节点。
      */
     export function ensureMaskNode(root: Node, nodeName?: string): Node;
     /**
-     * Apply standardized mask visuals and input blocking.
-     * @param maskNode Mask node.
-     * @param maskPolicy Mask policy.
-     * @param referenceNode Optional sizing reference node.
+     * 应用标准化遮罩显示与输入阻断。
+     * @param maskNode 遮罩节点。
+     * @param maskPolicy 遮罩策略。
+     * @param referenceNode 可选尺寸参考节点。
      */
     export function applyMaskVisual(maskNode: Node, maskPolicy?: ui.UIMaskPolicy, referenceNode?: Node | null): void;
     /**
-     * Bind or unbind mask tap close behavior.
-     * @param maskNode Mask node.
-     * @param handler Close callback.
-     * @param closePolicy Close policy.
-     * @param maskPolicy Optional mask policy fallback.
+     * 绑定或解绑遮罩点击关闭行为。
+     * @param maskNode 遮罩节点。
+     * @param handler 关闭回调。
+     * @param closePolicy 关闭策略。
+     * @param maskPolicy 可选的遮罩策略回退配置。
      */
     export function bindMaskClose(maskNode: Node, handler: (() => void) | null, closePolicy?: ui.UIClosePolicy, maskPolicy?: ui.UIMaskPolicy): void;
 }
@@ -4593,8 +4980,8 @@ declare module "adapter/cocos/index" {
     import { UIShowConfigRegistry } from "adapter/cocos/ui/cocos-ui-ctrl-helper";
     import { applyMaskVisual, bindMaskClose, ensureMaskNode } from "adapter/cocos/ui/cocos-ui-mask-helper";
     /**
-     * Cocos adapter function facade.
-     * Keep only directly callable bridge functions here.
+     * Cocos 适配器函数门面。
+     * 这里只保留可直接调用的桥接函数。
      */
     export const cocosAdapter: {
         bootstrapCocosFramework: typeof bootstrapCocosFramework;
@@ -6991,15 +7378,15 @@ declare module "src/ui/i-ui-ctrl" {
 }
 declare module "src/ui/ui-show-config" {
     /**
-     * Semantic UI kind used by the commercial UI runtime.
+     * 商业 UI 运行时使用的语义化 UI 类型。
      */
     export type UIKind = "page" | "hud" | "popup" | "overlay" | "toast";
     /**
-     * Standardized commercial UI layer names.
+     * 标准化商业 UI 层级名称。
      */
     export type UILayerName = "Page" | "HUD" | "Popup" | "Overlay" | "Toast";
     /**
-     * Layer order from bottom to top.
+     * 从底到顶的 UI 层级顺序。
      */
     export const UI_LAYER_ORDER: readonly UILayerName[];
     /**
@@ -7146,82 +7533,82 @@ declare module "src/ui/ui-show-config" {
         defaultPauseCoveredUIForm?: boolean;
     }
     /**
-     * Resolve layer name from explicit layer or semantic kind.
-     * @param layer Explicit configured layer.
-     * @param uiKind Semantic UI kind.
-     * @returns Resolved layer name.
+     * 根据显式层级或语义类型解析 UI 层级名称。
+     * @param layer 显式配置的层级。
+     * @param uiKind 语义化 UI 类型。
+     * @returns 解析后的层级名称。
      */
     export function resolveUILayerName(layer?: UILayerName, uiKind?: UIKind): UILayerName | undefined;
     /**
-     * Resolve semantic UI kind from explicit kind or layer.
-     * @param uiKind Explicit configured UI kind.
-     * @param layer Target layer.
-     * @returns Resolved semantic UI kind.
+     * 根据显式类型或目标层级解析语义化 UI 类型。
+     * @param uiKind 显式配置的 UI 类型。
+     * @param layer 目标层级。
+     * @returns 解析后的语义化 UI 类型。
      */
     export function resolveUIKind(uiKind?: UIKind, layer?: UILayerName): UIKind | undefined;
     /**
-     * Clone a mask policy.
-     * @param policy Source policy.
-     * @returns Cloned policy or `undefined`.
+     * 克隆遮罩策略。
+     * @param policy 源策略。
+     * @returns 克隆后的策略；没有输入时返回 `undefined`。
      */
     export function cloneUIMaskPolicy(policy?: UIMaskPolicy): UIMaskPolicy | undefined;
     /**
-     * Clone a modal policy.
-     * @param policy Source policy.
-     * @returns Cloned policy or `undefined`.
+     * 克隆模态策略。
+     * @param policy 源策略。
+     * @returns 克隆后的策略；没有输入时返回 `undefined`。
      */
     export function cloneUIModalPolicy(policy?: UIModalPolicy): UIModalPolicy | undefined;
     /**
-     * Clone a close policy.
-     * @param policy Source policy.
-     * @returns Cloned policy or `undefined`.
+     * 克隆关闭策略。
+     * @param policy 源策略。
+     * @returns 克隆后的策略；没有输入时返回 `undefined`。
      */
     export function cloneUIClosePolicy(policy?: UIClosePolicy): UIClosePolicy | undefined;
     /**
-     * Clone runtime feature flags.
-     * @param features Source features.
-     * @returns Cloned features or `undefined`.
+     * 克隆运行时特性开关。
+     * @param features 源特性配置。
+     * @returns 克隆后的特性配置；没有输入时返回 `undefined`。
      */
     export function cloneUIRuntimeFeatures(features?: UIRuntimeFeatures): UIRuntimeFeatures | undefined;
     /**
-     * Get default mask policy by semantic kind or layer.
-     * @param uiKind Semantic UI kind.
-     * @param layer Target layer.
-     * @returns Default mask policy.
+     * 根据语义类型或层级获取默认遮罩策略。
+     * @param uiKind 语义化 UI 类型。
+     * @param layer 目标层级。
+     * @returns 默认遮罩策略。
      */
     export function getDefaultUIMaskPolicy(uiKind?: UIKind, layer?: UILayerName): UIMaskPolicy | undefined;
     /**
-     * Get default modal policy by semantic kind or layer.
-     * @param uiKind Semantic UI kind.
-     * @param layer Target layer.
-     * @returns Default modal policy.
+     * 根据语义类型或层级获取默认模态策略。
+     * @param uiKind 语义化 UI 类型。
+     * @param layer 目标层级。
+     * @returns 默认模态策略。
      */
     export function getDefaultUIModalPolicy(uiKind?: UIKind, layer?: UILayerName): UIModalPolicy | undefined;
     /**
-     * Get default close policy by semantic kind or layer.
-     * @param uiKind Semantic UI kind.
-     * @param layer Target layer.
-     * @returns Default close policy.
+     * 根据语义类型或层级获取默认关闭策略。
+     * @param uiKind 语义化 UI 类型。
+     * @param layer 目标层级。
+     * @returns 默认关闭策略。
      */
     export function getDefaultUIClosePolicy(uiKind?: UIKind, layer?: UILayerName): UIClosePolicy | undefined;
     /**
-     * Get default runtime features by semantic kind or layer.
-     * @param uiKind Semantic UI kind.
-     * @param layer Target layer.
-     * @returns Default runtime feature flags.
+     * 根据语义类型或层级获取默认运行时特性开关。
+     * @param uiKind 语义化 UI 类型。
+     * @param layer 目标层级。
+     * @returns 默认运行时特性开关。
      */
     export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName): UIRuntimeFeatures | undefined;
     /**
-     * Resolve the default legacy same-group pause flag.
-     * @param showConfig Runtime UI config.
-     * @returns Resolved pause flag.
+     * 解析兼容旧同组覆盖逻辑的默认暂停标记。
+     * @param showConfig 运行时 UI 配置。
+     * @returns 解析后的暂停标记。
      */
     export function resolveDefaultPauseCoveredUIForm(showConfig: Pick<UIShowConfig, "defaultPauseCoveredUIForm" | "modalPolicy">): boolean;
     /**
-     * Normalize a UI show config into a runtime-ready config.
-     * @param showConfig Base show config.
-     * @param overrides Runtime overrides.
-     * @returns Normalized runtime config.
+     * 将 UI 显示配置标准化为运行时可直接使用的配置。
+     * @param showConfig 基础显示配置。
+     * @param overrides 运行时覆盖配置。
+     * @returns 标准化后的运行时配置。
      */
     export function normalizeUIShowConfig(showConfig: UIShowConfig, overrides?: {
         layer?: UILayerName;
@@ -7465,14 +7852,14 @@ declare module "src/ui/ui-modal-coordinator" {
         freezeSources: UILayerName[];
     }
     /**
-     * Computes cross-layer modal effects for currently opened UI groups.
+     * 计算当前已打开 UI 分组产生的跨层级模态影响。
      */
     export class UIModalCoordinator {
         /**
-         * Build modal layer state from current UI groups.
-         * @param uiGroups Current UI groups.
-         * @param resolveShowConfig Resolve runtime show config for a controller.
-         * @returns Computed layer state map.
+         * 根据当前 UI 分组构建模态层级状态。
+         * @param uiGroups 当前 UI 分组。
+         * @param resolveShowConfig 控制器运行时显示配置解析器。
+         * @returns 计算后的层级状态映射。
          */
         buildLayerState(uiGroups: Iterable<IUIGroup>, resolveShowConfig: (uiCtrl: IUICtrl) => UIShowConfig | null | undefined): Map<UILayerName, UIModalLayerState>;
         private collectTopCtrls;
@@ -8324,8 +8711,8 @@ declare module "src/ui/ui-freeze-coordinator" {
         onSessionReleased?(uiCtrl: IUICtrl, session: UIFreezeSession): void;
     }
     /**
-     * Coordinates runtime freeze sessions on top of computed modal layer state.
-     * This class only depends on framework abstractions and never touches engine objects directly.
+     * 基于已计算的模态层级状态协调运行时 freeze 会话。
+     * 该类只依赖框架抽象，不直接触碰引擎对象。
      */
     export class UIFreezeCoordinator {
         private readonly _activeSessionMap;
@@ -8333,20 +8720,20 @@ declare module "src/ui/ui-freeze-coordinator" {
         private readonly _operationVersionMap;
         constructor(lifecycle?: UIFreezeCoordinatorLifecycle | null);
         /**
-         * Reconcile desired freeze state for currently alive UI controllers.
-         * @param uiCtrls Loaded UI controllers.
-         * @param layerStateMap Current modal layer state.
-         * @param resolveShowConfig Resolve runtime show config.
-         * @param backend Current injected freeze backend.
+         * 对齐当前存活 UI 控制器期望的 freeze 状态。
+         * @param uiCtrls 已加载的 UI 控制器。
+         * @param layerStateMap 当前模态层级状态。
+         * @param resolveShowConfig 运行时显示配置解析器。
+         * @param backend 当前注入的 freeze 后端。
          */
         reconcile(uiCtrls: Iterable<IUICtrl>, layerStateMap: ReadonlyMap<UILayerName, UIModalLayerState>, resolveShowConfig: (uiCtrl: IUICtrl) => UIShowConfig | null, backend: IUIFreezeBackend | null): void;
         /**
-         * Release the freeze session associated with a UI controller.
-         * @param uiCtrl Target UI controller.
+         * 释放指定 UI 控制器关联的 freeze 会话。
+         * @param uiCtrl 目标 UI 控制器。
          */
         releaseForUICtrl(uiCtrl: IUICtrl | null | undefined): void;
         /**
-         * Release all managed freeze sessions and invalidate pending operations.
+         * 释放全部托管的 freeze 会话，并使待完成操作失效。
          */
         releaseAll(): void;
         private buildRequest;
@@ -8433,9 +8820,9 @@ declare module "src/ui/ui-module" {
         closeUICtrlComplete: FLEventHandlerType<CloseUICtrlCompleteEventArgs>;
         openUICtrlDependencyAsset: FLEventHandlerType<OpenUICtrlDependencyAssetEventArgs>;
         /**
-         * Update UI module state.
-         * @param elapseSeconds Logical elapsed seconds.
-         * @param realElapseSec Real elapsed seconds.
+         * 更新 UI 模块状态。
+         * @param elapseSeconds 逻辑流逝时间，单位秒。
+         * @param realElapseSec 真实流逝时间，单位秒。
         */
         update(elapseSeconds: number, realElapseSec: number): void;
         destroy(): void;
@@ -8630,7 +9017,7 @@ declare module "src/ui/ui-module" {
         private ensureUICtrlCanOpen;
         private rollbackFailedUICtrlOpen;
         /**
-         * Drain the recycle queue and ensure onRecycle/unspawn is not skipped.
+         * 清空回收队列，确保 onRecycle/unspawn 不会被跳过。
          */
         private drainRecycleQueue;
         private createAssetScopeSafely;
@@ -12712,17 +13099,322 @@ declare module "src/diagnostics/runtime-diagnostics-module" {
         private createProviderErrorIssue;
     }
 }
+declare module "src/diagnostics/runtime-profiler-default-sinks" {
+    import { IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchResult, RuntimeProfilerDiagnosticBundleSinkKind, RuntimeProfilerMetadataValue } from "src/diagnostics/runtime-profiler-types";
+    /** Runtime Profiler 内存诊断包 sink 配置。 */
+    export interface RuntimeProfilerMemoryDiagnosticBundleSinkOptions {
+        /** sink 稳定 id。 */
+        readonly id?: string;
+        /** 是否启用该 sink。 */
+        readonly enabled?: boolean;
+        /** 最多保留的诊断包数量。 */
+        readonly maxBundles?: number;
+    }
+    /** Runtime Profiler 文件载荷诊断包 sink 配置。 */
+    export interface RuntimeProfilerFileDiagnosticBundleSinkOptions {
+        /** sink 稳定 id。 */
+        readonly id?: string;
+        /** 是否启用该 sink。 */
+        readonly enabled?: boolean;
+        /** 最多保留的文件载荷数量。 */
+        readonly maxPayloads?: number;
+        /** 建议文件名前缀。 */
+        readonly filenamePrefix?: string;
+        /** 建议文件扩展名。 */
+        readonly extension?: string;
+        /** 文件 MIME 类型。 */
+        readonly mimeType?: string;
+        /** 是否输出缩进后的 JSON。 */
+        readonly prettyJson?: boolean;
+        /** 自定义时钟，主要用于测试。 */
+        readonly clock?: () => number;
+        /** 自定义文件名生成器。 */
+        readonly filenameFactory?: (bundle: RuntimeProfilerDiagnosticBundle, createdAt: number) => string;
+    }
+    /** Runtime Profiler 诊断包文件载荷。 */
+    export interface RuntimeProfilerDiagnosticBundleFilePayload {
+        /** 诊断包 id。 */
+        readonly bundleId: string;
+        /** 建议文件名。 */
+        readonly filename: string;
+        /** 文件 MIME 类型。 */
+        readonly mimeType: string;
+        /** 文件文本内容。 */
+        readonly text: string;
+        /** UTF-8 字节数。 */
+        readonly sizeBytes: number;
+        /** 创建时间戳，单位毫秒。 */
+        readonly createdAt: number;
+    }
+    /** Runtime Profiler 远程队列诊断包 sink 配置。 */
+    export interface RuntimeProfilerRemoteQueuedDiagnosticBundleSinkOptions {
+        /** sink 稳定 id。 */
+        readonly id?: string;
+        /** 是否启用该 sink。 */
+        readonly enabled?: boolean;
+        /** 远程上报端点或业务通道名。 */
+        readonly endpoint?: string;
+        /** 最多保留的待上传诊断包数量。 */
+        readonly maxQueueSize?: number;
+        /** 是否输出缩进后的 JSON。 */
+        readonly prettyJson?: boolean;
+        /** 自定义时钟，主要用于测试。 */
+        readonly clock?: () => number;
+        /** 队列项附带的业务元数据。 */
+        readonly metadata?: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+    }
+    /** Runtime Profiler 远程队列项。 */
+    export interface RuntimeProfilerRemoteQueuedDiagnosticBundle {
+        /** 队列内递增序号。 */
+        readonly sequence: number;
+        /** 入队时间戳，单位毫秒。 */
+        readonly queuedAt: number;
+        /** 远程上报端点或业务通道名。 */
+        readonly endpoint?: string;
+        /** 诊断包。 */
+        readonly bundle: RuntimeProfilerDiagnosticBundle;
+        /** 可直接上传的 JSON 文本。 */
+        readonly text: string;
+        /** UTF-8 字节数。 */
+        readonly sizeBytes: number;
+        /** 队列项附带的业务元数据。 */
+        readonly metadata: Readonly<Record<string, RuntimeProfilerMetadataValue>>;
+    }
+    /** 默认诊断包 sink 套件配置。 */
+    export interface RuntimeProfilerDefaultDiagnosticBundleSinksOptions {
+        /** 内存 sink 配置；传 false 可禁用创建。 */
+        readonly memory?: RuntimeProfilerMemoryDiagnosticBundleSinkOptions | false;
+        /** 文件载荷 sink 配置；传 false 可禁用创建。 */
+        readonly file?: RuntimeProfilerFileDiagnosticBundleSinkOptions | false;
+        /** 远程队列 sink 配置；传 false 可禁用创建。 */
+        readonly remoteQueue?: RuntimeProfilerRemoteQueuedDiagnosticBundleSinkOptions | false;
+    }
+    /** 默认诊断包 sink 套件。 */
+    export interface RuntimeProfilerDefaultDiagnosticBundleSinks {
+        /** 内存 sink。 */
+        readonly memory?: RuntimeProfilerMemoryDiagnosticBundleSink;
+        /** 文件载荷 sink。 */
+        readonly file?: RuntimeProfilerFileDiagnosticBundleSink;
+        /** 远程队列 sink。 */
+        readonly remoteQueue?: RuntimeProfilerRemoteQueuedDiagnosticBundleSink;
+        /** 所有已创建 sink。 */
+        readonly all: readonly IRuntimeProfilerDiagnosticBundleSink[];
+    }
+    /** 可注册诊断包 sink 的对象。 */
+    export interface IRuntimeProfilerDiagnosticBundleSinkRegistry {
+        /**
+         * 注册诊断包 sink。
+         * @param sink 诊断包 sink。
+         */
+        addDiagnosticBundleSink(sink: IRuntimeProfilerDiagnosticBundleSink): void;
+    }
+    /** Runtime Profiler 内存诊断包 sink。 */
+    export class RuntimeProfilerMemoryDiagnosticBundleSink implements IRuntimeProfilerDiagnosticBundleSink {
+        readonly id: string;
+        readonly kind: RuntimeProfilerDiagnosticBundleSinkKind;
+        readonly enabled: boolean;
+        private readonly _maxBundles;
+        private readonly _bundles;
+        constructor(options?: RuntimeProfilerMemoryDiagnosticBundleSinkOptions);
+        dispatchDiagnosticBundle(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundleDispatchResult;
+        getBundles(): readonly RuntimeProfilerDiagnosticBundle[];
+        getLatestBundle(): RuntimeProfilerDiagnosticBundle | null;
+        getBundle(bundleId: string): RuntimeProfilerDiagnosticBundle | null;
+        getBundleCount(): number;
+        clearBundles(): void;
+    }
+    /** Runtime Profiler 文件载荷诊断包 sink。 */
+    export class RuntimeProfilerFileDiagnosticBundleSink implements IRuntimeProfilerDiagnosticBundleSink {
+        readonly id: string;
+        readonly kind: RuntimeProfilerDiagnosticBundleSinkKind;
+        readonly enabled: boolean;
+        private readonly _maxPayloads;
+        private readonly _filenamePrefix;
+        private readonly _extension;
+        private readonly _mimeType;
+        private readonly _prettyJson;
+        private readonly _clock;
+        private readonly _filenameFactory?;
+        private readonly _payloads;
+        constructor(options?: RuntimeProfilerFileDiagnosticBundleSinkOptions);
+        dispatchDiagnosticBundle(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundleDispatchResult;
+        createPayload(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundleFilePayload;
+        getPayloads(): readonly RuntimeProfilerDiagnosticBundleFilePayload[];
+        getLatestPayload(): RuntimeProfilerDiagnosticBundleFilePayload | null;
+        getPayloadCount(): number;
+        clearPayloads(): void;
+        private createDefaultFilename;
+    }
+    /** Runtime Profiler 远程队列诊断包 sink。 */
+    export class RuntimeProfilerRemoteQueuedDiagnosticBundleSink implements IRuntimeProfilerDiagnosticBundleSink {
+        readonly id: string;
+        readonly kind: RuntimeProfilerDiagnosticBundleSinkKind;
+        readonly enabled: boolean;
+        private readonly _endpoint?;
+        private readonly _maxQueueSize;
+        private readonly _prettyJson;
+        private readonly _clock;
+        private readonly _metadata;
+        private readonly _queue;
+        private _sequence;
+        constructor(options?: RuntimeProfilerRemoteQueuedDiagnosticBundleSinkOptions);
+        dispatchDiagnosticBundle(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundleDispatchResult;
+        getQueue(): readonly RuntimeProfilerRemoteQueuedDiagnosticBundle[];
+        peekQueue(): RuntimeProfilerRemoteQueuedDiagnosticBundle | null;
+        dequeue(): RuntimeProfilerRemoteQueuedDiagnosticBundle | null;
+        removeQueuedItem(sequence: number): boolean;
+        getQueueLength(): number;
+        clearQueue(): void;
+    }
+    /**
+     * 创建默认诊断包 sink 套件。
+     * @param options 默认 sink 套件配置。
+     * @returns 默认诊断包 sink 套件。
+     */
+    export function createRuntimeProfilerDefaultDiagnosticBundleSinks(options?: RuntimeProfilerDefaultDiagnosticBundleSinksOptions): RuntimeProfilerDefaultDiagnosticBundleSinks;
+    /**
+     * 创建并注册默认诊断包 sink 套件。
+     * @param registry 可注册诊断包 sink 的对象，通常是 RuntimeProfilerModule。
+     * @param options 默认 sink 套件配置。
+     * @returns 已创建并注册的默认诊断包 sink 套件。
+     */
+    export function registerRuntimeProfilerDefaultDiagnosticBundleSinks(registry: IRuntimeProfilerDiagnosticBundleSinkRegistry, options?: RuntimeProfilerDefaultDiagnosticBundleSinksOptions): RuntimeProfilerDefaultDiagnosticBundleSinks;
+}
+declare module "src/diagnostics/runtime-profiler-inspector-view" {
+    import { RuntimeProfilerHealthSeverity, RuntimeProfilerInspectorAction, RuntimeProfilerInspectorEntry, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorPanel, RuntimeProfilerInspectorSnapshot, RuntimeProfilerInspectorVisual } from "src/diagnostics/runtime-profiler-types";
+    /** Runtime Profiler Inspector 详情过滤模式。 */
+    export type RuntimeProfilerInspectorViewFilter = "all" | "warning" | "error";
+    /** Runtime Profiler Inspector 视图模型构建选项。 */
+    export interface RuntimeProfilerInspectorViewOptions {
+        /** 选中的 inspector panel id；不存在时回退到第一个 panel。 */
+        readonly panelId?: string;
+        /** 当前详情页索引，从 0 开始。 */
+        readonly pageIndex?: number;
+        /** 每页详情行数，作用于过滤和换行后的可渲染行。 */
+        readonly pageSize?: number;
+        /** 大小写不敏感的详情文本搜索条件。 */
+        readonly searchText?: string;
+        /** 按 warning/error 语义过滤详情行。 */
+        readonly filter?: RuntimeProfilerInspectorViewFilter;
+        /** 内置文本换行使用的显示列宽。 */
+        readonly wrapColumn?: number;
+        /** 是否在详情行前包含 panel 标题、摘要和指标。 */
+        readonly includePanelHeader?: boolean;
+    }
+    /** RuntimeProfilerModule.captureInspectorView() 的采集与视图模型合并选项。 */
+    export interface RuntimeProfilerInspectorViewCaptureOptions extends RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorViewOptions {
+    }
+    /** Runtime Profiler Inspector panel 导航项。 */
+    export interface RuntimeProfilerInspectorViewTab {
+        /** Panel 稳定 id。 */
+        readonly id: string;
+        /** Panel 标题。 */
+        readonly title: string;
+        /** UI 导航显示文本。 */
+        readonly label: string;
+        /** 是否为当前选中 panel。 */
+        readonly selected: boolean;
+        /** Panel 当前健康状态。 */
+        readonly severity: RuntimeProfilerHealthSeverity;
+        /** Panel 关联告警数量。 */
+        readonly alertCount: number;
+        /** Panel 关联诊断问题数量。 */
+        readonly issueCount: number;
+        /** Panel 指标条目数量。 */
+        readonly entryCount: number;
+        /** Panel 原始详情行数量。 */
+        readonly lineCount: number;
+        /** Panel 可视化对象数量。 */
+        readonly visualCount: number;
+        /** Panel 可执行动作数量。 */
+        readonly actionCount: number;
+    }
+    /** 当前选中 Inspector panel 的分页详情内容。 */
+    export interface RuntimeProfilerInspectorViewPage {
+        /** 当前页索引，从 0 开始。 */
+        readonly pageIndex: number;
+        /** 每页可渲染行数。 */
+        readonly pageSize: number;
+        /** 总页数，至少为 1。 */
+        readonly pageCount: number;
+        /** 过滤前原始详情行数量。 */
+        readonly totalLineCount: number;
+        /** 搜索和过滤后命中的原始行数量。 */
+        readonly matchedLineCount: number;
+        /** 命中行经过换行后的可渲染行数量。 */
+        readonly renderedLineCount: number;
+        /** 当前页实际显示行数量。 */
+        readonly visibleLineCount: number;
+        /** 当前页起始行号，从 1 开始；无行时为 0。 */
+        readonly startLine: number;
+        /** 当前页结束行号。 */
+        readonly endLine: number;
+        /** 当前页之前隐藏的可渲染行数量。 */
+        readonly hiddenBefore: number;
+        /** 当前页之后隐藏的可渲染行数量。 */
+        readonly hiddenAfter: number;
+        /** 是否存在上一页。 */
+        readonly hasPreviousPage: boolean;
+        /** 是否存在下一页。 */
+        readonly hasNextPage: boolean;
+        /** 当前页可直接渲染的文本行。 */
+        readonly lines: readonly string[];
+        /** 给 UI 展示的分页提示文本。 */
+        readonly hint: string;
+    }
+    /** 面向 Cocos/Godot/Unity 运行时 UI 的跨引擎 Inspector 视图模型。 */
+    export interface RuntimeProfilerInspectorViewSnapshot {
+        /** Inspector 标题。 */
+        readonly title: string;
+        /** Inspector 快照序号。 */
+        readonly sequence: number;
+        /** 视图模型对应的采集时间戳，单位毫秒。 */
+        readonly capturedAt: number;
+        /** Inspector 总体健康状态。 */
+        readonly severity: RuntimeProfilerHealthSeverity;
+        /** Inspector panel 总数。 */
+        readonly panelCount: number;
+        /** 当前选中 panel id；没有 panel 时为 null。 */
+        readonly selectedPanelId: string | null;
+        /** 当前选中 panel 的结构化快照；没有 panel 时为 null。 */
+        readonly selectedPanel: RuntimeProfilerInspectorPanel | null;
+        /** 导航项列表。 */
+        readonly tabs: readonly RuntimeProfilerInspectorViewTab[];
+        /** 当前 panel 指标条目。 */
+        readonly entries: readonly RuntimeProfilerInspectorEntry[];
+        /** 当前 panel 可视化数据。 */
+        readonly visuals: readonly RuntimeProfilerInspectorVisual[];
+        /** 当前 panel 可执行动作。 */
+        readonly actions: readonly RuntimeProfilerInspectorAction[];
+        /** 当前 panel 推荐过滤提示。 */
+        readonly filterHints: readonly string[];
+        /** 当前 panel 推荐搜索提示。 */
+        readonly searchHints: readonly string[];
+        /** 当前 panel 分页详情。 */
+        readonly page: RuntimeProfilerInspectorViewPage;
+        /** 当前 panel 可复制文本。 */
+        readonly copyText: string;
+        /** 没有命中内容或没有 panel 时的空状态提示。 */
+        readonly emptyMessage: string;
+    }
+    /** 按 id 查找 Inspector panel；不存在时回退到第一个可用 panel。 */
+    export function findRuntimeProfilerInspectorPanel(inspector: RuntimeProfilerInspectorSnapshot, panelId?: string): RuntimeProfilerInspectorPanel | null;
+    /** 从 Inspector 快照构建跨引擎可用的分页视图模型。 */
+    export function createRuntimeProfilerInspectorView(inspector: RuntimeProfilerInspectorSnapshot, options?: RuntimeProfilerInspectorViewOptions): RuntimeProfilerInspectorViewSnapshot;
+}
 declare module "src/diagnostics/runtime-profiler-module" {
     import { RuntimeProfilerTraceSink } from "src/base/fl-runtime-profiler-trace";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
-    import { IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorSnapshot, RuntimeProfilerCounter, RuntimeProfilerLogQueryOptions, RuntimeProfilerMonitorOptions, RuntimeProfilerMonitorSettings, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSettings, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
+    import { RuntimeProfilerInspectorViewCaptureOptions, RuntimeProfilerInspectorViewSnapshot } from "src/diagnostics/runtime-profiler-inspector-view";
+    import { IRuntimeProfilerHostAdapter, RuntimeProfilerActionExecutionRequest, RuntimeProfilerActionExecutionResult, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerControlSnapshot, RuntimeProfilerControlValue, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorSnapshot, RuntimeProfilerCounter, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchOptions, RuntimeProfilerDiagnosticBundleDispatchSummary, RuntimeProfilerDiagnosticBundleOptions, RuntimeProfilerEnvironmentInfo, IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerLogQueryOptions, RuntimeProfilerMonitorOptions, RuntimeProfilerMonitorSettings, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSettings, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
     /**
      * 运行时 Profiler 模块。
      * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
      */
     export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSink, RuntimeProfilerTraceSink {
         private _settings;
+        private _hostAdapter;
         private _renderSampler;
         private _memorySampler;
         private readonly _frameSamples;
@@ -12730,6 +13422,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private readonly _logs;
         private readonly _timelineEvents;
         private readonly _resourceAttributions;
+        private readonly _diagnosticBundleSinks;
         private readonly _ruleTrendValues;
         private _sequence;
         private _timelineSequence;
@@ -12754,6 +13447,35 @@ declare module "src/diagnostics/runtime-profiler-module" {
          */
         getMonitorOptions(): RuntimeProfilerMonitorSettings;
         /**
+         * 设置跨引擎 profiler 宿主 adapter。
+         * @param adapter 宿主 adapter；传入 null 可清除宿主扩展。
+         */
+        setHostAdapter(adapter: IRuntimeProfilerHostAdapter | null): void;
+        /**
+         * 注册诊断包分发 sink。
+         * @param sink 业务、adapter 或测试提供的诊断包接收器。
+         */
+        addDiagnosticBundleSink(sink: IRuntimeProfilerDiagnosticBundleSink): void;
+        /**
+         * 移除诊断包分发 sink。
+         * @param id sink id。
+         * @returns 是否移除了已注册 sink。
+         */
+        removeDiagnosticBundleSink(id: string): boolean;
+        /**
+         * 清空全部诊断包分发 sink。
+         */
+        clearDiagnosticBundleSinks(): void;
+        /**
+         * 获取当前注册的诊断包分发 sink id。
+         */
+        getDiagnosticBundleSinkIds(): readonly string[];
+        /**
+         * 采集当前 profiler 控制面板快照。
+         * @returns 可被运行时 UI、远程诊断或引擎示例直接展示的控制项。
+         */
+        captureControlSnapshot(): RuntimeProfilerControlSnapshot;
+        /**
          * 设置引擎渲染采样器。
          * @param sampler 渲染采样器；传入 null 可禁用渲染统计。
          */
@@ -12763,6 +13485,19 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @param sampler 内存采样器；传入 null 可禁用宿主内存统计。
          */
         setMemorySampler(sampler: IRuntimeProfilerMemorySampler | null): void;
+        /**
+         * 通过统一 action execution 协议执行 profiler 动作。
+         * @param request 动作执行请求。
+         * @returns 动作执行结果。
+         */
+        executeInspectorAction(request: RuntimeProfilerActionExecutionRequest): RuntimeProfilerActionExecutionResult;
+        /**
+         * 更新指定 control item 的值。
+         * @param controlKey 控制项 key。
+         * @param value 新值。
+         * @returns 动作执行结果。
+         */
+        updateControlValue(controlKey: string, value: RuntimeProfilerControlValue): RuntimeProfilerActionExecutionResult;
         /**
          * 按名称查找渲染计数器。
          * @param source Profiler 快照或渲染统计。
@@ -12848,12 +13583,53 @@ declare module "src/diagnostics/runtime-profiler-module" {
          */
         captureInspectorSnapshot(options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorSnapshot;
         /**
+         * 采集一份可直接交给跨引擎运行时 UI 消费的 inspector view model。
+         * @param options Inspector 采集与 view-model 分页、过滤、搜索配置。
+         * @returns 可渲染的 inspector view model。
+         */
+        captureInspectorView(options?: RuntimeProfilerInspectorViewCaptureOptions): RuntimeProfilerInspectorViewSnapshot;
+        /**
          * 导出一份纯文本 Runtime Inspector 报告。
          * @param options Inspector 采集选项。
          * @returns 可复制或上传的纯文本 Inspector 报告。
          */
         exportInspectorText(options?: RuntimeProfilerInspectorOptions): string;
+        /**
+         * 采集宿主环境信息。
+         * @returns 可进入诊断包的宿主环境快照。
+         */
+        captureEnvironmentInfo(): RuntimeProfilerEnvironmentInfo;
+        /**
+         * 创建跨引擎运行诊断包。
+         * @param options 诊断包采集选项。
+         * @returns 适合玩家反馈、QA 附件或远程上报的结构化诊断包。
+         */
+        createDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleOptions): RuntimeProfilerDiagnosticBundle;
+        /**
+         * 导出跨引擎运行诊断包 JSON。
+         * @param options 诊断包采集选项。
+         * @returns 可复制、上传或作为玩家反馈附件的 JSON 字符串。
+         */
+        exportDiagnosticBundleJson(options?: RuntimeProfilerDiagnosticBundleOptions): string;
+        /**
+         * 生成并分发诊断包到已注册 sink。
+         * @param options 诊断包采集与分发选项。
+         * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
+         */
+        dispatchDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleDispatchOptions): RuntimeProfilerDiagnosticBundleDispatchSummary;
+        private executeBuiltInInspectorAction;
+        private dispatchDiagnosticBundleToSink;
+        private createDiagnosticBundleDispatchSummary;
+        private normalizeDiagnosticBundleSinkIds;
+        private executeControlMutation;
+        private normalizeControlMutationValue;
+        private applyControlMutation;
+        private createActionExecutionResult;
+        private findInspectorAction;
+        private resolveActionKindFromId;
         private captureDiagnosticsSnapshot;
+        private createDefaultEnvironmentInfo;
+        private mergeEnvironmentInfo;
         private captureRenderStats;
         private captureMemoryStats;
         private createRenderMemorySnapshot;
@@ -12871,6 +13647,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private evaluateRuleResults;
         private buildInspectorPanels;
         private buildOverviewInspectorPanel;
+        private buildControlInspectorPanel;
         private buildRulesInspectorPanel;
         private buildPerformanceInspectorPanel;
         private buildMemoryInspectorPanel;
@@ -12880,6 +13657,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildDiagnosticsInspectorPanel;
         private buildIssuesInspectorPanel;
         private createDefaultInspectorActions;
+        private createControlItem;
         private buildRulesTableVisual;
         private buildPerformanceVisuals;
         private buildMemoryVisuals;
@@ -12895,14 +13673,39 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private cloneInspectorVisual;
         private formatInspectorText;
         private summarizeInspectorData;
+        private summarizeFrameworkInspectorData;
+        private summarizeAssetInspectorData;
+        private summarizeUIInspectorData;
+        private summarizeEntityInspectorData;
+        private summarizeProcedureInspectorData;
+        private summarizeNetworkInspectorData;
+        private summarizeObjectPoolInspectorData;
+        private summarizeGenericInspectorData;
         private summarizeInspectorArrayItem;
+        private readRecordArray;
+        private readTextArray;
+        private readNumber;
+        private readText;
+        private readBoolean;
+        private formatBoolean;
+        private formatSeconds;
+        private buildDiagnosticBundleSummaryLines;
+        private normalizeOptionalText;
+        private normalizeTags;
+        private cloneMetadata;
         private evaluateHighValueRule;
         private evaluateLowValueRule;
         private createRuleResult;
         private countSectionIssues;
+        private countDiagnosticsSectionIssues;
         private resolveRuleGrowth;
+        private resolveTrendEvidence;
+        private getSustainedTrendWarmupDetail;
+        private formatRuleTrendEvidence;
         private readSectionNumber;
+        private readDiagnosticsSectionNumber;
         private findDiagnosticsSection;
+        private findDiagnosticsSectionById;
         private readNumberFromData;
         private normalizeMetricName;
         private toFiniteNumber;
@@ -12938,6 +13741,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private sumOptionalNumbers;
         private resolvePositiveInteger;
         private resolvePositiveNumber;
+        private resolveNonNegativeNumber;
         private resolveHealthThresholds;
         private resolveMonitorSettings;
         private resolveRuleThresholds;
@@ -12956,6 +13760,8 @@ declare module "src/diagnostics/index" {
     export * from "src/diagnostics/runtime-diagnostics-module";
     export * from "src/diagnostics/runtime-diagnostics-types";
     export * from "src/diagnostics/runtime-memory-sampler";
+    export * from "src/diagnostics/runtime-profiler-default-sinks";
+    export * from "src/diagnostics/runtime-profiler-inspector-view";
     export * from "src/diagnostics/runtime-profiler-module";
     export * from "src/diagnostics/runtime-profiler-types";
 }
@@ -14119,6 +14925,8 @@ declare module "src/fl-framework-core" {
     export { ProcedureModule } from "src/procedure/procedure-module";
     export { RuntimeDiagnosticsModule } from "src/diagnostics/runtime-diagnostics-module";
     export { RuntimeProfilerModule } from "src/diagnostics/runtime-profiler-module";
+    export { RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, createRuntimeProfilerDefaultDiagnosticBundleSinks, registerRuntimeProfilerDefaultDiagnosticBundleSinks } from "src/diagnostics/runtime-profiler-default-sinks";
+    export { createRuntimeProfilerInspectorView, findRuntimeProfilerInspectorPanel } from "src/diagnostics/runtime-profiler-inspector-view";
 }
 /**
  * 模拟 C# 的 KeyValuePair 结构
@@ -14160,10 +14968,10 @@ interface KeyValuePair<TKey, TValue> {
 }
 declare module "src/base/decorator/fl-decorator" {
     /**
-     * Ensure a subclass method calls the parent implementation.
-     * @param target Target object.
-     * @param methodName Method name.
-     * @param descriptor Property descriptor.
+     * 确保子类方法调用了父类实现。
+     * @param target 目标对象。
+     * @param methodName 方法名。
+     * @param descriptor 属性描述符。
      */
     export function CheckSuperCall(target: Object, methodName: string, descriptor: PropertyDescriptor): void;
 }

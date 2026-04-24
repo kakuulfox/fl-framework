@@ -30,8 +30,8 @@ export interface UIFreezeCoordinatorLifecycle {
 }
 
 /**
- * Coordinates runtime freeze sessions on top of computed modal layer state.
- * This class only depends on framework abstractions and never touches engine objects directly.
+ * 基于已计算的模态层级状态协调运行时 freeze 会话。
+ * 该类只依赖框架抽象，不直接触碰引擎对象。
  */
 export class UIFreezeCoordinator {
     private readonly _activeSessionMap: Map<IUICtrl, ActiveFreezeSessionRecord>;
@@ -45,11 +45,11 @@ export class UIFreezeCoordinator {
     }
 
     /**
-     * Reconcile desired freeze state for currently alive UI controllers.
-     * @param uiCtrls Loaded UI controllers.
-     * @param layerStateMap Current modal layer state.
-     * @param resolveShowConfig Resolve runtime show config.
-     * @param backend Current injected freeze backend.
+     * 对齐当前存活 UI 控制器期望的 freeze 状态。
+     * @param uiCtrls 已加载的 UI 控制器。
+     * @param layerStateMap 当前模态层级状态。
+     * @param resolveShowConfig 运行时显示配置解析器。
+     * @param backend 当前注入的 freeze 后端。
      */
     public reconcile(
         uiCtrls: Iterable<IUICtrl>,
@@ -81,8 +81,8 @@ export class UIFreezeCoordinator {
     }
 
     /**
-     * Release the freeze session associated with a UI controller.
-     * @param uiCtrl Target UI controller.
+     * 释放指定 UI 控制器关联的 freeze 会话。
+     * @param uiCtrl 目标 UI 控制器。
      */
     public releaseForUICtrl(uiCtrl: IUICtrl | null | undefined): void {
         if (!uiCtrl) {
@@ -100,7 +100,7 @@ export class UIFreezeCoordinator {
     }
 
     /**
-     * Release all managed freeze sessions and invalidate pending operations.
+     * 释放全部托管的 freeze 会话，并使待完成操作失效。
      */
     public releaseAll(): void {
         const records = [...this._activeSessionMap.values()];

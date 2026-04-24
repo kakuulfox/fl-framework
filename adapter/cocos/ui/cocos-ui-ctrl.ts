@@ -46,22 +46,22 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
     }
 
     /**
-     * Runtime creation context resolved by the framework.
+     * 框架解析出的运行时创建上下文。
      */
     protected get createContext(): ui.IUICtrlCreateContext | null {
         return this._createContext;
     }
 
     /**
-     * Read-only runtime creation context for host-level integrations.
+     * 提供给宿主侧集成使用的只读运行时创建上下文。
      */
     public get runtimeCreateContext(): ui.IUICtrlCreateContext | null {
         return this._createContext;
     }
 
     /**
-     * Bind runtime creation context for subclasses that need protocol data.
-     * @param context Resolved runtime creation context.
+     * 绑定运行时创建上下文，供需要协议数据的子类使用。
+     * @param context 已解析的运行时创建上下文。
      */
     public setCreateContext(context?: ui.IUICtrlCreateContext): void {
         this._createContext = context ?? null;

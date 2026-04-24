@@ -35,3 +35,14 @@ export { FsmModule } from "./fsm/fsm-module";
 export { ProcedureModule } from "./procedure/procedure-module";
 export { RuntimeDiagnosticsModule } from "./diagnostics/runtime-diagnostics-module";
 export { RuntimeProfilerModule } from "./diagnostics/runtime-profiler-module";
+export {
+    RuntimeProfilerFileDiagnosticBundleSink,
+    RuntimeProfilerMemoryDiagnosticBundleSink,
+    RuntimeProfilerRemoteQueuedDiagnosticBundleSink,
+    createRuntimeProfilerDefaultDiagnosticBundleSinks,
+    registerRuntimeProfilerDefaultDiagnosticBundleSinks
+} from "./diagnostics/runtime-profiler-default-sinks";
+export {
+    createRuntimeProfilerInspectorView,
+    findRuntimeProfilerInspectorPanel
+} from "./diagnostics/runtime-profiler-inspector-view";

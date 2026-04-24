@@ -48,14 +48,14 @@ type LayerTopEntry = {
 };
 
 /**
- * Computes cross-layer modal effects for currently opened UI groups.
+ * 计算当前已打开 UI 分组产生的跨层级模态影响。
  */
 export class UIModalCoordinator {
     /**
-     * Build modal layer state from current UI groups.
-     * @param uiGroups Current UI groups.
-     * @param resolveShowConfig Resolve runtime show config for a controller.
-     * @returns Computed layer state map.
+     * 根据当前 UI 分组构建模态层级状态。
+     * @param uiGroups 当前 UI 分组。
+     * @param resolveShowConfig 控制器运行时显示配置解析器。
+     * @returns 计算后的层级状态映射。
      */
     public buildLayerState(
         uiGroups: Iterable<IUIGroup>,

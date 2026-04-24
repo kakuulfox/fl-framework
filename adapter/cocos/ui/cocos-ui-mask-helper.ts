@@ -9,10 +9,10 @@ type MaskCloseBinding = {
 };
 
 /**
- * Ensure a standardized mask node exists under the popup root.
- * @param root Popup root node.
- * @param nodeName Mask node name.
- * @returns Mask node.
+ * 确保弹窗根节点下存在标准化遮罩节点。
+ * @param root 弹窗根节点。
+ * @param nodeName 遮罩节点名称。
+ * @returns 遮罩节点。
  */
 export function ensureMaskNode(root: Node, nodeName = "Mask"): Node {
     const existing = root.getChildByName(nodeName);
@@ -29,10 +29,10 @@ export function ensureMaskNode(root: Node, nodeName = "Mask"): Node {
 }
 
 /**
- * Apply standardized mask visuals and input blocking.
- * @param maskNode Mask node.
- * @param maskPolicy Mask policy.
- * @param referenceNode Optional sizing reference node.
+ * 应用标准化遮罩显示与输入阻断。
+ * @param maskNode 遮罩节点。
+ * @param maskPolicy 遮罩策略。
+ * @param referenceNode 可选尺寸参考节点。
  */
 export function applyMaskVisual(maskNode: Node, maskPolicy?: ui.UIMaskPolicy, referenceNode?: Node | null): void {
     const enabled = maskPolicy?.enabled ?? true;
@@ -62,11 +62,11 @@ export function applyMaskVisual(maskNode: Node, maskPolicy?: ui.UIMaskPolicy, re
 }
 
 /**
- * Bind or unbind mask tap close behavior.
- * @param maskNode Mask node.
- * @param handler Close callback.
- * @param closePolicy Close policy.
- * @param maskPolicy Optional mask policy fallback.
+ * 绑定或解绑遮罩点击关闭行为。
+ * @param maskNode 遮罩节点。
+ * @param handler 关闭回调。
+ * @param closePolicy 关闭策略。
+ * @param maskPolicy 可选的遮罩策略回退配置。
  */
 export function bindMaskClose(
     maskNode: Node,

@@ -1,0 +1,28 @@
+{
+  "version": "1.0",
+  "feature": "runtime-profiler-panel-driven-debug-ui",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "examples/cocos/cocos-start-template",
+    "examples"
+  ],
+  "optional_steps": [
+    "code_review"
+  ],
+  "completed": [
+    "archived",
+    "code_review",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-04-23T11:30:18.703Z"
+}
