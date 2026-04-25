@@ -2,9 +2,14 @@
 
 这份示例只保留一条项目团队最需要的路径：启动框架、打开第一个闪屏 UI、进入首页、自动打开框架说明和 Profiler。
 
+为了保证工程打开后就能验收，示例同时提供：
+
+- Godot 原生运行宿主：`scripts/godot/main_scene.gd`，直接运行主场景即可看到完整流程。
+- TypeScript 正式框架入口：`scripts/app/framework-entry.ts`，GodotJS 或 Native bridge 接入后应调用这一层。
+
 ## 1. 启动入口
 
-入口文件：`scripts/app/framework-entry.ts`
+正式入口文件：`scripts/app/framework-entry.ts`
 
 项目侧只应该从这里启动：
 
@@ -16,6 +21,10 @@ entry.start({ roots });
 ```
 
 不要在多个 Godot 节点脚本里分别装配框架模块，否则后续 UI、资源、流程和 Profiler 状态会很难定位。
+
+当前可运行主场景：`scenes/main.tscn`
+
+`main_scene.gd` 会动态创建 `PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`，按延迟推进 Boot、ConfigLoad、Preload、Home 四个阶段，并实际显示 Splash、Home、ProfilerHUD、GuideOverlay 和 Toast。它是没有 GodotJS 插件时的可视化宿主；有 GodotJS 后，用同一套 Root 映射给 `GodotStartTemplateEntry.start({ roots })`。
 
 ## 2. 运行时根节点
 
@@ -53,6 +62,9 @@ Godot 真实项目后续应继续补：
 
 ## 5. 最小验收
 
-- Godot 工程能打开 `scenes/main.tscn`。
+- Godot 工程能打开并运行 `scenes/main.tscn`。
+- 运行后可以看到 Splash 先出现，随后切换到 Home，并打开 Profiler HUD 与 Guide Overlay。
+- 左侧 Procedure 状态会从 Boot 推进到 Home。
+- 左侧 UI 分层状态会显示 Page、HUD、Overlay、Toast 的当前节点。
 - `scripts/app/framework-entry.ts` 能通过 TypeScript 检查。
 - `npm run check:godot-template` 能确认框架产物、启动入口、Procedure、UI 注册表和五层 UI 分组齐全。

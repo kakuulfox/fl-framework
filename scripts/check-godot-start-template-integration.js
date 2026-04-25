@@ -156,6 +156,22 @@ function checkFrameworkArtifacts() {
 }
 
 function checkScripts() {
+    assertIncludes("scripts/godot/main_scene.gd", [
+        "GodotStartTemplateEntry.start",
+        "_start_framework_flow",
+        "_open_splash",
+        "_open_home",
+        "_open_profiler_hud",
+        "_open_guide_overlay",
+        "_make_root(\"PageRoot\", 0)",
+        "_make_root(\"HUDRoot\", 100)",
+        "_make_root(\"PopupRoot\", 200)",
+        "_make_root(\"OverlayRoot\", 300)",
+        "_make_root(\"ToastRoot\", 400)",
+        "_make_root(\"EntityRoot\", -10)",
+        "Engine.get_frames_per_second()"
+    ]);
+
     assertIncludes("scripts/app/framework-entry.ts", [
         "new GodotFrameworkDriver()",
         "new GodotAssetHelper",

@@ -4,10 +4,16 @@
 
 `GodotStartTemplateEntry.start() -> Splash UI -> Home UI -> Profiler HUD -> Guide Overlay`
 
+当前示例包含两层入口：
+
+- `scripts/godot/main_scene.gd`：Godot 原生可运行宿主。没有 GodotJS 插件时，直接打开工程也能看到启动链路、UI 分层、Profiler HUD、Guide Overlay 和日志流。
+- `scripts/app/framework-entry.ts`：正式框架接入入口。GodotJS、C# bridge 或 Native bridge 应调用这一层启动 `fl-framework`，不要把框架模块散落在多个 Godot 节点脚本里。
+
 ## 目录说明
 
 - `project.godot`：Godot 工程入口，默认主场景是 `res://scenes/main.tscn`。
-- `scenes/main.tscn`：Godot 可打开的落地页，用于提示 GodotJS 桥接入口。
+- `scenes/main.tscn`：Godot 可打开的主场景，挂载 `main_scene.gd` 并运行标准启动范例。
+- `scripts/godot/main_scene.gd`：Godot 原生宿主范例，动态创建 `PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`。
 - `scripts/app/framework-entry.ts`：项目侧唯一框架启动入口。
 - `scripts/app/template-config.ts`：UIID、UI 分层、实体分组、网络通道等项目配置。
 - `scripts/app/procedure`：标准启动流程链路。
@@ -25,6 +31,20 @@
 6. 配置、预加载阶段完成后进入 `GodotHomeProcedure`。
 7. `GodotHomeProcedure` 关闭 Splash，打开 Home、Profiler HUD 和 Guide Overlay。
 
+`main_scene.gd` 会用原生 Godot UI 复刻这条链路，方便策划、客户端和引擎接入同学在没有 GodotJS 的环境里先验收流程。接入 GodotJS 后，应把其中的可视化节点替换为真实 `GodotTemplateRuntimeRoots`，并由 `framework-entry.ts` 驱动。
+
+## 直接运行
+
+1. 用 Godot 打开本目录。
+2. 运行默认主场景 `res://scenes/main.tscn`。
+3. 预期可见：
+   - Splash UI 先出现。
+   - 配置和预加载阶段自动推进。
+   - Home UI 打开。
+   - 右上角出现 Profiler HUD。
+   - 中间出现 Guide Overlay。
+   - 左侧显示 Procedure 状态和 UI 分层状态。
+
 ## 项目替换顺序
 
 1. 替换 `GodotTemplateAssetBridge`，接 Godot `ResourceLoader`、PackedScene 或项目自定义资源缓存。
@@ -33,6 +53,7 @@
 4. 替换 `GODOT_TEMPLATE_ENTITY_PREFABS`，维护实体资源注册表。
 5. 按项目协议替换 `GodotJsonNetworkCodec` 或传入自定义 `networkChannelHelper`。
 6. 将 `GodotStartTemplateEntry.update(delta)` 接入 `_process(delta)`，退出时调用 `shutdown()`。
+7. 如果项目已经接入 GodotJS，把 `main_scene.gd` 里的原生演示流程替换为 GodotJS bridge 调用；如果还没接入，保留它作为团队验收用的可运行接入说明页。
 
 ## 验证命令
 

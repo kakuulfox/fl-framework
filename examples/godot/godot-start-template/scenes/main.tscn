@@ -53,7 +53,7 @@ theme_override_font_sizes/font_size = 30
 
 [node name="Subtitle" type="Label" parent="Shell/Margin/Content"]
 layout_mode = 2
-text = "GodotJS 接入样板：启动框架 -> Splash UI -> Home UI -> Profiler HUD -> Guide Overlay"
+text = "可运行接入样板：启动框架 -> Splash UI -> Home UI -> Profiler HUD -> Guide Overlay"
 horizontal_alignment = 1
 theme_override_font_sizes/font_size = 18
 
@@ -61,7 +61,7 @@ theme_override_font_sizes/font_size = 18
 custom_minimum_size = Vector2(760, 190)
 layout_mode = 2
 bbcode_enabled = true
-text = "[b]标准流程[/b]\n1. Godot 宿主创建 Page/HUD/Popup/Overlay/Toast/Entity 根节点。\n2. 调用 scripts/app/framework-entry.ts 的 GodotStartTemplateEntry.start()。\n3. Godot adapter 装配资源、UI、实体、网络和 RuntimeProfiler。\n4. Procedure 打开 Splash，完成配置和预加载后进入 Home。\n5. Home 自动打开 Profiler HUD 和 Guide Overlay，作为真实 UI 范例。"
+text = "[b]标准流程[/b]\n1. main_scene.gd 会创建 Page/HUD/Popup/Overlay/Toast/Entity 根节点。\n2. 没有 GodotJS 时，原生宿主会直接演示启动流程和 UI 分层。\n3. 接入 GodotJS 后，调用 scripts/app/framework-entry.ts 的 GodotStartTemplateEntry.start()。\n4. Godot adapter 装配资源、UI、实体、网络和 RuntimeProfiler。\n5. Home 自动打开 Profiler HUD 和 Guide Overlay，作为真实 UI 范例。"
 fit_content = true
 
 [node name="Hint" type="Label" parent="Shell/Margin/Content"]
