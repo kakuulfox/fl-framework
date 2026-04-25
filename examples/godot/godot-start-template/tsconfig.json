@@ -1,4 +1,4 @@
-﻿{
+{
   "compilerOptions": {
     "target": "ES2022",
     "module": "ES2022",
@@ -9,7 +9,11 @@
     "baseUrl": ".",
     "paths": {
       "fl-framework": ["libs/fl-framework/fl-framework.d.ts"]
-    }
+    },
+    "typeRoots": [
+      "./node_modules/@types",
+      "./typings"
+    ]
   },
   "include": [
     "scripts/app/**/*.ts"

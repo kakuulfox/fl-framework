@@ -20,6 +20,7 @@
 - `scripts/app/ui/template-ui-controllers.ts`：通过框架 UI 注册表创建 Splash、Home、Profiler、Guide 等界面。
 - `scripts/app/host/godot-template-host.ts`：Godot 宿主节点、资源桥和实例化函数示例。
 - `libs/fl-framework`：Godot profile 的框架产物，项目侧通过 `import { xxx } from "fl-framework"` 使用。
+- `tsconfig.godotjs.json`：GodotJS 编译配置，把 `scripts/app/**/*.ts` 输出到 `.godot/GodotJS/scripts/app/**/*.js`。
 
 ## 标准接入链路
 
@@ -35,15 +36,24 @@
 
 ## 直接运行
 
-1. 用 Godot 打开本目录。
-2. 运行默认主场景 `res://scenes/main.tscn`。
-3. 预期可见：
+1. 安装依赖并生成 GodotJS 运行时 JS：
+
+```bash
+npm install
+npm run build:godotjs
+```
+
+2. 用 Godot 4.6.1/GodotJS 打开本目录。
+3. 运行默认主场景 `res://scenes/main.tscn`。
+4. 预期可见：
    - Splash UI 先出现。
    - 配置和预加载阶段自动推进。
    - Home UI 打开。
    - 右上角出现 Profiler HUD。
    - 中间出现 Guide Overlay。
    - 左侧显示 Procedure 状态和 UI 分层状态。
+
+如果编辑器提示 `javascript file is missing: res://.godot/GodotJS/...`，说明 TypeScript 还没有编译到 GodotJS 缓存目录，重新执行 `npm run build:godotjs` 即可。
 
 ## 项目替换顺序
 
@@ -61,6 +71,7 @@
 
 ```bash
 npm run build-script:godot
+npm run build:godot-template-js
 npm run check:godot-template
 ```
 
@@ -69,4 +80,5 @@ npm run check:godot-template
 ```bash
 cd examples/godot/godot-start-template
 npm run check
+npm run build:godotjs
 ```

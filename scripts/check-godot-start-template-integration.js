@@ -19,6 +19,7 @@ const requiredFiles = [
     "STARTUP-FLOW.zh-CN.md",
     "package.json",
     "tsconfig.json",
+    "tsconfig.godotjs.json",
     "scenes/main.tscn",
     "scripts/godot/main_scene.gd",
     "scripts/app/framework-entry.ts",
@@ -94,7 +95,7 @@ function checkDirectory() {
     }
 
     const gitignore = readText(".gitignore");
-    for (const pattern of [".godot/", "/android/", "node_modules/"]) {
+    for (const pattern of [".godot/", "/android/", "gen/", "typings/", "node_modules/", "*.uid"]) {
         if (!gitignore.includes(pattern)) {
             fail(`${exampleRel}/.gitignore 缺少 ${pattern}`);
         }
@@ -156,6 +157,19 @@ function checkFrameworkArtifacts() {
 }
 
 function checkScripts() {
+    const packageManifest = readJson("package.json");
+    if (packageManifest) {
+        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json") {
+            fail("package.json 缺少 build:godotjs 脚本");
+        }
+    }
+
+    assertIncludes("tsconfig.godotjs.json", [
+        "\"outDir\": \".godot/GodotJS\"",
+        "\"rootDir\": \".\"",
+        "\"noEmit\": false"
+    ]);
+
     assertIncludes("scripts/godot/main_scene.gd", [
         "GodotStartTemplateEntry.start",
         "_start_framework_flow",
