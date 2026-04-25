@@ -224,6 +224,12 @@ function buildPanelLines(panel: RuntimeProfilerInspectorPanel, includeHeader: bo
                 return `- ${entry.label}: ${formatEntryValue(entry)}${severity}${detail}`;
             }));
         }
+        const visualLines = buildVisualLegendLines(panel.visuals ?? []);
+        if (visualLines.length > 0) {
+            lines.push("");
+            lines.push("Visuals");
+            lines.push(...visualLines);
+        }
         lines.push("");
     }
 
@@ -388,6 +394,21 @@ function formatEntryValue(entry: RuntimeProfilerInspectorEntry): string {
     return entry.unit ? `${String(entry.value)}${entry.unit}` : String(entry.value);
 }
 
+function buildVisualLegendLines(visuals: readonly RuntimeProfilerInspectorVisual[]): string[] {
+    return visuals.flatMap((visual) => {
+        const legend = visual.legend ?? [];
+        if (legend.length === 0) {
+            return visual.summary ? [`- ${visual.title ?? visual.id}: ${visual.summary}`] : [];
+        }
+
+        return [
+            `- ${visual.title ?? visual.id}: ${visual.summary ?? visual.kind}`,
+            ...(visual.description ? [`  * 说明: ${visual.description}`] : []),
+            ...legend.map((item) => `  * ${item.label}${item.color ? ` ${item.color}` : ""}: ${item.description ?? "-"}`)
+        ];
+    });
+}
+
 function clonePanel(panel: RuntimeProfilerInspectorPanel): RuntimeProfilerInspectorPanel {
     return {
         ...panel,
@@ -405,6 +426,7 @@ function cloneVisual(visual: RuntimeProfilerInspectorVisual): RuntimeProfilerIns
         ...visual,
         columns: visual.columns ? [...visual.columns] : undefined,
         edges: visual.edges?.map((edge) => ({ ...edge })),
+        legend: visual.legend?.map((item) => ({ ...item })),
         nodes: visual.nodes?.map((node) => ({ ...node })),
         rows: visual.rows?.map((row) => [...row]),
         series: visual.series?.map((series) => ({

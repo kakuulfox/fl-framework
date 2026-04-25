@@ -35,12 +35,19 @@ type CocosProfilerCounterOptionLike = {
 type CocosProfilerStatsLike = Readonly<Record<string, CocosProfilerCounterOptionLike | undefined>> & {
     readonly batch?: CocosProfilerCounterOptionLike;
     readonly batches?: CocosProfilerCounterOptionLike;
+    readonly buffer?: CocosProfilerCounterOptionLike;
+    readonly bufferSize?: CocosProfilerCounterOptionLike;
     readonly cpu?: CocosProfilerCounterOptionLike;
+    readonly drawcall?: CocosProfilerCounterOptionLike;
+    readonly drawcalls?: CocosProfilerCounterOptionLike;
+    readonly drawCall?: CocosProfilerCounterOptionLike;
+    readonly drawCalls?: CocosProfilerCounterOptionLike;
     readonly draws?: CocosProfilerCounterOptionLike;
     readonly fps?: CocosProfilerCounterOptionLike;
     readonly frame?: CocosProfilerCounterOptionLike;
     readonly game?: CocosProfilerCounterOptionLike;
     readonly gpu?: CocosProfilerCounterOptionLike;
+    readonly gpuMemory?: CocosProfilerCounterOptionLike;
     readonly instances?: CocosProfilerCounterOptionLike;
     readonly logic?: CocosProfilerCounterOptionLike;
     readonly material?: CocosProfilerCounterOptionLike;
@@ -50,7 +57,13 @@ type CocosProfilerStatsLike = Readonly<Record<string, CocosProfilerCounterOption
     readonly render?: CocosProfilerCounterOptionLike;
     readonly shader?: CocosProfilerCounterOptionLike;
     readonly shaders?: CocosProfilerCounterOptionLike;
+    readonly texture?: CocosProfilerCounterOptionLike;
+    readonly textureSize?: CocosProfilerCounterOptionLike;
     readonly tricount?: CocosProfilerCounterOptionLike;
+    readonly triangle?: CocosProfilerCounterOptionLike;
+    readonly triangles?: CocosProfilerCounterOptionLike;
+    readonly vertex?: CocosProfilerCounterOptionLike;
+    readonly vertices?: CocosProfilerCounterOptionLike;
     readonly textureMemory?: CocosProfilerCounterOptionLike;
     readonly bufferMemory?: CocosProfilerCounterOptionLike;
 };
@@ -90,7 +103,7 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
             engineVersion: this.readText(legacy.ENGINE_VERSION),
             gfxAPI: device?.gfxAPI,
             language: this.readText(sysInfo.language) ?? this.readText(globalScope.navigator?.language),
-            notes: ["Cocos environment info is sampled from cc.sys, cclegacy and director.root.device."],
+            notes: ["Cocos 环境信息来自 cc.sys、cclegacy 和 director.root.device。"],
             os: this.readText(sysInfo.os),
             platform: this.readText(sysInfo.platform) ?? this.readText(globalScope.navigator?.platform),
             renderer: this.readText(device?.renderer),
@@ -113,34 +126,38 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
         }
 
         const notes: string[] = [];
-        const triangles = this.readCounter(stats?.tricount) ?? this.readFiniteNumber(device?.numTris);
-        const vertices = triangles == null ? undefined : triangles * 3;
+        const triangles = this.readNamedCounter(stats, ["tricount", "triangles", "triangle"]) ?? this.readFiniteNumber(device?.numTris);
+        const vertices = this.readNamedCounter(stats, ["vertices", "vertex"]) ?? (triangles == null ? undefined : triangles * 3);
+        const textureMemoryBytes = this.readNamedProfilerMemoryBytes(stats, ["textureMemory", "textureSize"])
+            ?? this.readFiniteNumber(device?.memoryStatus?.textureSize);
+        const bufferMemoryBytes = this.readNamedProfilerMemoryBytes(stats, ["bufferMemory", "bufferSize"])
+            ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize);
         const nodeCount = this.countSceneNodes();
         if (stats) {
-            notes.push("Render counters are read from cc.profiler.stats, matching Cocos built-in Profiler.");
+            notes.push("渲染计数来自 cc.profiler.stats，与 Cocos 内置 Profiler 口径保持一致。");
         } else {
-            notes.push("cc.profiler.stats is not active; render counters are read from director.root.device.");
+            notes.push("cc.profiler.stats 暂未激活，渲染计数回退到 director.root.device。");
         }
-        if (vertices != null) {
-            notes.push("Cocos built-in Profiler exposes triangles but not vertices; vertices are estimated as triangles * 3.");
+        if (vertices != null && this.readNamedCounter(stats, ["vertices", "vertex"]) == null) {
+            notes.push("当前 Cocos Profiler 只暴露三角面时，顶点数按 triangles * 3 估算。");
         }
         if (nodeCount != null) {
-            notes.push("Node count is sampled by walking the active Cocos scene tree.");
+            notes.push("节点数量通过遍历当前 Cocos 场景树采样。");
         }
 
         const counters = this.collectProfilerCounters(stats);
         const counterMap = this.createCounterMap(counters);
         if (counters.length > 0) {
-            notes.push(`Cocos profiler counters exported: ${counters.length}.`);
+            notes.push(`已导出 Cocos profiler 原始计数器：${counters.length} 个。`);
         }
 
         return {
             batches: this.readNamedCounter(stats, ["batches", "batch"]),
-            bufferMemoryBytes: this.readProfilerMemoryBytes(stats?.bufferMemory) ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize),
+            bufferMemoryBytes,
             counterMap,
             counters,
             cpuFrameMs: this.readNamedCounter(stats, ["cpu", "frame", "game", "logic"]),
-            drawCalls: this.readCounter(stats?.draws) ?? this.readFiniteNumber(device?.numDrawCalls),
+            drawCalls: this.readNamedCounter(stats, ["draws", "drawCalls", "drawCall", "drawcalls", "drawcall"]) ?? this.readFiniteNumber(device?.numDrawCalls),
             gfxAPI: device?.gfxAPI,
             gpuFrameMs: this.readNamedCounter(stats, ["gpu"]),
             instances: this.readCounter(stats?.instances) ?? this.readFiniteNumber(device?.numInstances),
@@ -150,7 +167,7 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
             shaderCount: this.readNamedCounter(stats, ["shaders", "shader"]),
             source: stats ? "cocos-profiler-stats" : "cocos-gfx-device",
             supported: true,
-            textureMemoryBytes: this.readProfilerMemoryBytes(stats?.textureMemory) ?? this.readFiniteNumber(device?.memoryStatus?.textureSize),
+            textureMemoryBytes,
             triangles,
             vendor: this.readText(device?.vendor),
             vertices,
@@ -164,11 +181,11 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
         const stats = profiler.stats as unknown as CocosProfilerStatsLike | null;
         const textureMemoryBytes =
             context.render.textureMemoryBytes
-            ?? this.readProfilerMemoryBytes(stats?.textureMemory)
+            ?? this.readNamedProfilerMemoryBytes(stats, ["textureMemory", "textureSize"])
             ?? this.readFiniteNumber(device?.memoryStatus?.textureSize);
         const bufferMemoryBytes =
             context.render.bufferMemoryBytes
-            ?? this.readProfilerMemoryBytes(stats?.bufferMemory)
+            ?? this.readNamedProfilerMemoryBytes(stats, ["bufferMemory", "bufferSize"])
             ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize);
         const gpuMemoryBytes = this.sumOptionalNumbers(textureMemoryBytes, bufferMemoryBytes);
         const jsMemoryBytes =
@@ -178,10 +195,10 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
         const usedMemoryBytes = this.sumOptionalNumbers(jsMemoryBytes, gpuMemoryBytes);
         const totalMemoryBytes = this.sumOptionalNumbers(context.baseMemory.jsHeapSizeLimit, gpuMemoryBytes);
         const notes: string[] = [
-            "Cocos memory sampler merges JS heap/process memory with texture and buffer memory.",
+            "Cocos 内存采样会合并 JS 堆/进程内存与 Texture、Buffer 渲染内存。",
             stats
-                ? "Texture/Buffer memory is read from cc.profiler.stats."
-                : "Texture/Buffer memory is read from director.root.device.memoryStatus when available."
+                ? "Texture/Buffer 内存来自 cc.profiler.stats。"
+                : "Texture/Buffer 内存来自 director.root.device.memoryStatus，取不到时保持为空。"
         ];
 
         return {
@@ -189,6 +206,18 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
             freeMemoryBytes: totalMemoryBytes != null && usedMemoryBytes != null ? Math.max(0, totalMemoryBytes - usedMemoryBytes) : undefined,
             gpuMemoryBytes,
             metrics: [
+                {
+                    name: "jsOrProcessMemoryBytes",
+                    label: "JS / Process Memory",
+                    value: jsMemoryBytes ?? null,
+                    unit: "bytes"
+                },
+                {
+                    name: "gpuMemoryBytes",
+                    label: "GPU Memory",
+                    value: gpuMemoryBytes ?? null,
+                    unit: "bytes"
+                },
                 {
                     name: "textureMemoryBytes",
                     label: "Texture Memory",
@@ -272,6 +301,20 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
     private readProfilerMemoryBytes(option: CocosProfilerCounterOptionLike | undefined): number | undefined {
         const megabytes = this.readCounter(option);
         return megabytes == null ? undefined : megabytes * 1024 * 1024;
+    }
+
+    private readNamedProfilerMemoryBytes(stats: CocosProfilerStatsLike | null, names: readonly string[]): number | undefined {
+        if (!stats) {
+            return undefined;
+        }
+
+        for (const name of names) {
+            const value = this.readProfilerMemoryBytes(stats[name]);
+            if (value != null) {
+                return value;
+            }
+        }
+        return undefined;
     }
 
     private readFiniteNumber(value: unknown): number | undefined {

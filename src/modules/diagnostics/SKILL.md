@@ -90,6 +90,7 @@ const text = profiler.exportInspectorText({
 `RuntimeProfilerModule.captureInspectorSnapshot()` 是后续 Cocos、Godot、Unity 调试 UI 的首选数据入口。它返回统一的 `RuntimeProfilerInspectorSnapshot`：
 
 - `overview`：采样序号、运行时长、FPS、Frame、日志、健康状态。
+- `incidents`：把规则命中、health alert 和 diagnostics issue 归并为“问题归因”，提供证据链、建议动作和推荐跳转面板。
 - `controls`：monitor 总开关、release 策略、采样/刷新间隔、日志采集/脱敏配置和规则阈值摘要。
 - `rules`：内置规则检测结果，覆盖 FPS、慢帧、日志、资源、内存增长、UI、Entity、Network、ObjectPool 和 diagnostics issue。
 - `performance`：FPS 区间、慢帧、Draw Call、Triangle、Vertex、GPU/Texture/Buffer 指标。
@@ -104,10 +105,12 @@ UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfi
 
 `visuals` 是跨引擎 Inspector 的产品化展示协议：
 
-- `sparkline` / `barChart`：FPS、Frame ms、JS/进程内存、GPU、Texture、Buffer 等趋势。
+- `sparkline` / `barChart`：FPS、Frame ms、总已用内存、JS/进程内存、Texture、Buffer 等趋势；GPU 总量通常由 Texture + Buffer 汇总。
 - `resourceGraph`：owner -> resource -> dependency 的资源依赖图，节点带 CPU/GPU 内存和 severity。
 - `logList`：移动端日志列表，配合 `filterHints` / `searchHints` 做过滤与搜索。
 - `table`：规则、Timeline、资源记录等结构化表格。
+- `legend`：每个可视化都可以声明颜色、显示名和说明；UI 必须优先展示该字段，避免把日志表格、规则表格误画成无意义曲线。
+- `description`：每个可视化都应声明用途说明，窄屏 UI 可直接展示给玩家/QA，避免资源图、内存分解图等信息被误读。
 
 核心只输出这些可视化数据和展示意图，不绑定 Cocos/Godot/Unity UI 控件；各引擎示例负责把同一协议渲染成自己的面板。
 

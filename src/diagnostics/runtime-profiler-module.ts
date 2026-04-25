@@ -37,6 +37,8 @@ import {
     RuntimeProfilerHealthSeverity,
     RuntimeProfilerHealthThresholdOptions,
     RuntimeProfilerHealthThresholds,
+    RuntimeProfilerIncident,
+    RuntimeProfilerIncidentKind,
     RuntimeProfilerInspectorAction,
     RuntimeProfilerInspectorChartPoint,
     RuntimeProfilerInspectorChartSeries,
@@ -769,13 +771,15 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const snapshot = this.captureSnapshot(inspectorOptions);
         const title = options?.title?.trim() || "Runtime Inspector";
         const ruleResults = this.evaluateRuleResults(snapshot);
-        const panels = this.buildInspectorPanels(snapshot, ruleResults, inspectorOptions);
+        const incidents = this.buildRuntimeProfilerIncidents(snapshot, ruleResults);
+        const panels = this.buildInspectorPanels(snapshot, ruleResults, incidents, inspectorOptions);
         const alertCount = snapshot.health.alerts.length;
         const issueCount = snapshot.diagnostics?.issues.length ?? 0;
         const severity = this.resolveInspectorSeverity(snapshot.health.severity, panels);
         return {
             alertCount,
             capturedAt: snapshot.capturedAt,
+            incidents,
             issueCount,
             panelCount: panels.length,
             panels,
@@ -2059,13 +2063,277 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         ];
     }
 
+    private buildRuntimeProfilerIncidents(
+        snapshot: RuntimeProfilerSnapshot,
+        ruleResults: readonly RuntimeProfilerRuleResult[]
+    ): RuntimeProfilerIncident[] {
+        const incidents = new Map<string, RuntimeProfilerIncident>();
+        const addIncident = (incident: RuntimeProfilerIncident): void => {
+            const existing = incidents.get(incident.id);
+            if (!existing || this.compareSeverityRank(incident.severity, existing.severity) > 0) {
+                incidents.set(incident.id, incident);
+            }
+        };
+
+        for (const result of ruleResults) {
+            if (result.severity === "ok") {
+                continue;
+            }
+
+            const kind = this.resolveIncidentKindFromRule(result);
+            addIncident({
+                evidence: this.buildRuleIncidentEvidence(result),
+                id: `rule:${this.normalizeIncidentIdPart(result.scope)}:${this.normalizeIncidentIdPart(result.id)}`,
+                kind,
+                panelIds: this.resolveIncidentPanelIds(kind, result.scope),
+                recommendedActions: this.resolveIncidentRecommendedActions(kind),
+                severity: result.severity,
+                source: `rule:${result.scope}`,
+                summary: result.message,
+                timestamp: snapshot.capturedAt,
+                title: result.label
+            });
+        }
+
+        snapshot.health.alerts.forEach((alert, index) => {
+            const kind = this.resolveIncidentKindFromSource(alert.source);
+            addIncident({
+                evidence: [`source=${alert.source}`, alert.message],
+                id: `health:${this.normalizeIncidentIdPart(alert.source)}:${index}`,
+                kind,
+                panelIds: this.resolveIncidentPanelIds(kind, alert.source),
+                recommendedActions: this.resolveIncidentRecommendedActions(kind),
+                severity: alert.severity,
+                source: "health",
+                summary: alert.message,
+                timestamp: snapshot.capturedAt,
+                title: `${alert.source} Alert`
+            });
+        });
+
+        for (const issue of snapshot.diagnostics?.issues ?? []) {
+            if (issue.severity === "info") {
+                continue;
+            }
+
+            const kind = this.resolveIncidentKindFromSource(issue.source);
+            const severity: Exclude<RuntimeProfilerHealthSeverity, "ok"> = issue.severity === "error" ? "error" : "warning";
+            addIncident({
+                evidence: [`diagnostics=${issue.source}/${issue.id}`, issue.message],
+                id: `diagnostics:${this.normalizeIncidentIdPart(issue.source)}:${this.normalizeIncidentIdPart(issue.id)}`,
+                kind,
+                panelIds: this.resolveIncidentPanelIds(kind, issue.source),
+                recommendedActions: this.resolveIncidentRecommendedActions(kind),
+                severity,
+                source: `diagnostics:${issue.source}`,
+                summary: issue.message,
+                timestamp: snapshot.capturedAt,
+                title: issue.id
+            });
+        }
+
+        return [...incidents.values()]
+            .sort((left, right) => {
+                const severityDelta = this.compareSeverityRank(right.severity, left.severity);
+                if (severityDelta !== 0) {
+                    return severityDelta;
+                }
+                const kindDelta = left.kind.localeCompare(right.kind);
+                return kindDelta !== 0 ? kindDelta : left.id.localeCompare(right.id);
+            })
+            .slice(0, 32);
+    }
+
+    private buildRuleIncidentEvidence(result: RuntimeProfilerRuleResult): string[] {
+        const evidence = [`rule=${result.scope}/${result.id}`];
+        if (result.value != null) {
+            evidence.push(`value=${this.formatInspectorValue(result.value, result.unit)}`);
+        }
+        if (result.threshold != null) {
+            evidence.push(`threshold=${this.formatInspectorValue(result.threshold, result.unit)}`);
+        }
+        if (result.trend) {
+            evidence.push(`trend=${this.formatRuleTrendEvidence(result.trend)}`);
+        }
+        if (result.detail) {
+            evidence.push(result.detail);
+        }
+        return evidence;
+    }
+
+    private resolveIncidentKindFromRule(result: RuntimeProfilerRuleResult): RuntimeProfilerIncidentKind {
+        return this.resolveIncidentKindFromSource(result.scope);
+    }
+
+    private resolveIncidentKindFromSource(source: string): RuntimeProfilerIncidentKind {
+        const normalized = source.toLowerCase();
+        if (normalized.includes("frame") || normalized.includes("render") || normalized.includes("performance")) {
+            return "performance";
+        }
+        if (normalized.includes("memory") || normalized.includes("heap") || normalized.includes("gpu")) {
+            return "memory";
+        }
+        if (normalized.includes("resource") || normalized.includes("asset")) {
+            return "resources";
+        }
+        if (normalized.includes("log")) {
+            return "logs";
+        }
+        if (normalized.includes("framework") || normalized.includes("module")) {
+            return "framework";
+        }
+        if (normalized.includes("ui")) {
+            return "ui";
+        }
+        if (normalized.includes("entity")) {
+            return "entity";
+        }
+        if (normalized.includes("procedure") || normalized.includes("flow")) {
+            return "procedure";
+        }
+        if (normalized.includes("network") || normalized.includes("net")) {
+            return "network";
+        }
+        if (normalized.includes("objectpool") || normalized.includes("object_pool") || normalized.includes("pool")) {
+            return "objectPool";
+        }
+        if (normalized.includes("diagnostic") || normalized.includes("issue") || normalized.includes("rule")) {
+            return "diagnostics";
+        }
+        return "unknown";
+    }
+
+    private resolveIncidentPanelIds(kind: RuntimeProfilerIncidentKind, source: string): string[] {
+        const panelIds = new Set<string>(["incidents", "issues"]);
+        switch (kind) {
+            case "performance":
+                panelIds.add("performance");
+                panelIds.add("history");
+                break;
+            case "memory":
+                panelIds.add("memory");
+                panelIds.add("resources");
+                break;
+            case "resources":
+                panelIds.add("resources");
+                panelIds.add("asset");
+                break;
+            case "logs":
+                panelIds.add("logs");
+                break;
+            case "framework":
+                panelIds.add("framework");
+                break;
+            case "ui":
+                panelIds.add("ui");
+                panelIds.add("timeline");
+                break;
+            case "entity":
+                panelIds.add("entity");
+                panelIds.add("timeline");
+                break;
+            case "procedure":
+                panelIds.add("procedure");
+                panelIds.add("timeline");
+                break;
+            case "network":
+                panelIds.add("network");
+                panelIds.add("timeline");
+                break;
+            case "objectPool":
+                panelIds.add("objectPool");
+                panelIds.add("timeline");
+                break;
+            case "diagnostics":
+                panelIds.add("rules");
+                break;
+            default:
+                break;
+        }
+
+        const sourcePanelId = this.resolveIncidentSourcePanelId(source);
+        if (sourcePanelId) {
+            panelIds.add(sourcePanelId);
+        }
+        return [...panelIds];
+    }
+
+    private resolveIncidentSourcePanelId(source: string): string | null {
+        const normalized = source.trim();
+        const lower = normalized.toLowerCase();
+        switch (lower) {
+            case "overview":
+            case "controls":
+            case "rules":
+            case "performance":
+            case "memory":
+            case "resources":
+            case "timeline":
+            case "logs":
+            case "framework":
+            case "asset":
+            case "ui":
+            case "entity":
+            case "procedure":
+            case "network":
+            case "objectpool":
+            case "issues":
+                return lower === "objectpool" ? "objectPool" : lower;
+            case "frame":
+            case "render":
+                return "performance";
+            case "gpu":
+            case "heap":
+                return "memory";
+            case "log":
+                return "logs";
+            default:
+                return null;
+        }
+    }
+
+    private resolveIncidentRecommendedActions(kind: RuntimeProfilerIncidentKind): string[] {
+        switch (kind) {
+            case "performance":
+                return ["查看渲染/曲线面板确认 FPS、Frame、DC、Tri、Vtx 是否同步恶化。", "优先定位同一时间线附近的重 UI、实体刷新、材质切换或网络回调。"];
+            case "memory":
+                return ["查看内存面板确认 JS、Native、GPU、Texture、Buffer 哪一类增长。", "结合资源面板确认 owner/scope 是否在 UI、实体或流程关闭后释放。"];
+            case "resources":
+                return ["查看资源和资产面板，按 owner -> resource -> dependency 定位持有者。", "确认资源 scope、bundle 策略和对象生命周期是否匹配。"];
+            case "logs":
+                return ["打开日志面板筛选 warn/error，先处理第一条 error。", "玩家反馈场景下复制诊断包，保留时间线和脱敏日志。"];
+            case "framework":
+                return ["查看框架面板确认模块链路和初始化状态。", "检查启动流程是否重复创建、跳过初始化或关闭顺序异常。"];
+            case "ui":
+                return ["查看 UI 面板确认已加载、加载中、释放策略和当前 UI 栈。", "检查弹窗/遮罩/冻结策略是否导致 UI 未关闭或被重复打开。"];
+            case "entity":
+                return ["查看实体面板确认实体组、加载中实体和可释放实体数量。", "检查实体隐藏、销毁和资源 scope 释放是否成对。"];
+            case "procedure":
+                return ["查看流程面板确认当前 Procedure、历史切换和启动链路。", "检查流程切换是否遗漏退出、重复进入或持有旧 UI/实体。"];
+            case "network":
+                return ["查看网络面板确认通道状态、重连、待重连和错误数量。", "检查弱网、超时、协议解析和业务重试是否造成级联问题。"];
+            case "objectPool":
+                return ["查看对象池面板确认对象池、活跃对象和可释放对象数量。", "检查 spawn/unspawn 是否成对，以及池容量/过期策略是否合理。"];
+            case "diagnostics":
+                return ["查看规则和问题面板，确认命中阈值、趋势窗口和诊断来源。", "必要时调整 monitor 规则阈值，避免误报或漏报。"];
+            default:
+                return ["查看问题面板和时间线，按来源逐项定位。", "导出诊断包后结合业务日志分析。"];
+        }
+    }
+
+    private normalizeIncidentIdPart(value: string): string {
+        return value.trim().replace(/[^a-zA-Z0-9_.:-]+/g, "_").slice(0, 80) || "unknown";
+    }
+
     private buildInspectorPanels(
         snapshot: RuntimeProfilerSnapshot,
         ruleResults: readonly RuntimeProfilerRuleResult[],
+        incidents: readonly RuntimeProfilerIncident[],
         options?: RuntimeProfilerInspectorOptions
     ): RuntimeProfilerInspectorPanel[] {
         const panels: RuntimeProfilerInspectorPanel[] = [
             this.buildOverviewInspectorPanel(snapshot, options),
+            this.buildIncidentsInspectorPanel(incidents, options),
             this.buildControlInspectorPanel(options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
@@ -2120,6 +2388,47 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             source: "profiler",
             summary: `Health ${snapshot.health.severity}, modules ${moduleCount}, issues ${issueCount}`,
             title: "Overview"
+        });
+    }
+
+    private buildIncidentsInspectorPanel(incidents: readonly RuntimeProfilerIncident[], options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const warningCount = incidents.filter((incident) => incident.severity === "warning").length;
+        const errorCount = incidents.filter((incident) => incident.severity === "error").length;
+        const severity: RuntimeProfilerHealthSeverity = errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok";
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Incidents", name: "incidentCount", severity, value: incidents.length },
+            { label: "Error", name: "errorCount", severity: errorCount > 0 ? "error" : "ok", value: errorCount },
+            { label: "Warn", name: "warningCount", severity: warningCount > 0 ? "warning" : "ok", value: warningCount }
+        ];
+        const lines: string[] = incidents.length > 0
+            ? incidents.flatMap((incident, index) => [
+                `#${index + 1} [${incident.severity}] ${incident.kind}/${incident.id}`,
+                `Title: ${incident.title}`,
+                `Summary: ${incident.summary}`,
+                `Evidence: ${incident.evidence.length > 0 ? incident.evidence.join(" / ") : "-"}`,
+                `Actions: ${incident.recommendedActions.length > 0 ? incident.recommendedActions.join("；") : "-"}`,
+                `Panels: ${incident.panelIds.join(", ")}`,
+                ""
+            ])
+            : ["No active profiler incidents. Rules, health alerts and diagnostics issues are currently clean."];
+        if (lines[lines.length - 1] === "") {
+            lines.pop();
+        }
+
+        return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("incidents"),
+            alertCount: incidents.length,
+            entries,
+            filterHints: ["all", "warning", "error", "performance", "memory", "resources", "logs", "ui", "entity", "procedure", "network", "objectPool"],
+            id: "incidents",
+            issueCount: incidents.length,
+            lines,
+            options,
+            searchHints: incidents.slice(0, 8).flatMap((incident) => [incident.kind, incident.title, incident.source]),
+            severity,
+            source: "profiler.incidents",
+            summary: `Incidents ${incidents.length}, warnings ${warningCount}, errors ${errorCount}`,
+            title: "Incidents"
         });
     }
 
@@ -2261,7 +2570,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             `JS Heap ${this.formatBytes(memory.usedJSHeapSize ?? memory.heapUsed)} / Limit ${this.formatBytes(memory.jsHeapSizeLimit)}`,
             `Native ${this.formatBytes(memory.nativeMemoryBytes)} / Managed ${this.formatBytes(memory.managedMemoryBytes)} / Audio ${this.formatBytes(memory.audioMemoryBytes)}`,
             `GPU ${this.formatBytes(memory.gpuMemoryBytes)} / Texture ${this.formatBytes(memory.textureMemoryBytes)} / Buffer ${this.formatBytes(memory.bufferMemoryBytes)}`,
-            "图例：绿=Used/运行时已用内存，蓝=GPU/渲染资源估算；Texture 和 Buffer 是 GPU 的可用细分。"
+            "图例：绿=Used/运行时总已用，青=JS/进程，蓝=Texture 贴图显存，黄=Buffer 缓冲显存；GPU 总量通常等于 Texture + Buffer。"
         ];
         if (memory.metrics?.length) {
             lines.push("", "Metrics");
@@ -2523,8 +2832,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private buildRulesTableVisual(ruleResults: readonly RuntimeProfilerRuleResult[]): RuntimeProfilerInspectorVisual {
         return {
             columns: ["scope", "id", "severity", "value", "threshold", "trend"],
+            description: "规则表格用于解释每条告警规则的命中值、阈值和趋势证据；Cocos/Godot UI 可用文本列表展示，不需要绘制假曲线。",
             id: "rules.table",
             kind: "table",
+            legend: [
+                { description: "规则结果已在文本区展示，warning/error 会进入归因面板。", label: "规则结果", name: "rules" }
+            ],
             rows: ruleResults.map((result) => [
                 result.scope,
                 result.id,
@@ -2566,15 +2879,23 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         );
         return [
             {
+                description: "最近帧的 FPS 柱形趋势，柱越高表示帧率越高；低于阈值的点会带 warning/error severity。",
                 id: "performance.fps",
                 kind: "sparkline",
+                legend: [
+                    { color: "#66e793", description: "FPS 越高越好，低于平均 FPS 阈值会标记为告警。", label: "FPS", name: "fps" }
+                ],
                 series: [fpsSeries],
                 summary: `FPS ${snapshot.frame.currentFps.toFixed(0)} avg ${snapshot.frame.averageFps.toFixed(0)}`,
                 title: "FPS"
             },
             {
+                description: "最近帧的单帧耗时趋势，柱越高表示越慢；超过慢帧阈值时会进入性能告警。",
                 id: "performance.frame",
                 kind: "barChart",
+                legend: [
+                    { color: "#66e793", description: "单帧耗时越低越好，超过慢帧阈值会标记为告警。", label: "Frame ms", name: "frameMs" }
+                ],
                 series: [frameSeries],
                 summary: `Frame ${snapshot.frame.currentFrameMs.toFixed(1)}ms slow ${snapshot.frame.slowFrameCount}/${snapshot.frame.sampleCount}`,
                 title: "Frame Time"
@@ -2586,16 +2907,25 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const trends = snapshot.trends.slice(-40);
         const series = [
             this.createChartSeries("used", "Used", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.usedMemoryBytes)), { unit: "bytes" }),
-            this.createChartSeries("gpu", "GPU", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.gpuMemoryBytes)), { unit: "bytes" })
+            this.createChartSeries("js", "JS / Process", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.jsMemoryBytes)), { unit: "bytes" }),
+            this.createChartSeries("texture", "Texture", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.textureMemoryBytes)), { unit: "bytes" }),
+            this.createChartSeries("buffer", "Buffer", trends.map((sample) => this.createChartPoint(sample.timestamp, sample.bufferMemoryBytes)), { unit: "bytes" })
         ].filter((item) => item.points.length > 0);
 
         return [
             {
+                description: "内存拆分趋势：总已用、JS/进程、贴图显存和 Buffer 显存使用不同颜色并排展示，便于判断增长来自运行时还是渲染资源。",
                 id: "memory.trend",
                 kind: "sparkline",
+                legend: [
+                    { color: "#66e793", description: "运行时总已用内存，通常由 JS/进程内存与宿主渲染内存合并得到。", label: "Used", name: "used" },
+                    { color: "#70f0d0", description: "JavaScript 堆或进程内存，浏览器优先使用 performance.memory，Node 使用 process.memoryUsage。", label: "JS / Process", name: "js" },
+                    { color: "#66d4f5", description: "贴图显存或纹理内存，Cocos 适配器优先读取 cc.profiler.stats / device.memoryStatus。", label: "Texture", name: "texture" },
+                    { color: "#ffc760", description: "Buffer 显存或缓冲内存，通常包含顶点、索引和渲染缓冲。", label: "Buffer", name: "buffer" }
+                ],
                 series,
                 summary: `Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} / GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)} / Texture ${this.formatBytes(snapshot.memory.textureMemoryBytes)} / Buffer ${this.formatBytes(snapshot.memory.bufferMemoryBytes)}`,
-                title: "Memory Used / GPU"
+                title: "Memory Breakdown"
             }
         ];
     }
@@ -2658,8 +2988,14 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
 
         return {
             edges,
+            description: "资源依赖图按左=归属、中=资源、右=依赖三列展示。节点标签来自 owner/resource/dependency，线表示 owns 或 dependsOn。",
             id: "resources.graph",
             kind: "resourceGraph",
+            legend: [
+                { color: "#ffc760", description: "拥有资源的 UI、流程、实体、系统或业务对象。", label: "归属", name: "owner" },
+                { color: "#66e793", description: "被框架归因记录到的资源，例如 prefab、texture、buffer、asset。", label: "资源", name: "resource" },
+                { color: "#70c4f0", description: "资源声明的依赖项，通常用于排查引用链和释放阻塞。", label: "依赖", name: "dependency" }
+            ],
             nodes: [...nodes.values()],
             summary: `Nodes ${nodes.size} / Edges ${edges.length}`,
             title: "Resource Dependency Graph"
@@ -2669,8 +3005,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private buildResourceTableVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
         return {
             columns: ["kind", "key", "owner", "cpu", "gpu", "deps"],
+            description: "资源表格是资源归因的文本明细，包含类型、key、owner、CPU/GPU 估算和依赖数量。",
             id: "resources.table",
             kind: "table",
+            legend: [
+                { description: "资源列表已在文本区展示；图形面板可选择资源依赖图。", label: "文本列表", name: "table" }
+            ],
             rows: snapshot.resources.slice(0, limit).map((resource) => [
                 resource.kind,
                 resource.key,
@@ -2687,8 +3027,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private buildTimelineTableVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
         return {
             columns: ["seq", "severity", "category", "name", "source"],
+            description: "时间线表格用于还原玩家运行路径和框架事件顺序，按 sequence、severity、category、name 展示。",
             id: "timeline.table",
             kind: "table",
+            legend: [
+                { description: "时间线用于还原玩家运行路径，详细事件已在文本区展示。", label: "时间线事件", name: "timeline" }
+            ],
             rows: snapshot.timeline.slice(0, limit).map((event) => [
                 event.sequence,
                 event.severity,
@@ -2704,8 +3048,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private buildLogListVisual(snapshot: RuntimeProfilerSnapshot, limit: number): RuntimeProfilerInspectorVisual {
         return {
             columns: ["seq", "level", "time", "text"],
+            description: "日志列表用于移动端现场排查，日志文本已按 profiler 配置做敏感字段脱敏。",
             id: "logs.list",
             kind: "logList",
+            legend: [
+                { description: "日志记录已在文本区展示，支持过滤 warning/error 和搜索关键字。", label: "日志列表", name: "logs" }
+            ],
             rows: snapshot.logs.slice(0, limit).map((entry) => [
                 entry.sequence,
                 entry.level,
@@ -2826,7 +3174,9 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return {
             ...visual,
             columns: visual.columns ? [...visual.columns] : undefined,
+            description: visual.description,
             edges: visual.edges?.map((edge) => ({ ...edge })),
+            legend: visual.legend?.map((item) => ({ ...item })),
             nodes: visual.nodes?.map((node) => ({ ...node })),
             rows: visual.rows?.map((row) => [...row]),
             series: visual.series?.map((series) => ({
@@ -3561,6 +3911,21 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             }
             return severity;
         }, "ok");
+    }
+
+    private compareSeverityRank(left: RuntimeProfilerHealthSeverity, right: RuntimeProfilerHealthSeverity): number {
+        return this.getSeverityRank(left) - this.getSeverityRank(right);
+    }
+
+    private getSeverityRank(severity: RuntimeProfilerHealthSeverity): number {
+        switch (severity) {
+            case "error":
+                return 2;
+            case "warning":
+                return 1;
+            default:
+                return 0;
+        }
     }
 
     private mergeSeverity(left: RuntimeProfilerHealthSeverity, right: RuntimeProfilerHealthSeverity): RuntimeProfilerHealthSeverity {

@@ -949,6 +949,45 @@ export interface RuntimeProfilerRuleResult {
     readonly trend?: RuntimeProfilerRuleTrendEvidence;
 }
 
+/** Runtime Profiler 诊断归因类型。 */
+export type RuntimeProfilerIncidentKind =
+    | "performance"
+    | "memory"
+    | "resources"
+    | "logs"
+    | "framework"
+    | "ui"
+    | "entity"
+    | "procedure"
+    | "network"
+    | "objectPool"
+    | "diagnostics"
+    | "unknown";
+
+/** Runtime Profiler 诊断归因。 */
+export interface RuntimeProfilerIncident {
+    /** 归因稳定编号。 */
+    readonly id: string;
+    /** 归因类型。 */
+    readonly kind: RuntimeProfilerIncidentKind;
+    /** 归因级别。 */
+    readonly severity: Exclude<RuntimeProfilerHealthSeverity, "ok">;
+    /** 面向 UI 展示的标题。 */
+    readonly title: string;
+    /** 问题摘要。 */
+    readonly summary: string;
+    /** 归因来源。 */
+    readonly source: string;
+    /** 证据链，通常包含规则值、阈值、趋势和诊断来源。 */
+    readonly evidence: readonly string[];
+    /** 建议处理动作。 */
+    readonly recommendedActions: readonly string[];
+    /** 建议跳转查看的 profiler panel id。 */
+    readonly panelIds: readonly string[];
+    /** 归因生成时间戳，单位毫秒。 */
+    readonly timestamp: number;
+}
+
 /** Runtime Profiler Inspector 可视化类型。 */
 export type RuntimeProfilerInspectorVisualKind =
     | "sparkline"
@@ -1023,6 +1062,18 @@ export interface RuntimeProfilerInspectorGraphEdge {
     readonly label?: string;
 }
 
+/** Runtime Profiler Inspector 可视化图例项。 */
+export interface RuntimeProfilerInspectorVisualLegendItem {
+    /** 图例稳定名称。 */
+    readonly name: string;
+    /** 图例显示名。 */
+    readonly label: string;
+    /** 推荐展示颜色，使用十六进制 RGB，例如 `#66e793`。 */
+    readonly color?: string;
+    /** 图例说明。 */
+    readonly description?: string;
+}
+
 /** Runtime Profiler Inspector 动作类型。 */
 export type RuntimeProfilerInspectorActionKind =
     | "filter"
@@ -1066,6 +1117,10 @@ export interface RuntimeProfilerInspectorVisual {
     readonly title?: string;
     /** 一行摘要。 */
     readonly summary?: string;
+    /** 可视化说明，用于移动端或窄屏 UI 解释曲线、节点和颜色含义。 */
+    readonly description?: string;
+    /** 可视化图例；UI 应优先展示该字段，避免用户误读曲线和节点颜色。 */
+    readonly legend?: readonly RuntimeProfilerInspectorVisualLegendItem[];
     /** 图表序列。 */
     readonly series?: readonly RuntimeProfilerInspectorChartSeries[];
     /** 图节点。 */
@@ -1240,6 +1295,8 @@ export interface RuntimeProfilerInspectorSnapshot {
     readonly snapshot: RuntimeProfilerSnapshot;
     /** 面板列表。*/
     readonly panels: readonly RuntimeProfilerInspectorPanel[];
+    /** 诊断归因列表。*/
+    readonly incidents: readonly RuntimeProfilerIncident[];
     /** 规则检测结果。*/
     readonly ruleResults: readonly RuntimeProfilerRuleResult[];
     /** 面板数量。*/

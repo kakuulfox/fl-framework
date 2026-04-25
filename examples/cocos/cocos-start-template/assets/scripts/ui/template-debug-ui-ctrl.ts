@@ -74,6 +74,7 @@ const VERTICAL_ALIGN_CENTER = 1;
 const HISTORY_TOPIC_ID = "history";
 const PANEL_TOPIC_LABELS: Readonly<Record<string, string>> = {
     overview: "总览",
+    incidents: "归因",
     controls: "控制",
     rules: "规则",
     performance: "渲染",
@@ -370,7 +371,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.syncToolbar();
 
         this._inspectorVisualNode = this.ensureNode(this._contentNode, "InspectorVisualGraph");
-        this._inspectorVisualNode.setPosition(76, -88, 0);
+        this._inspectorVisualNode.setPosition(76, -96, 0);
         const visualTransform = this._inspectorVisualNode.getComponent(UITransform) ?? this._inspectorVisualNode.addComponent(UITransform);
         visualTransform.setContentSize(HISTORY_GRAPH_WIDTH, INSPECTOR_VISUAL_HEIGHT);
         this._inspectorVisualNode.active = false;
@@ -1831,6 +1832,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bWarn Sustained Memory Growth\b/g, "持续内存增长告警"],
             [/\bError Sustained Memory Growth\b/g, "持续内存增长错误"],
             [/\bOverview\b/g, "总览"],
+            [/\bIncidents\b/g, "归因"],
+            [/\bIncident\b/g, "归因"],
             [/\bControls\b/g, "控制"],
             [/\bRules\b/g, "规则"],
             [/\bPerformance Overview\b/g, "性能总览"],
@@ -1853,6 +1856,11 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bIssue digest\b/g, "问题摘要"],
             [/\bIssues\b/g, "问题"],
             [/\bIssue\b/g, "问题"],
+            [/\bTitle\b/g, "标题"],
+            [/\bSummary\b/g, "摘要"],
+            [/\bEvidence\b/g, "证据"],
+            [/\bActions\b/g, "建议"],
+            [/\bPanels\b/g, "面板"],
             [/\bRule:/g, "规则:"],
             [/\bSeverity\b/g, "级别"],
             [/\bAlerts\b/g, "告警"],
@@ -1860,6 +1868,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bMetrics\b/g, "指标"],
             [/\bDetails\b/g, "详情"],
             [/\bNotes\b/g, "备注"],
+            [/\bVisuals\b/g, "可视化"],
             [/\bRecords\b/g, "记录"],
             [/\bOwners\b/g, "归属"],
             [/\bKinds\b/g, "类型"],
@@ -1867,8 +1876,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bInstances\b/g, "实例"],
             [/\bTriangles\b/g, "三角形"],
             [/\bVertices\b/g, "顶点"],
+            [/\bMemory Breakdown\b/g, "内存分解"],
             [/\bMemory Used \/ GPU\b/g, "内存已用 / GPU"],
             [/\bGPU Total\b/g, "GPU 总量"],
+            [/\bJS \/ Process\b/g, "JS/进程"],
             [/\bUsed\b/g, "已用"],
             [/\bTexture\b/g, "贴图"],
             [/\bBuffer\b/g, "缓冲"],
@@ -2186,7 +2197,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 break;
             case "logList":
             case "table":
-                this.drawInspectorTableHint(this._inspectorVisualNode, visual);
+                this.clearInspectorVisual();
                 break;
             default:
                 this.clearInspectorVisual();
@@ -2220,12 +2231,12 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private drawInspectorChartVisual(graphNode: Node, visual: RuntimeProfilerInspectorVisual): void {
         const graphics = this.prepareInspectorVisualCanvas(graphNode);
-        const series = visual.series?.filter((item) => item.points.length > 0).slice(0, 2) ?? [];
+        const series = visual.series?.filter((item) => item.points.length > 0).slice(0, 4) ?? [];
         if (series.length === 0) {
             this.drawInspectorVisualEmpty(graphics, "No chart data");
             return;
         }
-        this.updateInspectorVisualLabels(graphNode, visual.title ?? "", this.resolveChartLegendText(series.map((item) => item.label)));
+        this.updateInspectorVisualLabels(graphNode, visual.title ?? "", this.resolveVisualLegendText(visual, series.map((item) => item.label)));
 
         const graphWidth = HISTORY_GRAPH_WIDTH - 26;
         const graphHeight = INSPECTOR_VISUAL_HEIGHT - 42;
@@ -2256,21 +2267,29 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private drawResourceGraphVisual(graphNode: Node, visual: RuntimeProfilerInspectorVisual): void {
         const graphics = this.prepareInspectorVisualCanvas(graphNode);
-        const nodes = visual.nodes?.slice(0, 18) ?? [];
-        const edges = visual.edges?.slice(0, 28) ?? [];
-        if (nodes.length === 0) {
+        const allNodes = visual.nodes ?? [];
+        if (allNodes.length === 0) {
             this.drawInspectorVisualEmpty(graphics, "No resource graph");
             return;
         }
-        this.updateInspectorVisualLabels(graphNode, "资源依赖图", "黄=归属  绿=资源  蓝=依赖  线=引用/依赖关系");
+        this.updateInspectorVisualLabels(graphNode, "资源依赖图", this.resolveVisualLegendText(visual, ["归属", "资源", "依赖"]));
 
         const positions = new Map<string, { x: number; y: number }>();
-        const ownerNodes = nodes.filter((node) => node.kind === "owner");
-        const dependencyNodes = nodes.filter((node) => node.kind === "dependency");
-        const resourceNodes = nodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency");
-        this.layoutGraphColumn(ownerNodes, positions, -172);
+        const ownerNodes = allNodes.filter((node) => node.kind === "owner").slice(0, 5);
+        const dependencyNodes = allNodes.filter((node) => node.kind === "dependency").slice(0, 5);
+        const resourceNodes = allNodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency").slice(0, 7);
+        const nodes = [...ownerNodes, ...resourceNodes, ...dependencyNodes];
+        const visibleNodeIds = new Set(nodes.map((node) => node.id));
+        const edges = (visual.edges ?? [])
+            .filter((edge) => visibleNodeIds.has(edge.from) && visibleNodeIds.has(edge.to))
+            .slice(0, 28);
+        this.layoutGraphColumn(ownerNodes, positions, -160);
         this.layoutGraphColumn(resourceNodes, positions, 0);
-        this.layoutGraphColumn(dependencyNodes, positions, 172);
+        this.layoutGraphColumn(dependencyNodes, positions, 160);
+
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -198, INSPECTOR_VISUAL_HEIGHT / 2 - 32, 82, 12, "归属 Owner", new Color(255, 199, 96, 255), true, 8, 10);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -42, INSPECTOR_VISUAL_HEIGHT / 2 - 32, 94, 12, "资源 Resource", new Color(106, 231, 147, 255), true, 8, 10);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 112, INSPECTOR_VISUAL_HEIGHT / 2 - 32, 104, 12, "依赖 Dependency", new Color(112, 196, 240, 255), true, 8, 10);
 
         graphics.lineWidth = 1.2;
         graphics.strokeColor = new Color(76, 131, 196, 150);
@@ -2285,10 +2304,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             graphics.stroke();
         }
 
-        for (const node of nodes) {
+        nodes.forEach((node, index) => {
             const position = positions.get(node.id);
             if (!position) {
-                continue;
+                return;
             }
             graphics.fillColor = node.kind === "owner"
                 ? new Color(255, 199, 96, 240)
@@ -2297,6 +2316,76 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                     : this.resolveGraphNodeColor(node);
             graphics.circle(position.x, position.y, node.kind === "owner" ? 8 : 6);
             graphics.fill();
+            this.drawGraphNodeLabel(graphNode, node, index, position);
+        });
+    }
+
+    private drawGraphNodeLabel(
+        graphNode: Node,
+        node: RuntimeProfilerInspectorGraphNode,
+        index: number,
+        position: { x: number; y: number }
+    ): void {
+        const isDependency = node.kind === "dependency";
+        const labelX = position.x + 10;
+        const width = isDependency ? 78 : 118;
+        this.updateInspectorVisualLabel(
+            graphNode,
+            `GraphNodeLabel${index}`,
+            labelX,
+            position.y,
+            width,
+            12,
+            this.truncateText(this.formatGraphNodeLabel(node), isDependency ? 13 : 18),
+            new Color(212, 229, 246, 235),
+            false,
+            8,
+            10
+        );
+    }
+
+    private formatGraphNodeLabel(node: RuntimeProfilerInspectorGraphNode): string {
+        if (node.kind === "owner") {
+            return `${this.localizeGraphKind(node.ownerType ?? "owner")}:${node.label}`;
+        }
+        if (node.kind === "dependency") {
+            return `依赖:${node.label}`;
+        }
+
+        const memoryText = node.gpuMemoryBytes != null && node.gpuMemoryBytes > 0
+            ? ` ${this.formatBytes(node.gpuMemoryBytes)}`
+            : "";
+        return `${this.localizeGraphKind(node.kind ?? "resource")}:${node.label}${memoryText}`;
+    }
+
+    private localizeGraphKind(kind: string): string {
+        switch (kind) {
+            case "asset":
+                return "资产";
+            case "bundle":
+                return "Bundle";
+            case "buffer":
+                return "缓冲";
+            case "dependency":
+                return "依赖";
+            case "entity":
+                return "实体";
+            case "material":
+                return "材质";
+            case "owner":
+                return "归属";
+            case "prefab":
+                return "预制体";
+            case "procedure":
+                return "流程";
+            case "scene":
+                return "场景";
+            case "texture":
+                return "贴图";
+            case "ui":
+                return "UI";
+            default:
+                return this.localizeRuntimeText(kind);
         }
     }
 
@@ -2332,8 +2421,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private updateInspectorVisualLabels(graphNode: Node, title: string, legend: string): void {
-        this.updateInspectorVisualLabel(graphNode, "VisualTitle", -HISTORY_GRAPH_WIDTH / 2 + 14, INSPECTOR_VISUAL_HEIGHT / 2 - 14, 210, 16, this.localizeRuntimeText(title), new Color(255, 219, 140, 255), true);
-        this.updateInspectorVisualLabel(graphNode, "VisualLegend", HISTORY_GRAPH_WIDTH / 2 - 212, INSPECTOR_VISUAL_HEIGHT / 2 - 14, 198, 16, this.localizeRuntimeText(legend), new Color(175, 207, 235, 255), false);
+        this.updateInspectorVisualLabel(graphNode, "VisualTitle", -HISTORY_GRAPH_WIDTH / 2 + 14, INSPECTOR_VISUAL_HEIGHT / 2 - 14, 120, 16, this.localizeRuntimeText(title), new Color(255, 219, 140, 255), true);
+        this.updateInspectorVisualLabel(graphNode, "VisualLegend", -HISTORY_GRAPH_WIDTH / 2 + 140, INSPECTOR_VISUAL_HEIGHT / 2 - 14, 286, 16, this.localizeRuntimeText(legend), new Color(175, 207, 235, 255), false);
     }
 
     private updateInspectorVisualLabel(
@@ -2345,7 +2434,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         height: number,
         text: string,
         color: Color,
-        bold: boolean
+        bold: boolean,
+        fontSize = 10,
+        lineHeight = 12
     ): void {
         const labelNode = this.ensureNode(graphNode, nodeName);
         labelNode.active = text.length > 0;
@@ -2355,8 +2446,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         transform.setContentSize(width, height);
         const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
         label.string = text;
-        label.fontSize = 10;
-        label.lineHeight = 12;
+        label.fontSize = fontSize;
+        label.lineHeight = lineHeight;
         label.enableWrapText = false;
         label.overflow = Label.Overflow.CLAMP;
         label.horizontalAlign = HORIZONTAL_ALIGN_LEFT;
@@ -2366,23 +2457,55 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private clearInspectorVisualLabels(): void {
-        for (const nodeName of ["VisualTitle", "VisualLegend"]) {
-            const labelNode = this._inspectorVisualNode?.getChildByName(nodeName);
-            if (labelNode) {
+        for (const labelNode of this._inspectorVisualNode?.children ?? []) {
+            if (
+                labelNode.name === "VisualTitle"
+                || labelNode.name === "VisualLegend"
+                || labelNode.name.startsWith("GraphColumnLabel")
+                || labelNode.name.startsWith("GraphNodeLabel")
+            ) {
                 labelNode.active = false;
             }
         }
     }
 
-    private resolveChartLegendText(labels: readonly string[]): string {
-        const visibleLabels = labels.slice(0, 2).map((label) => this.localizeRuntimeText(label));
-        if (visibleLabels.length >= 2) {
-            return `绿=${visibleLabels[0]}  蓝=${visibleLabels[1]}`;
+    private resolveVisualLegendText(visual: RuntimeProfilerInspectorVisual, fallbackLabels: readonly string[]): string {
+        const legendItems = visual.legend ?? [];
+        if (legendItems.length > 0) {
+            return legendItems
+                .slice(0, 4)
+                .map((item) => {
+                    const colorLabel = this.resolveLegendColorLabel(item.color);
+                    const label = this.localizeRuntimeText(item.label);
+                    return colorLabel ? `${colorLabel}=${label}` : label;
+                })
+                .join("  ");
         }
-        if (visibleLabels.length === 1) {
-            return `绿=${visibleLabels[0]}`;
+
+        const colorNames = ["绿", "青", "蓝", "黄"];
+        return fallbackLabels
+            .slice(0, 4)
+            .map((label, index) => `${colorNames[index] ?? ""}=${this.localizeRuntimeText(label)}`)
+            .join("  ");
+    }
+
+    private resolveLegendColorLabel(color: string | undefined): string {
+        switch (color?.toLowerCase()) {
+            case "#ffc760":
+            case "#ffc762":
+                return "黄";
+            case "#66e793":
+                return "绿";
+            case "#70f0d0":
+                return "青";
+            case "#66d4f5":
+            case "#70c4f0":
+                return "蓝";
+            case "#ff7969":
+                return "红";
+            default:
+                return "";
         }
-        return "";
     }
 
     private drawControlEditorVisual(graphNode: Node): void {
@@ -2833,7 +2956,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         if (severity === "warning") {
             return new Color(255, 198, 96, 255);
         }
-        return seriesIndex === 0 ? new Color(106, 231, 147, 255) : new Color(102, 212, 245, 255);
+        switch (seriesIndex) {
+            case 0:
+                return new Color(106, 231, 147, 255);
+            case 1:
+                return new Color(112, 240, 208, 255);
+            case 2:
+                return new Color(102, 212, 245, 255);
+            default:
+                return new Color(255, 199, 96, 255);
+        }
     }
 
     private resolveGraphNodeColor(node: RuntimeProfilerInspectorGraphNode): Color {
@@ -2977,16 +3109,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         if (this.selectedTopicUsesVisualArea()) {
-            labelNode.setPosition(76, 4, 0);
-            transform.setContentSize(460, 56);
+            labelNode.setPosition(76, 8, 0);
+            transform.setContentSize(460, 64);
             this._detailLabel.fontSize = 11;
             this._detailLabel.lineHeight = 13;
             this._detailLabel.enableWrapText = false;
             return;
         }
 
-        labelNode.setPosition(76, -58, 0);
-        transform.setContentSize(460, 184);
+        labelNode.setPosition(76, -30, 0);
+        transform.setContentSize(460, 224);
         this._detailLabel.fontSize = 11;
         this._detailLabel.lineHeight = 14;
         this._detailLabel.enableWrapText = false;

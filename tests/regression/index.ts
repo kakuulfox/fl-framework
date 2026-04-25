@@ -5467,6 +5467,7 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(inspector.title, "Runtime Inspector Test");
         assert.equal(inspector.snapshot.diagnostics != null, true);
         assert.equal(panelIds.has("overview"), true);
+        assert.equal(panelIds.has("incidents"), true);
         assert.equal(panelIds.has("controls"), true);
         assert.equal(panelIds.has("rules"), true);
         assert.equal(panelIds.has("performance"), true);
@@ -5487,13 +5488,16 @@ async function testRuntimeProfilerCapturesFrameworkInspectorSnapshot(): Promise<
         assert.equal(inspector.text.includes("token=abc"), false);
         assert.equal(inspector.text.includes("secret"), false);
         assert.equal(inspector.text.includes("asset:inspector"), true);
+        assert.equal(inspector.incidents.some((incident) => incident.id === "rule:logs:logs.warning_count" && incident.severity === "warning"), true);
+        assert.equal(inspector.incidents.some((incident) => incident.panelIds.includes("logs") && incident.recommendedActions.length > 0), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "incidents")?.lines.some((line) => line.includes("Evidence:")), true);
         assert.equal(inspector.ruleResults.some((result) => result.id === "logs.warning_count" && result.severity === "warning"), true);
         assert.equal(inspector.ruleResults.some((result) => result.id === "resources.cpu_memory" && result.severity === "warning"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.entries.some((entry) => entry.name === "drawCalls"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.entries.some((entry) => entry.name === "nodeCount"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "performance")?.visuals?.some((visual) => visual.kind === "sparkline"), true);
-        assert.equal(inspector.panels.find((panel) => panel.id === "memory")?.visuals?.some((visual) => visual.id === "memory.trend"), true);
-        assert.equal(inspector.panels.find((panel) => panel.id === "resources")?.visuals?.some((visual) => visual.kind === "resourceGraph" && (visual.nodes?.length ?? 0) > 0 && (visual.edges?.length ?? 0) > 0), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "memory")?.visuals?.some((visual) => visual.id === "memory.trend" && (visual.legend?.length ?? 0) >= 4 && Boolean(visual.description)), true);
+        assert.equal(inspector.panels.find((panel) => panel.id === "resources")?.visuals?.some((visual) => visual.kind === "resourceGraph" && (visual.legend?.length ?? 0) >= 3 && Boolean(visual.description) && (visual.nodes?.length ?? 0) > 0 && (visual.edges?.length ?? 0) > 0), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.actions?.some((action) => action.kind === "copyReport"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.actions?.some((action) => action.kind === "copyBundle"), true);
         assert.equal(inspector.panels.find((panel) => panel.id === "logs")?.visuals?.some((visual) => visual.kind === "logList"), true);
@@ -5575,6 +5579,14 @@ async function testRuntimeProfilerBuildsInspectorViewModel(): Promise<void> {
         assert.equal(logsView.copyText.includes("search=view-model"), true);
         assert.equal(logsView.actions.some((action) => action.kind === "copyReport"), true);
         assert.equal(logsView.filterHints.includes("warning"), true);
+
+        const memoryView = createRuntimeProfilerInspectorView(inspector, {
+            includePanelHeader: true,
+            panelId: "memory",
+            pageSize: 20
+        });
+        assert.equal(memoryView.visuals.some((visual) => visual.id === "memory.trend" && (visual.legend?.length ?? 0) >= 4), true);
+        assert.equal(memoryView.page.lines.some((line) => line.includes("Visuals") || line.includes("Used")), true);
 
         const methodView = profilerModule.captureInspectorView({
             filter: "error",
