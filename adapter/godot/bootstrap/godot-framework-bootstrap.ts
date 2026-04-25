@@ -1,4 +1,4 @@
-import * as fl from "../../../src/fl-framework-core";
+﻿import * as fl from "../../../src/fl-framework-core";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { GodotAssetReleaseBackend, GodotAssetReleaseBackendOptions } from "../asset/godot-asset-release-backend";
 import { GodotEntityGroupHelper } from "../entity/godot-entity-group-helper";
@@ -6,180 +6,173 @@ import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "../ui/godot-ui-gr
 
 /**
  * Godot 适配层绑定参数。
- * 负责把项目侧实现的资源、UI、Entity 与本地化桥接能力装配到 `fl-framework`。
+ * 只负责把项目侧实现的资源、UI、Entity 与本地化桥接能力装配到 fl-framework。
  */
 export interface GodotFrameworkAdapterOptions {
-    /**
-     * 资源加载辅助器实现。
-     */
+    /** 资源加载辅助器实现。 */
     assetHelper: fl.asset.IFLLoadAssetAgentHelper;
 
-    /**
-     * UI 控制器辅助器实现。
-     */
+    /** UI 控制器辅助器实现。 */
     uiCtrlHelper: fl.ui.IUICtrlHelper;
 
-    /**
-     * 实体辅助器实现。
-     */
+    /** 实体辅助器实现。 */
     entityHelper: fl.Entity.IEntityHelper;
 
-    /**
-     * 本地化辅助器实现。
-     */
+    /** 本地化辅助器实现。 */
     localizationHelper?: fl.localization.ILocalizationHelper;
 
     /**
      * 资源释放后端实例。
-     * 传入 `null` 表示显式禁用默认后端。
+     * 传入 `null` 表示显式禁用默认 Godot 释放后端。
      */
     assetReleaseBackend?: fl.asset.IAssetReleaseBackend | null;
 
-    /**
-     * Godot 资源释放后端构建参数。
-     * 当未直接传入 `assetReleaseBackend` 时生效。
-     */
+    /** 未直接传入 `assetReleaseBackend` 时，用于创建默认 Godot 释放后端的参数。 */
     assetReleaseBackendOptions?: GodotAssetReleaseBackendOptions;
 }
 
 /**
  * Godot 一键 bootstrap 参数。
- * 在 helper 绑定基础上，额外负责 UI 分组、实体分组与可选网络通道创建。
+ * 在 helper 绑定基础上，补齐商业 UI 五层、实体分组、RuntimeProfiler 与可选网络通道。
  */
 export interface GodotFrameworkBootstrapOptions extends GodotFrameworkAdapterOptions {
-    /**
-     * UI 主分组名称。
-     */
+    /** 兼容旧版的 UI 根，等同于 PageRoot。 */
+    uiRoot?: Object;
+
+    /** Page 层宿主根。 */
+    pageRoot?: Object;
+
+    /** HUD 层宿主根。未传时复用 PageRoot。 */
+    hudRoot?: Object;
+
+    /** Popup 层宿主根。未传时复用 PageRoot。 */
+    popupRoot?: Object;
+
+    /** Overlay 层宿主根。未传时复用 PopupRoot。 */
+    overlayRoot?: Object;
+
+    /** Toast 层宿主根。未传时复用 OverlayRoot。 */
+    toastRoot?: Object;
+
+    /** 兼容旧版的默认 UI 分组名称，等同于 Page 分组。 */
     uiGroupName?: string;
 
-    /**
-     * UI 弹窗分组名称。
-     */
+    /** Page 分组名称。 */
+    pageGroupName?: string;
+
+    /** HUD 分组名称。 */
+    hudGroupName?: string;
+
+    /** Popup 分组名称。 */
     popupGroupName?: string;
 
-    /**
-     * 实体分组名称。
-     */
+    /** Overlay 分组名称。 */
+    overlayGroupName?: string;
+
+    /** Toast 分组名称。 */
+    toastGroupName?: string;
+
+    /** Entity 分组名称。 */
     entityGroupName?: string;
 
-    /**
-     * 主 UI 分组帮助器。
-     * 未传时使用默认 `GodotUIGroupHelper`。
-     */
+    /** 兼容旧版的 Page 分组 helper。 */
     uiGroupHelper?: fl.ui.IUIGroupHelper;
 
-    /**
-     * 弹窗 UI 分组帮助器。
-     * 未传时使用默认 `GodotUIGroupHelper`。
-     */
+    /** Page 分组 helper。 */
+    pageGroupHelper?: fl.ui.IUIGroupHelper;
+
+    /** HUD 分组 helper。 */
+    hudGroupHelper?: fl.ui.IUIGroupHelper;
+
+    /** Popup 分组 helper。 */
     popupGroupHelper?: fl.ui.IUIGroupHelper;
 
-    /**
-     * 主 UI 分组默认构造参数。
-     */
+    /** Overlay 分组 helper。 */
+    overlayGroupHelper?: fl.ui.IUIGroupHelper;
+
+    /** Toast 分组 helper。 */
+    toastGroupHelper?: fl.ui.IUIGroupHelper;
+
+    /** 兼容旧版的 Page 分组构造参数。 */
     uiGroupOptions?: Object | GodotUIGroupHelperOptions;
 
-    /**
-     * 弹窗 UI 分组默认构造参数。
-     */
+    /** Page 分组构造参数。 */
+    pageGroupOptions?: Object | GodotUIGroupHelperOptions;
+
+    /** HUD 分组构造参数。 */
+    hudGroupOptions?: Object | GodotUIGroupHelperOptions;
+
+    /** Popup 分组构造参数。 */
     popupGroupOptions?: Object | GodotUIGroupHelperOptions;
 
-    /**
-     * 实体分组帮助器。
-     * 未传时使用默认 `GodotEntityGroupHelper`。
-     */
+    /** Overlay 分组构造参数。 */
+    overlayGroupOptions?: Object | GodotUIGroupHelperOptions;
+
+    /** Toast 分组构造参数。 */
+    toastGroupOptions?: Object | GodotUIGroupHelperOptions;
+
+    /** Entity 分组 helper。未传时使用 `GodotEntityGroupHelper`。 */
     entityGroupHelper?: fl.Entity.IEntityGroupHelper;
 
-    /**
-     * 默认实体分组宿主根对象。
-     */
+    /** 默认实体分组宿主根对象。 */
     entityGroupRoot?: Object;
 
-    /**
-     * 网络通道帮助器。
-     * 未传时不自动创建网络通道。
-     */
+    /** 网络通道辅助器。未传时不自动创建网络通道。 */
     networkChannelHelper?: fl.net.INetChannelHelper;
 
-    /**
-     * 网络通道编号。
-     */
+    /** 网络通道编号。 */
     networkChannelId?: number;
 
-    /**
-     * RPC 超时时间，单位毫秒。
-     */
+    /** RPC 超时时间，单位毫秒。 */
     networkRpcTimeout?: number;
 
-    /**
-     * 实体对象池自动释放间隔。
-     */
+    /** 实体对象池自动释放间隔。 */
     entityInstanceAutoReleaseInterval?: number;
 
-    /**
-     * 实体对象池容量。
-     */
+    /** 实体对象池容量。 */
     entityInstanceCapacity?: number;
 
-    /**
-     * 实体对象池过期时间。
-     */
+    /** 实体对象池过期时间。 */
     entityInstanceExpireTime?: number;
 
-    /**
-     * 实体对象池优先级。
-     */
+    /** 实体对象池优先级。 */
     entityInstancePriority?: number;
 }
 
-/**
- * Godot bootstrap 完成后的框架上下文。
- */
+/** Godot bootstrap 完成后的框架上下文。 */
 export interface GodotFrameworkContext {
-    /**
-     * 资源模块。
-     */
+    /** 资源模块。 */
     assetModule: fl.asset.FLAssetModule;
 
-    /**
-     * 对象池模块。
-     */
+    /** 对象池模块。 */
     objectPoolModule: fl.objectPool.FLObjectPoolModule;
 
-    /**
-     * UI 模块。
-     */
+    /** UI 模块。 */
     uiModule: fl.ui.UIModule;
 
-    /**
-     * 实体模块。
-     */
+    /** 实体模块。 */
     entityModule: fl.Entity.EntityModule;
 
-    /**
-     * 网络模块。
-     */
+    /** 网络模块。 */
     networkModule: fl.net.NetworkModule;
+
+    /** RuntimeProfiler 模块。 */
+    profilerModule: fl.RuntimeProfilerModule;
 }
 
 /**
  * Godot 运行时框架驱动器。
- * 用于把 `bootstrap / update / shutdown` 封装成统一生命周期入口，
- * 方便 GDScript、C# 宿主或其它桥接层直接复用。
+ * 用于把 bootstrap / update / shutdown 封装成统一生命周期入口。
  */
 export class GodotFrameworkDriver {
     private _context: GodotFrameworkContext | null = null;
 
-    /**
-     * 当前驱动器持有的框架上下文。
-     */
+    /** 当前驱动器持有的框架上下文。 */
     public get context(): GodotFrameworkContext | null {
         return this._context;
     }
 
-    /**
-     * 是否已经完成 bootstrap。
-     */
+    /** 是否已经完成 bootstrap。 */
     public get hasBootstrapped(): boolean {
         return this._context != null;
     }
@@ -197,15 +190,13 @@ export class GodotFrameworkDriver {
     /**
      * 驱动框架更新。
      * @param elapseSeconds 逻辑流逝时间，单位秒。
-     * @param realElapseSeconds 真实流逝时间，单位秒；未传时默认等于 `elapseSeconds`。
+     * @param realElapseSeconds 真实流逝时间，单位秒；未传时等于 `elapseSeconds`。
      */
     public update(elapseSeconds: number, realElapseSeconds = elapseSeconds): void {
         fl.FLFrameworkLaunch.update(elapseSeconds, realElapseSeconds);
     }
 
-    /**
-     * 关闭框架并清空驱动器上下文。
-     */
+    /** 关闭框架并清空驱动器上下文。 */
     public shutdown(): void {
         try {
             fl.FLFrameworkLaunch.shutdown();
@@ -230,7 +221,7 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
     if (options.assetReleaseBackend !== undefined) {
         assetModule.setReleaseBackend(options.assetReleaseBackend);
-    } else if (options.assetReleaseBackendOptions) {
+    } else {
         assetModule.setReleaseBackend(new GodotAssetReleaseBackend(options.assetReleaseBackendOptions));
     }
 
@@ -248,10 +239,9 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
 }
 
 /**
- * 使用 Godot 适配层一键完成框架装配。
- * 在 `bindGodotFrameworkAdapters()` 的基础上，补齐默认 UI 分组、实体分组与可选网络通道创建。
+ * 使用 Godot 适配层一键完成框架启动与模块装配。
  * @param options Godot bootstrap 参数。
- * @returns 启动后的框架上下文。
+ * @returns 启动后的模块上下文。
  */
 export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions): GodotFrameworkContext {
     validateGodotFrameworkAdapterOptions(options);
@@ -261,9 +251,7 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
     const uiModule = fl.FLFrameworkLaunch.getModule(fl.ui.UIModule);
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
-    const uiGroupName = options.uiGroupName ?? "UI";
-    const popupGroupName = options.popupGroupName ?? "Popup";
-    const entityGroupName = options.entityGroupName ?? "Entity";
+    const profilerModule = fl.FLFrameworkLaunch.getModule(fl.RuntimeProfilerModule);
 
     const hasBootstrappedState = uiModule.uiGroupCount > 0
         || entityModule.entityGroupCount > 0
@@ -272,35 +260,95 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
     if (hasBootstrappedState) {
         throw new FlFrameworkException("Godot framework has already been bootstrapped. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.");
     }
-    if (uiGroupName === popupGroupName) {
-        throw new FlFrameworkException("Godot UI group name and popup group name must be different.");
+
+    const pageRoot = options.pageRoot
+        ?? options.uiRoot
+        ?? resolveGroupHostRoot(options.pageGroupOptions ?? options.uiGroupOptions);
+    const hudRoot = options.hudRoot
+        ?? resolveGroupHostRoot(options.hudGroupOptions)
+        ?? pageRoot;
+    const popupRoot = options.popupRoot
+        ?? resolveGroupHostRoot(options.popupGroupOptions)
+        ?? pageRoot;
+    const overlayRoot = options.overlayRoot
+        ?? resolveGroupHostRoot(options.overlayGroupOptions)
+        ?? popupRoot;
+    const toastRoot = options.toastRoot
+        ?? resolveGroupHostRoot(options.toastGroupOptions)
+        ?? overlayRoot;
+
+    const pageGroupName = options.pageGroupName ?? options.uiGroupName ?? "Page";
+    const hudGroupName = options.hudGroupName ?? "HUD";
+    const popupGroupName = options.popupGroupName ?? "Popup";
+    const overlayGroupName = options.overlayGroupName ?? "Overlay";
+    const toastGroupName = options.toastGroupName ?? "Toast";
+    const entityGroupName = options.entityGroupName ?? "Entity";
+
+    const uiGroupDefinitions = [
+        {
+            name: pageGroupName,
+            helper: options.pageGroupHelper ?? options.uiGroupHelper,
+            options: options.pageGroupOptions ?? options.uiGroupOptions,
+            root: pageRoot,
+            depth: 0
+        },
+        {
+            name: hudGroupName,
+            helper: options.hudGroupHelper,
+            options: options.hudGroupOptions,
+            root: hudRoot,
+            depth: 100
+        },
+        {
+            name: popupGroupName,
+            helper: options.popupGroupHelper,
+            options: options.popupGroupOptions,
+            root: popupRoot,
+            depth: 200
+        },
+        {
+            name: overlayGroupName,
+            helper: options.overlayGroupHelper,
+            options: options.overlayGroupOptions,
+            root: overlayRoot,
+            depth: 300
+        },
+        {
+            name: toastGroupName,
+            helper: options.toastGroupHelper,
+            options: options.toastGroupOptions,
+            root: toastRoot,
+            depth: 400
+        }
+    ];
+
+    const uniqueGroupNames = new Set(uiGroupDefinitions.map((item) => item.name));
+    if (uniqueGroupNames.size !== uiGroupDefinitions.length) {
+        throw new FlFrameworkException("Godot UI group names must be unique across Page, HUD, Popup, Overlay and Toast layers.");
     }
 
-    const uiGroupHelper = options.uiGroupHelper ?? new GodotUIGroupHelper(options.uiGroupOptions);
-    const popupGroupHelper = options.popupGroupHelper ?? new GodotUIGroupHelper(options.popupGroupOptions);
-    const entityGroupHelper = options.entityGroupHelper ?? new GodotEntityGroupHelper(options.entityGroupRoot);
     const networkChannelId = options.networkChannelId ?? 1;
     const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
-
     if (options.networkChannelHelper && networkModule.hasNetChannel(networkChannelId)) {
         throw new FlFrameworkException(`Godot network channel ${networkChannelId} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
     }
 
     bindGodotFrameworkAdapters(options);
 
-    if (!uiModule.addUIGroup(uiGroupName, uiGroupHelper, 0)) {
-        throw new FlFrameworkException(`Godot UI group ${uiGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    for (const group of uiGroupDefinitions) {
+        const helper = group.helper ?? new GodotUIGroupHelper(resolveGroupOptions(group.options, group.root));
+        if (!uiModule.addUIGroup(group.name, helper, group.depth)) {
+            throw new FlFrameworkException(`Godot UI group ${group.name} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+        }
     }
-    if (!uiModule.addUIGroup(popupGroupName, popupGroupHelper, 100)) {
-        throw new FlFrameworkException(`Godot UI group ${popupGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
-    }
+
     if (!entityModule.addEntityGroup(
         entityGroupName,
         options.entityInstanceAutoReleaseInterval ?? 60,
         options.entityInstanceCapacity ?? 64,
         options.entityInstanceExpireTime ?? 120,
         options.entityInstancePriority ?? 0,
-        entityGroupHelper
+        options.entityGroupHelper ?? new GodotEntityGroupHelper(options.entityGroupRoot)
     )) {
         throw new FlFrameworkException(`Godot entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
     }
@@ -314,7 +362,8 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
         objectPoolModule,
         uiModule,
         entityModule,
-        networkModule
+        networkModule,
+        profilerModule
     };
 }
 
@@ -328,4 +377,33 @@ function validateGodotFrameworkAdapterOptions(options: GodotFrameworkAdapterOpti
     if (!options.entityHelper) {
         throw new FlFrameworkException("Godot entityHelper is invalid.");
     }
+}
+
+function resolveGroupHostRoot(options?: Object | GodotUIGroupHelperOptions): Object | undefined {
+    if (isGodotUIGroupHelperOptions(options)) {
+        return options.hostRoot;
+    }
+
+    return options;
+}
+
+function resolveGroupOptions(options: Object | GodotUIGroupHelperOptions | undefined, root: Object | undefined): Object | GodotUIGroupHelperOptions | undefined {
+    if (isGodotUIGroupHelperOptions(options)) {
+        return {
+            ...options,
+            hostRoot: options.hostRoot ?? root
+        };
+    }
+
+    if (options) {
+        return options;
+    }
+
+    return root ? { hostRoot: root } : undefined;
+}
+
+function isGodotUIGroupHelperOptions(value: unknown): value is GodotUIGroupHelperOptions {
+    return typeof value === "object"
+        && value != null
+        && ("hostRoot" in value || "setDepth" in value);
 }

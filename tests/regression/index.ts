@@ -8931,11 +8931,15 @@ async function testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups(): Prom
         });
 
         assert.equal(context.assetModule.hasLoadAssetAgentHelper(), true);
-        assert.equal(context.uiModule.uiGroupCount, 2);
+        assert.equal(context.uiModule.uiGroupCount, 5);
         assert.equal(context.entityModule.entityGroupCount, 1);
         assert.equal(context.networkModule.channelCount, 1);
-        assert.equal((context.uiModule.getUIGroup("UI") as any).groupHelper.hostRoot, uiRoot);
+        assert.equal(context.profilerModule != null, true);
+        assert.equal((context.uiModule.getUIGroup("Page") as any).groupHelper.hostRoot, uiRoot);
+        assert.equal((context.uiModule.getUIGroup("HUD") as any).groupHelper.hostRoot, uiRoot);
         assert.equal((context.uiModule.getUIGroup("Popup") as any).groupHelper.hostRoot, popupRoot);
+        assert.equal((context.uiModule.getUIGroup("Overlay") as any).groupHelper.hostRoot, popupRoot);
+        assert.equal((context.uiModule.getUIGroup("Toast") as any).groupHelper.hostRoot, popupRoot);
         assert.equal((context.entityModule.getEntityGroup("Entity") as any).helper.hostRoot, entityRoot);
         assert.equal(context.networkModule.getNetChannel(301) != null, true);
     } finally {

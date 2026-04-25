@@ -1,0 +1,214 @@
+﻿const fs = require("fs");
+const path = require("path");
+
+const root = path.resolve(__dirname, "..");
+const exampleRel = "examples/godot/godot-start-template";
+const exampleRoot = path.resolve(root, exampleRel);
+const failures = [];
+
+const frameworkArtifacts = [
+    "fl-framework.mjs",
+    "fl-framework.min.mjs",
+    "fl-framework.d.ts",
+    "package.json"
+];
+
+const requiredFiles = [
+    "project.godot",
+    "README.zh-CN.md",
+    "STARTUP-FLOW.zh-CN.md",
+    "package.json",
+    "tsconfig.json",
+    "scenes/main.tscn",
+    "scripts/godot/main_scene.gd",
+    "scripts/app/framework-entry.ts",
+    "scripts/app/template-config.ts",
+    "scripts/app/index.ts",
+    "scripts/app/host/godot-template-host.ts",
+    "scripts/app/services/template-launch-state.ts",
+    "scripts/app/ui/template-ui-controllers.ts",
+    "scripts/app/procedure/godot-boot-procedure.ts",
+    "scripts/app/procedure/godot-config-load-procedure.ts",
+    "scripts/app/procedure/godot-preload-procedure.ts",
+    "scripts/app/procedure/godot-home-procedure.ts"
+];
+
+function fail(message) {
+    failures.push(message);
+}
+
+function resolveExample(relPath) {
+    return path.resolve(exampleRoot, relPath);
+}
+
+function mustExist(relPath) {
+    const absPath = resolveExample(relPath);
+    if (!fs.existsSync(absPath)) {
+        fail(`缺少文件或目录：${exampleRel}/${relPath}`);
+        return false;
+    }
+    return true;
+}
+
+function readText(relPath) {
+    const absPath = resolveExample(relPath);
+    try {
+        return fs.readFileSync(absPath, "utf8").replace(/^\uFEFF/, "");
+    } catch (error) {
+        fail(`无法读取 ${exampleRel}/${relPath}: ${error.message}`);
+        return "";
+    }
+}
+
+function readJson(relPath) {
+    const text = readText(relPath);
+    if (!text) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(text);
+    } catch (error) {
+        fail(`JSON 解析失败 ${exampleRel}/${relPath}: ${error.message}`);
+        return null;
+    }
+}
+
+function assertIncludes(relPath, needles) {
+    const text = readText(relPath);
+    for (const needle of needles) {
+        if (!text.includes(needle)) {
+            fail(`${exampleRel}/${relPath} 缺少关键接入片段：${needle}`);
+        }
+    }
+}
+
+function checkDirectory() {
+    if (!fs.existsSync(exampleRoot)) {
+        fail(`缺少示例目录：${exampleRel}`);
+        return;
+    }
+
+    if (fs.existsSync(path.join(exampleRoot, ".git"))) {
+        fail(`${exampleRel} 内部不应包含 .git`);
+    }
+
+    const gitignore = readText(".gitignore");
+    for (const pattern of [".godot/", "/android/", "node_modules/"]) {
+        if (!gitignore.includes(pattern)) {
+            fail(`${exampleRel}/.gitignore 缺少 ${pattern}`);
+        }
+    }
+
+    for (const file of requiredFiles) {
+        mustExist(file);
+    }
+}
+
+function checkProjectSettings() {
+    const project = readText("project.godot");
+    for (const needle of [
+        'config/name="godot-start-template"',
+        'run/main_scene="res://scenes/main.tscn"',
+        'window/size/viewport_width=1280',
+        'window/size/viewport_height=720'
+    ]) {
+        if (!project.includes(needle)) {
+            fail(`project.godot 缺少 ${needle}`);
+        }
+    }
+}
+
+function checkFrameworkArtifacts() {
+    for (const artifact of frameworkArtifacts) {
+        mustExist(`libs/fl-framework/${artifact}`);
+    }
+
+    const packageManifest = readJson("libs/fl-framework/package.json");
+    if (packageManifest) {
+        if (packageManifest.name !== "fl-framework") {
+            fail("libs/fl-framework/package.json name 必须为 fl-framework");
+        }
+        if (packageManifest.type !== "module") {
+            fail("libs/fl-framework/package.json type 必须为 module");
+        }
+        if (packageManifest.exports?.["."]?.import !== "./fl-framework.mjs") {
+            fail("libs/fl-framework/package.json exports.import 必须指向 ./fl-framework.mjs");
+        }
+    }
+
+    assertIncludes("libs/fl-framework/fl-framework.mjs", [
+        "GodotFrameworkDriver",
+        "bootstrapGodotFramework",
+        "GodotUICtrlHelper",
+        "GodotEntityHelper",
+        "GodotNetworkChannelHelper",
+        "RuntimeProfilerModule"
+    ]);
+    assertIncludes("libs/fl-framework/fl-framework.d.ts", [
+        "GodotFrameworkBootstrapOptions",
+        "pageRoot?: Object",
+        "hudRoot?: Object",
+        "overlayRoot?: Object",
+        "toastRoot?: Object",
+        "profilerModule"
+    ]);
+}
+
+function checkScripts() {
+    assertIncludes("scripts/app/framework-entry.ts", [
+        "new GodotFrameworkDriver()",
+        "new GodotAssetHelper",
+        "new GodotUICtrlHelper",
+        "new GodotEntityHelper",
+        "new GodotNetworkChannelHelper",
+        "registerRuntimeProfilerDefaultDiagnosticBundleSinks",
+        "pageRoot: roots.pageRoot",
+        "hudRoot: roots.hudRoot",
+        "popupRoot: roots.popupRoot",
+        "overlayRoot: roots.overlayRoot",
+        "toastRoot: roots.toastRoot",
+        "new GodotBootProcedure()",
+        "new GodotConfigLoadProcedure()",
+        "new GodotPreloadProcedure()",
+        "new GodotHomeProcedure()",
+        "startProcedure(GodotBootProcedure)"
+    ]);
+
+    assertIncludes("scripts/app/template-config.ts", [
+        "GODOT_SPLASH_UI_ID",
+        "GODOT_HOME_UI_ID",
+        "GODOT_PROFILER_UI_ID",
+        "GODOT_GUIDE_UI_ID",
+        "GODOT_TEMPLATE_ENTITY_PREFABS"
+    ]);
+
+    assertIncludes("scripts/app/ui/template-ui-controllers.ts", [
+        "createGodotTemplateUIConfigs",
+        "uiKind: \"page\"",
+        "uiKind: \"hud\"",
+        "uiKind: \"overlay\"",
+        "ctrlFactory"
+    ]);
+}
+
+function main() {
+    checkDirectory();
+    checkProjectSettings();
+    checkFrameworkArtifacts();
+    checkScripts();
+
+    if (failures.length > 0) {
+        console.error("[fl-framework] Godot start template integration check failed:");
+        for (const failure of failures) {
+            console.error(`- ${failure}`);
+        }
+        process.exitCode = 1;
+        return;
+    }
+
+    console.log("[fl-framework] Godot start template integration check passed.");
+}
+
+main();
+

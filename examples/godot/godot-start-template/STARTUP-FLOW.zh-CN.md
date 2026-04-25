@@ -1,0 +1,58 @@
+﻿# Godot 启动流程说明
+
+这份示例只保留一条项目团队最需要的路径：启动框架、打开第一个闪屏 UI、进入首页、自动打开框架说明和 Profiler。
+
+## 1. 启动入口
+
+入口文件：`scripts/app/framework-entry.ts`
+
+项目侧只应该从这里启动：
+
+```ts
+import { createGodotStartTemplateEntry } from "./scripts/app";
+
+const entry = createGodotStartTemplateEntry();
+entry.start({ roots });
+```
+
+不要在多个 Godot 节点脚本里分别装配框架模块，否则后续 UI、资源、流程和 Profiler 状态会很难定位。
+
+## 2. 运行时根节点
+
+Godot 示例使用和 Cocos 示例一致的 UI 语义：
+
+- `PageRoot`：全屏页面，例如 Splash、Home、Login、Lobby。
+- `HUDRoot`：常驻 HUD，例如 Profiler。
+- `PopupRoot`：弹窗。
+- `OverlayRoot`：说明页、引导、阻断型诊断面板。
+- `ToastRoot`：轻提示。
+- `EntityRoot`：实体挂载点。
+
+Godot adapter 已经支持这五个 UI 分组，`uiKind` 会自动落到对应分组。
+
+## 3. Procedure 链路
+
+当前示例流程：
+
+1. `GodotBootProcedure`：打开 Splash。
+2. `GodotConfigLoadProcedure`：模拟加载项目配置。
+3. `GodotPreloadProcedure`：模拟预加载 UI、表和实体资源。
+4. `GodotHomeProcedure`：关闭 Splash，打开 Home、Profiler HUD、Guide Overlay。
+
+真实项目可以把 Config/Preload 替换成热更、登录前配置、网关握手和首批资源预热。
+
+## 4. Profiler 接入
+
+`GodotFrameworkDriver.bootstrap()` 会创建 `RuntimeProfilerModule`，示例启动后会注册默认诊断包 sink。
+
+Godot 真实项目后续应继续补：
+
+- Godot render sampler：DrawCall、三角面、顶点、材质、shader、GPU API。
+- Godot memory sampler：总内存、JS heap、texture、buffer、resource cache。
+- 移动端日志窗口：复用 `RuntimeProfilerModule` 的日志缓存和诊断包导出能力。
+
+## 5. 最小验收
+
+- Godot 工程能打开 `scenes/main.tscn`。
+- `scripts/app/framework-entry.ts` 能通过 TypeScript 检查。
+- `npm run check:godot-template` 能确认框架产物、启动入口、Procedure、UI 注册表和五层 UI 分组齐全。

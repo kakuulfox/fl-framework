@@ -35,7 +35,8 @@
         "check:cocos-template": "node scripts/check-cocos-start-template-integration.js",
         "test:regression": "node scripts/run-regression-tests.js",
         "docs:api": "typedoc --options typedoc.json",
-        "docs:all": "npm run docs:api"
+        "docs:all": "npm run docs:api",
+        "check:godot-template": "node scripts/check-godot-start-template-integration.js"
     },
     "author": "guzhu",
     "license": "MIT",

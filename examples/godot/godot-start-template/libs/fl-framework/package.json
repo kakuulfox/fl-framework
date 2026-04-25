@@ -1,0 +1,16 @@
+{
+  "name": "fl-framework",
+  "version": "1.2.2",
+  "description": "Engine-agnostic TypeScript game framework core",
+  "type": "module",
+  "main": "./fl-framework.mjs",
+  "module": "./fl-framework.mjs",
+  "types": "./fl-framework.d.ts",
+  "exports": {
+    ".": {
+      "types": "./fl-framework.d.ts",
+      "import": "./fl-framework.mjs",
+      "default": "./fl-framework.mjs"
+    }
+  }
+}

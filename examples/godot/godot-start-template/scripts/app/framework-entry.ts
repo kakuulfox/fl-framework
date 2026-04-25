@@ -1,0 +1,174 @@
+﻿import {
+    FLFrameworkLaunch,
+    FsmModule,
+    GodotAssetHelper,
+    GodotEntityHelper,
+    GodotFrameworkDriver,
+    GodotJsonNetworkCodec,
+    GodotNetworkChannelHelper,
+    GodotUICtrlHelper,
+    ProcedureModule,
+    recordRuntimeProfilerTimelineEvent,
+    registerRuntimeProfilerDefaultDiagnosticBundleSinks,
+    type GodotFrameworkContext
+} from "fl-framework";
+import {
+    GODOT_ENTITY_GROUP_NAME,
+    GODOT_HUD_GROUP_NAME,
+    GODOT_NETWORK_CHANNEL_ID,
+    GODOT_NETWORK_RPC_TIMEOUT,
+    GODOT_OVERLAY_GROUP_NAME,
+    GODOT_PAGE_GROUP_NAME,
+    GODOT_POPUP_GROUP_NAME,
+    GODOT_TEMPLATE_ENTITY_PREFABS,
+    GODOT_TOAST_GROUP_NAME
+} from "./template-config";
+import { GodotBootProcedure } from "./procedure/godot-boot-procedure";
+import { GodotConfigLoadProcedure } from "./procedure/godot-config-load-procedure";
+import { GodotHomeProcedure } from "./procedure/godot-home-procedure";
+import { GodotPreloadProcedure } from "./procedure/godot-preload-procedure";
+import { GodotTemplateLaunchState } from "./services/template-launch-state";
+import { createGodotTemplateUIConfigs } from "./ui/template-ui-controllers";
+import {
+    createGodotTemplateRuntimeRoots,
+    GodotTemplateAssetBridge,
+    instantiateGodotTemplateNode,
+    type GodotTemplateRuntimeRoots
+} from "./host/godot-template-host";
+
+export interface GodotStartTemplateStartOptions {
+    /** Godot 项目侧已创建好的运行时根；未传时用示例内存节点补齐。 */
+    readonly roots?: GodotTemplateRuntimeRoots;
+
+    /** 项目侧真实资源桥；未传时使用示例桥接。 */
+    readonly assetBridge?: GodotTemplateAssetBridge;
+
+    /** 是否创建默认 JSON 网络通道。 */
+    readonly enableNetworkChannel?: boolean;
+}
+
+export interface GodotStartTemplateContext extends GodotFrameworkContext {
+    readonly roots: GodotTemplateRuntimeRoots;
+    readonly assetBridge: GodotTemplateAssetBridge;
+}
+
+/**
+ * Godot 示例工程的标准入口。
+ * GodotJS、GDScript bridge、C# bridge 或 Native bridge 都应只调用这一层，而不是直接散落调用框架模块。
+ */
+export class GodotStartTemplateEntry {
+    private readonly _driver = new GodotFrameworkDriver();
+    private _context: GodotStartTemplateContext | null = null;
+    private _procedureModule: ProcedureModule | null = null;
+
+    get context(): GodotStartTemplateContext | null {
+        return this._context;
+    }
+
+    start(options: GodotStartTemplateStartOptions = {}): GodotStartTemplateContext {
+        if (this._context) {
+            return this._context;
+        }
+
+        const roots = options.roots ?? createGodotTemplateRuntimeRoots();
+        const assetBridge = options.assetBridge ?? new GodotTemplateAssetBridge();
+        const assetHelper = new GodotAssetHelper({ bridge: assetBridge });
+        const uiCtrlHelper = new GodotUICtrlHelper(createGodotTemplateUIConfigs(), instantiateGodotTemplateNode);
+        const entityHelper = new GodotEntityHelper(GODOT_TEMPLATE_ENTITY_PREFABS, instantiateGodotTemplateNode);
+        const networkChannelHelper = options.enableNetworkChannel === false
+            ? undefined
+            : new GodotNetworkChannelHelper(new GodotJsonNetworkCodec());
+
+        const context = this._driver.bootstrap({
+            assetHelper,
+            uiCtrlHelper,
+            entityHelper,
+            pageRoot: roots.pageRoot,
+            hudRoot: roots.hudRoot,
+            popupRoot: roots.popupRoot,
+            overlayRoot: roots.overlayRoot,
+            toastRoot: roots.toastRoot,
+            entityGroupRoot: roots.entityRoot,
+            pageGroupName: GODOT_PAGE_GROUP_NAME,
+            hudGroupName: GODOT_HUD_GROUP_NAME,
+            popupGroupName: GODOT_POPUP_GROUP_NAME,
+            overlayGroupName: GODOT_OVERLAY_GROUP_NAME,
+            toastGroupName: GODOT_TOAST_GROUP_NAME,
+            entityGroupName: GODOT_ENTITY_GROUP_NAME,
+            networkChannelHelper,
+            networkChannelId: GODOT_NETWORK_CHANNEL_ID,
+            networkRpcTimeout: GODOT_NETWORK_RPC_TIMEOUT
+        });
+
+        registerRuntimeProfilerDefaultDiagnosticBundleSinks(context.profilerModule);
+        this._context = {
+            ...context,
+            roots,
+            assetBridge
+        };
+        this.initializeProcedures();
+        recordRuntimeProfilerTimelineEvent({
+            category: "framework",
+            name: "godot.framework.started",
+            source: "GodotStartTemplateEntry",
+            ownerType: "framework",
+            ownerId: "godot-start-template"
+        });
+        return this._context;
+    }
+
+    update(deltaSeconds: number): void {
+        this._driver.update(deltaSeconds, deltaSeconds);
+    }
+
+    shutdown(): void {
+        try {
+            this._driver.shutdown();
+        } finally {
+            this._context = null;
+            this._procedureModule = null;
+        }
+    }
+
+    captureProfilerText(): string {
+        if (!this._context) {
+            return "GodotStartTemplateEntry has not started.";
+        }
+
+        return this._context.profilerModule.exportInspectorText({
+            title: "Godot Start Template Runtime",
+            includeDiagnostics: true,
+            maxPanelLines: 6,
+            maxLogLines: 8
+        });
+    }
+
+    dumpRuntimeTree(): string {
+        if (!this._context) {
+            return "GodotStartTemplateEntry has not started.";
+        }
+
+        return this._context.roots.runtimeRoot.dumpTree().join("\n");
+    }
+
+    snapshotLaunchState(): ReturnType<typeof GodotTemplateLaunchState.snapshot> {
+        return GodotTemplateLaunchState.snapshot();
+    }
+
+    private initializeProcedures(): void {
+        const fsmModule = FLFrameworkLaunch.getModule(FsmModule);
+        this._procedureModule = FLFrameworkLaunch.getModule(ProcedureModule);
+        this._procedureModule.initialize(
+            fsmModule,
+            new GodotBootProcedure(),
+            new GodotConfigLoadProcedure(),
+            new GodotPreloadProcedure(),
+            new GodotHomeProcedure()
+        );
+        this._procedureModule.startProcedure(GodotBootProcedure);
+    }
+}
+
+export function createGodotStartTemplateEntry(): GodotStartTemplateEntry {
+    return new GodotStartTemplateEntry();
+}

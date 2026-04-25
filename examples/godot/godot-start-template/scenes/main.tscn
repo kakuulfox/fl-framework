@@ -1,0 +1,71 @@
+﻿[gd_scene load_steps=2 format=3 uid="uid://flframeworkgodotstart"]
+
+[ext_resource type="Script" path="res://scripts/godot/main_scene.gd" id="1_main"]
+
+[node name="Main" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_main")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0156863, 0.0392157, 0.0745098, 1)
+
+[node name="Shell" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -420.0
+offset_top = -230.0
+offset_right = 420.0
+offset_bottom = 230.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="Shell"]
+layout_mode = 2
+theme_override_constants/margin_left = 36
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 36
+theme_override_constants/margin_bottom = 30
+
+[node name="Content" type="VBoxContainer" parent="Shell/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Title" type="Label" parent="Shell/Margin/Content"]
+layout_mode = 2
+text = "fl-framework Godot Start Template"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 30
+
+[node name="Subtitle" type="Label" parent="Shell/Margin/Content"]
+layout_mode = 2
+text = "GodotJS 接入样板：启动框架 -> Splash UI -> Home UI -> Profiler HUD -> Guide Overlay"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 18
+
+[node name="Flow" type="RichTextLabel" parent="Shell/Margin/Content"]
+custom_minimum_size = Vector2(760, 190)
+layout_mode = 2
+bbcode_enabled = true
+text = "[b]标准流程[/b]\n1. Godot 宿主创建 Page/HUD/Popup/Overlay/Toast/Entity 根节点。\n2. 调用 scripts/app/framework-entry.ts 的 GodotStartTemplateEntry.start()。\n3. Godot adapter 装配资源、UI、实体、网络和 RuntimeProfiler。\n4. Procedure 打开 Splash，完成配置和预加载后进入 Home。\n5. Home 自动打开 Profiler HUD 和 Guide Overlay，作为真实 UI 范例。"
+fit_content = true
+
+[node name="Hint" type="Label" parent="Shell/Margin/Content"]
+layout_mode = 2
+text = "接入代码见 res://scripts/app；项目替换顺序见 README.zh-CN.md 与 STARTUP-FLOW.zh-CN.md。"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 16
