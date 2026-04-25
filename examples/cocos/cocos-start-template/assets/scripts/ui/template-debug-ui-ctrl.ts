@@ -1065,7 +1065,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private buildInspectorPanelDetail(panel: RuntimeProfilerInspectorPanel): string {
         if (this._inspectorSnapshot) {
             const view = createRuntimeProfilerInspectorView(this._inspectorSnapshot, {
-                includePanelHeader: true,
+                includePanelHeader: false,
                 pageSize: 240,
                 panelId: panel.id,
                 wrapColumn: 160
@@ -3117,8 +3117,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return;
         }
 
-        labelNode.setPosition(76, -30, 0);
-        transform.setContentSize(460, 224);
+        labelNode.setPosition(76, -54, 0);
+        transform.setContentSize(460, 184);
         this._detailLabel.fontSize = 11;
         this._detailLabel.lineHeight = 14;
         this._detailLabel.enableWrapText = false;
