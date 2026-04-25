@@ -1,7 +1,7 @@
 ﻿import { FLFrameworkLaunch, procedure, ui } from "fl-framework";
-import { GODOT_BOOT_DELAY_SECONDS, GODOT_SPLASH_UI_ID } from "../template-config";
-import { GodotTemplateLaunchState } from "../services/template-launch-state";
-import { GodotConfigLoadProcedure } from "./godot-config-load-procedure";
+import { GODOT_BOOT_DELAY_SECONDS, GODOT_SPLASH_UI_ID } from "../template-config.js";
+import { GodotTemplateLaunchState } from "../services/template-launch-state.js";
+import { GodotConfigLoadProcedure } from "./godot-config-load-procedure.js";
 
 /** 启动入口流程：先打开 Splash，再推进配置加载阶段。 */
 export class GodotBootProcedure extends procedure.ProcedureBase {

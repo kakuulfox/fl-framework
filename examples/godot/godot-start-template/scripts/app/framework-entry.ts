@@ -22,19 +22,19 @@ import {
     GODOT_POPUP_GROUP_NAME,
     GODOT_TEMPLATE_ENTITY_PREFABS,
     GODOT_TOAST_GROUP_NAME
-} from "./template-config";
-import { GodotBootProcedure } from "./procedure/godot-boot-procedure";
-import { GodotConfigLoadProcedure } from "./procedure/godot-config-load-procedure";
-import { GodotHomeProcedure } from "./procedure/godot-home-procedure";
-import { GodotPreloadProcedure } from "./procedure/godot-preload-procedure";
-import { GodotTemplateLaunchState } from "./services/template-launch-state";
-import { createGodotTemplateUIConfigs } from "./ui/template-ui-controllers";
+} from "./template-config.js";
+import { GodotBootProcedure } from "./procedure/godot-boot-procedure.js";
+import { GodotConfigLoadProcedure } from "./procedure/godot-config-load-procedure.js";
+import { GodotHomeProcedure } from "./procedure/godot-home-procedure.js";
+import { GodotPreloadProcedure } from "./procedure/godot-preload-procedure.js";
+import { GodotTemplateLaunchState } from "./services/template-launch-state.js";
+import { createGodotTemplateUIConfigs } from "./ui/template-ui-controllers.js";
 import {
     createGodotTemplateRuntimeRoots,
     GodotTemplateAssetBridge,
     instantiateGodotTemplateNode,
     type GodotTemplateRuntimeRoots
-} from "./host/godot-template-host";
+} from "./host/godot-template-host.js";
 
 export interface GodotStartTemplateStartOptions {
     /** Godot 项目侧已创建好的运行时根；未传时用示例内存节点补齐。 */

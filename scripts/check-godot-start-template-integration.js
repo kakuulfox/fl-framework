@@ -193,6 +193,9 @@ function checkScripts() {
         "new GodotEntityHelper",
         "new GodotNetworkChannelHelper",
         "registerRuntimeProfilerDefaultDiagnosticBundleSinks",
+        "from \"./template-config.js\"",
+        "from \"./procedure/godot-boot-procedure.js\"",
+        "from \"./host/godot-template-host.js\"",
         "pageRoot: roots.pageRoot",
         "hudRoot: roots.hudRoot",
         "popupRoot: roots.popupRoot",
@@ -215,6 +218,7 @@ function checkScripts() {
 
     assertIncludes("scripts/app/ui/template-ui-controllers.ts", [
         "createGodotTemplateUIConfigs",
+        "from \"../template-config.js\"",
         "uiKind: \"page\"",
         "uiKind: \"hud\"",
         "uiKind: \"overlay\"",

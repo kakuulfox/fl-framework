@@ -6,8 +6,8 @@ import {
     GODOT_LOGIN_UI_ID,
     GODOT_PROFILER_UI_ID,
     GODOT_SPLASH_UI_ID
-} from "../template-config";
-import { GodotTemplateLaunchState } from "../services/template-launch-state";
+} from "../template-config.js";
+import { GodotTemplateLaunchState } from "../services/template-launch-state.js";
 
 interface TextCapableGodotHandle extends GodotUIHandle {
     setText?(text: string): void;
