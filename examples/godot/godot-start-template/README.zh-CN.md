@@ -27,7 +27,7 @@
 - `entity/**/*.tscn`：可被实体模块真实加载的实体场景资源，路径与 `GODOT_TEMPLATE_ENTITY_PREFABS` 对应。
 - `libs/fl-framework`：Godot profile 的框架产物，项目侧通过 `import { xxx } from "fl-framework"` 使用。
 - `tsconfig.godotjs.json`：GodotJS 编译配置，把 `scripts/app/**/*.ts` 和 `scripts/godotjs/**/*.ts` 输出到 `.godot/GodotJS`。
-- `scripts/build-godotjs-bundle.cjs`：把 GodotJS 入口、示例代码和 `fl-framework` 打成一个 CommonJS 入口脚本，避免 GodotJS 直接 `require()` ESM 包时报错。
+- 仓库根 `scripts/build-godot-start-template-js.cjs`：把 GodotJS 入口、示例代码和 `fl-framework` 打成一个 CommonJS 入口脚本，避免 GodotJS 直接 `require()` ESM 包时报错。该构建脚本刻意不放在 Godot 工程 `res://scripts` 下，避免 GodotJS 把 Node 工具脚本当运行时脚本加载。
 
 ## 标准接入链路
 
@@ -64,7 +64,7 @@ npm run build:godotjs
    - 中间出现 Guide Overlay。
    - 左侧显示 Procedure 状态和 UI 分层状态。
 
-如果编辑器提示 `javascript file is missing: res://.godot/GodotJS/...`，说明 TypeScript 还没有编译到 GodotJS 缓存目录，重新执行 `npm run build:godotjs` 即可。如果提示 `Unexpected token 'export'` 或 `Cannot use import statement outside a module`，说明 `.godot/GodotJS/scripts` 里残留了 tsc 生成的中间 ES Module 文件，也重新跑 `npm run build:godotjs`；构建脚本会只保留 GodotJS 可加载的 `framework_entry_node.js` bundle，并清掉 `scripts/app/**/*.js` 等中间文件。
+如果编辑器提示 `javascript file is missing: res://.godot/GodotJS/...`，说明 TypeScript 还没有编译到 GodotJS 缓存目录，重新执行 `npm run build:godotjs` 即可。如果提示 `Unexpected token 'export'` 或 `Cannot use import statement outside a module`，说明 `.godot/GodotJS/scripts` 里残留了 tsc 生成的中间 ES Module 文件，也重新跑 `npm run build:godotjs`；构建脚本会只保留 GodotJS 可加载的 `framework_entry_node.js` bundle，并清掉 `scripts/app/**/*.js` 等中间文件。如果看到 `unknown module: fs` 且路径指向 `res://scripts/*.cjs`，说明 Godot 工程里混入了 Node 构建脚本；当前模板已把构建脚本移到仓库根 `scripts/`，不要把这类工具脚本放回 Godot 工程目录。
 
 ## 项目替换顺序
 

@@ -20,7 +20,6 @@ const requiredFiles = [
     "package.json",
     "tsconfig.json",
     "tsconfig.godotjs.json",
-    "scripts/build-godotjs-bundle.cjs",
     "scenes/main.tscn",
     "scripts/godot/main_scene.gd",
     "scripts/godotjs/godot-api-shim.d.ts",
@@ -48,12 +47,20 @@ const requiredFiles = [
     "entity/npc/npc-guide.tscn"
 ];
 
+const requiredRootFiles = [
+    "scripts/build-godot-start-template-js.cjs"
+];
+
 function fail(message) {
     failures.push(message);
 }
 
 function resolveExample(relPath) {
     return path.resolve(exampleRoot, relPath);
+}
+
+function resolveRoot(relPath) {
+    return path.resolve(root, relPath);
 }
 
 function mustExist(relPath) {
@@ -65,12 +72,31 @@ function mustExist(relPath) {
     return true;
 }
 
+function mustExistRoot(relPath) {
+    const absPath = resolveRoot(relPath);
+    if (!fs.existsSync(absPath)) {
+        fail(`缺少文件或目录：${relPath}`);
+        return false;
+    }
+    return true;
+}
+
 function readText(relPath) {
     const absPath = resolveExample(relPath);
     try {
         return fs.readFileSync(absPath, "utf8").replace(/^\uFEFF/, "");
     } catch (error) {
         fail(`无法读取 ${exampleRel}/${relPath}: ${error.message}`);
+        return "";
+    }
+}
+
+function readRootText(relPath) {
+    const absPath = resolveRoot(relPath);
+    try {
+        return fs.readFileSync(absPath, "utf8").replace(/^\uFEFF/, "");
+    } catch (error) {
+        fail(`无法读取 ${relPath}: ${error.message}`);
         return "";
     }
 }
@@ -98,6 +124,15 @@ function assertIncludes(relPath, needles) {
     }
 }
 
+function assertRootIncludes(relPath, needles) {
+    const text = readRootText(relPath);
+    for (const needle of needles) {
+        if (!text.includes(needle)) {
+            fail(`${relPath} 缺少关键接入片段：${needle}`);
+        }
+    }
+}
+
 function checkDirectory() {
     if (!fs.existsSync(exampleRoot)) {
         fail(`缺少示例目录：${exampleRel}`);
@@ -106,6 +141,9 @@ function checkDirectory() {
 
     if (fs.existsSync(path.join(exampleRoot, ".git"))) {
         fail(`${exampleRel} 内部不应包含 .git`);
+    }
+    if (fs.existsSync(path.join(exampleRoot, "scripts", "build-godotjs-bundle.cjs"))) {
+        fail(`${exampleRel}/scripts 内不应放置 Node 构建脚本，避免 GodotJS 误加载 fs/path/rollup`);
     }
 
     const gitignore = readText(".gitignore");
@@ -117,6 +155,9 @@ function checkDirectory() {
 
     for (const file of requiredFiles) {
         mustExist(file);
+    }
+    for (const file of requiredRootFiles) {
+        mustExistRoot(file);
     }
 }
 
@@ -173,7 +214,7 @@ function checkFrameworkArtifacts() {
 function checkScripts() {
     const packageManifest = readJson("package.json");
     if (packageManifest) {
-        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json && node scripts/build-godotjs-bundle.cjs") {
+        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json && node ../../../scripts/build-godot-start-template-js.cjs") {
             fail("package.json 缺少 build:godotjs 脚本");
         }
     }
@@ -187,9 +228,10 @@ function checkScripts() {
         "\"scripts/godotjs/**/*.ts\""
     ]);
 
-    assertIncludes("scripts/build-godotjs-bundle.cjs", [
+    assertRootIncludes("scripts/build-godot-start-template-js.cjs", [
         "rollup",
         "nodeResolve",
+        "GODOT_START_TEMPLATE_ROOT",
         "external: [\"godot\"]",
         "framework_entry_node.bundle.js",
         "fs.copyFileSync(bundlePath, entryPath)",

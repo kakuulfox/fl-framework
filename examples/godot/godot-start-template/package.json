@@ -6,7 +6,7 @@
   "description": "fl-framework Godot/GodotJS start template",
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
-    "build:godotjs": "tsc -p tsconfig.godotjs.json && node scripts/build-godotjs-bundle.cjs"
+    "build:godotjs": "tsc -p tsconfig.godotjs.json && node ../../../scripts/build-godot-start-template-js.cjs"
   },
   "dependencies": {
     "fl-framework": "file:libs/fl-framework"

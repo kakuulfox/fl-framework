@@ -1,9 +1,14 @@
 const fs = require("fs");
+const { createRequire } = require("module");
 const path = require("path");
-const { rollup } = require("rollup");
-const { nodeResolve } = require("@rollup/plugin-node-resolve");
 
-const projectRoot = path.resolve(__dirname, "..");
+const repoRoot = path.resolve(__dirname, "..");
+const projectRoot = process.env.GODOT_START_TEMPLATE_ROOT
+    ? path.resolve(process.env.GODOT_START_TEMPLATE_ROOT)
+    : path.join(repoRoot, "examples", "godot", "godot-start-template");
+const projectRequire = createRequire(path.join(projectRoot, "package.json"));
+const { rollup } = projectRequire("rollup");
+const { nodeResolve } = projectRequire("@rollup/plugin-node-resolve");
 const scriptsRoot = path.join(projectRoot, ".godot", "GodotJS", "scripts");
 const entryPath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.js");
 const bundlePath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.bundle.js");
