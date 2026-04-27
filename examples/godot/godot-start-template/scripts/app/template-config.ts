@@ -16,6 +16,7 @@ export const GODOT_PROFILER_UI_ID = 2003;
 export const GODOT_GUIDE_UI_ID = 2004;
 export const GODOT_LOGIN_UI_ID = 2005;
 export const GODOT_LOBBY_UI_ID = 2006;
+export const GODOT_PROFILER_PANEL_UI_ID = 2007;
 
 export const GODOT_BOOT_DELAY_SECONDS = 0.25;
 export const GODOT_CONFIG_DELAY_SECONDS = 0.2;

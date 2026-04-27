@@ -31,6 +31,7 @@ const requiredFiles = [
     "scripts/app/index.ts",
     "scripts/app/host/godot-template-host.ts",
     "scripts/app/services/template-launch-state.ts",
+    "scripts/app/ui/godot-profiler-ui-controllers.ts",
     "scripts/app/ui/template-ui-controllers.ts",
     "scripts/app/procedure/godot-boot-procedure.ts",
     "scripts/app/procedure/godot-config-load-procedure.ts",
@@ -39,6 +40,7 @@ const requiredFiles = [
     "ui/template-splash.tscn",
     "ui/template-home.tscn",
     "ui/template-profiler-hud.tscn",
+    "ui/template-profiler-panel.tscn",
     "ui/template-guide-overlay.tscn",
     "ui/template-login.tscn",
     "ui/template-lobby.tscn",
@@ -225,7 +227,13 @@ function checkScripts() {
         "export function createGodotRuntimeRoots",
         "export function instantiateGodotRuntimeNode",
         "export function disposeGodotRuntimeHandles",
+        "export class GodotRuntimeProfilerHostAdapter",
+        "captureRenderStats",
+        "captureMemoryStats",
+        "captureEnvironmentInfo",
         "ResourceLoader",
+        "Performance",
+        "RenderingServer",
         "FrameworkRuntimeRoot",
         "PageRoot",
         "OverlayRoot"
@@ -237,7 +245,9 @@ function checkScripts() {
         "this._entry.start({",
         "createGodotRuntimeRoots",
         "GodotRuntimeAssetBridge",
+        "GodotRuntimeProfilerHostAdapter",
         "instantiateGodotRuntimeNode",
+        "profilerHostAdapter",
         "this._entry.update(delta)",
         "this._entry.shutdown()",
         "disposeGodotRuntimeHandles",
@@ -276,17 +286,30 @@ function checkScripts() {
         "GODOT_SPLASH_UI_ID",
         "GODOT_HOME_UI_ID",
         "GODOT_PROFILER_UI_ID",
+        "GODOT_PROFILER_PANEL_UI_ID",
         "GODOT_GUIDE_UI_ID",
         "GODOT_TEMPLATE_ENTITY_PREFABS"
     ]);
 
     assertIncludes("scripts/app/ui/template-ui-controllers.ts", [
         "createGodotTemplateUIConfigs",
+        "GodotProfilerHudUICtrl",
+        "GodotProfilerPanelUICtrl",
         "from \"../template-config.js\"",
         "uiKind: \"page\"",
         "uiKind: \"hud\"",
         "uiKind: \"overlay\"",
         "ctrlFactory"
+    ]);
+
+    assertIncludes("scripts/app/ui/godot-profiler-ui-controllers.ts", [
+        "export class GodotProfilerHudUICtrl",
+        "export class GodotProfilerPanelUICtrl",
+        "RuntimeProfilerModule",
+        "captureInspectorView",
+        "executeInspectorAction",
+        "DetailButton",
+        "CopyBundleButton"
     ]);
 }
 

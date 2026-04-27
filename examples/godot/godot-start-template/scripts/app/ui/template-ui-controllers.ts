@@ -4,10 +4,15 @@ import {
     GODOT_HOME_UI_ID,
     GODOT_LOBBY_UI_ID,
     GODOT_LOGIN_UI_ID,
+    GODOT_PROFILER_PANEL_UI_ID,
     GODOT_PROFILER_UI_ID,
     GODOT_SPLASH_UI_ID
 } from "../template-config.js";
 import { GodotTemplateLaunchState } from "../services/template-launch-state.js";
+import {
+    GodotProfilerHudUICtrl,
+    GodotProfilerPanelUICtrl
+} from "./godot-profiler-ui-controllers.js";
 
 interface TextCapableGodotHandle extends GodotUIHandle {
     setText?(text: string): void;
@@ -92,11 +97,29 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
                 singleton: true,
                 consumeInput: false
             },
-            ctrlFactory: (handle) => new GodotTemplateUICtrl(
-                handle,
-                "Profiler HUD",
-                "常驻 HUD 展示 FPS、Frame、Memory、Log 和 RuntimeDiagnostics 摘要。"
-            )
+            ctrlFactory: (handle) => new GodotProfilerHudUICtrl(handle)
+        },
+        [GODOT_PROFILER_PANEL_UI_ID]: {
+            bundleName: "ui",
+            prefabPath: "template-profiler-panel",
+            uiKind: "overlay",
+            maskPolicy: {
+                enabled: true,
+                opacity: 180,
+                color: "#000000",
+                blockInput: true
+            },
+            closePolicy: {
+                allowManualClose: true,
+                closeOnBackKey: true,
+                closeOnEscapeKey: true,
+                closeOnMaskTap: true
+            },
+            runtimeFeatures: {
+                singleton: true,
+                allowStack: false
+            },
+            ctrlFactory: (handle) => new GodotProfilerPanelUICtrl(handle)
         },
         [GODOT_GUIDE_UI_ID]: {
             bundleName: "ui",

@@ -1,6 +1,6 @@
 ﻿# Godot 启动流程说明
 
-这份示例只保留一条项目团队最需要的路径：启动框架、打开第一个闪屏 UI、进入首页、自动打开框架说明和 Profiler。
+这份示例只保留一条项目团队最需要的路径：启动框架、打开第一个闪屏 UI、进入首页、自动打开框架说明和 Profiler，并能从 HUD 进入完整运行诊断面板。
 
 为了保证工程打开后就能验收，示例同时提供：
 
@@ -58,24 +58,28 @@ Godot adapter 已经支持这五个 UI 分组，`uiKind` 会自动落到对应�
 2. `GodotConfigLoadProcedure`：模拟加载项目配置。
 3. `GodotPreloadProcedure`：模拟预加载 UI、表和实体资源。
 4. `GodotHomeProcedure`：关闭 Splash，打开 Home、Profiler HUD、Guide Overlay。
+5. Profiler HUD：挂在 `HUDRoot`，作为轻量悬浮窗常驻右上角。
+6. Runtime Diagnostics Panel：点击 HUD“详情”后通过 `UIModule.openUICtrl(GODOT_PROFILER_PANEL_UI_ID)` 打开，挂在 `OverlayRoot`，用于移动端现场排查。
 
 真实项目可以把 Config/Preload 替换成热更、登录前配置、网关握手和首批资源预热。
 
 ## 4. Profiler 接入
 
-`GodotFrameworkDriver.bootstrap()` 会创建 `RuntimeProfilerModule`，示例启动后会注册默认诊断包 sink。
+`GodotFrameworkDriver.bootstrap()` 会创建 `RuntimeProfilerModule`，示例启动后会注册默认诊断包 sink。GodotJS 入口还会把 `GodotRuntimeProfilerHostAdapter` 注入 `RuntimeProfilerModule.setHostAdapter()`，采样 Godot `Performance / OS / RenderingServer`：
 
-Godot 真实项目后续应继续补：
+- 渲染：FPS、process/physics 耗时、DrawCall、图元、渲染对象、节点数、贴图显存、buffer 显存、GPU 显存。
+- 内存：Godot static memory、static peak、系统内存、JS/Node heap 回退、资源数和节点数。
+- 环境：Godot 版本、平台、OS、语言、GPU adapter、图形 API。
+- 日志与报告：复用 `RuntimeProfilerModule` 的日志缓存、Inspector 分页、过滤、搜索、报告和诊断包导出动作。
 
-- Godot render sampler：DrawCall、三角面、顶点、材质、shader、GPU API。
-- Godot memory sampler：总内存、JS heap、texture、buffer、resource cache。
-- 移动端日志窗口：复用 `RuntimeProfilerModule` 的日志缓存和诊断包导出能力。
+真实商业项目后续只需要把业务侧额外指标继续注册到框架诊断模块，例如 Lua VM、战斗实体、资源包热更、网络 RTT、SDK 状态或业务告警规则。
 
 ## 5. 最小验收
 
 - Godot 工程能打开并运行 `scenes/main.tscn`。
 - 执行 `npm run build:godotjs` 后，编辑器不再出现 `javascript file is missing: res://.godot/GodotJS/...`。
 - 运行后可以看到 Splash 先出现，随后切换到 Home，并打开 Profiler HUD 与 Guide Overlay。
+- 点击 Profiler HUD 的“详情”可以打开 Runtime Diagnostics Panel。
 - 左侧 Procedure 状态会从 Boot 推进到 Home。
 - 左侧 UI 分层状态会显示 Page、HUD、Overlay、Toast 的当前节点。
 - `scripts/app/framework-entry.ts` 能通过 TypeScript 检查。

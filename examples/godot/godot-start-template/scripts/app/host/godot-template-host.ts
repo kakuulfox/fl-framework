@@ -9,6 +9,9 @@ export interface GodotTemplateRuntimeNode extends GodotUIHandle, GodotEntityHand
     readonly name: string;
     readonly metadata?: Record<string, unknown>;
     setText?(text: string): void;
+    setTextByName?(nodeName: string, text: string): boolean;
+    setVisibleByName?(nodeName: string, visible: boolean): boolean;
+    bindPressByName?(nodeName: string, callback: () => void): boolean;
     dumpTree?(indent?: number): string[];
     dispose?(): void;
 }

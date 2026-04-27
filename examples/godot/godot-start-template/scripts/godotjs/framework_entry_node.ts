@@ -7,6 +7,7 @@ import {
     createGodotRuntimeRoots,
     disposeGodotRuntimeHandles,
     GodotRuntimeAssetBridge,
+    GodotRuntimeProfilerHostAdapter,
     instantiateGodotRuntimeNode
 } from "./godot-runtime-bridge.js";
 import type { GodotTemplateRuntimeRoots } from "../app/host/godot-template-host.js";
@@ -47,7 +48,8 @@ export default class FrameworkEntryNode extends Node {
         this._entry.start({
             roots: this._roots,
             assetBridge: new GodotRuntimeAssetBridge(),
-            instantiateNode: instantiateGodotRuntimeNode
+            instantiateNode: instantiateGodotRuntimeNode,
+            profilerHostAdapter: new GodotRuntimeProfilerHostAdapter(this._roots)
         });
         this._started = true;
         console.log("[fl-framework][godot-start-template] GodotJS FrameworkEntryNode started.");

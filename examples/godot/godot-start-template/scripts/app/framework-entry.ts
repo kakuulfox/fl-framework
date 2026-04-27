@@ -16,6 +16,7 @@
     type GodotUIHandle,
     type GodotUIShowConfigRegistry
 } from "fl-framework";
+import type { IRuntimeProfilerHostAdapter } from "src/diagnostics/runtime-profiler-types";
 import {
     GODOT_ENTITY_GROUP_NAME,
     GODOT_HUD_GROUP_NAME,
@@ -57,6 +58,9 @@ export interface GodotStartTemplateStartOptions {
 
     /** 是否创建默认 JSON 网络通道。 */
     readonly enableNetworkChannel?: boolean;
+
+    /** GodotJS / Native bridge 提供的宿主 Profiler 采样器。 */
+    readonly profilerHostAdapter?: IRuntimeProfilerHostAdapter;
 }
 
 export interface GodotStartTemplateContext extends GodotFrameworkContext {
@@ -114,6 +118,9 @@ export class GodotStartTemplateEntry {
             networkRpcTimeout: GODOT_NETWORK_RPC_TIMEOUT
         });
 
+        if (options.profilerHostAdapter) {
+            context.profilerModule.setHostAdapter(options.profilerHostAdapter);
+        }
         registerRuntimeProfilerDefaultDiagnosticBundleSinks(context.profilerModule);
         this._context = {
             ...context,

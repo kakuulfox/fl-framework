@@ -1,5 +1,15 @@
-import { Control, Label, Node, ResourceLoader } from "godot";
-import type { GodotAssetBridge, GodotResolvedAssetAddress } from "fl-framework";
+import { Control, Engine, Label, Node, OS, Performance, RenderingServer, ResourceLoader } from "godot";
+import type {
+    GodotAssetBridge,
+    GodotResolvedAssetAddress
+} from "fl-framework";
+import type { RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
+import type {
+    IRuntimeProfilerHostAdapter,
+    RuntimeProfilerEnvironmentInfo,
+    RuntimeProfilerMemorySamplerContext,
+    RuntimeProfilerRenderStats
+} from "src/diagnostics/runtime-profiler-types";
 import type {
     GodotTemplateRuntimeNode,
     GodotTemplateRuntimeRoots
@@ -10,6 +20,12 @@ type GodotNodeLike = {
     visible?: boolean;
     z_index?: number;
     text?: string;
+    disabled?: boolean;
+    pressed?: {
+        connect?(callback: () => void): void;
+        disconnect?(callback: () => void): void;
+        is_connected?(callback: () => void): boolean;
+    };
     add_child?(child: GodotNodeLike): void;
     remove_child?(child: GodotNodeLike): void;
     get_parent?(): GodotNodeLike | null;
@@ -73,6 +89,44 @@ export class GodotRuntimeNodeHandle implements GodotTemplateRuntimeNode {
         const label = this.ensureLabel();
         label.text = text;
         this.metadata.text = text;
+    }
+
+    setTextByName(nodeName: string, text: string): boolean {
+        const node = findChildByName(this.node, nodeName);
+        if (!node) {
+            return false;
+        }
+
+        node.text = text;
+        return true;
+    }
+
+    setVisibleByName(nodeName: string, visible: boolean): boolean {
+        const node = findChildByName(this.node, nodeName);
+        if (!node) {
+            return false;
+        }
+
+        node.visible = visible;
+        return true;
+    }
+
+    bindPressByName(nodeName: string, callback: () => void): boolean {
+        const node = findChildByName(this.node, nodeName);
+        const pressed = node?.pressed;
+        if (!pressed?.connect) {
+            return false;
+        }
+
+        try {
+            if (pressed.is_connected?.(callback)) {
+                return true;
+            }
+            pressed.connect(callback);
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     addChild(child: GodotTemplateRuntimeNode): void {
@@ -186,6 +240,241 @@ export class GodotRuntimeAssetBridge implements GodotAssetBridge {
 
     dumpLoadedKeys(): readonly string[] {
         return [...this._loadedKeys];
+    }
+}
+
+export class GodotRuntimeProfilerHostAdapter implements IRuntimeProfilerHostAdapter {
+    constructor(private readonly _roots: GodotTemplateRuntimeRoots) {
+    }
+
+    captureEnvironmentInfo(): RuntimeProfilerEnvironmentInfo {
+        const version = this.readVersionString();
+        return {
+            appVersion: version,
+            buildType: "development",
+            engine: "godot",
+            engineVersion: version,
+            gfxAPI: this.safeString(() => RenderingServer.get_video_adapter_api_version()),
+            language: this.safeString(() => OS.get_locale()),
+            os: this.safeString(() => OS.get_name()),
+            platform: this.safeString(() => OS.get_distribution_name()),
+            renderer: this.safeString(() => RenderingServer.get_video_adapter_name()),
+            runtime: "GodotJS",
+            vendor: this.safeString(() => RenderingServer.get_video_adapter_vendor()),
+            metadata: {
+                deviceModel: this.safeString(() => OS.get_model_name()) ?? null,
+                rootNodeCount: this.countRuntimeNodes()
+            },
+            notes: [
+                "GodotJS host adapter samples Godot Performance, OS and RenderingServer counters."
+            ]
+        };
+    }
+
+    captureRenderStats(): RuntimeProfilerRenderStats {
+        const drawCalls = this.monitor(Performance.Monitor.RENDER_TOTAL_DRAW_CALLS_IN_FRAME);
+        const primitives = this.monitor(Performance.Monitor.RENDER_TOTAL_PRIMITIVES_IN_FRAME);
+        const objectCount = this.monitor(Performance.Monitor.RENDER_TOTAL_OBJECTS_IN_FRAME);
+        const textureBytes = this.monitor(Performance.Monitor.RENDER_TEXTURE_MEM_USED);
+        const bufferBytes = this.monitor(Performance.Monitor.RENDER_BUFFER_MEM_USED);
+        const counters = [
+            this.counter("godot.fps", "Godot FPS", this.monitor(Performance.Monitor.TIME_FPS)),
+            this.counter("godot.process", "Process", this.monitorSecondsAsMs(Performance.Monitor.TIME_PROCESS), "ms"),
+            this.counter("godot.physics", "Physics", this.monitorSecondsAsMs(Performance.Monitor.TIME_PHYSICS_PROCESS), "ms"),
+            this.counter("godot.render.objects", "Render Objects", objectCount),
+            this.counter("godot.render.drawCalls", "Draw Calls", drawCalls),
+            this.counter("godot.render.primitives", "Primitives", primitives),
+            this.counter("godot.render.textureBytes", "Texture Memory", textureBytes, "bytes"),
+            this.counter("godot.render.bufferBytes", "Buffer Memory", bufferBytes, "bytes")
+        ].filter((counter): counter is Exclude<typeof counter, null> => counter !== null);
+
+        return {
+            bufferMemoryBytes: bufferBytes,
+            counters,
+            drawCalls,
+            nodeCount: this.monitor(Performance.Monitor.OBJECT_NODE_COUNT) ?? this.countRuntimeNodes(),
+            renderer: this.safeString(() => RenderingServer.get_video_adapter_name()),
+            source: "godot-performance",
+            supported: true,
+            textureMemoryBytes: textureBytes,
+            triangles: primitives,
+            vendor: this.safeString(() => RenderingServer.get_video_adapter_vendor()),
+            vertices: typeof primitives === "number" ? primitives * 3 : undefined,
+            gfxAPI: this.safeString(() => RenderingServer.get_video_adapter_api_version()),
+            notes: [
+                "Godot RENDER_TOTAL_PRIMITIVES_IN_FRAME is mapped to triangles; vertices are estimated as primitives * 3."
+            ]
+        };
+    }
+
+    captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot {
+        const staticBytes = this.monitor(Performance.Monitor.MEMORY_STATIC) ?? this.safeNumber(() => OS.get_static_memory_usage());
+        const staticMaxBytes = this.monitor(Performance.Monitor.MEMORY_STATIC_MAX) ?? this.safeNumber(() => OS.get_static_memory_peak_usage());
+        const gpuBytes = this.monitor(Performance.Monitor.RENDER_VIDEO_MEM_USED)
+            ?? this.sum(context.render.textureMemoryBytes, context.render.bufferMemoryBytes);
+        const textureBytes = this.monitor(Performance.Monitor.RENDER_TEXTURE_MEM_USED) ?? context.render.textureMemoryBytes;
+        const bufferBytes = this.monitor(Performance.Monitor.RENDER_BUFFER_MEM_USED) ?? context.render.bufferMemoryBytes;
+        const info = this.safeRecord(() => OS.get_memory_info());
+        const totalMemoryBytes = this.readDictNumber(info, ["physical", "total", "mem_total"]);
+        const freeMemoryBytes = this.readDictNumber(info, ["free", "available", "mem_free"]);
+        const usedMemoryBytes = staticBytes ?? context.baseMemory.usedMemoryBytes ?? context.baseMemory.heapUsed;
+
+        return {
+            ...context.baseMemory,
+            bufferMemoryBytes: bufferBytes,
+            freeMemoryBytes: freeMemoryBytes ?? context.baseMemory.freeMemoryBytes,
+            gpuMemoryBytes: gpuBytes,
+            managedMemoryBytes: context.baseMemory.usedJSHeapSize ?? context.baseMemory.heapUsed,
+            metrics: [
+                this.memoryMetric("godot.static", "Godot Static", staticBytes),
+                this.memoryMetric("godot.staticPeak", "Godot Static Peak", staticMaxBytes),
+                this.memoryMetric("godot.gpu", "Godot GPU", gpuBytes),
+                this.memoryMetric("godot.texture", "Texture", textureBytes),
+                this.memoryMetric("godot.buffer", "Buffer", bufferBytes),
+                this.memoryMetric("godot.nodes", "Nodes", this.monitor(Performance.Monitor.OBJECT_NODE_COUNT), "count"),
+                this.memoryMetric("godot.resources", "Resources", this.monitor(Performance.Monitor.OBJECT_RESOURCE_COUNT), "count")
+            ].filter((metric): metric is Exclude<typeof metric, null> => metric !== null),
+            nativeMemoryBytes: staticBytes ?? context.baseMemory.nativeMemoryBytes,
+            notes: [
+                "Godot OS memory info may be platform dependent; static memory is unavailable in some release builds."
+            ],
+            source: "godot-performance",
+            supported: true,
+            textureMemoryBytes: textureBytes,
+            totalMemoryBytes: totalMemoryBytes ?? staticMaxBytes ?? context.baseMemory.totalMemoryBytes,
+            usedMemoryBytes
+        };
+    }
+
+    private monitor(monitor: Performance.Monitor): number | undefined {
+        return this.safeNumber(() => Performance.get_monitor(monitor));
+    }
+
+    private monitorSecondsAsMs(monitor: Performance.Monitor): number | undefined {
+        const seconds = this.monitor(monitor);
+        return typeof seconds === "number" ? seconds * 1000 : undefined;
+    }
+
+    private counter(name: string, label: string, value: number | undefined, unit?: string) {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return null;
+        }
+
+        return {
+            label,
+            name,
+            source: "godot-performance",
+            unit,
+            value
+        };
+    }
+
+    private memoryMetric(name: string, label: string, value: number | undefined, unit = "bytes") {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return null;
+        }
+
+        return {
+            label,
+            name,
+            tags: {
+                source: "godot-performance"
+            },
+            unit,
+            value
+        };
+    }
+
+    private countRuntimeNodes(): number {
+        const root = (this._roots.runtimeRoot as { node?: GodotNodeLike }).node;
+        return root ? countGodotNodeTree(root) : 0;
+    }
+
+    private readVersionString(): string | undefined {
+        const version = this.safeRecord(() => Engine.get_version_info());
+        if (!version) {
+            return undefined;
+        }
+
+        const text = this.readDictString(version, ["string"]);
+        if (text) {
+            return text;
+        }
+
+        const major = this.readDictNumber(version, ["major"]);
+        const minor = this.readDictNumber(version, ["minor"]);
+        const patch = this.readDictNumber(version, ["patch"]);
+        if (typeof major === "number" && typeof minor === "number") {
+            return [major, minor, patch].filter((value) => typeof value === "number").join(".");
+        }
+        return undefined;
+    }
+
+    private readDictNumber(record: unknown, keys: readonly string[]): number | undefined {
+        for (const key of keys) {
+            const value = this.readDictValue(record, key);
+            if (typeof value === "number" && Number.isFinite(value)) {
+                return value;
+            }
+        }
+        return undefined;
+    }
+
+    private readDictString(record: unknown, keys: readonly string[]): string | undefined {
+        for (const key of keys) {
+            const value = this.readDictValue(record, key);
+            if (typeof value === "string" && value.length > 0) {
+                return value;
+            }
+        }
+        return undefined;
+    }
+
+    private readDictValue(record: unknown, key: string): unknown {
+        const object = record as { get?: (name: string) => unknown; [name: string]: unknown } | null | undefined;
+        if (!object) {
+            return undefined;
+        }
+        return object.get?.(key) ?? object[key];
+    }
+
+    private safeRecord(read: () => Record<string, unknown>): Record<string, unknown> | null {
+        try {
+            return read();
+        } catch {
+            return null;
+        }
+    }
+
+    private safeNumber(read: () => number): number | undefined {
+        try {
+            const value = read();
+            return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    private safeString(read: () => string): string | undefined {
+        try {
+            const value = read();
+            return typeof value === "string" && value.length > 0 ? value : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    private sum(...values: readonly (number | undefined)[]): number | undefined {
+        let total = 0;
+        let hasValue = false;
+        for (const value of values) {
+            if (typeof value !== "number" || !Number.isFinite(value)) {
+                continue;
+            }
+            total += value;
+            hasValue = true;
+        }
+        return hasValue ? total : undefined;
     }
 }
 
@@ -392,6 +681,18 @@ function findChildByName(node: GodotNodeLike, childName: string): GodotNodeLike 
         }
     }
     return null;
+}
+
+function countGodotNodeTree(node: GodotNodeLike): number {
+    let total = 1;
+    const childCount = node.get_child_count?.() ?? 0;
+    for (let index = 0; index < childCount; index += 1) {
+        const child = node.get_child?.(index);
+        if (child) {
+            total += countGodotNodeTree(child);
+        }
+    }
+    return total;
 }
 
 function basename(path: string): string {
