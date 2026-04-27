@@ -3,11 +3,14 @@
   "compilerOptions": {
     "noEmit": false,
     "declaration": false,
+    "module": "ES2022",
+    "removeComments": true,
     "sourceMap": true,
     "rootDir": ".",
     "outDir": ".godot/GodotJS"
   },
   "include": [
-    "scripts/app/**/*.ts"
+    "scripts/app/**/*.ts",
+    "scripts/godotjs/**/*.ts"
   ]
 }

@@ -20,8 +20,11 @@ const requiredFiles = [
     "package.json",
     "tsconfig.json",
     "tsconfig.godotjs.json",
+    "scripts/build-godotjs-bundle.cjs",
     "scenes/main.tscn",
     "scripts/godot/main_scene.gd",
+    "scripts/godotjs/godot-api-shim.d.ts",
+    "scripts/godotjs/framework_entry_node.ts",
     "scripts/app/framework-entry.ts",
     "scripts/app/template-config.ts",
     "scripts/app/index.ts",
@@ -159,7 +162,7 @@ function checkFrameworkArtifacts() {
 function checkScripts() {
     const packageManifest = readJson("package.json");
     if (packageManifest) {
-        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json") {
+        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json && node scripts/build-godotjs-bundle.cjs") {
             fail("package.json 缺少 build:godotjs 脚本");
         }
     }
@@ -167,7 +170,27 @@ function checkScripts() {
     assertIncludes("tsconfig.godotjs.json", [
         "\"outDir\": \".godot/GodotJS\"",
         "\"rootDir\": \".\"",
-        "\"noEmit\": false"
+        "\"noEmit\": false",
+        "\"module\": \"ES2022\"",
+        "\"removeComments\": true",
+        "\"scripts/godotjs/**/*.ts\""
+    ]);
+
+    assertIncludes("scripts/build-godotjs-bundle.cjs", [
+        "rollup",
+        "nodeResolve",
+        "external: [\"godot\"]",
+        "framework_entry_node.bundle.js",
+        "fs.copyFileSync(bundlePath, entryPath)",
+        "runtimeBanner",
+        "TextEncoder",
+        "patchOptionalNodeRequires"
+    ]);
+
+    assertIncludes("scenes/main.tscn", [
+        "res://scripts/godot/main_scene.gd",
+        "res://scripts/godotjs/framework_entry_node.ts",
+        "FrameworkEntry"
     ]);
 
     assertIncludes("scripts/godot/main_scene.gd", [
@@ -184,6 +207,21 @@ function checkScripts() {
         "_make_root(\"ToastRoot\", 400)",
         "_make_root(\"EntityRoot\", -10)",
         "Engine.get_frames_per_second()"
+    ]);
+
+    assertIncludes("scripts/godotjs/framework_entry_node.ts", [
+        "export default class FrameworkEntryNode extends Node",
+        "createGodotStartTemplateEntry",
+        "this._entry.start()",
+        "this._entry.update(delta)",
+        "this._entry.shutdown()",
+        "captureProfilerText",
+        "dumpRuntimeTree"
+    ]);
+
+    assertIncludes("scripts/godotjs/godot-api-shim.d.ts", [
+        "declare module \"godot\"",
+        "set_process(enable: boolean): void"
     ]);
 
     assertIncludes("scripts/app/framework-entry.ts", [

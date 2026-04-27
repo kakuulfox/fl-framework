@@ -49,6 +49,8 @@ func _build_scene() -> void:
 
 func _remove_bootstrap_nodes() -> void:
     for child in get_children():
+        if child.name == "FrameworkEntry":
+            continue
         remove_child(child)
         child.queue_free()
 

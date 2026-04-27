@@ -8,7 +8,8 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "fl-framework": ["libs/fl-framework/fl-framework.d.ts"]
+      "fl-framework": ["libs/fl-framework/fl-framework.d.ts"],
+      "godot": ["scripts/godotjs/godot-api-shim.d.ts"]
     },
     "typeRoots": [
       "./node_modules/@types",
@@ -16,6 +17,7 @@
     ]
   },
   "include": [
-    "scripts/app/**/*.ts"
+    "scripts/app/**/*.ts",
+    "scripts/godotjs/**/*.ts"
   ]
 }

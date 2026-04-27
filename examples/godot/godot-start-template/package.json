@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "godot-start-template",
   "version": "1.0.0",
   "private": true,
@@ -6,12 +6,14 @@
   "description": "fl-framework Godot/GodotJS start template",
   "scripts": {
     "check": "tsc -p tsconfig.json --noEmit",
-    "build:godotjs": "tsc -p tsconfig.godotjs.json"
+    "build:godotjs": "tsc -p tsconfig.godotjs.json && node scripts/build-godotjs-bundle.cjs"
   },
   "dependencies": {
     "fl-framework": "file:libs/fl-framework"
   },
   "devDependencies": {
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "rollup": "^4.40.0",
     "typescript": "^5.8.2"
   }
 }

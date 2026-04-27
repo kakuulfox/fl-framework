@@ -5,6 +5,7 @@
 为了保证工程打开后就能验收，示例同时提供：
 
 - Godot 原生运行宿主：`scripts/godot/main_scene.gd`，直接运行主场景即可看到完整流程。
+- GodotJS 场景脚本：`scripts/godotjs/framework_entry_node.ts`，挂在 `main.tscn/FrameworkEntry` 节点上，真实调用框架入口。
 - TypeScript 正式框架入口：`scripts/app/framework-entry.ts`，GodotJS 或 Native bridge 接入后应调用这一层。
 
 ## 1. 启动入口
@@ -24,7 +25,7 @@ entry.start({ roots });
 
 当前可运行主场景：`scenes/main.tscn`
 
-`main_scene.gd` 会动态创建 `PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`，按延迟推进 Boot、ConfigLoad、Preload、Home 四个阶段，并实际显示 Splash、Home、ProfilerHUD、GuideOverlay 和 Toast。它是没有 GodotJS 插件时的可视化宿主；有 GodotJS 后，用同一套 Root 映射给 `GodotStartTemplateEntry.start({ roots })`。
+`main_scene.gd` 会动态创建 `PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`，按延迟推进 Boot、ConfigLoad、Preload、Home 四个阶段，并实际显示 Splash、Home、ProfilerHUD、GuideOverlay 和 Toast。`FrameworkEntry` 节点上的 GodotJS 脚本会同时调用 `GodotStartTemplateEntry.start()`，用于验证 TypeScript 入口已经真实挂到 Godot 场景生命周期。
 
 GodotJS 运行 TypeScript 前需要先生成 JS 缓存：
 
@@ -33,7 +34,7 @@ npm install
 npm run build:godotjs
 ```
 
-生成路径是 `.godot/GodotJS/scripts/app/**/*.js`，这是 GodotJS 编辑器报错里提示的目标路径。`.godot/` 是本地缓存，不提交到仓库；团队成员首次打开工程或修改 `scripts/app/**/*.ts` 后都应重新执行 `npm run build:godotjs`。
+生成路径是 `.godot/GodotJS/scripts/app/**/*.js` 和 `.godot/GodotJS/scripts/godotjs/**/*.js`，这是 GodotJS 编辑器报错里提示的目标路径。构建脚本会把 `framework_entry_node.js` 覆盖为已 bundle 的 CommonJS 入口，避免 GodotJS 直接加载 ESM 依赖。`.godot/` 是本地缓存，不提交到仓库；团队成员首次打开工程或修改 `scripts/app/**/*.ts`、`scripts/godotjs/**/*.ts` 后都应重新执行 `npm run build:godotjs`。
 
 ## 2. 运行时根节点
 

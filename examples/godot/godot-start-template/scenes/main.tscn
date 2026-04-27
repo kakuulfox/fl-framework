@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3 uid="uid://flframeworkgodotstart"]
+[gd_scene load_steps=3 format=3 uid="uid://flframeworkgodotstart"]
 
 [ext_resource type="Script" path="res://scripts/godot/main_scene.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/godotjs/framework_entry_node.ts" id="2_entry"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -10,6 +11,9 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main")
+
+[node name="FrameworkEntry" type="Node" parent="."]
+script = ExtResource("2_entry")
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1

@@ -1,0 +1,131 @@
+const fs = require("fs");
+const path = require("path");
+const { rollup } = require("rollup");
+const { nodeResolve } = require("@rollup/plugin-node-resolve");
+
+const projectRoot = path.resolve(__dirname, "..");
+const entryPath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.js");
+const bundlePath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.bundle.js");
+
+const runtimeBanner = `
+(function () {
+    if (typeof globalThis.TextEncoder === "undefined") {
+        globalThis.TextEncoder = class TextEncoder {
+            encode(input) {
+                const text = String(input ?? "");
+                const bytes = [];
+                for (let index = 0; index < text.length; index += 1) {
+                    let codePoint = text.charCodeAt(index);
+                    if (codePoint >= 0xd800 && codePoint <= 0xdbff && index + 1 < text.length) {
+                        const trail = text.charCodeAt(index + 1);
+                        if (trail >= 0xdc00 && trail <= 0xdfff) {
+                            index += 1;
+                            codePoint = 0x10000 + ((codePoint - 0xd800) << 10) + (trail - 0xdc00);
+                        }
+                    }
+                    if (codePoint <= 0x7f) {
+                        bytes.push(codePoint);
+                    } else if (codePoint <= 0x7ff) {
+                        bytes.push(0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f));
+                    } else if (codePoint <= 0xffff) {
+                        bytes.push(0xe0 | (codePoint >> 12), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+                    } else {
+                        bytes.push(0xf0 | (codePoint >> 18), 0x80 | ((codePoint >> 12) & 0x3f), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+                    }
+                }
+                return new Uint8Array(bytes);
+            }
+        };
+    }
+    if (typeof globalThis.TextDecoder === "undefined") {
+        globalThis.TextDecoder = class TextDecoder {
+            decode(input) {
+                const bytes = input instanceof Uint8Array ? input : new Uint8Array(input ?? []);
+                let output = "";
+                for (let index = 0; index < bytes.length;) {
+                    const first = bytes[index++];
+                    if (first < 0x80) {
+                        output += String.fromCharCode(first);
+                    } else if ((first & 0xe0) === 0xc0) {
+                        const second = bytes[index++] ?? 0x80;
+                        output += String.fromCharCode(((first & 0x1f) << 6) | (second & 0x3f));
+                    } else if ((first & 0xf0) === 0xe0) {
+                        const second = bytes[index++] ?? 0x80;
+                        const third = bytes[index++] ?? 0x80;
+                        output += String.fromCharCode(((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f));
+                    } else {
+                        const second = bytes[index++] ?? 0x80;
+                        const third = bytes[index++] ?? 0x80;
+                        const fourth = bytes[index++] ?? 0x80;
+                        const codePoint = ((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f);
+                        output += String.fromCodePoint(codePoint);
+                    }
+                }
+                return output;
+            }
+        };
+    }
+})();
+var TextEncoder = globalThis.TextEncoder;
+var TextDecoder = globalThis.TextDecoder;
+`;
+
+function writeUtf8NoBom(filePath, content) {
+    fs.writeFileSync(filePath, Buffer.from(content, "utf8"));
+}
+
+function patchOptionalNodeRequires(filePath) {
+    const original = fs.readFileSync(filePath, "utf8");
+    const patched = original.replace(
+        'var mod = eval("quire".replace(/^/,"re"))(moduleName); // eslint-disable-line no-eval',
+        "var mod = null;"
+    );
+    writeUtf8NoBom(filePath, patched);
+}
+
+async function main() {
+    if (!fs.existsSync(entryPath)) {
+        throw new Error(`缺少 GodotJS 编译入口：${entryPath}`);
+    }
+
+    const bundle = await rollup({
+        input: entryPath,
+        external: ["godot"],
+        plugins: [
+            nodeResolve({
+                browser: false,
+                preferBuiltins: false,
+                extensions: [".mjs", ".js", ".json"]
+            })
+        ],
+        onwarn(warning, warn) {
+            if (warning.code === "CIRCULAR_DEPENDENCY") {
+                return;
+            }
+            warn(warning);
+        }
+    });
+
+    try {
+        await bundle.write({
+            file: bundlePath,
+            format: "cjs",
+            exports: "named",
+            banner: runtimeBanner,
+            sourcemap: false
+        });
+    } finally {
+        await bundle.close();
+    }
+
+    fs.copyFileSync(bundlePath, entryPath);
+    fs.unlinkSync(bundlePath);
+    patchOptionalNodeRequires(entryPath);
+    console.log(`[fl-framework] GodotJS bundle ready: ${path.relative(projectRoot, entryPath)}`);
+}
+
+main().catch((error) => {
+    console.error("[fl-framework] GodotJS bundle failed:");
+    console.error(error);
+    process.exitCode = 1;
+});

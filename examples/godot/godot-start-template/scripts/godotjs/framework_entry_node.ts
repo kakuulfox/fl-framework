@@ -1,0 +1,61 @@
+import { Node } from "godot";
+import {
+    createGodotStartTemplateEntry,
+    type GodotStartTemplateEntry
+} from "../app/index.js";
+
+/**
+ * GodotJS 场景脚本入口。
+ * 这个节点挂在 main.tscn 里，负责把 Godot 生命周期转成 fl-framework 的 start/update/shutdown。
+ */
+export default class FrameworkEntryNode extends Node {
+    private _entry: GodotStartTemplateEntry | null = null;
+    private _started = false;
+
+    _ready(): void {
+        this.startFramework();
+        this.set_process(true);
+    }
+
+    _process(delta: number): void {
+        if (!this._started || !this._entry) {
+            return;
+        }
+
+        this._entry.update(delta);
+    }
+
+    _exit_tree(): void {
+        this.shutdownFramework();
+    }
+
+    startFramework(): void {
+        if (this._entry) {
+            return;
+        }
+
+        this._entry = createGodotStartTemplateEntry();
+        this._entry.start();
+        this._started = true;
+        console.log("[fl-framework][godot-start-template] GodotJS FrameworkEntryNode started.");
+    }
+
+    shutdownFramework(): void {
+        if (!this._entry) {
+            return;
+        }
+
+        this._entry.shutdown();
+        this._entry = null;
+        this._started = false;
+        console.log("[fl-framework][godot-start-template] GodotJS FrameworkEntryNode shutdown.");
+    }
+
+    captureProfilerText(): string {
+        return this._entry?.captureProfilerText() ?? "GodotStartTemplateEntry has not started.";
+    }
+
+    dumpRuntimeTree(): string {
+        return this._entry?.dumpRuntimeTree() ?? "GodotStartTemplateEntry has not started.";
+    }
+}
