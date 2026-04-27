@@ -46,6 +46,7 @@ func _build_scene() -> void:
     _build_background()
     _build_static_shell()
     _build_runtime_roots()
+    _move_framework_entry_to_front()
 
 func _remove_bootstrap_nodes() -> void:
     for child in get_children():
@@ -53,6 +54,11 @@ func _remove_bootstrap_nodes() -> void:
             continue
         remove_child(child)
         child.queue_free()
+
+func _move_framework_entry_to_front() -> void:
+    var framework_entry := get_node_or_null("FrameworkEntry")
+    if framework_entry != null:
+        move_child(framework_entry, get_child_count() - 1)
 
 func _build_background() -> void:
     var background := ColorRect.new()

@@ -6,6 +6,7 @@
 
 - Godot 原生运行宿主：`scripts/godot/main_scene.gd`，直接运行主场景即可看到完整流程。
 - GodotJS 场景脚本：`scripts/godotjs/framework_entry_node.ts`，挂在 `main.tscn/FrameworkEntry` 节点上，真实调用框架入口。
+- GodotJS 商业桥接：`scripts/godotjs/godot-runtime-bridge.ts`，创建真实 Godot root，桥接 `ResourceLoader` 和节点实例化。
 - TypeScript 正式框架入口：`scripts/app/framework-entry.ts`，GodotJS 或 Native bridge 接入后应调用这一层。
 
 ## 1. 启动入口
@@ -25,7 +26,7 @@ entry.start({ roots });
 
 当前可运行主场景：`scenes/main.tscn`
 
-`main_scene.gd` 会动态创建 `PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`，按延迟推进 Boot、ConfigLoad、Preload、Home 四个阶段，并实际显示 Splash、Home、ProfilerHUD、GuideOverlay 和 Toast。`FrameworkEntry` 节点上的 GodotJS 脚本会同时调用 `GodotStartTemplateEntry.start()`，用于验证 TypeScript 入口已经真实挂到 Godot 场景生命周期。
+`main_scene.gd` 会动态创建可视化示例外壳，按延迟推进 Boot、ConfigLoad、Preload、Home 四个阶段，并实际显示 Splash、Home、ProfilerHUD、GuideOverlay 和 Toast。`FrameworkEntry` 节点上的 GodotJS 脚本会同时创建真实 Godot 框架根节点，并调用 `GodotStartTemplateEntry.start({ roots, assetBridge, instantiateNode })`，用于验证 TypeScript 入口已经真实挂到 Godot 场景生命周期。
 
 GodotJS 运行 TypeScript 前需要先生成 JS 缓存：
 

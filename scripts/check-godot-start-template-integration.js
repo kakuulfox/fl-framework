@@ -24,6 +24,7 @@ const requiredFiles = [
     "scenes/main.tscn",
     "scripts/godot/main_scene.gd",
     "scripts/godotjs/godot-api-shim.d.ts",
+    "scripts/godotjs/godot-runtime-bridge.ts",
     "scripts/godotjs/framework_entry_node.ts",
     "scripts/app/framework-entry.ts",
     "scripts/app/template-config.ts",
@@ -34,7 +35,15 @@ const requiredFiles = [
     "scripts/app/procedure/godot-boot-procedure.ts",
     "scripts/app/procedure/godot-config-load-procedure.ts",
     "scripts/app/procedure/godot-preload-procedure.ts",
-    "scripts/app/procedure/godot-home-procedure.ts"
+    "scripts/app/procedure/godot-home-procedure.ts",
+    "ui/template-splash.tscn",
+    "ui/template-home.tscn",
+    "ui/template-profiler-hud.tscn",
+    "ui/template-guide-overlay.tscn",
+    "ui/template-login.tscn",
+    "ui/template-lobby.tscn",
+    "entity/player/player-main.tscn",
+    "entity/npc/npc-guide.tscn"
 ];
 
 function fail(message) {
@@ -206,15 +215,32 @@ function checkScripts() {
         "_make_root(\"OverlayRoot\", 300)",
         "_make_root(\"ToastRoot\", 400)",
         "_make_root(\"EntityRoot\", -10)",
+        "_move_framework_entry_to_front",
         "Engine.get_frames_per_second()"
+    ]);
+
+    assertIncludes("scripts/godotjs/godot-runtime-bridge.ts", [
+        "export class GodotRuntimeNodeHandle",
+        "export class GodotRuntimeAssetBridge implements GodotAssetBridge",
+        "export function createGodotRuntimeRoots",
+        "export function instantiateGodotRuntimeNode",
+        "export function disposeGodotRuntimeHandles",
+        "ResourceLoader",
+        "FrameworkRuntimeRoot",
+        "PageRoot",
+        "OverlayRoot"
     ]);
 
     assertIncludes("scripts/godotjs/framework_entry_node.ts", [
         "export default class FrameworkEntryNode extends Node",
         "createGodotStartTemplateEntry",
-        "this._entry.start()",
+        "this._entry.start({",
+        "createGodotRuntimeRoots",
+        "GodotRuntimeAssetBridge",
+        "instantiateGodotRuntimeNode",
         "this._entry.update(delta)",
         "this._entry.shutdown()",
+        "disposeGodotRuntimeHandles",
         "captureProfilerText",
         "dumpRuntimeTree"
     ]);

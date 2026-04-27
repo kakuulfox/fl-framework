@@ -3,6 +3,13 @@ import {
     createGodotStartTemplateEntry,
     type GodotStartTemplateEntry
 } from "../app/index.js";
+import {
+    createGodotRuntimeRoots,
+    disposeGodotRuntimeHandles,
+    GodotRuntimeAssetBridge,
+    instantiateGodotRuntimeNode
+} from "./godot-runtime-bridge.js";
+import type { GodotTemplateRuntimeRoots } from "../app/host/godot-template-host.js";
 
 /**
  * GodotJS 场景脚本入口。
@@ -10,6 +17,7 @@ import {
  */
 export default class FrameworkEntryNode extends Node {
     private _entry: GodotStartTemplateEntry | null = null;
+    private _roots: GodotTemplateRuntimeRoots | null = null;
     private _started = false;
 
     _ready(): void {
@@ -35,7 +43,12 @@ export default class FrameworkEntryNode extends Node {
         }
 
         this._entry = createGodotStartTemplateEntry();
-        this._entry.start();
+        this._roots = createGodotRuntimeRoots(this);
+        this._entry.start({
+            roots: this._roots,
+            assetBridge: new GodotRuntimeAssetBridge(),
+            instantiateNode: instantiateGodotRuntimeNode
+        });
         this._started = true;
         console.log("[fl-framework][godot-start-template] GodotJS FrameworkEntryNode started.");
     }
@@ -46,7 +59,9 @@ export default class FrameworkEntryNode extends Node {
         }
 
         this._entry.shutdown();
+        disposeGodotRuntimeHandles();
         this._entry = null;
+        this._roots = null;
         this._started = false;
         console.log("[fl-framework][godot-start-template] GodotJS FrameworkEntryNode shutdown.");
     }
@@ -56,6 +71,8 @@ export default class FrameworkEntryNode extends Node {
     }
 
     dumpRuntimeTree(): string {
-        return this._entry?.dumpRuntimeTree() ?? "GodotStartTemplateEntry has not started.";
+        return this._roots?.runtimeRoot.dumpTree?.().join("\n")
+            ?? this._entry?.dumpRuntimeTree()
+            ?? "GodotStartTemplateEntry has not started.";
     }
 }

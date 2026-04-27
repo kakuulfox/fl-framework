@@ -5,14 +5,22 @@
     GodotUIHandle
 } from "fl-framework";
 
-export interface GodotTemplateHostNode {
+export interface GodotTemplateRuntimeNode extends GodotUIHandle, GodotEntityHandle {
     readonly name: string;
-    addChild?(child: GodotTemplateNodeHandle): void;
-    removeChild?(child: GodotTemplateNodeHandle): void;
+    readonly metadata?: Record<string, unknown>;
+    setText?(text: string): void;
+    dumpTree?(indent?: number): string[];
+    dispose?(): void;
 }
 
-export class GodotTemplateNodeHandle implements GodotUIHandle, GodotEntityHandle, GodotTemplateHostNode {
-    public readonly children: GodotTemplateNodeHandle[] = [];
+export interface GodotTemplateHostNode {
+    readonly name: string;
+    addChild?(child: GodotTemplateRuntimeNode): void;
+    removeChild?(child: GodotTemplateRuntimeNode): void;
+}
+
+export class GodotTemplateNodeHandle implements GodotTemplateRuntimeNode, GodotTemplateHostNode {
+    public readonly children: GodotTemplateRuntimeNode[] = [];
     public parent: GodotTemplateHostNode | null = null;
     public visible = false;
     public depth = 0;
@@ -43,19 +51,21 @@ export class GodotTemplateNodeHandle implements GodotUIHandle, GodotEntityHandle
         this.text = text;
     }
 
-    addChild(child: GodotTemplateNodeHandle): void {
+    addChild(child: GodotTemplateRuntimeNode): void {
         if (!this.children.includes(child)) {
             this.children.push(child);
         }
-        child.parent = this;
+        if (child instanceof GodotTemplateNodeHandle) {
+            child.parent = this;
+        }
     }
 
-    removeChild(child: GodotTemplateNodeHandle): void {
+    removeChild(child: GodotTemplateRuntimeNode): void {
         const index = this.children.indexOf(child);
         if (index >= 0) {
             this.children.splice(index, 1);
         }
-        if (child.parent === this) {
+        if (child instanceof GodotTemplateNodeHandle && child.parent === this) {
             child.parent = null;
         }
     }
@@ -63,18 +73,26 @@ export class GodotTemplateNodeHandle implements GodotUIHandle, GodotEntityHandle
     dumpTree(indent = 0): string[] {
         const prefix = " ".repeat(indent);
         const ownLine = `${prefix}- ${this.name} visible=${this.visible} depth=${this.depth}${this.text ? ` text=${this.text}` : ""}`;
-        return [ownLine, ...this.children.flatMap((child) => child.dumpTree(indent + 2))];
+        return [ownLine, ...this.children.flatMap((child) => child.dumpTree?.(indent + 2) ?? [`${prefix}  - ${child.name}`])];
+    }
+
+    dispose(): void {
+        for (const child of [...this.children]) {
+            child.dispose?.();
+        }
+        this.children.length = 0;
+        this.parent = null;
     }
 }
 
 export interface GodotTemplateRuntimeRoots {
-    readonly runtimeRoot: GodotTemplateNodeHandle;
-    readonly pageRoot: GodotTemplateNodeHandle;
-    readonly hudRoot: GodotTemplateNodeHandle;
-    readonly popupRoot: GodotTemplateNodeHandle;
-    readonly overlayRoot: GodotTemplateNodeHandle;
-    readonly toastRoot: GodotTemplateNodeHandle;
-    readonly entityRoot: GodotTemplateNodeHandle;
+    readonly runtimeRoot: GodotTemplateRuntimeNode;
+    readonly pageRoot: GodotTemplateRuntimeNode;
+    readonly hudRoot: GodotTemplateRuntimeNode;
+    readonly popupRoot: GodotTemplateRuntimeNode;
+    readonly overlayRoot: GodotTemplateRuntimeNode;
+    readonly toastRoot: GodotTemplateRuntimeNode;
+    readonly entityRoot: GodotTemplateRuntimeNode;
 }
 
 export class GodotTemplatePackedScene {

@@ -16,11 +16,14 @@
 - `scenes/main.tscn`：Godot 可打开的主场景，挂载 `main_scene.gd` 并运行标准启动范例。
 - `scripts/godot/main_scene.gd`：Godot 原生宿主范例，动态创建 `PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`。
 - `scripts/godotjs/framework_entry_node.ts`：GodotJS 节点脚本范例，演示 TypeScript 脚本如何挂到 Godot 场景并启动框架。
+- `scripts/godotjs/godot-runtime-bridge.ts`：商业项目接入桥，创建真实 Godot 运行时根节点，封装 `ResourceLoader`、PackedScene 实例化、节点显隐、重挂父节点和层级深度。
 - `scripts/app/framework-entry.ts`：项目侧唯一框架启动入口。
 - `scripts/app/template-config.ts`：UIID、UI 分层、实体分组、网络通道等项目配置。
 - `scripts/app/procedure`：标准启动流程链路。
 - `scripts/app/ui/template-ui-controllers.ts`：通过框架 UI 注册表创建 Splash、Home、Profiler、Guide 等界面。
 - `scripts/app/host/godot-template-host.ts`：Godot 宿主节点、资源桥和实例化函数示例。
+- `ui/*.tscn`：可被 `ResourceLoader` 真实加载的 UI 场景资源，`bundleName=ui` 时 `prefabPath` 只写资源名，例如 `template-home`。
+- `entity/**/*.tscn`：可被实体模块真实加载的实体场景资源，路径与 `GODOT_TEMPLATE_ENTITY_PREFABS` 对应。
 - `libs/fl-framework`：Godot profile 的框架产物，项目侧通过 `import { xxx } from "fl-framework"` 使用。
 - `tsconfig.godotjs.json`：GodotJS 编译配置，把 `scripts/app/**/*.ts` 和 `scripts/godotjs/**/*.ts` 输出到 `.godot/GodotJS`。
 - `scripts/build-godotjs-bundle.cjs`：把 GodotJS 入口、示例代码和 `fl-framework` 打成一个 CommonJS 入口脚本，避免 GodotJS 直接 `require()` ESM 包时报错。
@@ -28,14 +31,16 @@
 ## 标准接入链路
 
 1. `main.tscn` 挂载 `FrameworkEntry` GodotJS 子节点。
-2. `FrameworkEntryNode._ready()` 调用 `createGodotStartTemplateEntry().start(...)`。
-3. `GodotFrameworkDriver.bootstrap(...)` 装配资源、UI、实体、网络和 RuntimeProfiler。
-4. `ProcedureModule` 启动 `GodotBootProcedure`。
-5. `GodotBootProcedure` 通过 `UIModule.openUICtrl(GODOT_SPLASH_UI_ID)` 打开 Splash。
-6. 配置、预加载阶段完成后进入 `GodotHomeProcedure`。
-7. `GodotHomeProcedure` 关闭 Splash，打开 Home、Profiler HUD 和 Guide Overlay。
+2. `FrameworkEntryNode._ready()` 创建真实 Godot `FrameworkRuntimeRoot / PageRoot / HUDRoot / PopupRoot / OverlayRoot / ToastRoot / EntityRoot`。
+3. `FrameworkEntryNode` 调用 `createGodotStartTemplateEntry().start({ roots, assetBridge, instantiateNode })`。
+4. `GodotFrameworkDriver.bootstrap(...)` 装配资源、UI、实体、网络和 RuntimeProfiler。
+5. `GodotRuntimeAssetBridge` 优先通过 `ResourceLoader` 加载真实 `.tscn`，没有资源时回退到动态 Godot 节点，方便新项目先跑通流程。
+6. `ProcedureModule` 启动 `GodotBootProcedure`。
+7. `GodotBootProcedure` 通过 `UIModule.openUICtrl(GODOT_SPLASH_UI_ID)` 打开 Splash。
+8. 配置、预加载阶段完成后进入 `GodotHomeProcedure`。
+9. `GodotHomeProcedure` 关闭 Splash，打开 Home、Profiler HUD 和 Guide Overlay。
 
-`main_scene.gd` 会用原生 Godot UI 复刻这条链路，方便策划、客户端和引擎接入同学验收流程；`framework_entry_node.ts` 则是真实 GodotJS 挂载入口，用于验证框架在 TypeScript/GodotJS 生命周期里能启动、更新和关闭。
+`main_scene.gd` 会用原生 Godot UI 复刻这条链路，方便策划、客户端和引擎接入同学验收流程；`framework_entry_node.ts` 和 `godot-runtime-bridge.ts` 则是真实 GodotJS 挂载入口，用于验证框架在 TypeScript/GodotJS 生命周期里能启动、更新、打开 UI 并关闭。
 
 ## 直接运行
 
@@ -60,13 +65,14 @@ npm run build:godotjs
 
 ## 项目替换顺序
 
-1. 替换 `GodotTemplateAssetBridge`，接 Godot `ResourceLoader`、PackedScene 或项目自定义资源缓存。
-2. 替换 `instantiateGodotTemplateNode`，把 PackedScene 实例化成真实 Godot 节点并挂到对应 root。
-3. 替换 `createGodotTemplateUIConfigs()`，维护真实项目的 UIID、prefabPath、UIKind 和控制器工厂。
-4. 替换 `GODOT_TEMPLATE_ENTITY_PREFABS`，维护实体资源注册表。
-5. 按项目协议替换 `GodotJsonNetworkCodec` 或传入自定义 `networkChannelHelper`。
-6. 将 `GodotStartTemplateEntry.update(delta)` 接入 `_process(delta)`，退出时调用 `shutdown()`。
-7. 如果项目已经接入 GodotJS，把 `framework_entry_node.ts` 作为真实场景脚本模板，把 `main_scene.gd` 里的原生演示流程逐步替换成真实 Godot UI 控制器。
+1. 先保留 `GodotRuntimeAssetBridge`，按 `bundleName + prefabPath` 指到真实 `res://...tscn` 或项目资源目录；桥接层会自动尝试 `ResourceLoader`。
+2. 如果项目有自定义资源系统，替换 `GodotRuntimeAssetBridge` 的加载策略，保持 `GodotAssetBridge` 接口不变。
+3. 如果项目有复杂实例化协议，替换 `instantiateGodotRuntimeNode`，但仍返回支持 `setVisible/reparent/setDepth` 的 handle。
+4. 替换 `createGodotTemplateUIConfigs()`，维护真实项目的 UIID、`bundleName`、`prefabPath`、UIKind 和控制器工厂。
+5. 替换 `GODOT_TEMPLATE_ENTITY_PREFABS`，维护实体资源注册表。
+6. 按项目协议替换 `GodotJsonNetworkCodec` 或传入自定义 `networkChannelHelper`。
+7. 将 `GodotStartTemplateEntry.update(delta)` 接入 `_process(delta)`，退出时调用 `shutdown()`。
+8. 把 `framework_entry_node.ts` 作为商业项目场景脚本模板；`main_scene.gd` 只保留为示例可视化外壳，真实项目可以删除或改成自己的启动场景。
 
 ## 验证命令
 

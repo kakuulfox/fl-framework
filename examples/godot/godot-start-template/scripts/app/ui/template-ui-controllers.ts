@@ -56,7 +56,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
     return {
         [GODOT_SPLASH_UI_ID]: {
             bundleName: "ui",
-            prefabPath: "ui/template-splash",
+            prefabPath: "template-splash",
             uiKind: "page",
             runtimeFeatures: {
                 singleton: true,
@@ -70,7 +70,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         },
         [GODOT_HOME_UI_ID]: {
             bundleName: "ui",
-            prefabPath: "ui/template-home",
+            prefabPath: "template-home",
             uiKind: "page",
             runtimeFeatures: {
                 singleton: true,
@@ -85,7 +85,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         },
         [GODOT_PROFILER_UI_ID]: {
             bundleName: "ui",
-            prefabPath: "ui/template-profiler-hud",
+            prefabPath: "template-profiler-hud",
             uiKind: "hud",
             runtimeFeatures: {
                 persistent: true,
@@ -100,7 +100,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         },
         [GODOT_GUIDE_UI_ID]: {
             bundleName: "ui",
-            prefabPath: "ui/template-guide-overlay",
+            prefabPath: "template-guide-overlay",
             uiKind: "overlay",
             maskPolicy: {
                 enabled: true,
@@ -122,7 +122,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         },
         [GODOT_LOGIN_UI_ID]: {
             bundleName: "ui",
-            prefabPath: "ui/template-login",
+            prefabPath: "template-login",
             uiKind: "page",
             ctrlFactory: (handle) => new GodotTemplateUICtrl(
                 handle,
@@ -132,7 +132,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         },
         [GODOT_LOBBY_UI_ID]: {
             bundleName: "ui",
-            prefabPath: "ui/template-lobby",
+            prefabPath: "template-lobby",
             uiKind: "page",
             ctrlFactory: (handle) => new GodotTemplateUICtrl(
                 handle,

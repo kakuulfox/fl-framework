@@ -10,7 +10,11 @@
     ProcedureModule,
     recordRuntimeProfilerTimelineEvent,
     registerRuntimeProfilerDefaultDiagnosticBundleSinks,
-    type GodotFrameworkContext
+    type GodotAssetBridge,
+    type GodotEntityHandle,
+    type GodotFrameworkContext,
+    type GodotUIHandle,
+    type GodotUIShowConfigRegistry
 } from "fl-framework";
 import {
     GODOT_ENTITY_GROUP_NAME,
@@ -36,12 +40,20 @@ import {
     type GodotTemplateRuntimeRoots
 } from "./host/godot-template-host.js";
 
+export type GodotStartTemplateNodeFactory = (asset: Object) => GodotUIHandle & GodotEntityHandle;
+
 export interface GodotStartTemplateStartOptions {
     /** Godot 项目侧已创建好的运行时根；未传时用示例内存节点补齐。 */
     readonly roots?: GodotTemplateRuntimeRoots;
 
     /** 项目侧真实资源桥；未传时使用示例桥接。 */
-    readonly assetBridge?: GodotTemplateAssetBridge;
+    readonly assetBridge?: GodotAssetBridge;
+
+    /** 项目侧真实节点实例化函数；未传时使用示例内存节点实例化。 */
+    readonly instantiateNode?: GodotStartTemplateNodeFactory;
+
+    /** 项目侧 UI 注册表；未传时使用模板注册表。 */
+    readonly uiConfigs?: GodotUIShowConfigRegistry;
 
     /** 是否创建默认 JSON 网络通道。 */
     readonly enableNetworkChannel?: boolean;
@@ -49,7 +61,7 @@ export interface GodotStartTemplateStartOptions {
 
 export interface GodotStartTemplateContext extends GodotFrameworkContext {
     readonly roots: GodotTemplateRuntimeRoots;
-    readonly assetBridge: GodotTemplateAssetBridge;
+    readonly assetBridge: GodotAssetBridge;
 }
 
 /**
@@ -71,10 +83,12 @@ export class GodotStartTemplateEntry {
         }
 
         const roots = options.roots ?? createGodotTemplateRuntimeRoots();
+        const uiConfigs = options.uiConfigs ?? createGodotTemplateUIConfigs();
         const assetBridge = options.assetBridge ?? new GodotTemplateAssetBridge();
+        const instantiateNode = options.instantiateNode ?? instantiateGodotTemplateNode;
         const assetHelper = new GodotAssetHelper({ bridge: assetBridge });
-        const uiCtrlHelper = new GodotUICtrlHelper(createGodotTemplateUIConfigs(), instantiateGodotTemplateNode);
-        const entityHelper = new GodotEntityHelper(GODOT_TEMPLATE_ENTITY_PREFABS, instantiateGodotTemplateNode);
+        const uiCtrlHelper = new GodotUICtrlHelper(uiConfigs, instantiateNode);
+        const entityHelper = new GodotEntityHelper(GODOT_TEMPLATE_ENTITY_PREFABS, instantiateNode);
         const networkChannelHelper = options.enableNetworkChannel === false
             ? undefined
             : new GodotNetworkChannelHelper(new GodotJsonNetworkCodec());
@@ -148,7 +162,8 @@ export class GodotStartTemplateEntry {
             return "GodotStartTemplateEntry has not started.";
         }
 
-        return this._context.roots.runtimeRoot.dumpTree().join("\n");
+        return this._context.roots.runtimeRoot.dumpTree?.().join("\n")
+            ?? this._context.roots.runtimeRoot.name;
     }
 
     snapshotLaunchState(): ReturnType<typeof GodotTemplateLaunchState.snapshot> {
