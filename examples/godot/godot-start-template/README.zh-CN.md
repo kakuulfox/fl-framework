@@ -64,7 +64,7 @@ npm run build:godotjs
    - 中间出现 Guide Overlay。
    - 左侧显示 Procedure 状态和 UI 分层状态。
 
-如果编辑器提示 `javascript file is missing: res://.godot/GodotJS/...`，说明 TypeScript 还没有编译到 GodotJS 缓存目录，重新执行 `npm run build:godotjs` 即可。如果提示 `Unexpected token 'export'`，说明只执行了 tsc 没有执行 bundle，也重新跑 `npm run build:godotjs`。
+如果编辑器提示 `javascript file is missing: res://.godot/GodotJS/...`，说明 TypeScript 还没有编译到 GodotJS 缓存目录，重新执行 `npm run build:godotjs` 即可。如果提示 `Unexpected token 'export'` 或 `Cannot use import statement outside a module`，说明 `.godot/GodotJS/scripts` 里残留了 tsc 生成的中间 ES Module 文件，也重新跑 `npm run build:godotjs`；构建脚本会只保留 GodotJS 可加载的 `framework_entry_node.js` bundle，并清掉 `scripts/app/**/*.js` 等中间文件。
 
 ## 项目替换顺序
 

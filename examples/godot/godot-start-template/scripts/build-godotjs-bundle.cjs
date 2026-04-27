@@ -4,6 +4,7 @@ const { rollup } = require("rollup");
 const { nodeResolve } = require("@rollup/plugin-node-resolve");
 
 const projectRoot = path.resolve(__dirname, "..");
+const scriptsRoot = path.join(projectRoot, ".godot", "GodotJS", "scripts");
 const entryPath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.js");
 const bundlePath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.bundle.js");
 
@@ -83,9 +84,61 @@ function patchOptionalNodeRequires(filePath) {
     writeUtf8NoBom(filePath, patched);
 }
 
+function walkFiles(dirPath) {
+    if (!fs.existsSync(dirPath)) {
+        return [];
+    }
+
+    const result = [];
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+        const fullPath = path.join(dirPath, entry.name);
+        if (entry.isDirectory()) {
+            result.push(...walkFiles(fullPath));
+        } else {
+            result.push(fullPath);
+        }
+    }
+    return result;
+}
+
+function removeEmptyDirs(dirPath) {
+    if (!fs.existsSync(dirPath) || dirPath === scriptsRoot) {
+        return;
+    }
+
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+            removeEmptyDirs(path.join(dirPath, entry.name));
+        }
+    }
+
+    if (dirPath !== path.dirname(entryPath) && fs.readdirSync(dirPath).length === 0) {
+        fs.rmSync(dirPath, { recursive: true, force: true });
+    }
+}
+
+function pruneIntermediateScriptOutputs() {
+    const keepEntry = path.resolve(entryPath);
+    for (const filePath of walkFiles(scriptsRoot)) {
+        const normalized = path.resolve(filePath);
+        if (normalized === keepEntry) {
+            continue;
+        }
+        if (normalized.endsWith(".js") || normalized.endsWith(".js.map")) {
+            fs.rmSync(normalized, { force: true });
+        }
+    }
+
+    for (const entry of fs.readdirSync(scriptsRoot, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+            removeEmptyDirs(path.join(scriptsRoot, entry.name));
+        }
+    }
+}
+
 async function main() {
     if (!fs.existsSync(entryPath)) {
-        throw new Error(`缺少 GodotJS 编译入口：${entryPath}`);
+        throw new Error(`Missing GodotJS compiled entry: ${entryPath}`);
     }
 
     const bundle = await rollup({
@@ -121,7 +174,8 @@ async function main() {
     fs.copyFileSync(bundlePath, entryPath);
     fs.unlinkSync(bundlePath);
     patchOptionalNodeRequires(entryPath);
-    console.log(`[fl-framework] GodotJS bundle ready: ${path.relative(projectRoot, entryPath)}`);
+    pruneIntermediateScriptOutputs();
+    console.log(`[fl-framework] GodotJS bundle ready: ${path.relative(projectRoot, entryPath)}; intermediate ES modules pruned.`);
 }
 
 main().catch((error) => {

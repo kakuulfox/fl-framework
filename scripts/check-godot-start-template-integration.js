@@ -195,7 +195,9 @@ function checkScripts() {
         "fs.copyFileSync(bundlePath, entryPath)",
         "runtimeBanner",
         "TextEncoder",
-        "patchOptionalNodeRequires"
+        "patchOptionalNodeRequires",
+        "pruneIntermediateScriptOutputs",
+        "intermediate ES modules pruned"
     ]);
 
     assertIncludes("scenes/main.tscn", [

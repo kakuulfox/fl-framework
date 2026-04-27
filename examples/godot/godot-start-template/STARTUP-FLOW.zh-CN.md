@@ -35,7 +35,7 @@ npm install
 npm run build:godotjs
 ```
 
-生成路径是 `.godot/GodotJS/scripts/app/**/*.js` 和 `.godot/GodotJS/scripts/godotjs/**/*.js`，这是 GodotJS 编辑器报错里提示的目标路径。构建脚本会把 `framework_entry_node.js` 覆盖为已 bundle 的 CommonJS 入口，避免 GodotJS 直接加载 ESM 依赖。`.godot/` 是本地缓存，不提交到仓库；团队成员首次打开工程或修改 `scripts/app/**/*.ts`、`scripts/godotjs/**/*.ts` 后都应重新执行 `npm run build:godotjs`。
+构建过程会先临时生成 `.godot/GodotJS/scripts/app/**/*.js` 和 `.godot/GodotJS/scripts/godotjs/**/*.js`，再把 `framework_entry_node.js` 覆盖为已 bundle 的 CommonJS 入口，最后清理中间 ES Module 文件，避免 GodotJS 编辑器打开工程时误加载 `scripts/app/**/*.js` 并报 `Unexpected token 'export'`。`.godot/` 是本地缓存，不提交到仓库；团队成员首次打开工程或修改 `scripts/app/**/*.ts`、`scripts/godotjs/**/*.ts` 后都应重新执行 `npm run build:godotjs`。
 
 ## 2. 运行时根节点
 
