@@ -20,6 +20,8 @@ const requiredFiles = [
     "package.json",
     "tsconfig.json",
     "tsconfig.godotjs.json",
+    "tools/.gdignore",
+    "tools/build-godotjs-bundle.cjs",
     "scenes/main.tscn",
     "scripts/godot/main_scene.gd",
     "scripts/godotjs/godot-api-shim.d.ts",
@@ -29,6 +31,7 @@ const requiredFiles = [
     "scripts/app/template-config.ts",
     "scripts/app/index.ts",
     "scripts/app/host/godot-template-host.ts",
+    "scripts/app/services/godot-template-runtime-options.ts",
     "scripts/app/services/template-launch-state.ts",
     "scripts/app/ui/godot-profiler-ui-controllers.ts",
     "scripts/app/ui/template-ui-controllers.ts",
@@ -214,7 +217,7 @@ function checkFrameworkArtifacts() {
 function checkScripts() {
     const packageManifest = readJson("package.json");
     if (packageManifest) {
-        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json && node ../../../scripts/build-godot-start-template-js.cjs") {
+        if (packageManifest.scripts?.["build:godotjs"] !== "tsc -p tsconfig.godotjs.json && node tools/build-godotjs-bundle.cjs") {
             fail("package.json 缺少 build:godotjs 脚本");
         }
     }
@@ -238,31 +241,33 @@ function checkScripts() {
         "runtimeBanner",
         "TextEncoder",
         "patchOptionalNodeRequires",
-        "pruneIntermediateScriptOutputs",
-        "intermediate ES modules pruned"
+        "cleanIntermediateGodotJsModules",
+        "editor scan stubs generated for GodotJS CommonJS loader"
+    ]);
+
+    assertIncludes("tools/build-godotjs-bundle.cjs", [
+        "rollup",
+        "nodeResolve",
+        "projectToolRoot",
+        "external: [\"godot\"]",
+        "framework_entry_node.bundle.js",
+        "cleanIntermediateGodotJsModules",
+        "editor scan stubs generated for GodotJS CommonJS loader"
     ]);
 
     assertIncludes("scenes/main.tscn", [
         "res://scripts/godot/main_scene.gd",
-        "res://scripts/godotjs/framework_entry_node.ts",
+        "res://.godot/GodotJS/scripts/godotjs/framework_entry_node.js",
         "FrameworkEntry"
     ]);
 
     assertIncludes("scripts/godot/main_scene.gd", [
-        "GodotStartTemplateEntry.start",
-        "_start_framework_flow",
-        "_open_splash",
-        "_open_home",
-        "_open_profiler_hud",
-        "_open_guide_overlay",
-        "_make_root(\"PageRoot\", 0)",
-        "_make_root(\"HUDRoot\", 100)",
-        "_make_root(\"PopupRoot\", 200)",
-        "_make_root(\"OverlayRoot\", 300)",
-        "_make_root(\"ToastRoot\", 400)",
-        "_make_root(\"EntityRoot\", -10)",
+        "_godotjs_mode",
+        "_build_godotjs_host_scene",
+        "_clear_scene_except_framework_entry",
         "_move_framework_entry_to_front",
-        "Engine.get_frames_per_second()"
+        "_build_fallback_scene",
+        "FrameworkEntry"
     ]);
 
     assertIncludes("scripts/godotjs/godot-runtime-bridge.ts", [
@@ -306,11 +311,13 @@ function checkScripts() {
 
     assertIncludes("scripts/app/framework-entry.ts", [
         "new GodotFrameworkDriver()",
+        "GodotTemplateRuntimeOptionsStore.configure",
         "new GodotAssetHelper",
         "new GodotUICtrlHelper",
         "new GodotEntityHelper",
         "new GodotNetworkChannelHelper",
         "registerRuntimeProfilerDefaultDiagnosticBundleSinks",
+        "enableRuntimeDiagnostics",
         "from \"./template-config.js\"",
         "from \"./procedure/godot-boot-procedure.js\"",
         "from \"./host/godot-template-host.js\"",
@@ -335,15 +342,45 @@ function checkScripts() {
         "GODOT_TEMPLATE_ENTITY_PREFABS"
     ]);
 
+    assertIncludes("scripts/app/services/godot-template-runtime-options.ts", [
+        "GodotTemplateRuntimeProfile",
+        "development",
+        "staging",
+        "release",
+        "enableProfilerHud",
+        "enableGuideOverlay",
+        "enableRuntimeDiagnostics"
+    ]);
+
     assertIncludes("scripts/app/ui/template-ui-controllers.ts", [
         "createGodotTemplateUIConfigs",
         "GodotProfilerHudUICtrl",
         "GodotProfilerPanelUICtrl",
         "from \"../template-config.js\"",
+        "bindPressByName",
+        "CloseButton",
+        "closeUICtrl(this.UIID",
+        "TitleLabel",
+        "BodyLabel",
+        "MetaLabel",
         "uiKind: \"page\"",
         "uiKind: \"hud\"",
         "uiKind: \"overlay\"",
         "ctrlFactory"
+    ]);
+
+    assertIncludes("scripts/app/procedure/godot-home-procedure.ts", [
+        "openOnce(uiModule, GODOT_HOME_UI_ID, \"Home\")",
+        "openOnce(uiModule, GODOT_PROFILER_UI_ID, \"ProfilerHUD\")",
+        "openOnce(uiModule, GODOT_GUIDE_UI_ID, \"GuideOverlay\")"
+    ]);
+
+    assertIncludes("ui/template-guide-overlay.tscn", [
+        "TitleLabel",
+        "BodyLabel",
+        "MetaLabel",
+        "CloseButton",
+        "关闭说明页"
     ]);
 
     assertIncludes("scripts/app/ui/godot-profiler-ui-controllers.ts", [
@@ -354,6 +391,22 @@ function checkScripts() {
         "executeInspectorAction",
         "DetailButton",
         "CopyBundleButton"
+    ]);
+
+    assertIncludes("ui/template-profiler-panel.tscn", [
+        "NavList",
+        "ItemList",
+        "DetailVirtualList",
+        "ScrollContainer",
+        "VirtualListContent"
+    ]);
+
+    assertIncludes("scripts/godotjs/godot-runtime-bridge.ts", [
+        "setVirtualListByName",
+        "VirtualListController",
+        "VirtualListContent",
+        "dispatchGodotRuntimeItemListPress",
+        "dispatchGodotRuntimeScroll"
     ]);
 }
 

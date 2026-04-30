@@ -80,6 +80,7 @@ import { TaskBase as FrameworkTaskBase } from "../../src/task/task-base";
 import { TaskStatus } from "../../src/task/task-status";
 import { UIModule } from "../../src/ui/ui-module";
 import { OpenUICtrlInfo } from "../../src/ui/open-ui-ctrl-info";
+import { calculateVirtualListRange, VirtualListController } from "../../src/ui/virtual-list";
 import { FLZip } from "../../src/helper/fl-zip";
 import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, Node as CocosNode, SpriteFrame, UITransform as CocosUITransform } from "cc";
 import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
@@ -6232,6 +6233,7 @@ async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).CocosUICtrl, "function");
     assert.equal(typeof (frameworkExports as any).CocosEntity, "function");
     assert.equal(typeof (frameworkExports as any).JsonNetworkCodec, "function");
+    assert.equal(typeof (frameworkExports as any).bindCocosVirtualList, "function");
 }
 
 async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
@@ -6266,6 +6268,42 @@ async function testFrameworkExportsGodotAdapterNamespace(): Promise<void> {
     assert.equal(typeof (godotFrameworkExports as any).GodotEntity, "function");
     assert.equal(typeof (godotFrameworkExports as any).GodotNetworkChannelHelper, "function");
     assert.equal(typeof (godotFrameworkExports as any).GodotJsonNetworkCodec, "function");
+    assert.equal(typeof (godotFrameworkExports as any).bindGodotVirtualList, "function");
+}
+
+async function testVirtualListControllerComputesVisibleRange(): Promise<void> {
+    const range = calculateVirtualListRange({
+        itemCount: 100,
+        itemSize: 20,
+        overscan: 1,
+        scrollOffset: 45,
+        viewportSize: 60
+    });
+
+    assert.deepEqual(range, {
+        startIndex: 1,
+        endIndex: 6,
+        visibleCount: 6,
+        totalSize: 2000,
+        offsetBefore: 20
+    });
+
+    const controller = new VirtualListController<string>();
+    controller.setDataSource({
+        items: Array.from({ length: 10 }, (_, index) => `row-${index}`),
+        getKey: (item) => item
+    });
+    const frame = controller.render({
+        itemSize: 10,
+        overscan: 0,
+        scrollOffset: 15,
+        viewportSize: 25
+    });
+
+    assert.equal(frame.range.startIndex, 1);
+    assert.equal(frame.range.endIndex, 4);
+    assert.deepEqual(frame.items.map((item) => item.key), ["row-1", "row-2", "row-3", "row-4"]);
+    assert.deepEqual(frame.items.map((item) => item.offset), [10, 20, 30, 40]);
 }
 
 async function testAssetModuleScopedCacheSeparatesBundles(): Promise<void> {
@@ -9344,6 +9382,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework exports cocos adapter namespace", run: testFrameworkExportsCocosAdapterNamespace },
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
+        { name: "virtual list controller computes visible range", run: testVirtualListControllerComputesVisibleRange },
         { name: "singleton stores instances per type", run: testSingletonStoresInstancesPerType },
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },
         { name: "asset module failed load does not delete other scoped cache", run: testAssetModuleFailedLoadDoesNotDeleteOtherScopedCache },

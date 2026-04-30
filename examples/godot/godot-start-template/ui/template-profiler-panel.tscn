@@ -1,4 +1,101 @@
-[gd_scene format=3]
+[gd_scene load_steps=9 format=3]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_MainPanel"]
+bg_color = Color(0.012, 0.028, 0.052, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.24, 0.55, 1, 0.95)
+corner_radius_top_left = 24
+corner_radius_top_right = 24
+corner_radius_bottom_right = 24
+corner_radius_bottom_left = 24
+shadow_color = Color(0, 0, 0, 0.45)
+shadow_size = 18
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Card"]
+bg_color = Color(0.018, 0.045, 0.083, 0.985)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.17, 0.43, 0.82, 0.82)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Nav"]
+bg_color = Color(0.008, 0.025, 0.048, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.14, 0.36, 0.68, 0.9)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ButtonNormal"]
+bg_color = Color(0.035, 0.095, 0.17, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.18, 0.44, 0.83, 0.8)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ButtonHover"]
+bg_color = Color(0.075, 0.16, 0.27, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.72, 0.28, 0.95)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ButtonPressed"]
+bg_color = Color(0.11, 0.20, 0.32, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.72, 0.28, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ListPanel"]
+bg_color = Color(0.004, 0.014, 0.028, 0.78)
+border_width_left = 0
+border_width_top = 0
+border_width_right = 0
+border_width_bottom = 0
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ListSelected"]
+bg_color = Color(0.16, 0.29, 0.45, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.72, 0.28, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 [node name="TemplateProfilerPanel" type="Control"]
 layout_mode = 3
@@ -7,6 +104,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 0
 
 [node name="Mask" type="ColorRect" parent="."]
 layout_mode = 1
@@ -15,184 +113,405 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0, 0, 0, 0.62)
+mouse_filter = 0
+color = Color(0, 0, 0, 0.84)
 
 [node name="Panel" type="Panel" parent="."]
 layout_mode = 0
-offset_left = 90.0
+offset_left = 72.0
+offset_top = 42.0
+offset_right = 1208.0
+offset_bottom = 678.0
+clip_contents = true
+theme_override_styles/panel = SubResource("StyleBoxFlat_MainPanel")
+
+[node name="AccentBar" type="ColorRect" parent="Panel"]
+layout_mode = 0
+offset_left = 42.0
 offset_top = 34.0
-offset_right = 1190.0
-offset_bottom = 692.0
+offset_right = 816.0
+offset_bottom = 40.0
+color = Color(1, 0.72, 0.28, 1)
 
 [node name="TitleLabel" type="Label" parent="Panel"]
 layout_mode = 0
-offset_left = 250.0
-offset_top = 24.0
-offset_right = 850.0
-offset_bottom = 60.0
+offset_left = 258.0
+offset_top = 54.0
+offset_right = 878.0
+offset_bottom = 92.0
 text = "运行诊断面板"
 horizontal_alignment = 1
+clip_text = true
+theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
 theme_override_font_sizes/font_size = 28
 
 [node name="SubtitleLabel" type="Label" parent="Panel"]
 layout_mode = 0
-offset_left = 168.0
-offset_top = 62.0
-offset_right = 932.0
-offset_bottom = 92.0
-text = "RuntimeProfiler + RuntimeDiagnostics"
+offset_left = 226.0
+offset_top = 92.0
+offset_right = 910.0
+offset_bottom = 118.0
+text = "RuntimeProfiler + RuntimeDiagnostics：渲染、日志、框架、资源、UI、网络、内存与问题"
 horizontal_alignment = 1
+clip_text = true
+theme_override_colors/font_color = Color(0.62, 0.72, 0.84, 1)
 theme_override_font_sizes/font_size = 14
-
-[node name="NavLabel" type="Label" parent="Panel"]
-layout_mode = 0
-offset_left = 24.0
-offset_top = 122.0
-offset_right = 190.0
-offset_bottom = 610.0
-text = "Nav"
-theme_override_font_sizes/font_size = 13
-
-[node name="SummaryLabel" type="Label" parent="Panel"]
-layout_mode = 0
-offset_left = 214.0
-offset_top = 116.0
-offset_right = 1044.0
-offset_bottom = 178.0
-text = "Summary"
-theme_override_font_sizes/font_size = 13
-
-[node name="ToolbarLabel" type="Label" parent="Panel"]
-layout_mode = 0
-offset_left = 214.0
-offset_top = 182.0
-offset_right = 1044.0
-offset_bottom = 210.0
-text = "Toolbar"
-theme_override_font_sizes/font_size = 12
-
-[node name="DetailLabel" type="Label" parent="Panel"]
-layout_mode = 0
-offset_left = 214.0
-offset_top = 220.0
-offset_right = 1044.0
-offset_bottom = 402.0
-text = "Details"
-theme_override_font_sizes/font_size = 12
-
-[node name="VisualLabel" type="Label" parent="Panel"]
-layout_mode = 0
-offset_left = 214.0
-offset_top = 412.0
-offset_right = 1044.0
-offset_bottom = 568.0
-text = "Visual"
-theme_override_font_sizes/font_size = 12
-
-[node name="IssueLabel" type="Label" parent="Panel"]
-layout_mode = 0
-offset_left = 214.0
-offset_top = 580.0
-offset_right = 1044.0
-offset_bottom = 626.0
-text = "Issue"
-theme_override_font_sizes/font_size = 12
-
-[node name="PrevPanelButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 214.0
-offset_top = 94.0
-offset_right = 284.0
-offset_bottom = 118.0
-text = "上一项"
-theme_override_font_sizes/font_size = 12
-
-[node name="NextPanelButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 290.0
-offset_top = 94.0
-offset_right = 360.0
-offset_bottom = 118.0
-text = "下一项"
-theme_override_font_sizes/font_size = 12
-
-[node name="FilterButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 366.0
-offset_top = 94.0
-offset_right = 436.0
-offset_bottom = 118.0
-text = "过滤"
-theme_override_font_sizes/font_size = 12
-
-[node name="SearchButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 442.0
-offset_top = 94.0
-offset_right = 512.0
-offset_bottom = 118.0
-text = "搜索"
-theme_override_font_sizes/font_size = 12
-
-[node name="PagePrevButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 518.0
-offset_top = 94.0
-offset_right = 588.0
-offset_bottom = 118.0
-text = "上翻"
-theme_override_font_sizes/font_size = 12
-
-[node name="PageNextButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 594.0
-offset_top = 94.0
-offset_right = 664.0
-offset_bottom = 118.0
-text = "下翻"
-theme_override_font_sizes/font_size = 12
-
-[node name="ClearLogsButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 670.0
-offset_top = 94.0
-offset_right = 740.0
-offset_bottom = 118.0
-text = "清日志"
-theme_override_font_sizes/font_size = 12
-
-[node name="CopyReportButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 746.0
-offset_top = 94.0
-offset_right = 816.0
-offset_bottom = 118.0
-text = "报告"
-theme_override_font_sizes/font_size = 12
-
-[node name="CopyBundleButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 822.0
-offset_top = 94.0
-offset_right = 892.0
-offset_bottom = 118.0
-text = "诊断包"
-theme_override_font_sizes/font_size = 12
-
-[node name="ToggleMonitorButton" type="Button" parent="Panel"]
-layout_mode = 0
-offset_left = 898.0
-offset_top = 94.0
-offset_right = 968.0
-offset_bottom = 118.0
-text = "开关"
-theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
 
 [node name="CloseButton" type="Button" parent="Panel"]
 layout_mode = 0
-offset_left = 994.0
-offset_top = 24.0
-offset_right = 1070.0
-offset_bottom = 56.0
+offset_left = 1016.0
+offset_top = 26.0
+offset_right = 1094.0
+offset_bottom = 58.0
 text = "关闭"
 theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="NavFrame" type="Panel" parent="Panel"]
+layout_mode = 0
+offset_left = 32.0
+offset_top = 132.0
+offset_right = 212.0
+offset_bottom = 598.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_Nav")
+
+[node name="NavList" type="ItemList" parent="Panel/NavFrame"]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 168.0
+offset_bottom = 454.0
+allow_reselect = true
+same_column_width = true
+fixed_column_width = 144
+theme_override_colors/font_color = Color(0.84, 0.90, 0.98, 1)
+theme_override_colors/font_selected_color = Color(1, 0.92, 0.70, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/panel = SubResource("StyleBoxFlat_ListPanel")
+theme_override_styles/selected = SubResource("StyleBoxFlat_ListSelected")
+theme_override_styles/selected_focus = SubResource("StyleBoxFlat_ListSelected")
+
+[node name="PrevPanelButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 246.0
+offset_top = 116.0
+offset_right = 316.0
+offset_bottom = 142.0
+text = "上一项"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="NextPanelButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 324.0
+offset_top = 116.0
+offset_right = 394.0
+offset_bottom = 142.0
+text = "下一项"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="FilterButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 402.0
+offset_top = 116.0
+offset_right = 472.0
+offset_bottom = 142.0
+text = "过滤"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="SearchButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 480.0
+offset_top = 116.0
+offset_right = 550.0
+offset_bottom = 142.0
+text = "搜索"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="PagePrevButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 558.0
+offset_top = 116.0
+offset_right = 628.0
+offset_bottom = 142.0
+text = "上翻"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="PageNextButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 636.0
+offset_top = 116.0
+offset_right = 706.0
+offset_bottom = 142.0
+text = "下翻"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="ClearLogsButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 714.0
+offset_top = 116.0
+offset_right = 784.0
+offset_bottom = 142.0
+text = "清日志"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="CopyReportButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 792.0
+offset_top = 116.0
+offset_right = 862.0
+offset_bottom = 142.0
+text = "报告"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="CopyBundleButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 870.0
+offset_top = 116.0
+offset_right = 940.0
+offset_bottom = 142.0
+text = "诊断包"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="ToggleMonitorButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 948.0
+offset_top = 116.0
+offset_right = 1018.0
+offset_bottom = 142.0
+text = "开关"
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_ButtonNormal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ButtonHover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ButtonPressed")
+
+[node name="ContentFrame" type="Panel" parent="Panel"]
+layout_mode = 0
+offset_left = 236.0
+offset_top = 150.0
+offset_right = 1086.0
+offset_bottom = 598.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_Card")
+
+[node name="HealthCard" type="Panel" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 16.0
+offset_right = 214.0
+offset_bottom = 80.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_Card")
+
+[node name="HealthTitleLabel" type="Label" parent="Panel/ContentFrame/HealthCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 176.0
+offset_bottom = 26.0
+text = "健康状态"
+clip_text = true
+theme_override_colors/font_color = Color(1, 0.72, 0.28, 1)
+theme_override_font_sizes/font_size = 12
+
+[node name="HealthValueLabel" type="Label" parent="Panel/ContentFrame/HealthCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 28.0
+offset_right = 176.0
+offset_bottom = 58.0
+text = "-"
+clip_text = true
+theme_override_colors/font_color = Color(0.86, 1, 0.86, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="FrameCard" type="Panel" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 224.0
+offset_top = 16.0
+offset_right = 414.0
+offset_bottom = 80.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_Card")
+
+[node name="FrameTitleLabel" type="Label" parent="Panel/ContentFrame/FrameCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 176.0
+offset_bottom = 26.0
+text = "帧率 / 帧耗时"
+clip_text = true
+theme_override_colors/font_color = Color(1, 0.72, 0.28, 1)
+theme_override_font_sizes/font_size = 12
+
+[node name="FrameValueLabel" type="Label" parent="Panel/ContentFrame/FrameCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 28.0
+offset_right = 176.0
+offset_bottom = 58.0
+text = "-"
+clip_text = true
+theme_override_colors/font_color = Color(0.86, 1, 0.86, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="RenderCard" type="Panel" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 424.0
+offset_top = 16.0
+offset_right = 614.0
+offset_bottom = 80.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_Card")
+
+[node name="RenderTitleLabel" type="Label" parent="Panel/ContentFrame/RenderCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 176.0
+offset_bottom = 26.0
+text = "渲染负载"
+clip_text = true
+theme_override_colors/font_color = Color(1, 0.72, 0.28, 1)
+theme_override_font_sizes/font_size = 12
+
+[node name="RenderValueLabel" type="Label" parent="Panel/ContentFrame/RenderCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 28.0
+offset_right = 176.0
+offset_bottom = 58.0
+text = "-"
+clip_text = true
+theme_override_colors/font_color = Color(0.86, 1, 0.86, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="MemoryCard" type="Panel" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 624.0
+offset_top = 16.0
+offset_right = 826.0
+offset_bottom = 80.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_Card")
+
+[node name="MemoryTitleLabel" type="Label" parent="Panel/ContentFrame/MemoryCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 188.0
+offset_bottom = 26.0
+text = "内存"
+clip_text = true
+theme_override_colors/font_color = Color(1, 0.72, 0.28, 1)
+theme_override_font_sizes/font_size = 12
+
+[node name="MemoryValueLabel" type="Label" parent="Panel/ContentFrame/MemoryCard"]
+layout_mode = 0
+offset_left = 14.0
+offset_top = 28.0
+offset_right = 188.0
+offset_bottom = 58.0
+text = "-"
+clip_text = true
+theme_override_colors/font_color = Color(0.86, 1, 0.86, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="SummaryLabel" type="Label" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 92.0
+offset_right = 826.0
+offset_bottom = 124.0
+text = "Summary"
+clip_text = true
+theme_override_colors/font_color = Color(0.90, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="ToolbarLabel" type="Label" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 128.0
+offset_right = 826.0
+offset_bottom = 154.0
+text = "Toolbar"
+clip_text = true
+theme_override_colors/font_color = Color(0.62, 0.76, 0.92, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="DetailVirtualList" type="ScrollContainer" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 164.0
+offset_right = 826.0
+offset_bottom = 336.0
+clip_contents = true
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 1
+
+[node name="VirtualListContent" type="VBoxContainer" parent="Panel/ContentFrame/DetailVirtualList"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="DetailLabel" type="Label" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 164.0
+offset_right = 826.0
+offset_bottom = 190.0
+text = ""
+clip_text = true
+theme_override_colors/font_color = Color(0.86, 0.93, 1, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="VisualLabel" type="Label" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 348.0
+offset_right = 826.0
+offset_bottom = 396.0
+text = "Visual"
+clip_text = true
+theme_override_colors/font_color = Color(0.78, 0.90, 1, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="IssueLabel" type="Label" parent="Panel/ContentFrame"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 408.0
+offset_right = 826.0
+offset_bottom = 432.0
+text = "Issue"
+clip_text = true
+theme_override_colors/font_color = Color(1, 0.72, 0.28, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3

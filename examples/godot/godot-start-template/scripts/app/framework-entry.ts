@@ -33,6 +33,11 @@ import { GodotConfigLoadProcedure } from "./procedure/godot-config-load-procedur
 import { GodotHomeProcedure } from "./procedure/godot-home-procedure.js";
 import { GodotPreloadProcedure } from "./procedure/godot-preload-procedure.js";
 import { GodotTemplateLaunchState } from "./services/template-launch-state.js";
+import {
+    GodotTemplateRuntimeOptionsStore,
+    type GodotTemplateRuntimeOptions,
+    type GodotTemplateRuntimeProfile
+} from "./services/godot-template-runtime-options.js";
 import { createGodotTemplateUIConfigs } from "./ui/template-ui-controllers.js";
 import {
     createGodotTemplateRuntimeRoots,
@@ -59,6 +64,18 @@ export interface GodotStartTemplateStartOptions {
     /** 是否创建默认 JSON 网络通道。 */
     readonly enableNetworkChannel?: boolean;
 
+    /** 当前运行配置，release 默认关闭示例调试 UI。 */
+    readonly profile?: GodotTemplateRuntimeProfile;
+
+    /** 是否默认打开 Profiler HUD。 */
+    readonly enableProfilerHud?: boolean;
+
+    /** 是否默认打开框架说明页。 */
+    readonly enableGuideOverlay?: boolean;
+
+    /** 是否启用 Runtime Diagnostics 采样与面板能力。 */
+    readonly enableRuntimeDiagnostics?: boolean;
+
     /** GodotJS / Native bridge 提供的宿主 Profiler 采样器。 */
     readonly profilerHostAdapter?: IRuntimeProfilerHostAdapter;
 }
@@ -76,6 +93,7 @@ export class GodotStartTemplateEntry {
     private readonly _driver = new GodotFrameworkDriver();
     private _context: GodotStartTemplateContext | null = null;
     private _procedureModule: ProcedureModule | null = null;
+    private _runtimeOptions: GodotTemplateRuntimeOptions = GodotTemplateRuntimeOptionsStore.snapshot();
 
     get context(): GodotStartTemplateContext | null {
         return this._context;
@@ -90,10 +108,17 @@ export class GodotStartTemplateEntry {
         const uiConfigs = options.uiConfigs ?? createGodotTemplateUIConfigs();
         const assetBridge = options.assetBridge ?? new GodotTemplateAssetBridge();
         const instantiateNode = options.instantiateNode ?? instantiateGodotTemplateNode;
+        this._runtimeOptions = GodotTemplateRuntimeOptionsStore.configure({
+            profile: options.profile,
+            enableProfilerHud: options.enableProfilerHud,
+            enableGuideOverlay: options.enableGuideOverlay,
+            enableRuntimeDiagnostics: options.enableRuntimeDiagnostics,
+            enableNetworkChannel: options.enableNetworkChannel
+        });
         const assetHelper = new GodotAssetHelper({ bridge: assetBridge });
         const uiCtrlHelper = new GodotUICtrlHelper(uiConfigs, instantiateNode);
         const entityHelper = new GodotEntityHelper(GODOT_TEMPLATE_ENTITY_PREFABS, instantiateNode);
-        const networkChannelHelper = options.enableNetworkChannel === false
+        const networkChannelHelper = this._runtimeOptions.enableNetworkChannel === false
             ? undefined
             : new GodotNetworkChannelHelper(new GodotJsonNetworkCodec());
 
@@ -118,10 +143,12 @@ export class GodotStartTemplateEntry {
             networkRpcTimeout: GODOT_NETWORK_RPC_TIMEOUT
         });
 
-        if (options.profilerHostAdapter) {
+        if (this._runtimeOptions.enableRuntimeDiagnostics && options.profilerHostAdapter) {
             context.profilerModule.setHostAdapter(options.profilerHostAdapter);
         }
-        registerRuntimeProfilerDefaultDiagnosticBundleSinks(context.profilerModule);
+        if (this._runtimeOptions.enableRuntimeDiagnostics) {
+            registerRuntimeProfilerDefaultDiagnosticBundleSinks(context.profilerModule);
+        }
         this._context = {
             ...context,
             roots,
@@ -175,6 +202,10 @@ export class GodotStartTemplateEntry {
 
     snapshotLaunchState(): ReturnType<typeof GodotTemplateLaunchState.snapshot> {
         return GodotTemplateLaunchState.snapshot();
+    }
+
+    snapshotRuntimeOptions(): GodotTemplateRuntimeOptions {
+        return this._runtimeOptions;
     }
 
     private initializeProcedures(): void {

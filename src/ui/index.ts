@@ -18,6 +18,7 @@ export * from "./ui-ctrl-info";
 export * from "./ui-module";
 export * from "./ui-group";
 export * from "./ui-modal-coordinator";
+export * from "./virtual-list";
 
 export * from "./event-args/close-ui-ctrl-complete-event-args";
 export * from "./event-args/open-ui-ctrl-dependency-asset-event-args";

@@ -8,20 +8,67 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="BodyLabel" type="Label" parent="."]
+[node name="Mask" type="ColorRect" parent="."]
 layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -360.0
-offset_top = -180.0
-offset_right = 360.0
-offset_bottom = 180.0
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+color = Color(0, 0, 0, 0.58)
+
+[node name="Panel" type="Panel" parent="."]
+layout_mode = 0
+offset_left = 350.0
+offset_top = 142.0
+offset_right = 930.0
+offset_bottom = 538.0
+
+[node name="PanelBg" type="ColorRect" parent="Panel"]
+layout_mode = 0
+offset_right = 580.0
+offset_bottom = 396.0
+mouse_filter = 2
+color = Color(0.01, 0.02, 0.04, 0.96)
+
+[node name="TitleLabel" type="Label" parent="Panel"]
+layout_mode = 0
+offset_left = 36.0
+offset_top = 30.0
+offset_right = 544.0
+offset_bottom = 68.0
 text = "Framework Guide Overlay"
 horizontal_alignment = 1
+theme_override_font_sizes/font_size = 28
+
+[node name="BodyLabel" type="Label" parent="Panel"]
+layout_mode = 0
+offset_left = 48.0
+offset_top = 100.0
+offset_right = 532.0
+offset_bottom = 214.0
+text = "框架说明页"
+horizontal_alignment = 1
 vertical_alignment = 1
-theme_override_font_sizes/font_size = 22
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 18
+
+[node name="MetaLabel" type="Label" parent="Panel"]
+layout_mode = 0
+offset_left = 48.0
+offset_top = 240.0
+offset_right = 532.0
+offset_bottom = 292.0
+text = "source=framework"
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 13
+
+[node name="CloseButton" type="Button" parent="Panel"]
+layout_mode = 0
+offset_left = 192.0
+offset_top = 322.0
+offset_right = 388.0
+offset_bottom = 362.0
+text = "关闭说明页"
+theme_override_font_sizes/font_size = 16

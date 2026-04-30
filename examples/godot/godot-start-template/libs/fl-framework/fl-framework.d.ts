@@ -5010,6 +5010,136 @@ declare module "adapter/cocos/ui/cocos-ui-mask-helper" {
      */
     export function bindMaskClose(maskNode: Node, handler: (() => void) | null, closePolicy?: ui.UIClosePolicy, maskPolicy?: ui.UIMaskPolicy): void;
 }
+declare module "src/ui/virtual-list" {
+    export type VirtualListItemKey = string | number;
+    /**
+     * 虚拟列表视口采样数据。
+     */
+    export interface VirtualListViewport {
+        /** 数据总条数。 */
+        readonly itemCount: number;
+        /** 单条固定高度或宽度，当前控制器按固定尺寸计算。 */
+        readonly itemSize: number;
+        /** 当前滚动偏移。 */
+        readonly scrollOffset: number;
+        /** 可视区域尺寸。 */
+        readonly viewportSize: number;
+        /** 额外预渲染条数，用于降低滚动露白。 */
+        readonly overscan?: number;
+    }
+    /**
+     * 虚拟列表本帧需要渲染的数据范围。
+     */
+    export interface VirtualListRange {
+        /** 可见区间起始下标。 */
+        readonly startIndex: number;
+        /** 可见区间结束下标，空列表时为 -1。 */
+        readonly endIndex: number;
+        /** 本帧需要渲染的条数。 */
+        readonly visibleCount: number;
+        /** 完整内容尺寸。 */
+        readonly totalSize: number;
+        /** 起始下标之前的占位尺寸。 */
+        readonly offsetBefore: number;
+    }
+    /**
+     * 单条可见数据的渲染描述。
+     */
+    export interface VirtualListItemView<T> {
+        /** 数据下标。 */
+        readonly index: number;
+        /** 原始数据。 */
+        readonly item: T;
+        /** 稳定 key，用于宿主复用节点。 */
+        readonly key: VirtualListItemKey;
+        /** 当前条目相对完整内容的偏移。 */
+        readonly offset: number;
+        /** 当前条目尺寸。 */
+        readonly size: number;
+    }
+    /**
+     * 虚拟列表本帧输出给宿主引擎的渲染帧。
+     */
+    export interface VirtualListRenderFrame<T> {
+        /** 本帧可见范围。 */
+        readonly range: VirtualListRange;
+        /** 本帧可见条目。 */
+        readonly items: readonly VirtualListItemView<T>[];
+    }
+    /**
+     * 虚拟列表数据源。
+     */
+    export interface VirtualListDataSource<T> {
+        /** 完整数据集合。 */
+        readonly items: readonly T[];
+        /** 可选稳定 key 生成函数。 */
+        readonly getKey?: (item: T, index: number) => VirtualListItemKey;
+    }
+    export function calculateVirtualListRange(viewport: VirtualListViewport): VirtualListRange;
+    export class VirtualListController<T> {
+        private _items;
+        private _getKey;
+        setDataSource(source: VirtualListDataSource<T>): void;
+        get itemCount(): number;
+        render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T>;
+        getScrollOffsetForIndex(index: number, itemSize: number): number;
+    }
+}
+declare module "adapter/cocos/ui/cocos-virtual-list-adapter" {
+    import { VirtualListController, VirtualListDataSource, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
+    /**
+     * Cocos 虚拟列表宿主桥接，项目侧可用 VScrollView 或自研列表实现这些方法。
+     */
+    export interface CocosVirtualScrollViewBridge<T> {
+        /** 写入完整数据源。 */
+        /**
+         * 写入完整数据源。
+         * @param items 最新的全量列表数据。
+         */
+        setItems?(items: readonly T[]): void;
+        /** 接收框架计算出的可见帧。 */
+        /**
+         * 接收框架计算出的可见帧。
+         * @param frame 本帧需要在 Cocos 侧复用渲染的列表帧。
+         */
+        renderFrame?(frame: VirtualListRenderFrame<T>): void;
+        /** 请求宿主列表刷新。 */
+        reloadData?(): void;
+        /** 请求宿主列表滚动到指定下标。 */
+        /**
+         * 请求宿主列表滚动到指定下标。
+         * @param index 需要定位的数据下标。
+         */
+        scrollToIndex?(index: number): void;
+    }
+    /**
+     * Cocos 虚拟列表绑定结果。
+     */
+    export interface CocosVirtualListBinding<T> {
+        /** 跨引擎虚拟列表控制器。 */
+        readonly controller: VirtualListController<T>;
+        /** 更新数据源。 */
+        /**
+         * 更新数据源。
+         * @param source 新的虚拟列表数据源。
+         */
+        setDataSource(source: VirtualListDataSource<T>): void;
+        /** 按当前视口渲染一帧。 */
+        /**
+         * 按当前视口渲染一帧。
+         * @param viewport 当前 Cocos 列表视口状态。
+         * @returns 本帧可见数据帧。
+         */
+        render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T>;
+        /** 滚动到指定下标。 */
+        /**
+         * 滚动到指定下标。
+         * @param index 需要定位的数据下标。
+         */
+        scrollToIndex(index: number): void;
+    }
+    export function bindCocosVirtualList<T>(bridge: CocosVirtualScrollViewBridge<T>, source: VirtualListDataSource<T>): CocosVirtualListBinding<T>;
+}
 declare module "adapter/cocos/index" {
     import { asset, Entity, net, objectPool, ui } from "src/fl-framework-core";
     import { LogicalAssetAddressResolver } from "adapter/common/asset-address-resolver";
@@ -5050,6 +5180,7 @@ declare module "adapter/cocos/index" {
     export * from "adapter/cocos/ui/cocos-ui-ctrl-helper";
     export * from "adapter/cocos/ui/cocos-ui-group-helper";
     export * from "adapter/cocos/ui/cocos-ui-mask-helper";
+    export * from "adapter/cocos/ui/cocos-virtual-list-adapter";
     export * from "adapter/cocos/entity/cocos-entity";
     export * from "adapter/cocos/entity/cocos-entity-helper";
     export * from "adapter/cocos/entity/cocos-entity-group-helper";
@@ -9083,6 +9214,7 @@ declare module "src/ui/index" {
     export * from "src/ui/ui-module";
     export * from "src/ui/ui-group";
     export * from "src/ui/ui-modal-coordinator";
+    export * from "src/ui/virtual-list";
     export * from "src/ui/event-args/close-ui-ctrl-complete-event-args";
     export * from "src/ui/event-args/open-ui-ctrl-dependency-asset-event-args";
     export * from "src/ui/event-args/open-ui-ctrl-failure-event-args";
@@ -14981,6 +15113,8 @@ declare module "src/fl-framework-core" {
     export { RuntimeProfilerModule } from "src/diagnostics/runtime-profiler-module";
     export { RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, createRuntimeProfilerDefaultDiagnosticBundleSinks, registerRuntimeProfilerDefaultDiagnosticBundleSinks } from "src/diagnostics/runtime-profiler-default-sinks";
     export { createRuntimeProfilerInspectorView, findRuntimeProfilerInspectorPanel } from "src/diagnostics/runtime-profiler-inspector-view";
+    export { VirtualListController, calculateVirtualListRange } from "src/ui/virtual-list";
+    export type { VirtualListDataSource, VirtualListItemKey, VirtualListItemView, VirtualListRange, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
 }
 /**
  * 模拟 C# 的 KeyValuePair 结构
@@ -15815,6 +15949,60 @@ declare module "adapter/godot/ui/godot-ui-ctrl-helper" {
         private resolveAssetName;
     }
 }
+declare module "adapter/godot/ui/godot-virtual-list-adapter" {
+    import { VirtualListController, VirtualListDataSource, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
+    /**
+     * Godot 虚拟列表宿主桥接，项目侧通常用 ScrollContainer 加行节点复用实现。
+     */
+    export interface GodotVirtualListBridge<T> {
+        /** 写入框架计算出的可见帧。 */
+        /**
+         * 写入框架计算出的可见帧。
+         * @param frame 本帧需要在 Godot 侧复用渲染的列表帧。
+         */
+        setVirtualList?(frame: VirtualListRenderFrame<T>): void;
+        /** 读取当前滚动偏移。 */
+        /**
+         * 读取当前滚动偏移。
+         * @returns 当前 ScrollContainer 的滚动偏移。
+         */
+        getScrollOffset?(): number;
+        /** 读取当前可视区域尺寸。 */
+        /**
+         * 读取当前可视区域尺寸。
+         * @returns 当前虚拟列表可视区域高度或宽度。
+         */
+        getViewportSize?(): number;
+    }
+    /**
+     * Godot 虚拟列表绑定结果。
+     */
+    export interface GodotVirtualListBinding<T> {
+        /** 跨引擎虚拟列表控制器。 */
+        readonly controller: VirtualListController<T>;
+        /** 更新数据源。 */
+        /**
+         * 更新数据源。
+         * @param source 新的虚拟列表数据源。
+         */
+        setDataSource(source: VirtualListDataSource<T>): void;
+        /** 按指定视口渲染一帧。 */
+        /**
+         * 按指定视口渲染一帧。
+         * @param viewport 当前 Godot 列表视口状态。
+         * @returns 本帧可见数据帧。
+         */
+        render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T>;
+        /** 从 Godot 宿主读取滚动状态并渲染一帧。 */
+        /**
+         * 从 Godot 宿主读取滚动状态并渲染一帧。
+         * @param defaultViewport 除滚动偏移和可视尺寸之外的默认视口参数。
+         * @returns 本帧可见数据帧。
+         */
+        renderFromBridge(defaultViewport: Omit<VirtualListViewport, "itemCount" | "scrollOffset" | "viewportSize">): VirtualListRenderFrame<T>;
+    }
+    export function bindGodotVirtualList<T>(bridge: GodotVirtualListBridge<T>, source: VirtualListDataSource<T>): GodotVirtualListBinding<T>;
+}
 declare module "adapter/godot/index" {
     import { asset, Entity, net, objectPool, ui } from "src/fl-framework-core";
     import { LogicalAssetAddressResolver } from "adapter/common/asset-address-resolver";
@@ -15846,6 +16034,7 @@ declare module "adapter/godot/index" {
     export * from "adapter/godot/ui/godot-ui-ctrl";
     export * from "adapter/godot/ui/godot-ui-ctrl-helper";
     export * from "adapter/godot/ui/godot-ui-group-helper";
+    export * from "adapter/godot/ui/godot-virtual-list-adapter";
     export * from "adapter/godot/entity/godot-entity";
     export * from "adapter/godot/entity/godot-entity-helper";
     export * from "adapter/godot/entity/godot-entity-group-helper";

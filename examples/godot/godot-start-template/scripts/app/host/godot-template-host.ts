@@ -12,6 +12,9 @@ export interface GodotTemplateRuntimeNode extends GodotUIHandle, GodotEntityHand
     setTextByName?(nodeName: string, text: string): boolean;
     setVisibleByName?(nodeName: string, visible: boolean): boolean;
     bindPressByName?(nodeName: string, callback: () => void): boolean;
+    setItemListByName?(nodeName: string, items: readonly string[], selectedIndex: number): boolean;
+    bindItemSelectedByName?(nodeName: string, callback: (index: number) => void): boolean;
+    setVirtualListByName?(nodeName: string, items: readonly string[], options?: { itemHeight?: number; viewportHeight?: number }): boolean;
     dumpTree?(indent?: number): string[];
     dispose?(): void;
 }
@@ -122,7 +125,7 @@ export class GodotTemplateAssetBridge implements GodotAssetBridge {
         return {
             resourceKey: address.resourceKey,
             assetType: assetType?.name ?? "Object"
-        } as T;
+        } as unknown as T;
     }
 
     async loadPrefab(address: GodotResolvedAssetAddress): Promise<Object> {
@@ -135,7 +138,7 @@ export class GodotTemplateAssetBridge implements GodotAssetBridge {
         this._loadedKeys.push(address.resourceKey);
         return {
             resourceKey: address.resourceKey
-        } as T;
+        } as unknown as T;
     }
 
     async loadRemote<T>(url: string, ext?: Object): Promise<T> {
@@ -144,7 +147,7 @@ export class GodotTemplateAssetBridge implements GodotAssetBridge {
             url,
             ext,
             loaded: true
-        } as T;
+        } as unknown as T;
     }
 
     dumpLoadedKeys(): readonly string[] {

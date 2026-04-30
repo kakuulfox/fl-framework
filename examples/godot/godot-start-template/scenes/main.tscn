@@ -1,7 +1,7 @@
 [gd_scene load_steps=3 format=3 uid="uid://flframeworkgodotstart"]
 
 [ext_resource type="Script" path="res://scripts/godot/main_scene.gd" id="1_main"]
-[ext_resource type="Script" path="res://scripts/godotjs/framework_entry_node.ts" id="2_entry"]
+[ext_resource type="Script" path="res://.godot/GodotJS/scripts/godotjs/framework_entry_node.js" id="2_entry"]
 
 [node name="Main" type="Control"]
 layout_mode = 3

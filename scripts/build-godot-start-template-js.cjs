@@ -9,9 +9,11 @@ const projectRoot = process.env.GODOT_START_TEMPLATE_ROOT
 const projectRequire = createRequire(path.join(projectRoot, "package.json"));
 const { rollup } = projectRequire("rollup");
 const { nodeResolve } = projectRequire("@rollup/plugin-node-resolve");
-const scriptsRoot = path.join(projectRoot, ".godot", "GodotJS", "scripts");
-const entryPath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.js");
-const bundlePath = path.join(projectRoot, ".godot", "GodotJS", "scripts", "godotjs", "framework_entry_node.bundle.js");
+const godotJsOutputRoot = path.join(projectRoot, ".godot", "GodotJS");
+const scriptsRoot = path.join(godotJsOutputRoot, "scripts");
+const entryPath = path.join(scriptsRoot, "godotjs", "framework_entry_node.js");
+const bundlePath = path.join(scriptsRoot, "godotjs", "framework_entry_node.bundle.js");
+const editorScanStubMarker = "FL_FRAMEWORK_GODOTJS_EDITOR_SCAN_STUB";
 
 const runtimeBanner = `
 (function () {
@@ -89,6 +91,12 @@ function patchOptionalNodeRequires(filePath) {
     writeUtf8NoBom(filePath, patched);
 }
 
+function removePathIfExists(targetPath) {
+    if (fs.existsSync(targetPath)) {
+        fs.rmSync(targetPath, { recursive: true, force: true });
+    }
+}
+
 function walkFiles(dirPath) {
     if (!fs.existsSync(dirPath)) {
         return [];
@@ -106,38 +114,67 @@ function walkFiles(dirPath) {
     return result;
 }
 
-function removeEmptyDirs(dirPath) {
-    if (!fs.existsSync(dirPath) || dirPath === scriptsRoot) {
-        return;
-    }
-
-    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-            removeEmptyDirs(path.join(dirPath, entry.name));
-        }
-    }
-
-    if (dirPath !== path.dirname(entryPath) && fs.readdirSync(dirPath).length === 0) {
-        fs.rmSync(dirPath, { recursive: true, force: true });
-    }
+function collectGodotJsSourceFiles() {
+    const roots = [
+        path.join(projectRoot, "scripts", "app"),
+        path.join(projectRoot, "scripts", "godotjs")
+    ];
+    return roots.flatMap((root) => walkFiles(root))
+        .filter((filePath) => filePath.endsWith(".ts") && !filePath.endsWith(".d.ts"));
 }
 
-function pruneIntermediateScriptOutputs() {
-    const keepEntry = path.resolve(entryPath);
-    for (const filePath of walkFiles(scriptsRoot)) {
-        const normalized = path.resolve(filePath);
-        if (normalized === keepEntry) {
+function compiledJsPathForSource(sourcePath) {
+    const relativePath = path.relative(projectRoot, sourcePath);
+    return path.join(godotJsOutputRoot, relativePath).replace(/\.ts$/i, ".js");
+}
+
+function writeGodotJsEditorScanStub(filePath, sourcePath) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const sourceResourcePath = `res://${path.relative(projectRoot, sourcePath).replace(/\\/g, "/")}`;
+    writeUtf8NoBom(filePath, [
+        '"use strict";',
+        `// ${editorScanStubMarker}`,
+        `// Source ${sourceResourcePath} is bundled into res://.godot/GodotJS/scripts/godotjs/framework_entry_node.js.`,
+        'Object.defineProperty(exports, "__esModule", { value: true });',
+        "module.exports = {};",
+        ""
+    ].join("\n"));
+}
+
+function cleanIntermediateGodotJsModules() {
+    const entryFullPath = path.resolve(entryPath);
+    const sourceFiles = collectGodotJsSourceFiles();
+    const allowedJsOutputs = new Set([entryFullPath]);
+    const stubOutputs = [];
+
+    for (const sourcePath of sourceFiles) {
+        const outputPath = compiledJsPathForSource(sourcePath);
+        const normalizedOutput = path.resolve(outputPath);
+        if (normalizedOutput === entryFullPath) {
             continue;
         }
-        if (normalized.endsWith(".js") || normalized.endsWith(".js.map")) {
-            fs.rmSync(normalized, { force: true });
+
+        allowedJsOutputs.add(normalizedOutput);
+        stubOutputs.push({
+            outputPath,
+            sourcePath
+        });
+    }
+
+    for (const filePath of walkFiles(scriptsRoot)) {
+        const normalized = path.resolve(filePath);
+        if (filePath.endsWith(".js.map")) {
+            removePathIfExists(filePath);
+            continue;
+        }
+
+        if (filePath.endsWith(".js") && !allowedJsOutputs.has(normalized)) {
+            removePathIfExists(filePath);
         }
     }
 
-    for (const entry of fs.readdirSync(scriptsRoot, { withFileTypes: true })) {
-        if (entry.isDirectory()) {
-            removeEmptyDirs(path.join(scriptsRoot, entry.name));
-        }
+    for (const stub of stubOutputs) {
+        writeGodotJsEditorScanStub(stub.outputPath, stub.sourcePath);
     }
 }
 
@@ -179,8 +216,8 @@ async function main() {
     fs.copyFileSync(bundlePath, entryPath);
     fs.unlinkSync(bundlePath);
     patchOptionalNodeRequires(entryPath);
-    pruneIntermediateScriptOutputs();
-    console.log(`[fl-framework] GodotJS bundle ready: ${path.relative(projectRoot, entryPath)}; intermediate ES modules pruned.`);
+    cleanIntermediateGodotJsModules();
+    console.log(`[fl-framework] GodotJS bundle ready: ${path.relative(projectRoot, entryPath)}; editor scan stubs generated for GodotJS CommonJS loader.`);
 }
 
 main().catch((error) => {

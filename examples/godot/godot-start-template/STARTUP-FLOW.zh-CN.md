@@ -5,7 +5,8 @@
 为了保证工程打开后就能验收，示例同时提供：
 
 - Godot 原生运行宿主：`scripts/godot/main_scene.gd`，直接运行主场景即可看到完整流程。
-- GodotJS 场景脚本：`scripts/godotjs/framework_entry_node.ts`，挂在 `main.tscn/FrameworkEntry` 节点上，真实调用框架入口。
+- GodotJS 场景脚本源码：`scripts/godotjs/framework_entry_node.ts`。
+- GodotJS 场景脚本入口：`.godot/GodotJS/scripts/godotjs/framework_entry_node.js`，由 `npm run build:godotjs` 生成并挂在 `main.tscn/FrameworkEntry` 节点上，真实调用框架入口。
 - GodotJS 商业桥接：`scripts/godotjs/godot-runtime-bridge.ts`，创建真实 Godot root，桥接 `ResourceLoader` 和节点实例化。
 - TypeScript 正式框架入口：`scripts/app/framework-entry.ts`，GodotJS 或 Native bridge 接入后应调用这一层。
 
@@ -35,7 +36,7 @@ npm install
 npm run build:godotjs
 ```
 
-构建过程会先临时生成 `.godot/GodotJS/scripts/app/**/*.js` 和 `.godot/GodotJS/scripts/godotjs/**/*.js`，再把 `framework_entry_node.js` 覆盖为已 bundle 的 CommonJS 入口，最后清理中间 ES Module 文件，避免 GodotJS 编辑器打开工程时误加载 `scripts/app/**/*.js` 并报 `Unexpected token 'export'`。Node 构建脚本位于仓库根 `scripts/build-godot-start-template-js.cjs`，不放在 Godot 工程 `res://scripts` 下，否则 GodotJS 会把它当运行时脚本加载并报 `unknown module: fs`。`.godot/` 是本地缓存，不提交到仓库；团队成员首次打开工程或修改 `scripts/app/**/*.ts`、`scripts/godotjs/**/*.ts` 后都应重新执行 `npm run build:godotjs`。
+构建过程会先临时生成 `.godot/GodotJS/scripts/app/**/*.js` 和 `.godot/GodotJS/scripts/godotjs/**/*.js`，再把 `framework_entry_node.js` 覆盖为已 bundle 的 CommonJS 入口，并删除除入口外的中间 ES Module 文件。构建脚本位于 `tools/build-godotjs-bundle.cjs`，并通过 `tools/.gdignore` 避免 Godot 把 Node 工具脚本当运行时脚本加载。`.godot/` 是本地缓存，不提交到仓库；团队成员首次打开工程或修改 `scripts/app/**/*.ts`、`scripts/godotjs/**/*.ts` 后都应重新执行 `npm run build:godotjs`。
 
 ## 2. 运行时根节点
 
@@ -84,3 +85,28 @@ Godot adapter 已经支持这五个 UI 分组，`uiKind` 会自动落到对应�
 - 左侧 UI 分层状态会显示 Page、HUD、Overlay、Toast 的当前节点。
 - `scripts/app/framework-entry.ts` 能通过 TypeScript 检查。
 - `npm run check:godot-template` 能确认框架产物、启动入口、Procedure、UI 注册表和五层 UI 分组齐全。
+
+## 6. 商业项目开局建议
+
+从仓库根执行：
+
+```bash
+npm run create:godot-project -- --name my-commercial-game --target E:/workspace/my-commercial-game
+```
+
+复制出来的新项目会自带 `tools/build-godotjs-bundle.cjs`，因此脱离 `fl-framework` 仓库后仍能执行：
+
+```bash
+npm install
+npm run build:godotjs
+```
+
+正式 release 启动建议：
+
+```ts
+createGodotStartTemplateEntry().start({
+    profile: "release"
+});
+```
+
+这样默认不会打开示例 Profiler HUD 和 Guide Overlay；内测包则可以使用 `profile: "staging"` 并按渠道开关重新打开诊断能力。

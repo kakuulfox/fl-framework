@@ -5,6 +5,7 @@ import {
 } from "../app/index.js";
 import {
     createGodotRuntimeRoots,
+    dispatchGodotRuntimePointerPress,
     disposeGodotRuntimeHandles,
     GodotRuntimeAssetBridge,
     GodotRuntimeProfilerHostAdapter,
@@ -24,6 +25,8 @@ export default class FrameworkEntryNode extends Node {
     _ready(): void {
         this.startFramework();
         this.set_process(true);
+        (this as unknown as { set_process_input?(enabled: boolean): void }).set_process_input?.(true);
+        (this as unknown as { set_process_unhandled_input?(enabled: boolean): void }).set_process_unhandled_input?.(true);
     }
 
     _process(delta: number): void {
@@ -32,6 +35,14 @@ export default class FrameworkEntryNode extends Node {
         }
 
         this._entry.update(delta);
+    }
+
+    _input(event: unknown): void {
+        dispatchGodotRuntimePointerPress(event);
+    }
+
+    _unhandled_input(event: unknown): void {
+        dispatchGodotRuntimePointerPress(event);
     }
 
     _exit_tree(): void {

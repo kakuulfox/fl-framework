@@ -90,6 +90,7 @@ export * from "./asset/godot-asset-release-backend";
 export * from "./ui/godot-ui-ctrl";
 export * from "./ui/godot-ui-ctrl-helper";
 export * from "./ui/godot-ui-group-helper";
+export * from "./ui/godot-virtual-list-adapter";
 export * from "./entity/godot-entity";
 export * from "./entity/godot-entity-helper";
 export * from "./entity/godot-entity-group-helper";

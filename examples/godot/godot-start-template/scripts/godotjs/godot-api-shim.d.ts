@@ -28,10 +28,20 @@ declare module "godot" {
         anchor_bottom: number;
         grow_horizontal: number;
         grow_vertical: number;
+        custom_minimum_size: Vector2;
     }
 
     export class Label extends Control {
         text: string;
+    }
+
+    export class VBoxContainer extends Control {
+    }
+
+    export class Vector2 {
+        constructor(x?: number, y?: number);
+        x: number;
+        y: number;
     }
 
     export class ResourceLoader {

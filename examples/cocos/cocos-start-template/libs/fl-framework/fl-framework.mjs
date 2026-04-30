@@ -9743,6 +9743,73 @@ function contextToShowConfig(context) {
     });
 }
 
+function calculateVirtualListRange(viewport) {
+    const itemCount = Math.max(0, Math.floor(viewport.itemCount));
+    const itemSize = Math.max(1, viewport.itemSize);
+    const viewportSize = Math.max(0, viewport.viewportSize);
+    const scrollOffset = Math.max(0, viewport.scrollOffset);
+    const overscan = Math.max(0, Math.floor(viewport.overscan ?? 1));
+    if (itemCount === 0 || viewportSize === 0) {
+        return {
+            startIndex: 0,
+            endIndex: -1,
+            visibleCount: 0,
+            totalSize: itemCount * itemSize,
+            offsetBefore: 0
+        };
+    }
+    const rawStart = Math.floor(scrollOffset / itemSize);
+    const rawVisibleCount = Math.ceil(viewportSize / itemSize);
+    const startIndex = Math.max(0, rawStart - overscan);
+    const endIndex = Math.min(itemCount - 1, rawStart + rawVisibleCount + overscan);
+    return {
+        startIndex,
+        endIndex,
+        visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
+        totalSize: itemCount * itemSize,
+        offsetBefore: startIndex * itemSize
+    };
+}
+class VirtualListController {
+    _items = [];
+    _getKey = (_, index) => index;
+    setDataSource(source) {
+        this._items = source.items;
+        this._getKey = source.getKey ?? ((_, index) => index);
+    }
+    get itemCount() {
+        return this._items.length;
+    }
+    render(viewport) {
+        const range = calculateVirtualListRange({
+            ...viewport,
+            itemCount: this._items.length
+        });
+        const views = [];
+        for (let index = range.startIndex; index <= range.endIndex; index += 1) {
+            const item = this._items[index];
+            if (item === undefined) {
+                continue;
+            }
+            views.push({
+                index,
+                item,
+                key: this._getKey(item, index),
+                offset: index * viewport.itemSize,
+                size: viewport.itemSize
+            });
+        }
+        return {
+            range,
+            items: views
+        };
+    }
+    getScrollOffsetForIndex(index, itemSize) {
+        const normalizedIndex = Math.min(Math.max(0, Math.floor(index)), Math.max(0, this._items.length - 1));
+        return normalizedIndex * Math.max(1, itemSize);
+    }
+}
+
 /*
  * @Author: Feeling
  * @Date: 2025-03-29 19:39:52
@@ -9764,6 +9831,8 @@ var index$i = /*#__PURE__*/Object.freeze({
     UIModalCoordinator: UIModalCoordinator,
     UIModule: UIModule,
     UI_LAYER_ORDER: UI_LAYER_ORDER,
+    VirtualListController: VirtualListController,
+    calculateVirtualListRange: calculateVirtualListRange,
     cloneUIClosePolicy: cloneUIClosePolicy,
     cloneUIMaskPolicy: cloneUIMaskPolicy,
     cloneUIModalPolicy: cloneUIModalPolicy,
@@ -39189,6 +39258,29 @@ function clampOpacity(opacity) {
     return opacity;
 }
 
+function bindCocosVirtualList(bridge, source) {
+    const controller = new VirtualListController();
+    controller.setDataSource(source);
+    bridge.setItems?.(source.items);
+    bridge.reloadData?.();
+    return {
+        controller,
+        setDataSource(nextSource) {
+            controller.setDataSource(nextSource);
+            bridge.setItems?.(nextSource.items);
+            bridge.reloadData?.();
+        },
+        render(viewport) {
+            const frame = controller.render(viewport);
+            bridge.renderFrame?.(frame);
+            return frame;
+        },
+        scrollToIndex(index) {
+            bridge.scrollToIndex?.(index);
+        }
+    };
+}
+
 /**
  * Cocos 适配器函数门面。
  * 这里只保留可直接调用的桥接函数。
@@ -39204,4 +39296,4 @@ const cocosAdapter = {
     bindMaskClose
 };
 
-export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, TypeNamePair, UUIDGenerator, Variable, addRuntimeProfilerTraceSink, applyMaskVisual, index$k as asset, bindMaskClose, bootstrapCocosFramework, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$3 as diagnostics, ensureMaskNode, index$m as event, findRuntimeProfilerInspectorPanel, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, recordRuntimeProfilerTimelineEvent, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui, upsertRuntimeProfilerResourceAttribution };
+export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, TypeNamePair, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyMaskVisual, index$k as asset, bindCocosVirtualList, bindMaskClose, bootstrapCocosFramework, calculateVirtualListRange, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$3 as diagnostics, ensureMaskNode, index$m as event, findRuntimeProfilerInspectorPanel, findTopmostResponsiveCocosUI, index$n as fsm, getCocosFrameworkUICamera, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, recordRuntimeProfilerTimelineEvent, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index as task, taskInfra, testAsyncTask, index$i as ui, upsertRuntimeProfilerResourceAttribution };

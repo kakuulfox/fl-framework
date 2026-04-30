@@ -46,3 +46,15 @@ export {
     createRuntimeProfilerInspectorView,
     findRuntimeProfilerInspectorPanel
 } from "./diagnostics/runtime-profiler-inspector-view";
+export {
+    VirtualListController,
+    calculateVirtualListRange
+} from "./ui/virtual-list";
+export type {
+    VirtualListDataSource,
+    VirtualListItemKey,
+    VirtualListItemView,
+    VirtualListRange,
+    VirtualListRenderFrame,
+    VirtualListViewport
+} from "./ui/virtual-list";

@@ -93,6 +93,7 @@ export * from "./ui/cocos-ui-freeze-backend";
 export * from "./ui/cocos-ui-ctrl-helper";
 export * from "./ui/cocos-ui-group-helper";
 export * from "./ui/cocos-ui-mask-helper";
+export * from "./ui/cocos-virtual-list-adapter";
 export * from "./entity/cocos-entity";
 export * from "./entity/cocos-entity-helper";
 export * from "./entity/cocos-entity-group-helper";
