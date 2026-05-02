@@ -14,12 +14,41 @@
             "types": "./dist/fl-framework.d.ts",
             "import": "./dist/fl-framework.mjs",
             "default": "./dist/fl-framework.mjs"
+        },
+        "./profiles/core": {
+            "types": "./dist/profiles/core/fl-framework.d.ts",
+            "import": "./dist/profiles/core/fl-framework.mjs",
+            "default": "./dist/profiles/core/fl-framework.mjs"
+        },
+        "./profiles/cocos": {
+            "types": "./dist/profiles/cocos/fl-framework.d.ts",
+            "import": "./dist/profiles/cocos/fl-framework.mjs",
+            "default": "./dist/profiles/cocos/fl-framework.mjs"
+        },
+        "./profiles/unity": {
+            "types": "./dist/profiles/unity/fl-framework.d.ts",
+            "import": "./dist/profiles/unity/fl-framework.mjs",
+            "default": "./dist/profiles/unity/fl-framework.mjs"
+        },
+        "./profiles/godot": {
+            "types": "./dist/profiles/godot/fl-framework.d.ts",
+            "import": "./dist/profiles/godot/fl-framework.mjs",
+            "default": "./dist/profiles/godot/fl-framework.mjs"
+        },
+        "./profiles/all": {
+            "types": "./dist/profiles/all/fl-framework.d.ts",
+            "import": "./dist/profiles/all/fl-framework.mjs",
+            "default": "./dist/profiles/all/fl-framework.mjs"
+        },
+        "./profiles/manifest.json": {
+            "default": "./dist/profiles/manifest.json"
         }
     },
     "files": [
         "dist/fl-framework.mjs",
         "dist/fl-framework.min.mjs",
-        "dist/fl-framework.d.ts"
+        "dist/fl-framework.d.ts",
+        "dist/profiles/**"
     ],
     "scripts": {
         "build": "node scripts/run-gulp-build.js cocos",
@@ -36,6 +65,7 @@
         "build:godot-template-js": "npm --prefix examples/godot/godot-start-template run build:godotjs",
         "create:godot-project": "node scripts/create-godot-commercial-project.cjs",
         "check:godot-commercial": "node scripts/check-godot-commercial-readiness.cjs",
+        "check:release-profiles": "node scripts/check-release-profile-package.cjs",
         "test:regression": "node scripts/run-regression-tests.js",
         "docs:api": "typedoc --options typedoc.json",
         "docs:all": "npm run docs:api",

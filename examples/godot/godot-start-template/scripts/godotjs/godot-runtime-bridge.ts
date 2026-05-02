@@ -103,6 +103,10 @@ type GodotConstructor<T> = new (...args: any[]) => T;
 type NativeScrollListState = {
     rows: GodotNodeLike[];
     lastItemsKey: string;
+    guiInputBinding?: (event: unknown) => void;
+    dragStartY?: number;
+    dragStartScroll?: number;
+    dragging?: boolean;
 };
 
 type NativeScrollDragState = {
@@ -999,6 +1003,7 @@ function getVirtualListState(node: GodotNodeLike): {
 }
 
 function renderNativeScrollList(viewport: GodotNodeLike, content: GodotNodeLike, items: readonly string[], itemHeight: number): boolean {
+    viewport.mouse_filter = GODOT_MOUSE_FILTER_STOP;
     const scrollBar = viewport.get_v_scroll_bar?.();
     if (scrollBar) {
         scrollBar.mouse_filter = GODOT_MOUSE_FILTER_STOP;
@@ -1010,10 +1015,15 @@ function renderNativeScrollList(viewport: GodotNodeLike, content: GodotNodeLike,
     if (!state) {
         state = {
             rows: [],
-            lastItemsKey: ""
+            lastItemsKey: "",
+            guiInputBinding: undefined,
+            dragStartY: undefined,
+            dragStartScroll: undefined,
+            dragging: false
         };
         nativeScrollListStates.set(viewport, state);
     }
+    bindNativeScrollListInput(viewport, state);
 
     if (state.lastItemsKey === itemsKey && state.rows.length === items.length) {
         return true;
@@ -1048,9 +1058,104 @@ function renderNativeScrollList(viewport: GodotNodeLike, content: GodotNodeLike,
         row.offset_top = index * itemHeight;
         row.offset_right = rowWidth;
         row.offset_bottom = (index + 1) * itemHeight;
+        row.custom_minimum_size = new Vector2(rowWidth, itemHeight);
     }
 
     return true;
+}
+
+function bindNativeScrollListInput(
+    viewport: GodotNodeLike,
+    state: NativeScrollListState
+): void {
+    if (state.guiInputBinding) {
+        return;
+    }
+
+    const applyWheel = (direction: number): void => {
+        const current = readFiniteNumber(viewport.scroll_vertical) ?? 0;
+        viewport.scroll_vertical = Math.max(0, current + direction * VIRTUAL_LIST_SCROLL_STEP);
+    };
+
+    state.guiInputBinding = (event: unknown): void => {
+        const scroll = readPointerScroll(event);
+        if (scroll && isNodeHit(viewport, scroll.position)) {
+            applyWheel(scroll.direction);
+            return;
+        }
+
+        const record = event as {
+            pressed?: unknown;
+            button_index?: unknown;
+            button_mask?: unknown;
+            position?: unknown;
+            global_position?: unknown;
+            get_position?: () => unknown;
+            get_global_position?: () => unknown;
+            is_pressed?: () => unknown;
+            get_button_index?: () => unknown;
+            get_button_mask?: () => unknown;
+        } | null | undefined;
+        if (!record) {
+            return;
+        }
+
+        const position = readPointerPosition(record);
+        if (!position || !isNodeHit(viewport, position)) {
+            if (readPressed(record) === false) {
+                state.dragging = false;
+            }
+            return;
+        }
+
+        const pressed = readPressed(record);
+        const buttonIndex = readButtonIndex(record);
+        const buttonMask = readButtonMask(record);
+        if (buttonIndex === GODOT_MOUSE_BUTTON_LEFT) {
+            if (pressed === true && !isPointerOverNativeScrollbar(viewport, position)) {
+                state.dragStartY = position.y;
+                state.dragStartScroll = readFiniteNumber(viewport.scroll_vertical) ?? 0;
+                state.dragging = false;
+                return;
+            }
+            if (pressed === false) {
+                state.dragging = false;
+                return;
+            }
+        }
+
+        const leftHeld = typeof buttonMask === "number" && (buttonMask & GODOT_MOUSE_BUTTON_MASK_LEFT) !== 0;
+        if (!leftHeld || typeof state.dragStartY !== "number" || typeof state.dragStartScroll !== "number") {
+            return;
+        }
+
+        if (typeof position.y !== "number") {
+            return;
+        }
+
+        const deltaY = position.y - state.dragStartY;
+        if (!state.dragging && Math.abs(deltaY) >= 4) {
+            state.dragging = true;
+        }
+        if (!state.dragging) {
+            return;
+        }
+
+        viewport.scroll_vertical = Math.max(0, state.dragStartScroll - deltaY);
+    };
+
+    try {
+        if (viewport.gui_input?.connect && !viewport.gui_input.is_connected?.(state.guiInputBinding)) {
+            viewport.gui_input.connect(state.guiInputBinding);
+            return;
+        }
+        if (viewport.connect) {
+            viewport.connect("gui_input", state.guiInputBinding as (...args: unknown[]) => void);
+        }
+    } catch {
+        // Best effort: if signal binding is unavailable in the current GodotJS build,
+        // the global _input fallback still remains.
+    }
 }
 
 function bindVirtualListNativeScroll(
@@ -1296,8 +1401,9 @@ function dispatchGodotRuntimeNativeScrollDrag(event: unknown): boolean {
     const buttonIndex = readButtonIndex(record);
     const buttonMask = readButtonMask(record);
     if (nativeScrollDragState) {
+        const isLeftRelease = buttonIndex === GODOT_MOUSE_BUTTON_LEFT && pressed === false;
         const buttonStillHeld = typeof buttonMask !== "number" || (buttonMask & GODOT_MOUSE_BUTTON_MASK_LEFT) !== 0;
-        if (pressed === false || !buttonStillHeld) {
+        if (isLeftRelease || !buttonStillHeld) {
             const handled = nativeScrollDragState.dragging;
             nativeScrollDragState = null;
             return handled;
@@ -1366,13 +1472,14 @@ function dispatchGodotRuntimeVirtualListDrag(event: unknown): boolean {
     const buttonMask = readButtonMask(record);
     if (virtualListDragState) {
         const state = virtualListStates.get(virtualListDragState.node);
-        if (!state || (buttonIndex === GODOT_MOUSE_BUTTON_LEFT && pressed === false)) {
+        const isLeftRelease = buttonIndex === GODOT_MOUSE_BUTTON_LEFT && pressed === false;
+        if (!state || isLeftRelease) {
             virtualListDragState = null;
             return true;
         }
 
         const buttonStillHeld = typeof buttonMask !== "number" || (buttonMask & GODOT_MOUSE_BUTTON_MASK_LEFT) !== 0;
-        if (pressed === false || !buttonStillHeld) {
+        if (!buttonStillHeld) {
             virtualListDragState = null;
             return true;
         }
@@ -1409,6 +1516,16 @@ function dispatchGodotRuntimeScroll(event: unknown): boolean {
     const scroll = readPointerScroll(event);
     if (!scroll) {
         return false;
+    }
+
+    for (const node of Array.from(nativeScrollListStates.keys()).reverse()) {
+        if (!isNodeHit(node, scroll.position)) {
+            continue;
+        }
+
+        const current = readFiniteNumber(node.scroll_vertical) ?? 0;
+        node.scroll_vertical = Math.max(0, current + scroll.direction * VIRTUAL_LIST_SCROLL_STEP);
+        return true;
     }
 
     for (const [node, state] of Array.from(virtualListStates.entries()).reverse()) {

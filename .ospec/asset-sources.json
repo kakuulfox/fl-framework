@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "generatedAt": "2026-04-07T02:19:57.298Z",
+  "generatedAt": "2026-05-02T08:14:17.445Z",
   "documentLanguage": "zh-CN",
   "assets": [
     {
@@ -28,7 +28,7 @@
       "strategy": "direct_copy",
       "category": "tooling",
       "description": "Rebuild script for SKILL.index.json.",
-      "targetRelativePath": ".ospec/tools/build-index-auto.cjs",
+      "targetRelativePath": "build-index-auto.cjs",
       "sourceRelativePath": "dist/tools/build-index.js",
       "overwritePolicy": "if_missing",
       "exists": true
@@ -109,6 +109,16 @@
       "category": "templates",
       "description": "Generated from OSpec template builders during project initialization.",
       "targetRelativePath": "docs/api/module-base.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/api/module-diagnostics.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/api/module-diagnostics.md",
       "sourceRelativePath": null,
       "overwritePolicy": "if_missing",
       "exists": true
@@ -264,6 +274,86 @@
       "exists": true
     },
     {
+      "id": "generated:docs/design/commercial-ui-cocos-trial-plan-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-cocos-trial-plan-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/commercial-ui-framework-spec-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-framework-spec-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/commercial-ui-runtime-protocol-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-runtime-protocol-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/commercial-ui-screenshot-freeze-implementation-plan-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-screenshot-freeze-implementation-plan-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/commercial-ui-screenshot-freeze-spike-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-screenshot-freeze-spike-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/commercial-ui-task5-first-batch-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-task5-first-batch-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/commercial-ui-task5-implementation-slices-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/commercial-ui-task5-implementation-slices-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:docs/design/default-entry-governance-zh-cn.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "docs/design/default-entry-governance-zh-cn.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
       "id": "generated:docs/design/README.md",
       "strategy": "template_generated",
       "category": "templates",
@@ -389,6 +479,16 @@
       "category": "templates",
       "description": "Generated from OSpec template builders during project initialization.",
       "targetRelativePath": "src/modules/base/SKILL.md",
+      "sourceRelativePath": null,
+      "overwritePolicy": "if_missing",
+      "exists": true
+    },
+    {
+      "id": "generated:src/modules/diagnostics/SKILL.md",
+      "strategy": "template_generated",
+      "category": "templates",
+      "description": "Generated from OSpec template builders during project initialization.",
+      "targetRelativePath": "src/modules/diagnostics/SKILL.md",
       "sourceRelativePath": null,
       "overwritePolicy": "if_missing",
       "exists": true
@@ -574,16 +674,6 @@
       "exists": true
     },
     {
-      "id": "runtime:docs/project/bootstrap-summary.md",
-      "strategy": "runtime_generated",
-      "category": "runtime",
-      "description": "Generated by OSpec at runtime or during index/config initialization.",
-      "targetRelativePath": "docs/project/bootstrap-summary.md",
-      "sourceRelativePath": null,
-      "overwritePolicy": "rebuild",
-      "exists": false
-    },
-    {
       "id": "runtime:SKILL.index.json",
       "strategy": "runtime_generated",
       "category": "runtime",
@@ -596,7 +686,7 @@
   ],
   "summary": {
     "directCopy": 9,
-    "templateGenerated": 46,
-    "runtimeGenerated": 4
+    "templateGenerated": 56,
+    "runtimeGenerated": 3
   }
 }

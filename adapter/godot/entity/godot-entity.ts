@@ -14,6 +14,10 @@ export interface GodotEntityHandle {
      * @param parent 新的父节点；传入 `null` 表示解除父子关系。
      */
     reparent?(parent: Object | null): void;
+    /**
+     * 销毁或释放宿主节点。
+     */
+    dispose?(): void;
 }
 
 /**

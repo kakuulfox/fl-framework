@@ -5,6 +5,7 @@ const { spawn } = require("child_process");
 
 const rootDir = path.resolve(__dirname, "..");
 const runBuildScriptPath = path.join(rootDir, "scripts", "run-gulp-build.js");
+const releaseProfileCheckPath = path.join(rootDir, "scripts", "check-release-profile-package.cjs");
 const packageJsonPath = path.join(rootDir, "package.json");
 const distProfilesDir = path.join(rootDir, "dist", "profiles");
 const packageJson = require(packageJsonPath);
@@ -34,6 +35,31 @@ function runProfileBuild(profile) {
             }
 
             reject(new Error(`Profile build failed: ${profile} (exit code ${code ?? 1})`));
+        });
+
+        child.on("error", reject);
+    });
+}
+
+function runReleaseProfilePackageCheck() {
+    return new Promise((resolve, reject) => {
+        const child = spawn(
+            process.execPath,
+            [releaseProfileCheckPath, "--require-dist"],
+            {
+                cwd: rootDir,
+                stdio: "inherit",
+                shell: false
+            }
+        );
+
+        child.on("exit", code => {
+            if (code === 0) {
+                resolve();
+                return;
+            }
+
+            reject(new Error(`Release profile package check failed (exit code ${code ?? 1})`));
         });
 
         child.on("error", reject);
@@ -116,6 +142,7 @@ async function main() {
     }
 
     createProfileManifest();
+    await runReleaseProfilePackageCheck();
     console.log("\nRelease profile build completed. Root dist is restored to cocos.");
 }
 

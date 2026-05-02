@@ -92,6 +92,7 @@ function checkFiles(projectRoot) {
         "scripts/godotjs/godot-runtime-bridge.ts",
         "ui/template-home.tscn",
         "ui/template-profiler-panel.tscn",
+        "libs/fl-framework/.gdignore",
         "libs/fl-framework/fl-framework.mjs",
         "libs/fl-framework/fl-framework.d.ts"
     ];
@@ -130,6 +131,13 @@ function checkFiles(projectRoot) {
             if (!entryText.includes(needle)) {
                 failures.push(`framework-entry.ts 缺少 ${needle}`);
             }
+        }
+    }
+
+    if (hasFile(projectRoot, "libs/fl-framework/.gdignore")) {
+        const ignoreText = readText(projectRoot, "libs/fl-framework/.gdignore");
+        if (ignoreText.trim().length !== 0) {
+            failures.push("libs/fl-framework/.gdignore 必须为空文件，避免 Godot 直接加载 fl-framework.mjs / d.ts");
         }
     }
 

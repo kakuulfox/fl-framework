@@ -381,6 +381,16 @@ function createBundledDeclarationShims(content) {
         ].join("\n"));
     }
 
+    if (
+        /["']godot["']/.test(content) &&
+        !content.includes("declare module \"godot\"")
+    ) {
+        const godotTypesPath = path.join(process.cwd(), "adapter", "godot", "types", "godot.d.ts");
+        if (fs.existsSync(godotTypesPath)) {
+            shims.push(fs.readFileSync(godotTypesPath, "utf8").trimEnd() + "\n");
+        }
+    }
+
     if (shims.length === 0) {
         return content;
     }
@@ -521,7 +531,7 @@ gulp.task("rollup", async function () {
 
     const bundle = await rollup.rollup({
         input: resolveBuildJsEntry(),
-        external: ['cc', 'cc/env'],
+        external: ['cc', 'cc/env', 'godot', 'godot-jsb'],
         plugins: [
             nodeResolve({
                 preferBuiltins: false

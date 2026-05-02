@@ -1,0 +1,33 @@
+{
+  "version": "1.0",
+  "feature": "godot-framework-integration",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "adapter/godot",
+    "examples/godot/godot-start-template",
+    "scripts",
+    "tests/regression",
+    "package.json",
+    "gulpfile.js"
+  ],
+  "completed": [
+    "api_change_doc_complete",
+    "archived",
+    "code_review_complete",
+    "design_doc_complete",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "review_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_documented",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-05-02T08:18:38.880Z"
+}

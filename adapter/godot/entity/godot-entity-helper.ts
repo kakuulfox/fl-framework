@@ -1,5 +1,6 @@
 import * as fl from "../../../src/fl-framework-core";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
+import { disposeGodotNativeNodeLike, instantiateGodotNativeNode } from "../runtime/godot-native-node-handle";
 import { GodotEntity, GodotEntityHandle } from "./godot-entity";
 
 /**
@@ -33,7 +34,7 @@ export class GodotEntityHelper implements fl.Entity.IEntityHelper {
      */
     constructor(
         private readonly _registry: GodotEntityPrefabRegistry,
-        private readonly _instantiate: (entityAsset: Object) => GodotEntityHandle
+        private readonly _instantiate: (entityAsset: Object) => GodotEntityHandle = instantiateGodotNativeNode
     ) {
     }
 
@@ -54,8 +55,13 @@ export class GodotEntityHelper implements fl.Entity.IEntityHelper {
 
     releaseEntity(entityAsset: Object, entityInstance: Object): void {
         void entityAsset;
-        (entityInstance as GodotEntityHandle).reparent?.(null);
-        (entityInstance as GodotEntityHandle).setVisible?.(false);
+        if (disposeGodotNativeNodeLike(entityInstance)) {
+            return;
+        }
+
+        const handle = entityInstance as GodotEntityHandle;
+        handle.reparent?.(null);
+        handle.setVisible?.(false);
     }
 
     getConfigByAssetName(assetName: string): GodotEntityPrefabConfig {

@@ -19,6 +19,10 @@ export interface GodotUIHandle {
      * @param depth 最终显示深度值。
      */
     setDepth?(depth: number): void;
+    /**
+     * 销毁或释放宿主节点。
+     */
+    dispose?(): void;
 }
 
 /**

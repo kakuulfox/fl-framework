@@ -83,6 +83,7 @@ import { OpenUICtrlInfo } from "../../src/ui/open-ui-ctrl-info";
 import { calculateVirtualListRange, VirtualListController } from "../../src/ui/virtual-list";
 import { FLZip } from "../../src/helper/fl-zip";
 import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, Node as CocosNode, SpriteFrame, UITransform as CocosUITransform } from "cc";
+import { ColorRect as GodotColorRect, Control as GodotControl, Node as GodotNode, PackedScene, ResourceLoader } from "godot";
 import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
 import { CocosAssetHelper } from "../../adapter/cocos/asset/cocos-asset-helper";
 import { CocosAssetScopeComponent } from "../../adapter/cocos/asset/cocos-asset-scope-component";
@@ -103,13 +104,16 @@ import { UnityJsonNetworkCodec } from "../../adapter/unity/network/unity-network
 import { UnityUICtrlHelper } from "../../adapter/unity/ui/unity-ui-ctrl-helper";
 import { GodotAssetReleaseBackend } from "../../adapter/godot/asset/godot-asset-release-backend";
 import { GodotAssetHelper } from "../../adapter/godot/asset/godot-asset-helper";
+import { GodotResourceLoaderAssetBridge } from "../../adapter/godot/asset/godot-resource-loader-asset-bridge";
 import { bindGodotFrameworkAdapters, bootstrapGodotFramework, GodotFrameworkDriver } from "../../adapter/godot/bootstrap/godot-framework-bootstrap";
 import { GodotEntityGroupHelper } from "../../adapter/godot/entity/godot-entity-group-helper";
 import { GodotEntityHelper } from "../../adapter/godot/entity/godot-entity-helper";
 import { GodotJsonNetworkCodec } from "../../adapter/godot/network/godot-network-channel-helper";
 import { createGodotNetworkChannel } from "../../adapter/godot/network/godot-network-bootstrap";
+import { GodotNativeNodeHandle, instantiateGodotNativeNode, isGodotNativeNodeHandle } from "../../adapter/godot/runtime/godot-native-node-handle";
 import { GodotUICtrlHelper } from "../../adapter/godot/ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper } from "../../adapter/godot/ui/godot-ui-group-helper";
+import { applyGodotMaskVisual, bindGodotMaskClose, ensureGodotMaskNode } from "../../adapter/godot/ui/godot-ui-mask-helper";
 import { RuntimeDiagnosticsModule } from "../../src/diagnostics/runtime-diagnostics-module";
 import {
     RuntimeProfilerFileDiagnosticBundleSink,
@@ -6269,6 +6273,9 @@ async function testFrameworkExportsGodotAdapterNamespace(): Promise<void> {
     assert.equal(typeof (godotFrameworkExports as any).GodotNetworkChannelHelper, "function");
     assert.equal(typeof (godotFrameworkExports as any).GodotJsonNetworkCodec, "function");
     assert.equal(typeof (godotFrameworkExports as any).bindGodotVirtualList, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotResourceLoaderAssetBridge, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotNativeNodeHandle, "function");
+    assert.equal(typeof (godotFrameworkExports as any).ensureGodotMaskNode, "function");
 }
 
 async function testVirtualListControllerComputesVisibleRange(): Promise<void> {
@@ -8889,6 +8896,29 @@ async function testGodotAssetHelperSupportsMissingBridgeMessageFactory(): Promis
     }, /custom missing prefab/);
 }
 
+async function testGodotResourceLoaderAssetBridgeLoadsPackedScene(): Promise<void> {
+    (ResourceLoader as unknown as { __clear?: () => void }).__clear?.();
+    const packedScene = new PackedScene(() => new GodotControl("MainPanel"));
+    (ResourceLoader as unknown as { __setResource?: (path: string, resource: Object) => void }).__setResource?.("res://ui/main_panel.tscn", packedScene);
+    const bridge = new GodotResourceLoaderAssetBridge({ validateExists: true });
+
+    const prefab = await bridge.loadPrefab({
+        packageName: "resources",
+        assetPath: "ui/main_panel",
+        logicalAddress: "resources/ui/main_panel",
+        cacheKey: "resources_ui/main_panel",
+        sourceBundleName: "resources",
+        sourceAssetName: "ui/main_panel",
+        operation: "prefab",
+        resourceKey: "res://ui/main_panel.tscn"
+    });
+    const handle = instantiateGodotNativeNode(prefab);
+
+    assert.equal(prefab, packedScene);
+    assert.equal(isGodotNativeNodeHandle(handle), true);
+    assert.equal(handle.node.name, "MainPanel");
+}
+
 async function testGodotAssetReleaseBackendSupportsBridgeAndBindOptions(): Promise<void> {
     const operations: string[] = [];
     const directBackend = new GodotAssetReleaseBackend({
@@ -9119,6 +9149,25 @@ async function testGodotUICtrlHelperReparentsCreatedCtrlToHostRoot(): Promise<vo
     assert.deepEqual(reparentCalls, [hostRoot]);
 }
 
+async function testGodotUICtrlHelperDefaultsToPackedSceneNativeNode(): Promise<void> {
+    const hostRoot = new GodotControl("ui-root");
+    const packedScene = new PackedScene(() => new GodotControl("Window"));
+    const helper = new GodotUICtrlHelper({});
+    const uiGroup = {
+        groupHelper: new GodotUIGroupHelper({ hostRoot })
+    } as any;
+
+    const instance = helper.instantiateUICtrl(packedScene) as GodotNativeNodeHandle;
+    const ctrl = helper.createUICtrl(instance, uiGroup, {}, { prefabPath: "ui/window" } as any);
+
+    assert.equal(instance.node.get_parent(), hostRoot);
+    assert.equal((ctrl as { uiHandler?: Object }).uiHandler, instance);
+
+    helper.releaseUICtrl(packedScene, instance);
+    assert.equal(instance.node.is_queued_for_deletion(), true);
+    assert.equal(instance.node.get_parent(), null);
+}
+
 async function testGodotEntityHelperReparentsCreatedEntityToHostRoot(): Promise<void> {
     const reparentCalls: Array<Object | null> = [];
     const hostRoot = { id: "entity-root" };
@@ -9136,6 +9185,52 @@ async function testGodotEntityHelperReparentsCreatedEntityToHostRoot(): Promise<
 
     assert.equal((entity as { handle?: Object }).handle, handle);
     assert.deepEqual(reparentCalls, [hostRoot]);
+}
+
+async function testGodotEntityHelperDefaultsToPackedSceneNativeNode(): Promise<void> {
+    const hostRoot = new GodotNode("entity-root");
+    const packedScene = new PackedScene(() => new GodotNode("Hero"));
+    const helper = new GodotEntityHelper({});
+    const entityGroup = {
+        helper: new GodotEntityGroupHelper(hostRoot)
+    } as any;
+
+    const instance = helper.instantiateEntity(packedScene) as GodotNativeNodeHandle;
+    const entity = helper.createEntity(instance, entityGroup, {}, { entityAssetName: "hero" } as any);
+
+    assert.equal(instance.node.get_parent(), hostRoot);
+    assert.equal((entity as { handle?: Object }).handle, instance);
+
+    helper.releaseEntity(packedScene, instance);
+    assert.equal(instance.node.is_queued_for_deletion(), true);
+    assert.equal(instance.node.get_parent(), null);
+}
+
+async function testGodotMaskHelperCreatesVisualAndCloseBinding(): Promise<void> {
+    const root = new GodotControl("root");
+    const mask = ensureGodotMaskNode(root);
+    let closeCount = 0;
+
+    applyGodotMaskVisual(mask, {
+        enabled: true,
+        blockInput: true,
+        color: "#112233",
+        opacity: 128
+    });
+    bindGodotMaskClose(mask, () => {
+        closeCount++;
+    }, { closeOnMaskTap: true } as any);
+
+    const signal = (mask as unknown as { _signals: Map<string, (event?: unknown) => void> })._signals.get("gui_input");
+    signal?.({ pressed: false });
+
+    assert.equal(mask instanceof GodotColorRect, true);
+    assert.equal(root.get_child(0), mask);
+    assert.equal(mask.mouse_filter, GodotControl.MouseFilter.MOUSE_FILTER_STOP);
+    assert.equal(Math.round(mask.color.r * 255), 17);
+    assert.equal(Math.round(mask.color.g * 255), 34);
+    assert.equal(Math.round(mask.color.b * 255), 51);
+    assert.equal(closeCount, 1);
 }
 
 async function testLocalizationDestroyClearsLanguageChangedSubscribers(): Promise<void> {
@@ -9456,6 +9551,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "message decorator invalid descriptor throws framework exception", run: testMessageDecoratorInvalidDescriptorThrowsFrameworkException },
         { name: "check super call throws framework exception", run: testCheckSuperCallThrowsFrameworkException },
         { name: "godot asset helper supports missing bridge message factory", run: testGodotAssetHelperSupportsMissingBridgeMessageFactory },
+        { name: "godot resource loader asset bridge loads packed scene", run: testGodotResourceLoaderAssetBridgeLoadsPackedScene },
         { name: "godot asset release backend supports bridge and bind options", run: testGodotAssetReleaseBackendSupportsBridgeAndBindOptions },
         { name: "bootstrap godot framework wires framework modules and groups", run: testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups },
         { name: "godot framework driver bootstraps updates and shuts down", run: testGodotFrameworkDriverBootstrapsUpdatesAndShutsDown },
@@ -9463,7 +9559,10 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "create godot network channel registers in network module", run: testCreateGodotNetworkChannelRegistersInNetworkModule },
         { name: "godot ui group helper stores depth and calls hook", run: testGodotUIGroupHelperStoresDepthAndCallsHook },
         { name: "godot ui ctrl helper reparents created ctrl to host root", run: testGodotUICtrlHelperReparentsCreatedCtrlToHostRoot },
+        { name: "godot ui ctrl helper defaults to packed scene native node", run: testGodotUICtrlHelperDefaultsToPackedSceneNativeNode },
         { name: "godot entity helper reparents created entity to host root", run: testGodotEntityHelperReparentsCreatedEntityToHostRoot },
+        { name: "godot entity helper defaults to packed scene native node", run: testGodotEntityHelperDefaultsToPackedSceneNativeNode },
+        { name: "godot mask helper creates visual and close binding", run: testGodotMaskHelperCreatesVisualAndCloseBinding },
         { name: "localization destroy clears language changed subscribers", run: testLocalizationDestroyClearsLanguageChangedSubscribers },
         { name: "browser localization storage ignores invalid language values", run: testBrowserLocalizationStorageIgnoresInvalidLanguageValues },
         { name: "localization restore ignores invalid stored language", run: testLocalizationRestoreIgnoresInvalidStoredLanguage },

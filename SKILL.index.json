@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-04-24T02:21:58.383Z",
+  "generated": "2026-05-02T08:18:38.935Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 23,
     "totalModules": 23,
-    "totalSections": 169
+    "totalSections": 170
   },
   "modules": {
     "docs": {
@@ -65,7 +65,13 @@
           "level": 2,
           "title": "当前 Cocos 范例补充",
           "start": 1706,
-          "end": 2918
+          "end": 2919
+        },
+        "当前 Godot 范例补充": {
+          "level": 2,
+          "title": "当前 Godot 范例补充",
+          "start": 2919,
+          "end": 3316
         }
       }
     },
@@ -315,55 +321,55 @@
           "level": 2,
           "title": "Runtime Profiler Inspector",
           "start": 2102,
-          "end": 3442
+          "end": 3689
         },
         "Monitor 配置与规则检测": {
           "level": 2,
           "title": "Monitor 配置与规则检测",
-          "start": 3442,
-          "end": 4862
+          "start": 3689,
+          "end": 5109
         },
         "Timeline 与资源归因": {
           "level": 2,
           "title": "Timeline 与资源归因",
-          "start": 4862,
-          "end": 5290
+          "start": 5109,
+          "end": 5537
         },
         "MemorySampler 与宿主指标": {
           "level": 2,
           "title": "MemorySampler 与宿主指标",
-          "start": 5290,
-          "end": 6054
+          "start": 5537,
+          "end": 6301
         },
         "使用建议": {
           "level": 2,
           "title": "使用建议",
-          "start": 6054,
-          "end": 6540
+          "start": 6301,
+          "end": 6787
         },
         "Diagnostic Bundle 现场包": {
           "level": 2,
           "title": "Diagnostic Bundle 现场包",
-          "start": 6540,
-          "end": 7233
+          "start": 6787,
+          "end": 7480
         },
         "Diagnostic Bundle Sink / Dispatch": {
           "level": 2,
           "title": "Diagnostic Bundle Sink / Dispatch",
-          "start": 7233,
-          "end": 7850
+          "start": 7480,
+          "end": 8097
         },
         "Default Diagnostic Bundle Sinks": {
           "level": 2,
           "title": "Default Diagnostic Bundle Sinks",
-          "start": 7850,
-          "end": 8582
+          "start": 8097,
+          "end": 8829
         },
         "Inspector View Model": {
           "level": 2,
           "title": "Inspector View Model",
-          "start": 8582,
-          "end": 9258
+          "start": 8829,
+          "end": 9506
         }
       }
     },

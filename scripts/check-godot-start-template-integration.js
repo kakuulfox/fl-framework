@@ -47,7 +47,8 @@ const requiredFiles = [
     "ui/template-login.tscn",
     "ui/template-lobby.tscn",
     "entity/player/player-main.tscn",
-    "entity/npc/npc-guide.tscn"
+    "entity/npc/npc-guide.tscn",
+    "libs/fl-framework/.gdignore"
 ];
 
 const requiredRootFiles = [
@@ -194,6 +195,10 @@ function checkFrameworkArtifacts() {
         if (packageManifest.exports?.["."]?.import !== "./fl-framework.mjs") {
             fail("libs/fl-framework/package.json exports.import 必须指向 ./fl-framework.mjs");
         }
+    }
+    const godotIgnore = readText("libs/fl-framework/.gdignore");
+    if (godotIgnore.trim().length !== 0) {
+        fail("libs/fl-framework/.gdignore 必须为空文件，用于阻止 Godot 扫描 npm 运行时产物。");
     }
 
     assertIncludes("libs/fl-framework/fl-framework.mjs", [
@@ -429,4 +434,3 @@ function main() {
 }
 
 main();
-

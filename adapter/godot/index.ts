@@ -18,6 +18,12 @@ import {
     GodotAssetReleaseBridge,
     GodotAssetReleaseBridgeHooks
 } from "./asset/godot-asset-release-backend";
+import type {
+    GodotResourceLoaderAssetBridgeOptions,
+    GodotResourceLoaderBundleResolver,
+    GodotResourceLoaderRemoteLoader,
+    GodotResourceTypeHintResolver
+} from "./asset/godot-resource-loader-asset-bridge";
 import {
     bindGodotFrameworkAdapters,
     bootstrapGodotFramework,
@@ -39,6 +45,9 @@ import {
 import { GodotUICtrl, GodotUIHandle } from "./ui/godot-ui-ctrl";
 import { GodotUICtrlHelper, GodotUIShowConfigRegistry } from "./ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "./ui/godot-ui-group-helper";
+import type {
+    GodotNativeNodeHandleOptions
+} from "./runtime/godot-native-node-handle";
 
 /**
  * Godot 适配器函数门面。
@@ -63,9 +72,14 @@ export type {
     GodotAssetReleaseBridge,
     GodotAssetReleaseBridgeHooks,
     GodotAssetReleaseBackendOptions,
+    GodotResourceLoaderAssetBridgeOptions,
+    GodotResourceLoaderBundleResolver,
+    GodotResourceLoaderRemoteLoader,
+    GodotResourceTypeHintResolver,
     GodotFrameworkAdapterOptions,
     GodotFrameworkBootstrapOptions,
     GodotFrameworkContext,
+    GodotNativeNodeHandleOptions,
     GodotEntityHandle,
     GodotEntityPrefabConfig,
     GodotEntityPrefabRegistry,
@@ -87,9 +101,12 @@ export {
 export * from "./bootstrap/godot-framework-bootstrap";
 export * from "./asset/godot-asset-helper";
 export * from "./asset/godot-asset-release-backend";
+export * from "./asset/godot-resource-loader-asset-bridge";
+export * from "./runtime/godot-native-node-handle";
 export * from "./ui/godot-ui-ctrl";
 export * from "./ui/godot-ui-ctrl-helper";
 export * from "./ui/godot-ui-group-helper";
+export * from "./ui/godot-ui-mask-helper";
 export * from "./ui/godot-virtual-list-adapter";
 export * from "./entity/godot-entity";
 export * from "./entity/godot-entity-helper";

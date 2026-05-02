@@ -1,5 +1,6 @@
 import * as fl from "../../../src/fl-framework-core";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
+import { disposeGodotNativeNodeLike, instantiateGodotNativeNode } from "../runtime/godot-native-node-handle";
 import { GodotUICtrl, GodotUIHandle } from "./godot-ui-ctrl";
 
 /**
@@ -33,7 +34,7 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
      */
     constructor(
         private readonly _registry: GodotUIShowConfigRegistry,
-        private readonly _instantiate: (uiCtrlAsset: Object) => GodotUIHandle
+        private readonly _instantiate: (uiCtrlAsset: Object) => GodotUIHandle = instantiateGodotNativeNode
     ) {
     }
 
@@ -52,8 +53,13 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
 
     releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void {
         void uiCtrlAsset;
-        (uiCtrlInstance as GodotUIHandle).reparent?.(null);
-        (uiCtrlInstance as GodotUIHandle).setVisible?.(false);
+        if (disposeGodotNativeNodeLike(uiCtrlInstance)) {
+            return;
+        }
+
+        const handle = uiCtrlInstance as GodotUIHandle;
+        handle.reparent?.(null);
+        handle.setVisible?.(false);
     }
 
     getUICtrlShowConfig(UIID: number): fl.ui.UIShowConfig {

@@ -7,11 +7,16 @@ process.env.TS_NODE_COMPILER_OPTIONS = JSON.stringify({
 const path = require("path");
 const Module = require("module");
 const ccShimPath = path.resolve(__dirname, "test-shims/cc.js");
+const godotShimPath = path.resolve(__dirname, "test-shims/godot.js");
 const originalResolveFilename = Module._resolveFilename;
 
-Module._resolveFilename = function resolveWithCcShim(request, parent, isMain, options) {
+Module._resolveFilename = function resolveWithEngineShims(request, parent, isMain, options) {
     if (request === "cc") {
         return ccShimPath;
+    }
+
+    if (request === "godot") {
+        return godotShimPath;
     }
 
     return originalResolveFilename.call(this, request, parent, isMain, options);

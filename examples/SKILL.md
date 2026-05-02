@@ -42,3 +42,9 @@ tags: ["examples", "project", "cocos", "unity"]
 - `bootstrapCocosFramework()` 现通过 `RuntimeProfilerModule.setHostAdapter(new CocosRuntimeProfilerRenderSampler())` 注册统一宿主 profiler contract，为后续 Godot adapter 复用同一套接线方式做准备。
 - `template-debug` 包含移动端日志页签，读取 `RuntimeProfilerModule` 的日志环形缓冲，适合真机无外部控制台时排障。
 - `template-debug` 的 controls panel 现在直接消费 `captureControlSnapshot()`，并通过 `updateControlValue()` 提供 category 切换、Find 搜索提示、All/Writable 过滤、Fine/Coarse 数值步进、Off/On 和 Reset，作为跨引擎 profiler control plane 的示例接线方式。
+
+## 当前 Godot 范例补充
+
+- `godot/godot-start-template` 现在用于验证 GodotJS 启动链路、框架 bootstrap、运行诊断面板和 Godot profile 产物。
+- Godot 示例通过 `libs/fl-framework/.gdignore` 避免 GodotJS 误扫描框架 ESM/DTS 产物，真实 Godot 启动检查应使用 `npm run check:godot-commercial -- "<godot-editor-path>"`。
+- Godot 适配层现在提供 `GodotResourceLoaderAssetBridge`、原生节点 handle、UI/Entity 默认 PackedScene 实例化和 mask helper；示例只保留最小接入闭环，不承载 Steam/远程资源/业务协议等项目层能力。

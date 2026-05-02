@@ -25,7 +25,7 @@
 - `scripts/app/host/godot-template-host.ts`：Godot 宿主节点、资源桥和实例化函数示例。
 - `ui/*.tscn`：可被 `ResourceLoader` 真实加载的 UI 场景资源，`bundleName=ui` 时 `prefabPath` 只写资源名，例如 `template-home`、`template-profiler-hud`、`template-profiler-panel`。
 - `entity/**/*.tscn`：可被实体模块真实加载的实体场景资源，路径与 `GODOT_TEMPLATE_ENTITY_PREFABS` 对应。
-- `libs/fl-framework`：Godot profile 的框架产物，项目侧通过 `import { xxx } from "fl-framework"` 使用。
+- `libs/fl-framework`：Godot profile 的框架产物，项目侧通过 `import { xxx } from "fl-framework"` 使用。目录内放置了 `.gdignore`，避免 Godot/GodotJS 把 `.mjs` / `.d.ts` 误判为场景脚本资源。
 - `tsconfig.godotjs.json`：GodotJS 编译配置，把 `scripts/app/**/*.ts` 和 `scripts/godotjs/**/*.ts` 输出到 `.godot/GodotJS`。
 - 仓库根 `scripts/build-godot-start-template-js.cjs`：把 GodotJS 入口、示例代码和 `fl-framework` 打成一个 CommonJS 入口脚本，避免 GodotJS 直接 `require()` ESM 包时报错。该构建脚本刻意不放在 Godot 工程 `res://scripts` 下，避免 GodotJS 把 Node 工具脚本当运行时脚本加载。
 
