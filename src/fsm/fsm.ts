@@ -339,6 +339,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
         } catch (error) {
             this._currentState = previousState;
             this._currentStateTime = previousStateTime;
+            previousState.onEnter(this);
             throw error;
         }
     }
@@ -355,4 +356,3 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
    
 
 }
-

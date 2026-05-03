@@ -9,6 +9,7 @@
 
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
 import { IAssetScope } from "../asset/interface/i-asset-scope";
+import { FLLoadAssetStatus } from "../asset/enum/fl-load-asset-status";
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
 import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
@@ -616,15 +617,26 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
-                const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
-                if (handle.isSucceed) {
-                    //加载回调需要提供一个加载耗时
-                    this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
-                } else {
-                    this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
+            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
+                    loadCallbackInvoked = true;
+                    if (handle?.isSucceed) {
+                        //加载回调需要提供一个加载耗时
+                        this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
+                    } else {
+                        this.loadAssetFailureCallback(assetPath, handle?.status ?? FLLoadAssetStatus.AssetError, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+                    }
+                });
+            } catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
                 }
-            });
+
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, FLLoadAssetStatus.AssetError, errorMessage, showData);
+            }
 
         } else {
             this.internalOpenUICtrl(
@@ -696,9 +708,16 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            const handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
             const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
-            if (handle.isSucceed) {
+            let handle;
+            try {
+                handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
+            } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, FLLoadAssetStatus.AssetError, errorMessage, showData);
+                throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${FLLoadAssetStatus.AssetError}, error message ${errorMessage}.`);
+            }
+            if (handle?.isSucceed) {
                 //加载回调需要提供一个加载耗时
                 const uiCtrl = this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
                 if (uiCtrl) {
@@ -706,8 +725,8 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                 }
                 throw new FlFrameworkException(`UI ctrl ${UIID} open was cancelled.`);
             }
-            this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
-            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle.status}.`);
+            this.loadAssetFailureCallback(assetPath, handle?.status ?? FLLoadAssetStatus.AssetError, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle?.status ?? FLLoadAssetStatus.AssetError}.`);
 
         } else {
             return this.internalOpenUICtrl(

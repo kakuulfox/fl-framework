@@ -1,4 +1,5 @@
 ﻿import { FLLoadAssetCallbacks } from "../asset/fl-load-asset-callbacks";
+import { FLLoadAssetStatus } from "../asset/enum/fl-load-asset-status";
 import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
@@ -26,6 +27,11 @@ import { IEntityCreateContext, IEntityHelper, IEntityPrefabLoadConfig } from "./
 import { IEntityModule } from "./interface/i-entity-module";
 import { ShowEntityInfo } from "./show-entity-info";
 
+type ShowEntityAsyncPending = {
+    reject: (reason?: unknown) => void;
+    resolve: (entity: IEntity) => void;
+};
+
 /*
  * @Author: Feeling
  * @Date: 2025-03-31 10:38:20
@@ -41,6 +47,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     private readonly _entityBeingLoadedMap: Map<number, number>;
     private readonly _entityToReleaseOnLoadSet: Set<number>;
     private readonly _entitySessionScopeMap: Map<IEntity, IAssetScope>;
+    private readonly _showEntityAsyncPendingMap: Map<number, ShowEntityAsyncPending>;
     private readonly _recycleQueue: Queue<EntityInfo>;
     private readonly _loadAssetCallbacks: FLLoadAssetCallbacks;
     private _objectPoolManager: IObjectPoolModule;
@@ -62,6 +69,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         this._entityBeingLoadedMap = new Map();
         this._entityToReleaseOnLoadSet = new Set();
         this._entitySessionScopeMap = new Map();
+        this._showEntityAsyncPendingMap = new Map();
         this._recycleQueue = new Queue();
         this._loadAssetCallbacks = new FLLoadAssetCallbacks(this.loadAssetSuccessCallback, this.loadAssetFailureCallback, this.loadAssetUpdateCallback, this.loadAssetDependencyAssetCallback);
         this._objectPoolManager = null;
@@ -161,6 +169,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             this._entityBeingLoadedMap.clear();
             this._entityToReleaseOnLoadSet.clear();
             this._entitySessionScopeMap.clear();
+            this.rejectAllShowEntityAsyncPending(new FlFrameworkException("Entity module destroyed."));
             this._recycleQueue.clear();
         }
 
@@ -384,19 +393,50 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             //池子里没有，走资源加载逻辑
             let serialId = ++this._serialId;
             this._entityBeingLoadedMap.set(entityId, serialId);
-            this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
-                let newUserData = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
-                if (handle.isSucceed) {
-                    this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, newUserData);
-                } else {
-                    this.loadAssetFailureCallback(entityCacheAssetName, handle.status, handle.error?.message ?? "Load entity failure.", newUserData);
+            const showEntityInfo = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
+                    loadCallbackInvoked = true;
+                    if (handle?.isSucceed) {
+                        this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, showEntityInfo);
+                    } else {
+                        this.loadAssetFailureCallback(entityCacheAssetName, handle?.status ?? FLLoadAssetStatus.AssetError, handle?.error?.message ?? "Load entity failure.", showEntityInfo);
+                    }
+                });
+            } catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
                 }
-            });
+
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(entityCacheAssetName, FLLoadAssetStatus.AssetError, errorMessage, showEntityInfo);
+            }
             return;
         }
         this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData, prefabLoadConfig);
 
     }
+
+    showEntityAsync(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): Promise<IEntity> {
+        return new Promise<IEntity>((resolve, reject) => {
+            if (this._showEntityAsyncPendingMap.has(entityId)) {
+                reject(new FlFrameworkException(`Entity id ${entityId} is already waiting for async show.`));
+                return;
+            }
+
+            this._showEntityAsyncPendingMap.set(entityId, { reject, resolve });
+            try {
+                this.showEntity(entityId, entityAssetName, entityGroupName, priority, userData);
+            } catch (error) {
+                if (this._showEntityAsyncPendingMap.get(entityId)?.resolve === resolve) {
+                    this._showEntityAsyncPendingMap.delete(entityId);
+                }
+                reject(error);
+            }
+        });
+    }
+
     hideEntity(entityId: number, userData?: Object): void;
     hideEntity(entity: IEntity, userData?: Object): void;
     hideEntity(entity: number | IEntity, userData?: unknown): void {
@@ -412,6 +452,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 this._entityToReleaseOnLoadSet.add(serialId);
             }
             this._entityBeingLoadedMap.delete(entityId);
+            this.rejectShowEntityAsyncPending(entityId, new FlFrameworkException(`Entity id ${entityId} show was cancelled.`));
             this.traceEntityEvent("entity.load.cancelled", {
                 entityId,
                 serialId
@@ -435,8 +476,9 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     }
 
     hideAllLoadingEntities(): void {
-        for (const serialId of this._entityBeingLoadedMap.values()) {
+        for (const [entityId, serialId] of this._entityBeingLoadedMap.entries()) {
             this._entityToReleaseOnLoadSet.add(serialId);
+            this.rejectShowEntityAsyncPending(entityId, new FlFrameworkException(`Entity id ${entityId} show was cancelled.`));
         }
         this._entityBeingLoadedMap.clear();
     }
@@ -616,6 +658,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 this._showEntitySuccessEventHandler.fire(this, showEntitySuccessEventArgs);
                 ReferencePool.release(showEntitySuccessEventArgs);
             }
+            this.resolveShowEntityAsyncPending(entityId, entity);
             this.traceEntityEvent("entity.show.success", {
                 durationMs: duration,
                 entityAssetName,
@@ -632,6 +675,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 this._showEntityFailureEventHandler.fire(this, showEntityFailureEventArgs);
                 ReferencePool.release(showEntityFailureEventArgs);
             }
+            this.rejectShowEntityAsyncPending(entityId, error);
             this.traceEntityEvent("entity.show.failure", {
                 entityAssetName,
                 entityGroupName: entityGroup.name,
@@ -727,6 +771,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
             this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, new FlFrameworkException(`Entity id ${showEntityInfo.entityId} show was cancelled.`));
             this.traceEntityEvent("entity.load.cancelled", {
                 assetName,
                 entityAssetName: showEntityInfo.entityAssetName,
@@ -778,11 +823,13 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
             this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, new FlFrameworkException(`Entity id ${showEntityInfo.entityId} show was cancelled.`));
             ReferencePool.release(showEntityInfo);
             return;
         }
         this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
         const appendErrorMessage = `Load entity failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        const failure = new FlFrameworkException(appendErrorMessage);
         this.traceEntityEvent("entity.load.failure", {
             assetName,
             entityAssetName: showEntityInfo.entityAssetName,
@@ -797,10 +844,12 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             this._showEntityFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlFailureEventArgs);
             ReferencePool.release(showEntityInfo);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, failure);
             return;
         }
         ReferencePool.release(showEntityInfo);
-        throw new FlFrameworkException(appendErrorMessage);
+        this.rejectShowEntityAsyncPending(showEntityInfo.entityId, failure);
+        throw failure;
     }
 
     loadAssetUpdateCallback(assetName: string, progress: number, userData: Object): void {
@@ -868,6 +917,32 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         return `${bundleName || "resources"}_${prefabPath}`;
     }
 
+    private resolveShowEntityAsyncPending(entityId: number, entity: IEntity): void {
+        const pending = this._showEntityAsyncPendingMap.get(entityId);
+        if (!pending) {
+            return;
+        }
+
+        this._showEntityAsyncPendingMap.delete(entityId);
+        pending.resolve(entity);
+    }
+
+    private rejectShowEntityAsyncPending(entityId: number, reason: unknown): void {
+        const pending = this._showEntityAsyncPendingMap.get(entityId);
+        if (!pending) {
+            return;
+        }
+
+        this._showEntityAsyncPendingMap.delete(entityId);
+        pending.reject(reason);
+    }
+
+    private rejectAllShowEntityAsyncPending(reason: unknown): void {
+        for (const entityId of Array.from(this._showEntityAsyncPendingMap.keys())) {
+            this.rejectShowEntityAsyncPending(entityId, reason);
+        }
+    }
+
     private createAssetScopeSafely(name: string): IAssetScope | null {
         const assetManager = this._assetManager as IFLAssetModule & {
             createAssetScope?: (scopeName: string) => IAssetScope;
@@ -931,4 +1006,3 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     }
 
 }
-

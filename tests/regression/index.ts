@@ -103,7 +103,7 @@ import { UnityEntityHelper } from "../../adapter/unity/entity/unity-entity-helpe
 import { UnityJsonNetworkCodec } from "../../adapter/unity/network/unity-network-channel-helper";
 import { UnityUICtrlHelper } from "../../adapter/unity/ui/unity-ui-ctrl-helper";
 import { GodotAssetReleaseBackend } from "../../adapter/godot/asset/godot-asset-release-backend";
-import { GodotAssetHelper } from "../../adapter/godot/asset/godot-asset-helper";
+import { DefaultGodotAssetAddressResolver, GodotAssetHelper } from "../../adapter/godot/asset/godot-asset-helper";
 import { GodotResourceLoaderAssetBridge } from "../../adapter/godot/asset/godot-resource-loader-asset-bridge";
 import { bindGodotFrameworkAdapters, bootstrapGodotFramework, GodotFrameworkDriver } from "../../adapter/godot/bootstrap/godot-framework-bootstrap";
 import { GodotEntityGroupHelper } from "../../adapter/godot/entity/godot-entity-group-helper";
@@ -131,6 +131,7 @@ type RegressionCase = {
 
 type FakeXhrBehavior = {
     headers?: string;
+    openError?: Error;
     response?: any;
     responseText?: string;
     status?: number;
@@ -179,6 +180,9 @@ class FakeXMLHttpRequest {
         void method;
         void url;
         void async;
+        if (this._behavior.openError) {
+            throw this._behavior.openError;
+        }
     }
 
     send(body?: any): void {
@@ -265,12 +269,16 @@ class FakeLateCloseWebSocket {
 
 class FakeChannelSocket {
     public closeCount = 0;
+    public closeError: Error | null = null;
     public isConnected = true;
     public shutDownCount = 0;
 
     close(): void {
         this.closeCount++;
         this.isConnected = false;
+        if (this.closeError) {
+            throw this.closeError;
+        }
     }
 
     initBinaryType(binaryType?: BinaryType): void {
@@ -460,9 +468,16 @@ class ThrowOnEnterStartState extends FsmState<DummyFsmOwner> {
 }
 
 class StableOwnerState extends FsmState<DummyFsmOwner> {
+    public enterCount = 0;
+    public exitCount = 0;
+
     public onDestroy(_fsm: IFsm<DummyFsmOwner>): void {}
-    public onEnter(_fsm: IFsm<DummyFsmOwner>): void {}
-    public onExit(_fsm: IFsm<DummyFsmOwner>, _isShutdown: boolean): void {}
+    public onEnter(_fsm: IFsm<DummyFsmOwner>): void {
+        this.enterCount++;
+    }
+    public onExit(_fsm: IFsm<DummyFsmOwner>, _isShutdown: boolean): void {
+        this.exitCount++;
+    }
     public onInit(_fsm: IFsm<DummyFsmOwner>): void {}
     public onUpdate(_fsm: IFsm<DummyFsmOwner>, _elapseSeconds: number, _realElapseSeconds: number): void {}
 
@@ -1395,6 +1410,28 @@ async function testHttpDestroyAbortsInflightRequest(): Promise<void> {
     }
 }
 
+async function testHttpSyncXhrFailureResolvesFailureResult(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    (globalThis as any).XMLHttpRequest = FakeXMLHttpRequest;
+
+    try {
+        FakeXMLHttpRequest.behaviors = [{
+            openError: new Error("open failed"),
+            type: "manual"
+        }];
+        const httpModule = new HttpModule();
+        const result = await httpModule.getResult("/sync-failure", "json");
+        try {
+            assert.equal(result.status, HttpCodeEnum.ResopnseError);
+            assert.match(result.statusText, /open failed/);
+        } finally {
+            result.clear();
+        }
+    } finally {
+        (globalThis as any).XMLHttpRequest = previousXhr;
+    }
+}
+
 async function testHttpDedupeSeparatesDifferentHeaders(): Promise<void> {
     const previousXhr = globalThis.XMLHttpRequest;
     (globalThis as any).XMLHttpRequest = FakeXMLHttpRequest;
@@ -1732,6 +1769,64 @@ async function testRpcTimeoutCleansPendingRequest(): Promise<void> {
     channel.close();
 }
 
+async function testRpcSerializeThrowRejectsPendingRequest(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(45, {
+        ...createMockNetChannelHelper(),
+        serializeMessage(): boolean {
+            throw new Error("serialize exploded");
+        }
+    }, 0);
+    const errors: NetworkErrorCodeEnum[] = [];
+    channel.onNetChannelError = (_channel, errorCode) => {
+        errors.push(errorCode);
+    };
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 0);
+    assert.equal(channel.getPendingRpcCount(), 1);
+
+    channel.update(0, 0);
+
+    await assert.rejects(async () => {
+        await request.task;
+    }, /serialize exploded/);
+    assert.equal(channel.getPendingRpcCount(), 0);
+    assert.deepEqual(errors, [NetworkErrorCodeEnum.SerializeError]);
+
+    channel.close();
+}
+
+async function testRpcSerializeFalseRejectsPendingRequest(): Promise<void> {
+    ensureRegisteredDummyMessage();
+    const channel = new TestNetChannel(46, {
+        ...createMockNetChannelHelper(),
+        serializeMessage(): boolean {
+            return false;
+        }
+    }, 0);
+    const errors: NetworkErrorCodeEnum[] = [];
+    channel.onNetChannelError = (_channel, errorCode) => {
+        errors.push(errorCode);
+    };
+    channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
+    channel.markConnected();
+
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 0);
+    assert.equal(channel.getPendingRpcCount(), 1);
+
+    channel.update(0, 0);
+
+    await assert.rejects(async () => {
+        await request.task;
+    }, /Serialized message failure/);
+    assert.equal(channel.getPendingRpcCount(), 0);
+    assert.deepEqual(errors, [NetworkErrorCodeEnum.SerializeError]);
+
+    channel.close();
+}
+
 async function testPendingRpcRejectedOnClose(): Promise<void> {
     ensureRegisteredDummyMessage();
     const channel = new TestNetChannel(5, createMockNetChannelHelper(), 100);
@@ -1928,6 +2023,27 @@ async function testActiveCloseDoesNotEmitNetworkError(): Promise<void> {
     assert.deepEqual(closedStates, [NetChannelState.Disconnected]);
     assert.equal(socket.shutDownCount, 1);
     assert.equal(socket.closeCount, 1);
+    assert.equal(channel.state, NetChannelState.Disconnected);
+}
+
+async function testCloseCleansUpWhenSocketCloseThrows(): Promise<void> {
+    const closedStates: NetChannelState[] = [];
+    const channel = new WebSocketChannel(81, createMockNetChannelHelper(), 100);
+    const socket = new FakeChannelSocket();
+    socket.closeError = new Error("close failed");
+
+    channel.onNetChannelClosed = () => {
+        closedStates.push(channel.state);
+    };
+    channel.socket = socket as any;
+    channel.active = true;
+    (channel as any).setState(NetChannelState.Connected);
+
+    assert.doesNotThrow(() => channel.close());
+    assert.deepEqual(closedStates, [NetChannelState.Disconnected]);
+    assert.equal(socket.shutDownCount, 1);
+    assert.equal(socket.closeCount, 1);
+    assert.equal(channel.socket, null);
     assert.equal(channel.state, NetChannelState.Disconnected);
 }
 
@@ -2378,6 +2494,115 @@ async function testUiRollbackOnOpenFailure(): Promise<void> {
     assert.equal(info?.usingReferenceCount ?? 0, 0);
 }
 
+async function testUiAsyncLoadRejectClearsLoadingState(): Promise<void> {
+    ReferencePool.clearAll();
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const asset = { name: "ui-asset" };
+    const createdInstance = { name: "ui-instance" };
+    let shouldReject = true;
+
+    const assetModule = {
+        async loadPrefabAsync(): Promise<any> {
+            if (shouldReject) {
+                throw new Error("bridge load failure");
+            }
+
+            return {
+                asset,
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            };
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object): CountingUICtrl {
+            return new CountingUICtrl(instance);
+        },
+        getUICtrlShowConfig(): { bundleName: string; prefabPath: string } {
+            return { bundleName: "bundle", prefabPath: "ui/retry" };
+        },
+        instantiateUICtrl(): Object {
+            return createdInstance;
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("default", { setDepth(): void {} } as any);
+
+    await assert.rejects(async () => {
+        await uiModule.openUICtrlAsync(1002, "default");
+    }, /bridge load failure|Load UI ctrl failure|Load UI form failure/);
+
+    assert.equal(uiModule.isLoadingUICtrl(1002), false);
+    shouldReject = false;
+
+    const uiCtrl = await uiModule.openUICtrlAsync(1002, "default");
+    assert.equal(uiCtrl.UIID, 1002);
+    assert.equal(uiModule.hasUICtrl(1002), true);
+    assert.equal(uiModule.isLoadingUICtrl(1002), false);
+}
+
+async function testUiCallbackLoadThrowClearsLoadingState(): Promise<void> {
+    ReferencePool.clearAll();
+    const objectPoolModule = new FLObjectPoolModule();
+    const uiModule = new UIModule();
+    const asset = { name: "ui-callback-asset" };
+    const createdInstance = { name: "ui-callback-instance" };
+    let shouldThrow = true;
+
+    const assetModule = {
+        loadPrefab(_bundleName: string | null, _assetName: string, callback: (handle: any) => void): void {
+            if (shouldThrow) {
+                throw new Error("callback bridge load failure");
+            }
+
+            callback({
+                asset,
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const uiCtrlHelper = {
+        createUICtrl(instance: Object): CountingUICtrl {
+            return new CountingUICtrl(instance);
+        },
+        getUICtrlShowConfig(): { bundleName: string; prefabPath: string } {
+            return { bundleName: "bundle", prefabPath: "ui/callback-retry" };
+        },
+        instantiateUICtrl(): Object {
+            return createdInstance;
+        },
+        releaseUICtrl(): void {}
+    };
+
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule as any);
+    uiModule.setUICtrlHelper(uiCtrlHelper as any);
+    uiModule.addUIGroup("default", { setDepth(): void {} } as any);
+
+    assert.throws(() => {
+        uiModule.openUICtrl(1003, "default");
+    }, /callback bridge load failure|Load UI form failure/);
+
+    assert.equal(uiModule.isLoadingUICtrl(1003), false);
+    shouldThrow = false;
+
+    uiModule.openUICtrl(1003, "default");
+    assert.equal(uiModule.hasUICtrl(1003), true);
+    assert.equal(uiModule.isLoadingUICtrl(1003), false);
+}
+
 async function testEntityRollbackOnShowFailure(): Promise<void> {
     ReferencePool.clearAll();
     const objectPoolModule = new FLObjectPoolModule();
@@ -2429,6 +2654,137 @@ async function testEntityRollbackOnShowFailure(): Promise<void> {
     assert.equal(released[0].instance, createdInstance);
     const info = ReferencePool.getAllReferencePoolInfos().find(item => item.referenceType === ShowEntityInfo);
     assert.equal(info?.usingReferenceCount ?? 0, 0);
+}
+
+async function testEntityLoadThrowClearsLoadingState(): Promise<void> {
+    ReferencePool.clearAll();
+    const objectPoolModule = new FLObjectPoolModule();
+    const entityModule = new EntityModule();
+    const asset = { name: "entity-callback-asset" };
+    const createdInstance = { name: "entity-callback-instance" };
+    let shouldThrow = true;
+
+    const assetModule = {
+        loadPrefab(_bundleName: string | null, _assetName: string, callback: (handle: any) => void): void {
+            if (shouldThrow) {
+                throw new Error("entity bridge load failure");
+            }
+
+            callback({
+                asset,
+                duration: 0,
+                error: null,
+                isSucceed: true,
+                status: FLLoadAssetStatus.Success
+            });
+        }
+    };
+
+    const entityHelper = {
+        createEntity(instance: Object): CountingEntity {
+            return new CountingEntity(instance);
+        },
+        instantiateEntity(): Object {
+            return createdInstance;
+        },
+        releaseEntity(): void {}
+    };
+
+    entityModule.setObjectPoolManager(objectPoolModule);
+    entityModule.setFLAssetManager(assetModule as any);
+    entityModule.setEntityHelper(entityHelper as any);
+    entityModule.addEntityGroup("default", 0, 16, Number.MAX_SAFE_INTEGER, 0, {} as any);
+
+    assert.throws(() => {
+        entityModule.showEntity(2002, "monster-retry", "default");
+    }, /entity bridge load failure|Load entity failure/);
+
+    assert.equal(entityModule.isLoadingEntity(2002), false);
+    shouldThrow = false;
+
+    entityModule.showEntity(2002, "monster-retry", "default");
+    assert.equal(entityModule.hasEntity(2002), true);
+    assert.equal(entityModule.isLoadingEntity(2002), false);
+}
+
+async function testEntityShowAsyncResolvesAfterLoad(): Promise<void> {
+    ReferencePool.clearAll();
+    const objectPoolModule = new FLObjectPoolModule();
+    const entityModule = new EntityModule();
+    const asset = { name: "entity-async-asset" };
+    const createdInstance = { name: "entity-async-instance" };
+    let loadCallback: ((handle: any) => void) | null = null;
+
+    const assetModule = {
+        loadPrefab(_bundleName: string | null, _assetName: string, callback: (handle: any) => void): void {
+            loadCallback = callback;
+        }
+    };
+
+    const entityHelper = {
+        createEntity(instance: Object): CountingEntity {
+            return new CountingEntity(instance);
+        },
+        instantiateEntity(): Object {
+            return createdInstance;
+        },
+        releaseEntity(): void {}
+    };
+
+    entityModule.setObjectPoolManager(objectPoolModule);
+    entityModule.setFLAssetManager(assetModule as any);
+    entityModule.setEntityHelper(entityHelper as any);
+    entityModule.addEntityGroup("default", 0, 16, Number.MAX_SAFE_INTEGER, 0, {} as any);
+
+    const showTask = entityModule.showEntityAsync(2003, "monster-async", "default");
+    assert.equal(entityModule.isLoadingEntity(2003), true);
+    assert.ok(loadCallback);
+
+    loadCallback!({
+        asset,
+        duration: 7,
+        error: null,
+        isSucceed: true,
+        status: FLLoadAssetStatus.Success
+    });
+
+    const entity = await showTask;
+    assert.equal(entity.id, 2003);
+    assert.equal(entityModule.getEntity(2003), entity);
+}
+
+async function testEntityShowAsyncRejectsWhenLoadingCancelled(): Promise<void> {
+    ReferencePool.clearAll();
+    const objectPoolModule = new FLObjectPoolModule();
+    const entityModule = new EntityModule();
+
+    const assetModule = {
+        loadPrefab(_bundleName: string | null, _assetName: string, _callback: (handle: any) => void): void {
+        }
+    };
+
+    const entityHelper = {
+        createEntity(instance: Object): CountingEntity {
+            return new CountingEntity(instance);
+        },
+        instantiateEntity(): Object {
+            return {};
+        },
+        releaseEntity(): void {}
+    };
+
+    entityModule.setObjectPoolManager(objectPoolModule);
+    entityModule.setFLAssetManager(assetModule as any);
+    entityModule.setEntityHelper(entityHelper as any);
+    entityModule.addEntityGroup("default", 0, 16, Number.MAX_SAFE_INTEGER, 0, {} as any);
+
+    const showTask = entityModule.showEntityAsync(2004, "monster-cancel", "default");
+    entityModule.hideEntity(2004);
+
+    await assert.rejects(async () => {
+        await showTask;
+    }, /show was cancelled/);
+    assert.equal(entityModule.isLoadingEntity(2004), false);
 }
 
 async function testUiCreateContextIncludesShowConfig(): Promise<void> {
@@ -4432,6 +4788,23 @@ async function testObjectPoolReleaseZeroIsNoOp(): Promise<void> {
     assert.equal(pool.canReleaseCount, 1);
 }
 
+async function testObjectPoolZeroAutoReleaseIntervalDisablesFrameSweep(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const pool = objectPoolModule.createSingleSpawnObjectPool(DummyPooledObject, "zero-auto-release", 0, 10, 0, 0);
+    const object = new DummyPooledObject();
+    object.init({ id: "pooled-target" }, "pooled");
+    object.lastUseTime = 0;
+    pool.register(object, false);
+
+    pool.update(0, 999);
+
+    assert.equal(pool.count, 1);
+    assert.equal(pool.canReleaseCount, 1);
+
+    pool.releaseAllUnused();
+    assert.equal(pool.count, 0);
+}
+
 async function testObjectPoolOperationsAcceptWrapperObject(): Promise<void> {
     const objectPoolModule = new FLObjectPoolModule();
     const pool = objectPoolModule.createSingleSpawnObjectPool(DummyPooledObject, "wrapper-ops", 0, 4, Number.MAX_SAFE_INTEGER, 0);
@@ -4522,12 +4895,16 @@ async function testFsmChangeStateFailureKeepsPreviousState(): Promise<void> {
 
     fsm.start(StableOwnerState);
     fsm.update(1.5, 1.5);
+    assert.equal(stableState.enterCount, 1);
+    assert.equal(stableState.exitCount, 0);
 
     assert.throws(() => {
         stableState.changeTo(fsm, ThrowOnEnterChangeState);
     }, /change enter failure/);
     assert.equal(fsm.currentState, stableState);
     assert.equal(fsm.currentStateTime, 1.5);
+    assert.equal(stableState.enterCount, 2);
+    assert.equal(stableState.exitCount, 1);
 }
 
 async function testFsmCreateFailureReleasesReference(): Promise<void> {
@@ -6351,21 +6728,29 @@ async function testAssetModuleFailedLoadDoesNotDeleteOtherScopedCache(): Promise
     const assetModule = new FLAssetModule();
     const assetHelper = new FakeAssetHelper();
     const prefabAsset = { id: "prefab-a" };
+    const sameScopedAsset = { id: "prefab-same-scope" };
 
     assetHelper.setPrefabResult("bundle-a", "ui/main", FLAssetHandle.create(prefabAsset, 0, null));
     assetHelper.setPrefabResult("bundle-b", "ui/main", FLAssetHandle.create(null, 0, new Error("missing")));
+    assetHelper.setPrefabResult("bundle-c", "ui/main", FLAssetHandle.create(sameScopedAsset, 0, null));
     assetModule.addLoadAssetAgentHelper(assetHelper as any);
 
     const successHandle = await assetModule.loadPrefabAsync("bundle-a", "ui/main");
     const failedHandle = await assetModule.loadPrefabAsync("bundle-b", "ui/main");
+    assert.equal(assetModule.getAsset("ui/main"), prefabAsset);
+    const sameScopedSuccessHandle = await assetModule.loadPrefabAsync("bundle-c", "ui/main");
+    assetHelper.setPrefabResult("bundle-c", "ui/main", FLAssetHandle.create(null, 0, new Error("same scoped missing")));
+    const sameScopedFailedHandle = await assetModule.loadPrefabAsync("bundle-c", "ui/main");
 
     try {
         assert.equal(assetModule.getAsset("bundle-a", "ui/main"), prefabAsset);
         assert.equal(assetModule.getAsset("bundle-b", "ui/main"), null);
-        assert.equal(assetModule.getAsset("ui/main"), prefabAsset);
+        assert.equal(assetModule.getAsset("bundle-c", "ui/main"), sameScopedAsset);
     } finally {
         successHandle?.clear();
         failedHandle?.clear();
+        sameScopedSuccessHandle?.clear();
+        sameScopedFailedHandle?.clear();
     }
 }
 
@@ -6647,6 +7032,40 @@ async function testAssetModuleIdleSweepClearsUnusedAssetCache(): Promise<void> {
             assert.ok(recordInfo);
             assert.equal(recordInfo!.asset, null);
             assert.equal(recordInfo!.state, FLAssetRecordState.Released);
+        } finally {
+            handle?.clear();
+        }
+    } finally {
+        Date.now = originalDateNow;
+    }
+}
+
+async function testAssetModuleIdleSweepUsesTimedScanWindow(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const heroAsset = { id: "timed-idle-hero-asset" };
+    const originalDateNow = Date.now;
+    let now = 10_000;
+
+    Date.now = (): number => now;
+    try {
+        assetHelper.setAssetResult("bundle-idle-window", "hero", FLAssetHandle.create(heroAsset, 0, null), Object);
+        assetModule.addLoadAssetAgentHelper(assetHelper as any);
+        assetModule.setAssetIdleReleaseSeconds(1);
+
+        const handle = await assetModule.loadAssetAsync("bundle-idle-window", "hero", Object);
+        try {
+            now += 500;
+            assetModule.update(0, 0);
+            assert.equal(assetModule.getAsset("bundle-idle-window", "hero", Object), heroAsset);
+
+            now += 700;
+            assetModule.update(0, 0);
+            assert.equal(assetModule.getAsset("bundle-idle-window", "hero", Object), heroAsset);
+
+            now += 400;
+            assetModule.update(0, 0);
+            assert.equal(assetModule.getAsset("bundle-idle-window", "hero", Object), null);
         } finally {
             handle?.clear();
         }
@@ -8919,6 +9338,29 @@ async function testGodotResourceLoaderAssetBridgeLoadsPackedScene(): Promise<voi
     assert.equal(handle.node.name, "MainPanel");
 }
 
+async function testDefaultGodotAssetAddressResolverNormalizesDuplicatePackagePrefix(): Promise<void> {
+    const resolver = new DefaultGodotAssetAddressResolver();
+    const normalized = resolver.resolve({
+        bundleName: "entity",
+        assetName: "entity/hero",
+        operation: "prefab"
+    });
+
+    assert.equal(normalized.assetPath, "hero");
+    assert.equal(normalized.logicalAddress, "entity/hero");
+    assert.equal(normalized.cacheKey, "entity_hero");
+    assert.equal(normalized.resourceKey, "entity/hero");
+
+    const legacy = new DefaultGodotAssetAddressResolver({ stripPackagePrefixFromAssetPath: false }).resolve({
+        bundleName: "entity",
+        assetName: "entity/hero",
+        operation: "prefab"
+    });
+
+    assert.equal(legacy.assetPath, "entity/hero");
+    assert.equal(legacy.resourceKey, "entity/entity/hero");
+}
+
 async function testGodotAssetReleaseBackendSupportsBridgeAndBindOptions(): Promise<void> {
     const operations: string[] = [];
     const directBackend = new GodotAssetReleaseBackend({
@@ -9010,6 +9452,39 @@ async function testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups(): Prom
         assert.equal((context.uiModule.getUIGroup("Toast") as any).groupHelper.hostRoot, popupRoot);
         assert.equal((context.entityModule.getEntityGroup("Entity") as any).helper.hostRoot, entityRoot);
         assert.equal(context.networkModule.getNetChannel(301) != null, true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testBootstrapGodotFrameworkSupportsMultipleEntityGroups(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+
+    try {
+        const battleRoot = { id: "BattleUnitRoot" };
+        const projectileRoot = { id: "ProjectileRoot" };
+        const effectRoot = { id: "EffectRoot" };
+        const assetHelper = new GodotAssetHelper({ bridge: {} });
+        const uiHelper = new GodotUICtrlHelper({}, () => ({}) as any);
+        const entityHelper = new GodotEntityHelper({}, () => ({}) as any);
+
+        const context = bootstrapGodotFramework({
+            assetHelper,
+            entityHelper,
+            uiCtrlHelper: uiHelper,
+            entityGroups: [
+                { name: "BattleUnit", root: battleRoot, instanceCapacity: 8 },
+                { name: "Projectile", root: projectileRoot, instanceExpireTime: 12 },
+                { name: "Effect", helper: new GodotEntityGroupHelper(effectRoot) }
+            ]
+        });
+
+        assert.equal(context.entityModule.entityGroupCount, 3);
+        assert.equal((context.entityModule.getEntityGroup("BattleUnit") as any).helper.hostRoot, battleRoot);
+        assert.equal((context.entityModule.getEntityGroup("Projectile") as any).helper.hostRoot, projectileRoot);
+        assert.equal((context.entityModule.getEntityGroup("Effect") as any).helper.hostRoot, effectRoot);
+        assert.equal(context.entityModule.getEntityGroup("BattleUnit")?.instanceCapacity, 8);
+        assert.equal(context.entityModule.getEntityGroup("Projectile")?.instanceExpireTime, 12);
     } finally {
         FLFrameworkLaunch.shutdown();
     }
@@ -9187,6 +9662,26 @@ async function testGodotEntityHelperReparentsCreatedEntityToHostRoot(): Promise<
     assert.deepEqual(reparentCalls, [hostRoot]);
 }
 
+async function testGodotEntityHelperResolvesMappedGroupHostRoot(): Promise<void> {
+    const reparentCalls: Array<Object | null> = [];
+    const defaultRoot = { id: "default-root" };
+    const battleRoot = { id: "battle-root" };
+    const handle = {
+        reparent(parent: Object | null) {
+            reparentCalls.push(parent);
+        }
+    };
+    const helper = new GodotEntityHelper({}, () => handle);
+    const entityGroup = {
+        helper: new GodotEntityGroupHelper(defaultRoot, { BattleUnit: battleRoot }),
+        name: "BattleUnit"
+    } as any;
+
+    helper.createEntity(handle, entityGroup, {}, { entityAssetName: "hero" } as any);
+
+    assert.deepEqual(reparentCalls, [battleRoot]);
+}
+
 async function testGodotEntityHelperDefaultsToPackedSceneNativeNode(): Promise<void> {
     const hostRoot = new GodotNode("entity-root");
     const packedScene = new PackedScene(() => new GodotNode("Hero"));
@@ -9204,6 +9699,56 @@ async function testGodotEntityHelperDefaultsToPackedSceneNativeNode(): Promise<v
     helper.releaseEntity(packedScene, instance);
     assert.equal(instance.node.is_queued_for_deletion(), true);
     assert.equal(instance.node.get_parent(), null);
+}
+
+async function testGodotNativeNodeHandleAppliesEntityRuntimeState(): Promise<void> {
+    const node = new GodotNode("Hero") as GodotNode & Record<string, unknown>;
+    const animationPlayer = new GodotNode("AnimationPlayer") as GodotNode & Record<string, unknown>;
+    const playCalls: unknown[][] = [];
+    const tweenCalls: unknown[][] = [];
+    let stopCount = 0;
+    let cuePayload: unknown = null;
+
+    animationPlayer.play = (...args: unknown[]) => {
+        playCalls.push(args);
+    };
+    animationPlayer.stop = () => {
+        stopCount++;
+    };
+    node.playTween = (...args: unknown[]) => {
+        tweenCalls.push(args);
+    };
+    node.connect("fl_cue", (_cueName: string, payload: unknown) => {
+        cuePayload = payload;
+    });
+    node.add_child(animationPlayer);
+
+    const handle = new GodotNativeNodeHandle(node);
+    const position = { x: 10, y: 20 };
+    const scale = { x: 2, y: 3 };
+    const modulate = { r: 1, g: 0.5, b: 0.25, a: 0.75 };
+
+    handle.setVisible(false);
+    handle.setPosition(position);
+    handle.setScale(scale);
+    handle.setZIndex(9);
+    handle.setModulate(modulate);
+    handle.playAnimation("Run", { customBlend: 0.2, customSpeed: 1.5, fromEnd: true });
+    handle.stopAnimation();
+    handle.playTween("HitFlash", { duration: 0.25 });
+    handle.emitCue("damage", { amount: 7 });
+    handle.applyState({ visible: true, rotation: 45, z_index: 11 });
+
+    assert.equal(node.visible, true);
+    assert.equal(node.position, position);
+    assert.equal(node.rotation, 45);
+    assert.equal(node.scale, scale);
+    assert.equal(node.z_index, 11);
+    assert.equal(node.modulate, modulate);
+    assert.deepEqual(playCalls, [["Run", 0.2, 1.5, true]]);
+    assert.equal(stopCount, 1);
+    assert.deepEqual(tweenCalls, [["HitFlash", { duration: 0.25 }]]);
+    assert.deepEqual(cuePayload, { amount: 7 });
 }
 
 async function testGodotMaskHelperCreatesVisualAndCloseBinding(): Promise<void> {
@@ -9353,6 +9898,7 @@ export async function runAllRegressionTests(): Promise<void> {
     const cases: RegressionCase[] = [
         { name: "http result api returns parsed payload", run: testHttpResultApis },
         { name: "http destroy aborts inflight request", run: testHttpDestroyAbortsInflightRequest },
+        { name: "http sync xhr failure resolves failure result", run: testHttpSyncXhrFailureResolvesFailureResult },
         { name: "http dedupe separates different headers", run: testHttpDedupeSeparatesDifferentHeaders },
         { name: "network close emits precise error codes", run: testNetworkCloseErrorCodes },
         { name: "network state tracks lifecycle transitions", run: testNetworkStateTransitions },
@@ -9366,6 +9912,8 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "send async uses request metadata", run: testSendAsyncUsesRequestMetadata },
         { name: "cancelable rpc can be cancelled explicitly", run: testCancelableRpcCanBeCancelledExplicitly },
         { name: "rpc timeout cleans pending request", run: testRpcTimeoutCleansPendingRequest },
+        { name: "rpc serialize throw rejects pending request", run: testRpcSerializeThrowRejectsPendingRequest },
+        { name: "rpc serialize false rejects pending request", run: testRpcSerializeFalseRejectsPendingRequest },
         { name: "pending rpc rejects when channel closes", run: testPendingRpcRejectedOnClose },
         { name: "explicit response resolves pending rpc", run: testExplicitResponseResolvesPendingRpc },
         { name: "rpc header error rejects pending rpc", run: testRpcHeaderErrorRejectsPendingRpc },
@@ -9376,6 +9924,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "heartbeat timeout closes active channel", run: testHeartbeatTimeoutClosesChannel },
         { name: "duplicate connect call returns false while connecting", run: testDuplicateConnectReturnsFalse },
         { name: "active close does not emit network error", run: testActiveCloseDoesNotEmitNetworkError },
+        { name: "close cleans up when socket close throws", run: testCloseCleansUpWhenSocketCloseThrows },
         { name: "manual close ignores late socket close event", run: testManualCloseIgnoresLateSocketCloseEvent },
         { name: "manual close ignores late socket error event", run: testManualCloseIgnoresLateSocketErrorEvent },
         { name: "close releases pending send requests", run: testCloseReleasesPendingSendRequests },
@@ -9385,7 +9934,12 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "unregistered message fails before enqueue", run: testUnregisteredMessageFailsBeforeEnqueue },
         { name: "object pool lookup matches type and name consistently", run: testObjectPoolTypeNamePairLookup },
         { name: "ui open failure rolls back pooled instance", run: testUiRollbackOnOpenFailure },
+        { name: "ui async load reject clears loading state", run: testUiAsyncLoadRejectClearsLoadingState },
+        { name: "ui callback load throw clears loading state", run: testUiCallbackLoadThrowClearsLoadingState },
         { name: "entity show failure rolls back pooled instance", run: testEntityRollbackOnShowFailure },
+        { name: "entity load throw clears loading state", run: testEntityLoadThrowClearsLoadingState },
+        { name: "entity show async resolves after load", run: testEntityShowAsyncResolvesAfterLoad },
+        { name: "entity show async rejects when loading cancelled", run: testEntityShowAsyncRejectsWhenLoadingCancelled },
         { name: "ui create context includes show config", run: testUiCreateContextIncludesShowConfig },
         { name: "ui open options infer ui group from ui kind and pause default", run: testUiOpenOptionsInferUiGroupFromUiKindAndPauseDefault },
         { name: "ui open options merge runtime policies into create context", run: testUiOpenOptionsMergeRuntimePoliciesIntoCreateContext },
@@ -9423,6 +9977,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "event pool handler error does not interrupt other handlers", run: testEventPoolHandlerErrorDoesNotInterruptOtherHandlers },
         { name: "framework multimap remove last value keeps structure valid", run: testFrameworkMultiMapRemoveLastValueKeepsStructureValid },
         { name: "object pool release zero is no-op", run: testObjectPoolReleaseZeroIsNoOp },
+        { name: "object pool zero auto release interval disables frame sweep", run: testObjectPoolZeroAutoReleaseIntervalDisablesFrameSweep },
         { name: "object pool operations accept wrapper object", run: testObjectPoolOperationsAcceptWrapperObject },
         { name: "object pool double unspawn does not invoke callback", run: testObjectPoolDoubleUnspawnDoesNotInvokeCallback },
         { name: "object pool rejects duplicate registration", run: testObjectPoolRejectsDuplicateRegistration },
@@ -9492,6 +10047,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "asset module scope dispose releases tracked leases", run: testAssetModuleScopeDisposeReleasesTrackedLeases },
         { name: "asset module multiple scopes share reference boundary", run: testAssetModuleMultipleScopesShareReferenceBoundary },
         { name: "asset module idle sweep clears unused asset cache", run: testAssetModuleIdleSweepClearsUnusedAssetCache },
+        { name: "asset module idle sweep uses timed scan window", run: testAssetModuleIdleSweepUsesTimedScanWindow },
         { name: "asset module idle window keeps backend retain until sweep", run: testAssetModuleIdleWindowKeepsBackendRetainUntilSweep },
         { name: "asset module idle sweep clears unused bundle cache", run: testAssetModuleIdleSweepClearsUnusedBundleCache },
         { name: "asset module bundle release waits for idle window", run: testAssetModuleBundleReleaseWaitsForIdleWindow },
@@ -9552,8 +10108,10 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "check super call throws framework exception", run: testCheckSuperCallThrowsFrameworkException },
         { name: "godot asset helper supports missing bridge message factory", run: testGodotAssetHelperSupportsMissingBridgeMessageFactory },
         { name: "godot resource loader asset bridge loads packed scene", run: testGodotResourceLoaderAssetBridgeLoadsPackedScene },
+        { name: "default godot asset address resolver normalizes duplicate package prefix", run: testDefaultGodotAssetAddressResolverNormalizesDuplicatePackagePrefix },
         { name: "godot asset release backend supports bridge and bind options", run: testGodotAssetReleaseBackendSupportsBridgeAndBindOptions },
         { name: "bootstrap godot framework wires framework modules and groups", run: testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups },
+        { name: "bootstrap godot framework supports multiple entity groups", run: testBootstrapGodotFrameworkSupportsMultipleEntityGroups },
         { name: "godot framework driver bootstraps updates and shuts down", run: testGodotFrameworkDriverBootstrapsUpdatesAndShutsDown },
         { name: "bind godot framework adapters wires framework modules", run: testBindGodotFrameworkAdaptersWiresFrameworkModules },
         { name: "create godot network channel registers in network module", run: testCreateGodotNetworkChannelRegistersInNetworkModule },
@@ -9561,7 +10119,9 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "godot ui ctrl helper reparents created ctrl to host root", run: testGodotUICtrlHelperReparentsCreatedCtrlToHostRoot },
         { name: "godot ui ctrl helper defaults to packed scene native node", run: testGodotUICtrlHelperDefaultsToPackedSceneNativeNode },
         { name: "godot entity helper reparents created entity to host root", run: testGodotEntityHelperReparentsCreatedEntityToHostRoot },
+        { name: "godot entity helper resolves mapped group host root", run: testGodotEntityHelperResolvesMappedGroupHostRoot },
         { name: "godot entity helper defaults to packed scene native node", run: testGodotEntityHelperDefaultsToPackedSceneNativeNode },
+        { name: "godot native node handle applies entity runtime state", run: testGodotNativeNodeHandleAppliesEntityRuntimeState },
         { name: "godot mask helper creates visual and close binding", run: testGodotMaskHelperCreatesVisualAndCloseBinding },
         { name: "localization destroy clears language changed subscribers", run: testLocalizationDestroyClearsLanguageChangedSubscribers },
         { name: "browser localization storage ignores invalid language values", run: testBrowserLocalizationStorageIgnoresInvalidLanguageValues },

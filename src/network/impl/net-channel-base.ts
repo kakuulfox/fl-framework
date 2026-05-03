@@ -158,9 +158,13 @@ export abstract class NetChannelBase implements INetChannel {
         try {
             this.socket.shutDown();
         } catch (error) {
-
-        } finally {
+            FLLogger.error("[framework][network] socket shutdown failed", error);
+        }
+        try {
             this.socket.close();
+        } catch (error) {
+            FLLogger.error("[framework][network] socket close failed", error);
+        } finally {
             this.socket = null;
         }
         this._resetChannelRuntimeState();
@@ -478,7 +482,20 @@ export abstract class NetChannelBase implements INetChannel {
             let serializeResult: boolean = false;
             try {
                 serializeResult = this._processSendMessage(msg);
+                if (!serializeResult) {
+                    const serializeError = new FlFrameworkException("Serialized message failure.");
+                    this._rejectWaitRequestForSendFailure(msg, serializeError);
+                    if (!this.active) {
+                        return;
+                    }
+                    if (this.onNetChannelError) {
+                        this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
+                        return;
+                    }
+                    throw serializeError;
+                }
             } catch (error) {
+                this._rejectWaitRequestForSendFailure(msg, error);
                 this.active = false;
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 if (this.onNetChannelError) {
@@ -490,16 +507,6 @@ export abstract class NetChannelBase implements INetChannel {
                 if (msg) {
                     ReferencePool.release(msg);
                 }
-            }
-            if (!serializeResult) {
-                if (!this.active) {
-                    return;
-                }
-                if (this.onNetChannelError) {
-                    this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
-                    return;
-                }
-                throw new FlFrameworkException("Serialized message failure.");
             }
         }
     }
@@ -823,6 +830,25 @@ export abstract class NetChannelBase implements INetChannel {
         return request;
     }
 
+    private _rejectWaitRequestForSendFailure(request: NetRequestObject | null | undefined, reason: unknown): void {
+        if (!request || request.getMessageType() !== NetMessageType.Request) {
+            return;
+        }
+
+        const sequence = request.getSequence();
+        if (!sequence) {
+            return;
+        }
+
+        const waitRequest = this._waitRequestMap.get(sequence);
+        if (!waitRequest) {
+            return;
+        }
+
+        this._waitRequestMap.delete(sequence);
+        waitRequest.reject(reason ?? new FlFrameworkException("Send async message failure."));
+    }
+
     private _createRejectedRpcRequest<T extends IResponseMessage>(sequence: number, reason: unknown): INetRpcRequest<T> {
         const request = new NetRpcRequest<T>(sequence, 0, () => {
         });
@@ -830,5 +856,3 @@ export abstract class NetChannelBase implements INetChannel {
         return request;
     }
 }
-
-

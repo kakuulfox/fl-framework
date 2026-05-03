@@ -15,6 +15,64 @@ export interface GodotEntityHandle {
      */
     reparent?(parent: Object | null): void;
     /**
+     * 设置宿主节点位置。
+     * @param position Godot Vector2、Vector3 或项目侧兼容的位置对象。
+     */
+    setPosition?(position: Object): void;
+    /**
+     * 设置宿主节点旋转。
+     * @param rotation Godot 旋转数值或项目侧兼容的旋转对象。
+     */
+    setRotation?(rotation: number | Object): void;
+    /**
+     * 设置宿主节点缩放。
+     * @param scale Godot Vector2、Vector3 或项目侧兼容的缩放对象。
+     */
+    setScale?(scale: Object): void;
+    /**
+     * 设置宿主节点整体变换。
+     * @param transform Godot Transform 或项目侧兼容的变换对象。
+     */
+    setTransform?(transform: Object): void;
+    /**
+     * 设置宿主节点渲染层级。
+     * @param zIndex Godot CanvasItem z_index 值。
+     */
+    setZIndex?(zIndex: number): void;
+    /**
+     * 设置宿主节点调制颜色。
+     * @param modulate Godot Color 或项目侧兼容的颜色对象。
+     */
+    setModulate?(modulate: Object): void;
+    /**
+     * 播放宿主节点或子节点 AnimationPlayer 动画。
+     * @param animationName 动画名称。
+     * @param options 动画播放选项。
+     */
+    playAnimation?(animationName: string, options?: Object): void;
+    /**
+     * 停止宿主节点或子节点 AnimationPlayer 动画。
+     * @param animationName 动画名称；默认实现可忽略。
+     */
+    stopAnimation?(animationName?: string): void;
+    /**
+     * 播放项目侧约定的 Tween。
+     * @param tweenName Tween 名称。
+     * @param state Tween 初始状态或参数。
+     */
+    playTween?(tweenName: string, state?: Object): void;
+    /**
+     * 向宿主节点发送表现提示。
+     * @param cueName 提示名称。
+     * @param payload 提示参数。
+     */
+    emitCue?(cueName: string, payload?: Object): void;
+    /**
+     * 批量同步宿主节点状态。
+     * @param state 需要同步到宿主节点的状态对象。
+     */
+    applyState?(state: Object): void;
+    /**
      * 销毁或释放宿主节点。
      */
     dispose?(): void;

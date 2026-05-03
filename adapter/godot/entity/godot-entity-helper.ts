@@ -49,7 +49,8 @@ export class GodotEntityHelper implements fl.Entity.IEntityHelper {
             ?? "";
         const config = this._registry[assetName];
         const entity = config?.entityFactory?.(handle, entityGroup, userData);
-        handle.reparent?.((entityGroup.helper as { hostRoot?: Object }).hostRoot ?? null);
+        const groupHelper = entityGroup.helper as { getHostRoot?: (groupName?: string) => Object | undefined; hostRoot?: Object };
+        handle.reparent?.(groupHelper.getHostRoot?.(entityGroup.name) ?? groupHelper.hostRoot ?? null);
         return entity ?? new GodotEntity(handle);
     }
 

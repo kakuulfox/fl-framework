@@ -54,6 +54,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         this._capacity = capacity;
         this._expiredTime = expireTime;
         this._priority = priority;
+        this._autoReleaseTime = 0;
 
     }
 
@@ -345,6 +346,10 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @param realElapseSeconds 
      */
     override update(elapseSeconds: number, realElapseSeconds: number): void {
+        if (this._autoReleaseInterval <= 0) {
+            return;
+        }
+
         this._autoReleaseTime += realElapseSeconds;
         if (this._autoReleaseTime < this._autoReleaseInterval) {
             return;

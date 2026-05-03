@@ -1,5 +1,12 @@
 ﻿import * as fl from "../../../src/fl-framework-core";
-import { AssetAddressOperation, IAssetAddressResolver, LogicalAssetAddressResolver, ResolvedAssetAddress } from "../../common/asset-address-resolver";
+import {
+    AssetAddressOperation,
+    createAssetCacheKey,
+    createLogicalAddress,
+    IAssetAddressResolver,
+    LogicalAssetAddressResolver,
+    ResolvedAssetAddress
+} from "../../common/asset-address-resolver";
 
 /**
  * Godot 侧解析后的资源地址。
@@ -134,17 +141,48 @@ export interface GodotAssetHelperOptions {
     missingBridgeMessageFactory?: GodotMissingAssetBridgeMessageFactory;
 }
 
+/** Godot 默认资源地址解析器参数。 */
+export interface DefaultGodotAssetAddressResolverOptions {
+    /**
+     * 是否从资源路径中移除重复的包名前缀。
+     * `bundleName: "entity", assetName: "entity/hero"` resolves to `entity/hero`.
+     */
+    stripPackagePrefixFromAssetPath?: boolean;
+}
+
 /**
  * Godot 默认资源地址解析器。
  */
 export class DefaultGodotAssetAddressResolver implements GodotAssetAddressResolver {
     private readonly _logicalAddressResolver = new LogicalAssetAddressResolver();
 
+    constructor(private readonly _options: DefaultGodotAssetAddressResolverOptions = {}) {
+    }
+
     resolve(request: { bundleName: string; assetName: string; operation: AssetAddressOperation }): GodotResolvedAssetAddress {
-        const resolved = this._logicalAddressResolver.resolve(request);
+        const resolved = this.normalizeResolvedAddress(this._logicalAddressResolver.resolve(request));
         return {
             ...resolved,
             resourceKey: resolved.logicalAddress
+        };
+    }
+
+    private normalizeResolvedAddress(address: ResolvedAssetAddress): ResolvedAssetAddress {
+        if (this._options.stripPackagePrefixFromAssetPath === false) {
+            return address;
+        }
+
+        const prefix = `${address.packageName}/`;
+        if (!address.assetPath.startsWith(prefix)) {
+            return address;
+        }
+
+        const assetPath = address.assetPath.slice(prefix.length);
+        return {
+            ...address,
+            assetPath,
+            logicalAddress: createLogicalAddress(address.packageName, assetPath),
+            cacheKey: createAssetCacheKey(address.packageName, assetPath)
         };
     }
 }

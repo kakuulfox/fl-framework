@@ -94,6 +94,13 @@ class Node extends GodotObject {
             this._signals.delete(signal);
         }
     }
+
+    emit_signal(signal, ...args) {
+        const callable = this._signals.get(signal);
+        if (typeof callable === "function") {
+            callable(...args);
+        }
+    }
 }
 
 class CanvasLayer extends Node {
@@ -216,6 +223,14 @@ class Vector2 {
     }
 }
 
+class Vector3 {
+    constructor(x = 0, y = 0, z = 0) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+}
+
 module.exports = {
     Object: GodotObject,
     RefCounted,
@@ -229,5 +244,6 @@ module.exports = {
     InputEventMouseButton,
     PackedScene,
     ResourceLoader,
-    Vector2
+    Vector2,
+    Vector3
 };

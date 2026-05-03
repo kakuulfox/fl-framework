@@ -31,6 +31,30 @@ export interface GodotFrameworkAdapterOptions {
     assetReleaseBackendOptions?: GodotAssetReleaseBackendOptions;
 }
 
+/** Godot 实体分组启动描述。 */
+export interface GodotEntityGroupBootstrapOptions {
+    /** 实体分组名称。 */
+    name: string;
+
+    /** 当前实体分组宿主根节点。 */
+    root?: Object;
+
+    /** 当前实体分组自定义辅助器。 */
+    helper?: fl.Entity.IEntityGroupHelper;
+
+    /** 实体实例对象池自动释放间隔。 */
+    instanceAutoReleaseInterval?: number;
+
+    /** 实体实例对象池容量。 */
+    instanceCapacity?: number;
+
+    /** 实体实例对象池过期时间。 */
+    instanceExpireTime?: number;
+
+    /** 实体实例对象池优先级。 */
+    instancePriority?: number;
+}
+
 /**
  * Godot 一键 bootstrap 参数。
  * 在 helper 绑定基础上，补齐商业 UI 五层、实体分组、RuntimeProfiler 与可选网络通道。
@@ -116,6 +140,9 @@ export interface GodotFrameworkBootstrapOptions extends GodotFrameworkAdapterOpt
 
     /** 默认实体分组宿主根对象。 */
     entityGroupRoot?: Object;
+
+    /** Entity 分组列表。未传时使用兼容旧版的单默认分组。 */
+    entityGroups?: GodotEntityGroupBootstrapOptions[];
 
     /** 网络通道辅助器。未传时不自动创建网络通道。 */
     networkChannelHelper?: fl.net.INetChannelHelper;
@@ -282,7 +309,6 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
     const popupGroupName = options.popupGroupName ?? "Popup";
     const overlayGroupName = options.overlayGroupName ?? "Overlay";
     const toastGroupName = options.toastGroupName ?? "Toast";
-    const entityGroupName = options.entityGroupName ?? "Entity";
 
     const uiGroupDefinitions = [
         {
@@ -327,6 +353,12 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
         throw new FlFrameworkException("Godot UI group names must be unique across Page, HUD, Popup, Overlay and Toast layers.");
     }
 
+    const entityGroupDefinitions = resolveEntityGroupDefinitions(options);
+    const uniqueEntityGroupNames = new Set(entityGroupDefinitions.map((item) => item.name));
+    if (uniqueEntityGroupNames.size !== entityGroupDefinitions.length) {
+        throw new FlFrameworkException("Godot entity group names must be unique.");
+    }
+
     const networkChannelId = options.networkChannelId ?? 1;
     const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
     if (options.networkChannelHelper && networkModule.hasNetChannel(networkChannelId)) {
@@ -342,15 +374,17 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
         }
     }
 
-    if (!entityModule.addEntityGroup(
-        entityGroupName,
-        options.entityInstanceAutoReleaseInterval ?? 60,
-        options.entityInstanceCapacity ?? 64,
-        options.entityInstanceExpireTime ?? 120,
-        options.entityInstancePriority ?? 0,
-        options.entityGroupHelper ?? new GodotEntityGroupHelper(options.entityGroupRoot)
-    )) {
-        throw new FlFrameworkException(`Godot entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    for (const group of entityGroupDefinitions) {
+        if (!entityModule.addEntityGroup(
+            group.name,
+            group.instanceAutoReleaseInterval ?? options.entityInstanceAutoReleaseInterval ?? 60,
+            group.instanceCapacity ?? options.entityInstanceCapacity ?? 64,
+            group.instanceExpireTime ?? options.entityInstanceExpireTime ?? 120,
+            group.instancePriority ?? options.entityInstancePriority ?? 0,
+            group.helper ?? new GodotEntityGroupHelper(group.root)
+        )) {
+            throw new FlFrameworkException(`Godot entity group ${group.name} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+        }
     }
 
     if (options.networkChannelHelper) {
@@ -377,6 +411,22 @@ function validateGodotFrameworkAdapterOptions(options: GodotFrameworkAdapterOpti
     if (!options.entityHelper) {
         throw new FlFrameworkException("Godot entityHelper is invalid.");
     }
+}
+
+function resolveEntityGroupDefinitions(options: GodotFrameworkBootstrapOptions): GodotEntityGroupBootstrapOptions[] {
+    if (options.entityGroups?.length) {
+        return options.entityGroups;
+    }
+
+    return [{
+        name: options.entityGroupName ?? "Entity",
+        root: options.entityGroupRoot,
+        helper: options.entityGroupHelper,
+        instanceAutoReleaseInterval: options.entityInstanceAutoReleaseInterval,
+        instanceCapacity: options.entityInstanceCapacity,
+        instanceExpireTime: options.entityInstanceExpireTime,
+        instancePriority: options.entityInstancePriority
+    }];
 }
 
 function resolveGroupHostRoot(options?: Object | GodotUIGroupHelperOptions): Object | undefined {

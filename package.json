@@ -67,7 +67,7 @@
         "check:godot-commercial": "node scripts/check-godot-commercial-readiness.cjs",
         "check:release-profiles": "node scripts/check-release-profile-package.cjs",
         "test:regression": "node scripts/run-regression-tests.js",
-        "docs:api": "typedoc --options typedoc.json",
+        "docs:api": "node scripts/run-typedoc-api.js",
         "docs:all": "npm run docs:api",
         "check:godot-template": "node scripts/check-godot-start-template-integration.js"
     },

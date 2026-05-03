@@ -590,8 +590,8 @@ gulp.task('buildDts', function () {
 
 gulp.task('docsApi', function () {
     return new Promise(function (resolve, reject) {
-        const typedocBin = path.join(process.cwd(), "node_modules", "typedoc", "bin", "typedoc");
-        const child = spawn(process.execPath, [typedocBin, "--options", "typedoc.json", "--entryPoints", resolveEntryFile()], {
+        const typedocRunner = path.join(process.cwd(), "scripts", "run-typedoc-api.js");
+        const child = spawn(process.execPath, [typedocRunner, "--entryPoints", resolveEntryFile()], {
             stdio: "inherit",
             cwd: process.cwd(),
             shell: false

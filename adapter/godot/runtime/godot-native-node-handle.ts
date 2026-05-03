@@ -7,9 +7,18 @@ const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
 type GodotNodeLike = Node & {
     visible?: boolean;
     z_index?: number;
+    position?: Object;
+    rotation?: number | Object;
+    scale?: Object;
+    transform?: Object;
+    modulate?: Object;
     add_child?: (node: Node) => void;
     remove_child?: (node: Node) => void;
     get_parent?: () => Node | null;
+    get_node_or_null?: (path: string) => Node | null;
+    emit_signal?: (signal: string, ...args: unknown[]) => void;
+    play?: (animationName: string, customBlend?: number, customSpeed?: number, fromEnd?: boolean) => void;
+    stop?: (reset?: boolean) => void;
     queue_free?: () => void;
     is_queued_for_deletion?: () => boolean;
 };
@@ -70,6 +79,81 @@ export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
         }
     }
 
+    setPosition(position: Object): void {
+        (this.node as GodotNodeLike).position = position;
+    }
+
+    setRotation(rotation: number | Object): void {
+        (this.node as GodotNodeLike).rotation = rotation;
+    }
+
+    setScale(scale: Object): void {
+        (this.node as GodotNodeLike).scale = scale;
+    }
+
+    setTransform(transform: Object): void {
+        (this.node as GodotNodeLike).transform = transform;
+    }
+
+    setZIndex(zIndex: number): void {
+        this.setDepth(zIndex);
+    }
+
+    setModulate(modulate: Object): void {
+        (this.node as GodotNodeLike).modulate = modulate;
+    }
+
+    playAnimation(animationName: string, options?: Object): void {
+        const player = this.resolveAnimationPlayer();
+        const playOptions = options as { customBlend?: number; customSpeed?: number; fromEnd?: boolean } | undefined;
+        player?.play?.(
+            animationName,
+            playOptions?.customBlend,
+            playOptions?.customSpeed,
+            playOptions?.fromEnd
+        );
+    }
+
+    stopAnimation(_animationName?: string): void {
+        this.resolveAnimationPlayer()?.stop?.();
+    }
+
+    playTween(tweenName: string, state?: Object): void {
+        const node = this.node as unknown as Record<string, unknown>;
+        const camel = node.playTween;
+        const snake = node.play_tween;
+        if (typeof camel === "function") {
+            camel.call(this.node, tweenName, state);
+            return;
+        }
+        if (typeof snake === "function") {
+            snake.call(this.node, tweenName, state);
+        }
+    }
+
+    emitCue(cueName: string, payload?: Object): void {
+        const node = this.node as GodotNodeLike;
+        node.emit_signal?.("fl_cue", cueName, payload);
+        const callable = (node as unknown as Record<string, unknown>)[cueName];
+        if (typeof callable === "function") {
+            callable.call(node, payload);
+        }
+    }
+
+    applyState(state: Object): void {
+        if (!state || typeof state !== "object") {
+            return;
+        }
+
+        const source = state as Record<string, unknown>;
+        const node = this.node as unknown as Record<string, unknown>;
+        for (const key of ["visible", "position", "rotation", "scale", "transform", "z_index", "modulate"]) {
+            if (key in source) {
+                node[key] = source[key];
+            }
+        }
+    }
+
     dispose(): void {
         reparentGodotNode(this.node, null);
         if (this._options.disposeMode === "detach") {
@@ -82,6 +166,16 @@ export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
             return;
         }
         node.queue_free?.();
+    }
+
+    private resolveAnimationPlayer(): GodotNodeLike | null {
+        const node = this.node as GodotNodeLike;
+        if (typeof node.play === "function") {
+            return node;
+        }
+
+        const animationPlayer = node.get_node_or_null?.("AnimationPlayer") as GodotNodeLike | null | undefined;
+        return typeof animationPlayer?.play === "function" ? animationPlayer : null;
     }
 }
 

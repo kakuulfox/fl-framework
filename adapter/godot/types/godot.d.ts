@@ -14,6 +14,11 @@ declare module "godot" {
         visible: boolean;
         z_index: number;
         process_mode: number;
+        position?: Vector2 | Vector3 | Object;
+        rotation?: number | Vector3 | Object;
+        scale?: Vector2 | Vector3 | Object;
+        transform?: Object;
+        modulate?: Color | Object;
 
         constructor(name?: string);
 
@@ -30,6 +35,9 @@ declare module "godot" {
         set_process_input(enable: boolean): void;
         connect(signal: string, callable: unknown, flags?: number): number;
         disconnect(signal: string, callable: unknown): void;
+        emit_signal(signal: string, ...args: unknown[]): void;
+        play?(animationName: string, customBlend?: number, customSpeed?: number, fromEnd?: boolean): void;
+        stop?(reset?: boolean): void;
     }
 
     export class CanvasLayer extends Node {
@@ -105,5 +113,13 @@ declare module "godot" {
         y: number;
 
         constructor(x?: number, y?: number);
+    }
+
+    export class Vector3 {
+        x: number;
+        y: number;
+        z: number;
+
+        constructor(x?: number, y?: number, z?: number);
     }
 }

@@ -64,6 +64,12 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private _diagnosticsRetentionConfig: IAssetDiagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
     private _assetIdleReleaseSeconds = 0;
     private _bundleIdleReleaseSeconds = 0;
+    private _assetIdleSweepIntervalSeconds = 1;
+    private _bundleIdleSweepIntervalSeconds = 1;
+    private _diagnosticsPruneIntervalSeconds = 1;
+    private _nextAssetIdleSweepAt = 0;
+    private _nextBundleIdleSweepAt = 0;
+    private _nextDiagnosticsPruneAt = 0;
     private _defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
     private _nextScopeId = 1;
 
@@ -83,6 +89,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
         this._assetIdleReleaseSeconds = 0;
         this._bundleIdleReleaseSeconds = 0;
+        this._nextAssetIdleSweepAt = 0;
+        this._nextBundleIdleSweepAt = 0;
+        this._nextDiagnosticsPruneAt = 0;
         this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         this._nextScopeId = 1;
     }
@@ -122,6 +131,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
             this._assetIdleReleaseSeconds = 0;
             this._bundleIdleReleaseSeconds = 0;
+            this._nextAssetIdleSweepAt = 0;
+            this._nextBundleIdleSweepAt = 0;
+            this._nextDiagnosticsPruneAt = 0;
             this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         }
 
@@ -158,6 +170,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             ...this._diagnosticsRetentionConfig,
             releasedHistoryRetentionSeconds: seconds
         };
+        this._nextDiagnosticsPruneAt = 0;
         this.pruneReleasedHistoryRecords();
     }
 
@@ -175,6 +188,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             ...this._diagnosticsRetentionConfig,
             maxReleasedHistoryCount: count
         };
+        this._nextDiagnosticsPruneAt = 0;
         this.pruneReleasedHistoryRecords();
     }
 
@@ -207,6 +221,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         this._assetIdleReleaseSeconds = seconds;
+        this._nextAssetIdleSweepAt = 0;
     }
 
     /**
@@ -219,6 +234,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         this._bundleIdleReleaseSeconds = seconds;
+        this._nextBundleIdleSweepAt = 0;
     }
 
     /**
@@ -302,9 +318,18 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
     public override update(_elapseSeconds: number, _realElapseSec: number): void {
         const now = Date.now();
-        this.sweepIdleAssets(now);
-        this.sweepIdleBundles(now);
-        this.pruneReleasedHistoryRecords(now);
+        if (this.shouldRunTimedSweep(now, this._nextAssetIdleSweepAt, this._assetIdleReleaseSeconds)) {
+            this._nextAssetIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._assetIdleReleaseSeconds, this._assetIdleSweepIntervalSeconds));
+            this.sweepIdleAssets(now);
+        }
+        if (this.shouldRunTimedSweep(now, this._nextBundleIdleSweepAt, this._bundleIdleReleaseSeconds)) {
+            this._nextBundleIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._bundleIdleReleaseSeconds, this._bundleIdleSweepIntervalSeconds));
+            this.sweepIdleBundles(now);
+        }
+        if (this.shouldRunDiagnosticsPrune(now)) {
+            this._nextDiagnosticsPruneAt = this.resolveNextSweepAt(now, this._diagnosticsPruneIntervalSeconds);
+            this.pruneReleasedHistoryRecords(now);
+        }
     }
 
     createAssetScope(name: string): IAssetScope {
@@ -555,7 +580,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     loadAsset<T>(bundleName: string, assetName: string, assetType: Constructor<T>, loadAssetCallback: FLLoadCompleteCallback): void {
         this.checkAssetHelperValid();
         this._assetHelper!.loadAsset(bundleName, assetName, assetType, (handle) => {
-            this.cacheLoadedAsset("asset", bundleName, assetName, handle?.asset, assetType);
+            this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
             loadAssetCallback?.(handle);
         });
     }
@@ -563,14 +588,14 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     async loadAssetAsync<T>(bundleName: string, assetName: string, assetType: Constructor<T>): Promise<FLAssetHandle<T>> {
         this.checkAssetHelperValid();
         const handle = await this._assetHelper!.loadAssetAsync(bundleName, assetName, assetType);
-        this.cacheLoadedAsset("asset", bundleName, assetName, handle?.asset, assetType);
+        this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
         return handle;
     }
 
     loadRemote<T>(url: string, loadAssetCallback: FLLoadCompleteCallback, ext?: Object): void {
         this.checkAssetHelperValid();
         this._assetHelper!.loadRemote(url, (handle) => {
-            this.cacheLoadedAsset("remote", "", url, handle?.asset);
+            this.cacheLoadedHandleAsset("remote", "", url, handle);
             loadAssetCallback?.(handle);
         }, ext);
     }
@@ -578,14 +603,16 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     async loadRemoteAsync<T>(url: string, ext?: Object): Promise<T> {
         this.checkAssetHelperValid();
         const asset = await this._assetHelper!.loadRemoteAsync<T>(url, ext);
-        this.cacheLoadedAsset("remote", "", url, asset as Object);
+        if (asset != null) {
+            this.cacheLoadedAsset("remote", "", url, asset as Object);
+        }
         return asset;
     }
 
     loadPrefab(bundleName: string, assetName: string, loadAssetCallback: FLLoadCompleteCallback): void {
         this.checkAssetHelperValid();
         this._assetHelper!.loadPrefab(bundleName, assetName, (handle) => {
-            this.cacheLoadedAsset("prefab", bundleName, assetName, handle?.asset);
+            this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
             loadAssetCallback?.(handle);
         });
     }
@@ -593,7 +620,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     loadPrefabAsync(bundleName: string, assetName: string): Promise<FLAssetHandle> {
         this.checkAssetHelperValid();
         return this._assetHelper!.loadPrefabAsync(bundleName, assetName).then((handle) => {
-            this.cacheLoadedAsset("prefab", bundleName, assetName, handle?.asset);
+            this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
             return handle;
         });
     }
@@ -601,7 +628,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     loadBundle(bundleName: string, loadAssetCallback: FLLoadCompleteCallback): void {
         this.checkAssetHelperValid();
         this._assetHelper!.loadBundle(bundleName, (handle) => {
-            this.cacheLoadedAsset("bundle", "", bundleName, handle?.asset);
+            this.cacheLoadedHandleAsset("bundle", "", bundleName, handle);
             loadAssetCallback?.(handle);
         });
     }
@@ -609,7 +636,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     async loadBundleAsync<T>(bundleName: string): Promise<T> {
         this.checkAssetHelperValid();
         const bundle = await this._assetHelper!.loadBundleAsync<T>(bundleName);
-        this.cacheLoadedAsset("bundle", "", bundleName, bundle as Object);
+        if (bundle != null) {
+            this.cacheLoadedAsset("bundle", "", bundleName, bundle as Object);
+        }
         return bundle;
     }
 
@@ -617,6 +646,14 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         if (!this._assetHelper) {
             throw new FlFrameworkException("Asset helper is invalid.");
         }
+    }
+
+    private cacheLoadedHandleAsset(kind: AssetCacheKind, bundleName: string, assetName: string, handle: FLAssetHandle<any> | null | undefined, assetType?: Constructor<any>): void {
+        if (!handle?.isSucceed || handle.asset == null) {
+            return;
+        }
+
+        this.cacheLoadedAsset(kind, bundleName, assetName, handle.asset, assetType);
     }
 
     private cacheLoadedAsset(kind: AssetCacheKind, bundleName: string, assetName: string, asset: Object | null | undefined, assetType?: Constructor<any>): void {
@@ -1324,6 +1361,24 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this.pruneReleasedHistoryByMaxCount();
     }
 
+    private shouldRunTimedSweep(now: number, nextSweepAt: number, idleReleaseSeconds: number): boolean {
+        return idleReleaseSeconds > 0 && (nextSweepAt <= 0 || now >= nextSweepAt);
+    }
+
+    private shouldRunDiagnosticsPrune(now: number): boolean {
+        const retentionConfig = this._diagnosticsRetentionConfig;
+        const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
+        return hasRetentionRule && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
+    }
+
+    private resolveNextSweepAt(now: number, intervalSeconds: number): number {
+        return now + Math.max(intervalSeconds, 0) * 1000;
+    }
+
+    private resolveIdleSweepIntervalSeconds(idleReleaseSeconds: number, defaultIntervalSeconds: number): number {
+        return Math.min(idleReleaseSeconds, defaultIntervalSeconds);
+    }
+
     private pruneReleasedHistoryByRetentionWindow(now: number): void {
         const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
         if (retentionSeconds == null || retentionSeconds < 0) {
@@ -1380,5 +1435,3 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         bundleRecord?.removeAssetKey(record.assetKey);
     }
 }
-
-

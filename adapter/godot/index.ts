@@ -8,6 +8,7 @@ import {
     GodotAssetBridgeHooks,
     GodotAssetHelper,
     GodotAssetHelperOptions,
+    DefaultGodotAssetAddressResolverOptions,
     GodotMissingAssetBridgeContext,
     GodotMissingAssetBridgeMessageFactory,
     GodotResolvedAssetAddress
@@ -30,6 +31,7 @@ import {
     GodotFrameworkDriver,
     GodotFrameworkAdapterOptions,
     GodotFrameworkBootstrapOptions,
+    GodotEntityGroupBootstrapOptions,
     GodotFrameworkContext
 } from "./bootstrap/godot-framework-bootstrap";
 import { GodotEntity, GodotEntityHandle } from "./entity/godot-entity";
@@ -69,6 +71,7 @@ export type {
     GodotMissingAssetBridgeContext,
     GodotMissingAssetBridgeMessageFactory,
     GodotAssetHelperOptions,
+    DefaultGodotAssetAddressResolverOptions,
     GodotAssetReleaseBridge,
     GodotAssetReleaseBridgeHooks,
     GodotAssetReleaseBackendOptions,
@@ -78,6 +81,7 @@ export type {
     GodotResourceTypeHintResolver,
     GodotFrameworkAdapterOptions,
     GodotFrameworkBootstrapOptions,
+    GodotEntityGroupBootstrapOptions,
     GodotFrameworkContext,
     GodotNativeNodeHandleOptions,
     GodotEntityHandle,

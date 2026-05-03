@@ -179,6 +179,11 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         this._processingCount++;
         this.executeRequest(pending.url, pending.method, pending.responseType, pending.params, pending.headers, pending.timeout).then((response) => {
             pending.resolve(response);
+        }).catch((error) => {
+            pending.resolve(this.createFailureResult(
+                HttpCodeEnum.ResopnseError,
+                error instanceof Error ? error.message : String(error)
+            ));
         }).finally(() => {
             this._pendingRequestMap.delete(pending.key);
             this._processingCount = Math.max(0, this._processingCount - 1);
@@ -190,58 +195,81 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
 
     private executeRequest(url: string, method: HttpMethod, responseType?: HttpResponseType, params?: any, headers?: HttpRequestHeaders, timeout?: number): Promise<HttpBaseResult> {
         return new Promise<HttpBaseResult>((resolve) => {
-            const xhr = new XMLHttpRequest();
-            this._activeRequestSet.add(xhr);
-            const requestMethod = method || "GET";
-            const requestResponseType = responseType || "json";
-            const requestHeaders = headers || {};
-            const finishRequest = (status: HttpCodeEnum): void => {
-                const response = this.parseResponse(xhr, requestResponseType);
-                response.status = status;
-                this._activeRequestSet.delete(xhr);
-                resolve(response);
+            let xhr: XMLHttpRequest | null = null;
+            let finished = false;
+            const failRequest = (error: unknown): void => {
+                if (finished) {
+                    return;
+                }
+                finished = true;
+                if (xhr) {
+                    this._activeRequestSet.delete(xhr);
+                }
+                resolve(this.createFailureResult(
+                    HttpCodeEnum.ResopnseError,
+                    error instanceof Error ? error.message : String(error)
+                ));
             };
-
-            xhr.open(requestMethod, url, true);
-            xhr.timeout = timeout ?? this.requestTimeout ?? 0;
-
             try {
-                xhr.responseType = requestResponseType === "document" ? "document"
-                    : requestResponseType === "arraybuffer" ? "arraybuffer"
-                        : requestResponseType === "blob" ? "blob" : "text";
-            } catch {
-                xhr.responseType = "text";
-            }
-
-            for (const key in requestHeaders) {
-                if (Object.prototype.hasOwnProperty.call(requestHeaders, key)) {
-                    xhr.setRequestHeader(key, requestHeaders[key]);
-                }
-            }
-
-            xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
-            xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
-            xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
-            xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
-
-            let args = params;
-            if (requestResponseType === "arraybuffer") {
-                xhr.setRequestHeader("Content-Type", "application/octet-stream");
-            } else if (params != null) {
-                if (typeof params === "object" && !(params instanceof FormData) && !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
-                    if (!Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                        xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
+                xhr = new XMLHttpRequest();
+                this._activeRequestSet.add(xhr);
+                const requestMethod = method || "GET";
+                const requestResponseType = responseType || "json";
+                const requestHeaders = headers || {};
+                const finishRequest = (status: HttpCodeEnum): void => {
+                    if (finished) {
+                        return;
                     }
-                    args = JSON.stringify(params);
-                } else if (typeof params === "string" && !Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                    xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
-                }
-            }
+                    try {
+                        const response = this.parseResponse(xhr, requestResponseType);
+                        response.status = status;
+                        this._activeRequestSet.delete(xhr);
+                        finished = true;
+                        resolve(response);
+                    } catch (error) {
+                        failRequest(error);
+                    }
+                };
 
-            try {
+                xhr.open(requestMethod, url, true);
+                xhr.timeout = timeout ?? this.requestTimeout ?? 0;
+
+                try {
+                    xhr.responseType = requestResponseType === "document" ? "document"
+                        : requestResponseType === "arraybuffer" ? "arraybuffer"
+                            : requestResponseType === "blob" ? "blob" : "text";
+                } catch {
+                    xhr.responseType = "text";
+                }
+
+                for (const key in requestHeaders) {
+                    if (Object.prototype.hasOwnProperty.call(requestHeaders, key)) {
+                        xhr.setRequestHeader(key, requestHeaders[key]);
+                    }
+                }
+
+                xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
+                xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
+                xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
+                xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
+
+                let args = params;
+                if (requestResponseType === "arraybuffer") {
+                    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+                } else if (params != null) {
+                    if (typeof params === "object" && !(params instanceof FormData) && !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
+                        if (!Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
+                            xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
+                        }
+                        args = JSON.stringify(params);
+                    } else if (typeof params === "string" && !Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
+                        xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+                    }
+                }
+
                 xhr.send(args);
-            } catch {
-                finishRequest(HttpCodeEnum.ResopnseError);
+            } catch (error) {
+                failRequest(error);
             }
         });
     }

@@ -175,6 +175,17 @@ export interface IEntityModule {
     showEntity(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): void;
 
     /**
+     * 异步显示实体。
+     * @param entityId 实体编号。
+     * @param entityAssetName 实体资源名称。
+     * @param entityGroupName 实体组名称。
+     * @param priority 优先级。
+     * @param userData 透传业务数据。
+     * @returns 实体显示成功后的实体实例。
+     */
+    showEntityAsync(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): Promise<IEntity>;
+
+    /**
      * 按编号隐藏实体。
      * @param entityId 实体编号。
      * @param userData 透传业务数据。
