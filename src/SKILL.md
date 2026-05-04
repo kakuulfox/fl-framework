@@ -30,6 +30,7 @@ tags: ["src", "modules", "architecture"]
 - http: `modules/http/SKILL.md`
 - localization: `modules/localization/SKILL.md`
 - storage: `modules/storage/SKILL.md`
+- red-dot: `modules/red-dot/SKILL.md`
 - mvvm: `modules/mvvm/SKILL.md`
 - network: `modules/network/SKILL.md`
 - object-pool: `modules/object-pool/SKILL.md`

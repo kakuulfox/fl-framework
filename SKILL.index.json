@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-05-04T16:24:35.705Z",
+  "generated": "2026-05-04T16:47:43.476Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
-    "totalFiles": 24,
-    "totalModules": 24,
-    "totalSections": 179
+    "totalFiles": 25,
+    "totalModules": 25,
+    "totalSections": 188
   },
   "modules": {
     "docs": {
@@ -1046,6 +1046,72 @@
         }
       }
     },
+    "red-dot": {
+      "file": "src/modules/red-dot/SKILL.md",
+      "title": "fl-framework red-dot 模块",
+      "tags": [
+        "module",
+        "red-dot",
+        "ui",
+        "runtime"
+      ],
+      "sections": {
+        "red-dot 模块": {
+          "level": 1,
+          "title": "red-dot 模块",
+          "start": 1,
+          "end": 71
+        },
+        "模块概览": {
+          "level": 2,
+          "title": "模块概览",
+          "start": 71,
+          "end": 144
+        },
+        "主要职责": {
+          "level": 2,
+          "title": "主要职责",
+          "start": 144,
+          "end": 374
+        },
+        "API 文档": {
+          "level": 2,
+          "title": "API 文档",
+          "start": 374,
+          "end": 454
+        },
+        "关键公开能力": {
+          "level": 2,
+          "title": "关键公开能力",
+          "start": 454,
+          "end": 644
+        },
+        "使用约定": {
+          "level": 2,
+          "title": "使用约定",
+          "start": 644,
+          "end": 1046
+        },
+        "依赖关系": {
+          "level": 2,
+          "title": "依赖关系",
+          "start": 1046,
+          "end": 1299
+        },
+        "测试要求": {
+          "level": 2,
+          "title": "测试要求",
+          "start": 1299,
+          "end": 1437
+        },
+        "关联文档": {
+          "level": 2,
+          "title": "关联文档",
+          "start": 1437,
+          "end": 1618
+        }
+      }
+    },
     "storage": {
       "file": "src/modules/storage/SKILL.md",
       "title": "fl-framework storage 模块",
@@ -1325,7 +1391,7 @@
           "level": 2,
           "title": "模块说明",
           "start": 348,
-          "end": 1011
+          "end": 1049
         }
       }
     },
@@ -1388,7 +1454,8 @@
     ],
     "runtime": [
       "core",
-      "diagnostics"
+      "diagnostics",
+      "red-dot"
     ],
     "infrastructure": [
       "core"
@@ -1407,6 +1474,7 @@
       "network",
       "object-pool",
       "procedure",
+      "red-dot",
       "storage",
       "task",
       "ui",
@@ -1485,6 +1553,13 @@
     "procedure": [
       "procedure"
     ],
+    "red-dot": [
+      "red-dot"
+    ],
+    "ui": [
+      "red-dot",
+      "ui"
+    ],
     "storage": [
       "storage"
     ],
@@ -1493,9 +1568,6 @@
     ],
     "task": [
       "task"
-    ],
-    "ui": [
-      "ui"
     ],
     "util": [
       "util"

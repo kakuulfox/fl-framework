@@ -8,11 +8,11 @@ tags: ["project", "modules", "map"]
 
 ## 核心入口
 
-- 核心公开导出：[src/fl-framework-core.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework-core.ts)
-- 默认框架入口：[src/fl-framework.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework.ts)
-- Cocos 构建入口：[src/entries/fl-framework.cocos.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entries/fl-framework.cocos.ts)
-- Unity 构建入口：[src/entries/fl-framework.unity.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entries/fl-framework.unity.ts)
-- Godot 构建入口：[src/entries/fl-framework.godot.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entries/fl-framework.godot.ts)
+- 核心公开导出：`src/fl-framework-core.ts`
+- 默认框架入口：`src/fl-framework.ts`
+- Cocos 构建入口：`src/entries/fl-framework.cocos.ts`
+- Unity 构建入口：`src/entries/fl-framework.unity.ts`
+- Godot 构建入口：`src/entries/fl-framework.godot.ts`
 
 ## 核心基础模块
 
@@ -32,6 +32,7 @@ tags: ["project", "modules", "map"]
 - `task`：任务与异步任务链
 - `localization`：本地化文本与语言切换
 - `storage`：全局、账号、角色、会话等分级本地存储
+- `red-dot`：对象 key 驱动的红点状态引擎，支持 dirty 刷新、父子聚合、登录/定时/首次查看/服务端状态触发
 - `object-pool`：对象池
 - `mvvm`：数据绑定
 - `event`：事件系统
@@ -47,13 +48,14 @@ tags: ["project", "modules", "map"]
 
 ## 示例与验证
 
-- Unity 示例工程：[examples/unity/puerts-start-template/README.md](/E:/project/cocos/workspace/godmud/fl-framework/examples/unity/puerts-start-template/README.md)
-- 回归测试入口：[tests/regression/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/tests/regression/index.ts)
-- 构建脚本：[gulpfile.js](/E:/project/cocos/workspace/godmud/fl-framework/gulpfile.js)
+- Unity 示例工程：`examples/unity/puerts-start-template/README.md`
+- 回归测试入口：`tests/regression/index.ts`
+- 构建脚本：`gulpfile.js`
 
 ## 维护建议
 
 如果是新的维护者或新的 AI，会优先从以下顺序进入：
+
 1. `docs/framework-handoff.zh-CN.md`
 2. `docs/project-ai-handoff-entry.zh-CN.md`
 3. `docs/project-usage-guide.zh-CN.md`

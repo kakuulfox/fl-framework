@@ -126,6 +126,7 @@ import {
 } from "../../src/diagnostics/runtime-profiler-default-sinks";
 import { createRuntimeProfilerInspectorView } from "../../src/diagnostics/runtime-profiler-inspector-view";
 import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-module";
+import { RedDotModule, defineRedDotTree } from "../../src/red-dot";
 import { BrowserLocalStorageBackend, MemoryStorageBackend, StorageModule, StorageScopes, StorageScopeType } from "../../src/storage";
 
 type RegressionCase = {
@@ -6611,6 +6612,14 @@ async function testFrameworkExportsStorageNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).storage.StorageScopes, "object");
 }
 
+async function testFrameworkExportsRedDotNamespace(): Promise<void> {
+    assert.ok((frameworkExports as any).redDot);
+    assert.equal(typeof (frameworkExports as any).RedDotModule, "function");
+    assert.equal(typeof (frameworkExports as any).redDot.RedDotModule, "function");
+    assert.equal(typeof (frameworkExports as any).redDot.defineRedDotTree, "function");
+    assert.equal(typeof (frameworkExports as any).redDot.defineRedDotKey, "function");
+}
+
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.ok((frameworkExports as any).cocosAdapter);
     assert.equal(typeof (frameworkExports as any).cocosAdapter.bootstrapCocosFramework, "function");
@@ -6782,6 +6791,133 @@ async function testStorageHookBackendsUseProjectHooks(): Promise<void> {
     assert.equal(godotModule.getString("save", { scope: StorageScopeType.Character, accountId: "a", roleId: "r" }), "godot");
     assert.equal(unityModule.getString("save", { scope: StorageScopeType.Character, accountId: "a", roleId: "r2" }), "unity");
     assert.equal(items.size, 2);
+}
+
+async function testRedDotModuleUsesObjectKeysAndRejectsDuplicateTrees(): Promise<void> {
+    const module = new RedDotModule();
+    const redDotsA = defineRedDotTree("godmud2", {
+        Main: {
+            Mail: null
+        }
+    });
+    const redDotsB = defineRedDotTree("godmud2", {
+        Main: {
+            Mail: null
+        }
+    });
+
+    module.registerTree(redDotsA);
+
+    assert.equal(redDotsA.Main.Mail.id, "godmud2:Main.Mail");
+    assert.equal(module.resolveKey("godmud2:Main.Mail"), redDotsA.Main.Mail);
+    assert.throws(() => module.registerTree(redDotsB), FlFrameworkException);
+}
+
+async function testRedDotModuleRefreshesDirtyRulesAndAggregatesParents(): Promise<void> {
+    const module = new RedDotModule();
+    const redDots = defineRedDotTree("godmud2", {
+        Main: {
+            Task: {
+                Daily: null,
+                Achievement: null
+            }
+        }
+    });
+    let dailyRewardCount = 0;
+    const parentStates: number[] = [];
+
+    module.registerTree(redDots);
+    module.bind(redDots.Main.Task, (state) => {
+        parentStates.push(state.count);
+    });
+    module.registerRule(redDots.Main.Task.Daily, {
+        id: "daily-reward",
+        tags: ["task-data"],
+        evaluate: () => dailyRewardCount
+    });
+    module.flush();
+
+    dailyRewardCount = 3;
+    module.markDirtyByTag("task-data");
+    module.flush();
+
+    assert.equal(module.getState(redDots.Main.Task.Daily).count, 3);
+    assert.equal(module.getState(redDots.Main.Task).count, 3);
+    assert.deepEqual(parentStates, [0, 3]);
+
+    module.markDirtyByTag("task-data");
+    module.flush();
+    assert.deepEqual(parentStates, [0, 3]);
+}
+
+async function testRedDotModuleSupportsLoginAndScheduleTriggers(): Promise<void> {
+    const module = new RedDotModule();
+    const redDots = defineRedDotTree("godmud2", {
+        Main: {
+            LoginGift: null,
+            DailyReset: null
+        }
+    });
+    let loginGift = false;
+    let dailyReset = false;
+
+    module.registerTree(redDots);
+    module.registerRule(redDots.Main.LoginGift, {
+        id: "login-gift",
+        refreshOnLogin: true,
+        evaluate: () => loginGift
+    });
+    module.registerRule(redDots.Main.DailyReset, {
+        id: "daily-reset",
+        evaluate: () => dailyReset
+    });
+    module.registerSchedule({
+        id: "daily-reset-check",
+        keys: [redDots.Main.DailyReset],
+        intervalSeconds: 1
+    });
+    module.flush();
+
+    loginGift = true;
+    module.notifyLogin();
+    module.flush();
+    assert.equal(module.getState(redDots.Main.LoginGift).active, true);
+
+    dailyReset = true;
+    module.update(0.5, 0.5);
+    assert.equal(module.getState(redDots.Main.DailyReset).active, false);
+    module.update(0.5, 0.5);
+    assert.equal(module.getState(redDots.Main.DailyReset).active, true);
+}
+
+async function testRedDotModuleSupportsFirstSeenAndServerState(): Promise<void> {
+    const module = new RedDotModule();
+    const redDots = defineRedDotTree("godmud2", {
+        Main: {
+            NewFeature: null,
+            Mail: null
+        }
+    });
+    let seen = false;
+
+    module.registerTree(redDots);
+    const firstSeen = module.registerFirstSeen(redDots.Main.NewFeature, {
+        readSeen: () => seen,
+        writeSeen: (value) => {
+            seen = value;
+        }
+    });
+    module.flush();
+
+    assert.equal(module.getState(redDots.Main.NewFeature).active, true);
+    firstSeen.markSeen();
+    module.flush();
+    assert.equal(module.getState(redDots.Main.NewFeature).active, false);
+
+    module.applyServerState(redDots.Main.Mail, 5);
+    module.flush();
+    assert.equal(module.getState(redDots.Main.Mail).count, 5);
+    assert.equal(module.getState(redDots.Main).count, 5);
 }
 
 async function testVirtualListControllerComputesVisibleRange(): Promise<void> {
@@ -10159,6 +10295,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework exports task namespace", run: testFrameworkExportsTaskNamespace },
         { name: "framework exports taskInfra namespace", run: testFrameworkExportsTaskInfraNamespace },
         { name: "framework exports storage namespace", run: testFrameworkExportsStorageNamespace },
+        { name: "framework exports redDot namespace", run: testFrameworkExportsRedDotNamespace },
         { name: "framework exports cocos adapter namespace", run: testFrameworkExportsCocosAdapterNamespace },
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
@@ -10169,6 +10306,10 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "storage module rejects invalid scoped keys", run: testStorageModuleRejectsInvalidScopedKeys },
         { name: "storage backends bridge host storage", run: testStorageBackendsBridgeHostStorage },
         { name: "storage hook backends use project hooks", run: testStorageHookBackendsUseProjectHooks },
+        { name: "red dot module uses object keys and rejects duplicate trees", run: testRedDotModuleUsesObjectKeysAndRejectsDuplicateTrees },
+        { name: "red dot module refreshes dirty rules and aggregates parents", run: testRedDotModuleRefreshesDirtyRulesAndAggregatesParents },
+        { name: "red dot module supports login and schedule triggers", run: testRedDotModuleSupportsLoginAndScheduleTriggers },
+        { name: "red dot module supports first seen and server state", run: testRedDotModuleSupportsFirstSeenAndServerState },
         { name: "virtual list controller computes visible range", run: testVirtualListControllerComputesVisibleRange },
         { name: "singleton stores instances per type", run: testSingletonStoresInstancesPerType },
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },
