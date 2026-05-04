@@ -31,6 +31,7 @@ type RedDotNodeRecord = {
     ruleValues: Map<string, RedDotValue>;
     hasManualValue: boolean;
     manualValue: RedDotValue;
+    ruleError: Error | null;
     state: RedDotState;
 };
 
@@ -458,6 +459,7 @@ export class RedDotModule extends FLFrameworkModule {
             ruleValues: new Map<string, RedDotValue>(),
             hasManualValue: false,
             manualValue: false,
+            ruleError: null,
             state: this.createState(key, false, 0, "init", null)
         };
         this._nodes.set(key.id, node);
@@ -471,6 +473,7 @@ export class RedDotModule extends FLFrameworkModule {
     }
 
     private evaluateNodeRules(node: RedDotNodeRecord): void {
+        let ruleError: Error | null = null;
         for (const record of node.rules.values()) {
             try {
                 const value = record.rule.evaluate({
@@ -481,9 +484,10 @@ export class RedDotModule extends FLFrameworkModule {
                 node.ruleValues.set(record.id, value);
             } catch (error) {
                 node.ruleValues.set(record.id, false);
-                node.state = this.createState(node.key, node.state.value, node.state.count, "rule-error", error as Error);
+                ruleError = error as Error;
             }
         }
+        node.ruleError = ruleError;
     }
 
     private recomputeNode(node: RedDotNodeRecord): boolean {
@@ -505,10 +509,12 @@ export class RedDotModule extends FLFrameworkModule {
 
         const count = this.aggregateCounts(sourceCounts, node.aggregate);
         const value: RedDotValue = count > 0 ? count : false;
-        const source = this.resolveSource(node, sourceCounts);
-        const changed = node.state.count !== count || node.state.active !== (count > 0) || node.state.error != null;
+        const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
+        const changed = node.state.count !== count
+            || node.state.active !== (count > 0)
+            || node.state.error !== node.ruleError;
         if (changed) {
-            node.state = this.createState(node.key, value, count, source, null);
+            node.state = this.createState(node.key, value, count, source, node.ruleError);
         }
         return changed;
     }

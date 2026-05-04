@@ -2,11 +2,16 @@ import { FlFrameworkException } from "../base/framework/core/fl-framework-except
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import {
     GuideAction,
+    GuideCondition,
+    GuideConfigCondition,
+    GuideConfigConditionResolver,
     GuideEvent,
     GuideFinishReason,
     GuideFlow,
+    GuideFlowConfig,
     GuideFlowResult,
     GuideHostAdapter,
+    GuideKeyInput,
     GuideLockHandle,
     GuideLockRequest,
     GuideProgressAdapter,
@@ -36,11 +41,13 @@ export class GuideModule extends FLFrameworkModule {
     private _listeners = new Set<GuideStateListener>();
     private _hostAdapter: GuideHostAdapter | null = null;
     private _progressAdapter: GuideProgressAdapter | null = null;
+    private _configConditionResolver: GuideConfigConditionResolver | null = null;
     private _currentFlow: GuideFlow | null = null;
     private _currentStep: GuideStep | null = null;
     private _currentStepIndex = -1;
     private _activeLocks: ActiveLockRecord[] = [];
     private _running = false;
+    private _activeStepCompletionToken: object | null = null;
     private _finishResolver: ((result: GuideFlowResult) => void) | null = null;
     private _version = 0;
     private _nowProvider: () => number = () => Date.now();
@@ -66,10 +73,12 @@ export class GuideModule extends FLFrameworkModule {
         this._listeners.clear();
         this._hostAdapter = null;
         this._progressAdapter = null;
+        this._configConditionResolver = null;
         this._currentFlow = null;
         this._currentStep = null;
         this._currentStepIndex = -1;
         this._running = false;
+        this._activeStepCompletionToken = null;
         if (this._finishResolver && this._state.flowKey) {
             this._finishResolver({ reason: "cancelled", flowKey: this._state.flowKey });
         }
@@ -109,6 +118,15 @@ export class GuideModule extends FLFrameworkModule {
     }
 
     /**
+     * 设置引导配表条件解析器。
+     *
+     * @param resolver 条件解析器；传 null 可清除解析器。
+     */
+    setConfigConditionResolver(resolver: GuideConfigConditionResolver | null): void {
+        this._configConditionResolver = resolver;
+    }
+
+    /**
      * 注册一棵引导 key 树。
      *
      * @param root 引导树根 key。
@@ -145,6 +163,19 @@ export class GuideModule extends FLFrameworkModule {
             throw new FlFrameworkException(`Guide flow ${flow.key.id} is already registered.`);
         }
         this._flows.set(flow.key.id, { flow });
+    }
+
+    /**
+     * 从策划配表注册引导流程。
+     *
+     * @param namespace 引导命名空间。
+     * @param config 引导流程配表。
+     * @returns 注册后的流程 key。
+     */
+    registerFlowConfig(namespace: string, config: GuideFlowConfig): GuideKey {
+        const flow = this.createFlowFromConfig(namespace, config);
+        this.registerFlow(flow);
+        return flow.key;
     }
 
     /**
@@ -288,13 +319,32 @@ export class GuideModule extends FLFrameworkModule {
         if (!this._running || !this._currentFlow || !this._currentStep) {
             return null;
         }
+        if (this._activeStepCompletionToken) {
+            return null;
+        }
 
+        const token = {};
+        const flow = this._currentFlow;
+        const step = this._currentStep;
+        const stepIndex = this._currentStepIndex;
+        this._activeStepCompletionToken = token;
         try {
-            await this.safeCallHost((adapter, context) => adapter.onStepFinish?.(context), this.createRuntimeContext(this._currentFlow, this._currentStep, event));
+            await this.safeCallHost((adapter, context) => adapter.onStepFinish?.(context), this.createRuntimeContext(flow, step, event));
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex)) {
+                return null;
+            }
+            this._activeStepCompletionToken = null;
             this.releaseAllLocks();
             return this.advanceToNextStep(event);
         } catch (error) {
+            if (!this.isCurrentFlowSnapshot(flow)) {
+                return null;
+            }
             return this.failCurrentFlow(error as Error);
+        } finally {
+            if (this._activeStepCompletionToken === token) {
+                this._activeStepCompletionToken = null;
+            }
         }
     }
 
@@ -429,6 +479,7 @@ export class GuideModule extends FLFrameworkModule {
         }
 
         this.releaseAllLocks();
+        this._activeStepCompletionToken = null;
         if (markCompleted) {
             this._progressAdapter?.setFlowCompleted(flow.key, true);
         }
@@ -504,6 +555,65 @@ export class GuideModule extends FLFrameworkModule {
         }
     }
 
+    private createFlowFromConfig(namespace: string, config: GuideFlowConfig): GuideFlow {
+        const normalizedNamespace = this.normalizeId(namespace, "Guide config namespace is invalid.");
+        if (!config || !config.steps || config.steps.length <= 0) {
+            throw new FlFrameworkException("Guide flow config is invalid.");
+        }
+
+        return {
+            key: this.resolveConfigKey(normalizedNamespace, config.key),
+            priority: config.priority,
+            repeatable: config.repeatable,
+            steps: config.steps.map((step) => this.createStepFromConfig(normalizedNamespace, step)),
+            when: this.resolveConfigCondition(config.when)
+        };
+    }
+
+    private createStepFromConfig(namespace: string, config: GuideFlowConfig["steps"][number]): GuideStep {
+        if (!config) {
+            throw new FlFrameworkException("Guide step config is invalid.");
+        }
+
+        return {
+            key: this.resolveConfigKey(namespace, config.key),
+            actions: config.actions?.slice(),
+            autoComplete: config.autoComplete,
+            completeWhen: this.resolveConfigCondition(config.completeWhen),
+            locks: config.locks?.slice(),
+            waitEvent: Array.isArray(config.waitEvent) ? config.waitEvent.slice() : config.waitEvent,
+            when: this.resolveConfigCondition(config.when)
+        };
+    }
+
+    private resolveConfigKey(namespace: string, key: GuideKeyInput): GuideKey {
+        if (isGuideKey(key)) {
+            this.registerKey(key);
+            return key;
+        }
+        if (typeof key === "string" || Array.isArray(key)) {
+            const guideKey = defineGuideKey(namespace, key);
+            this.registerKey(guideKey);
+            return guideKey;
+        }
+        throw new FlFrameworkException("Guide config key is invalid.");
+    }
+
+    private resolveConfigCondition(condition: GuideConfigCondition | undefined): GuideCondition | undefined {
+        if (condition == null) {
+            return undefined;
+        }
+        if (typeof condition === "function") {
+            return condition;
+        }
+        return (context) => {
+            if (!this._configConditionResolver) {
+                throw new FlFrameworkException("Guide config condition resolver is invalid.");
+            }
+            return this._configConditionResolver(condition as Exclude<GuideConfigCondition, GuideCondition>, context);
+        };
+    }
+
     private createRuntimeContext(flow: GuideFlow, step: GuideStep | null, event?: GuideEvent): GuideRuntimeContext {
         return {
             module: this,
@@ -577,6 +687,16 @@ export class GuideModule extends FLFrameworkModule {
         } catch {
             // Listener errors belong to the presentation layer; keep guide state propagation alive.
         }
+    }
+
+    private isCurrentFlowSnapshot(flow: GuideFlow): boolean {
+        return this._running && this._currentFlow === flow;
+    }
+
+    private isCurrentStepSnapshot(flow: GuideFlow, step: GuideStep, stepIndex: number): boolean {
+        return this.isCurrentFlowSnapshot(flow)
+            && this._currentStep === step
+            && this._currentStepIndex === stepIndex;
     }
 
     private assertGuideKey(key: GuideKey): void {

@@ -55,6 +55,27 @@ export interface GuideRuntimeContext {
 export type GuideCondition = (context: GuideRuntimeContext) => boolean;
 
 /**
+ * 引导配表条件描述。
+ * 可以直接传函数，也可以传策划配置中的条件 id 或带参数的条件对象。
+ */
+export type GuideConfigCondition = GuideCondition | string | {
+    /** 条件 id，由项目侧条件解析器解释。 */
+    readonly id: string;
+
+    /** 条件参数，由项目侧条件解析器解释。 */
+    readonly payload?: unknown;
+};
+
+/**
+ * 引导配表条件解析器。
+ *
+ * @param condition 配表条件描述。
+ * @param context 引导运行上下文。
+ * @returns 是否满足条件。
+ */
+export type GuideConfigConditionResolver = (condition: Exclude<GuideConfigCondition, GuideCondition>, context: GuideRuntimeContext) => boolean;
+
+/**
  * 引导动作描述。
  */
 export interface GuideAction {
@@ -137,6 +158,58 @@ export interface GuideFlow {
 
     /** 流程步骤列表。 */
     readonly steps: readonly GuideStep[];
+
+    /** 已完成后是否允许再次运行。 */
+    readonly repeatable?: boolean;
+}
+
+/**
+ * 引导 key 配表输入。
+ * 字符串和字符串数组会按注册入口传入的 namespace 转换为 GuideKey。
+ */
+export type GuideKeyInput = GuideKey | string | readonly string[];
+
+/**
+ * 引导步骤配表行。
+ */
+export interface GuideStepConfig {
+    /** 步骤 key、路径或路径分段。 */
+    readonly key: GuideKeyInput;
+
+    /** 步骤进入条件。 */
+    readonly when?: GuideConfigCondition;
+
+    /** 步骤完成条件。 */
+    readonly completeWhen?: GuideConfigCondition;
+
+    /** 等待的事件类型。 */
+    readonly waitEvent?: string | readonly string[];
+
+    /** 步骤动作列表。 */
+    readonly actions?: readonly GuideAction[];
+
+    /** 步骤持有锁。 */
+    readonly locks?: readonly GuideLockRequest[];
+
+    /** action 执行后是否自动完成。 */
+    readonly autoComplete?: boolean;
+}
+
+/**
+ * 引导流程配表行。
+ */
+export interface GuideFlowConfig {
+    /** 流程 key、路径或路径分段。 */
+    readonly key: GuideKeyInput;
+
+    /** 流程优先级。 */
+    readonly priority?: number;
+
+    /** 流程进入条件。 */
+    readonly when?: GuideConfigCondition;
+
+    /** 流程步骤列表。 */
+    readonly steps: readonly GuideStepConfig[];
 
     /** 已完成后是否允许再次运行。 */
     readonly repeatable?: boolean;

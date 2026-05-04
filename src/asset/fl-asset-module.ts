@@ -61,6 +61,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private readonly _assetDependencyMap: Map<string, RuntimeDependencyBinding> = new Map();
     private readonly _assetReleaseCallbackMap: Map<string, Set<() => void>> = new Map();
     private readonly _bundleReleasePolicyMap: Map<string, FLBundleReleasePolicy> = new Map();
+    private readonly _bundleActiveAssetKeyMap: Map<string, Set<string>> = new Map();
     private _diagnosticsRetentionConfig: IAssetDiagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
     private _assetIdleReleaseSeconds = 0;
     private _bundleIdleReleaseSeconds = 0;
@@ -84,6 +85,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetDependencyMap.clear();
         this._assetReleaseCallbackMap.clear();
         this._bundleReleasePolicyMap.clear();
+        this._bundleActiveAssetKeyMap.clear();
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
@@ -126,6 +128,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._assetDependencyMap.clear();
             this._assetReleaseCallbackMap.clear();
             this._bundleReleasePolicyMap.clear();
+            this._bundleActiveAssetKeyMap.clear();
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
@@ -677,6 +680,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                 if (record.asset) {
                     this.unregisterAssetObjectKey(record.asset, record.assetKey);
                 }
+                this.removeBundleActiveAssetKey(record);
                 record.updateAsset(null);
                 this.removeAssetProfilerAttribution(record.assetKey);
                 this.traceAssetEvent("asset.unloaded", record, "info");
@@ -712,6 +716,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         this.registerAssetObjectKey(asset, assetKey);
+        this.addBundleActiveAssetKey(record);
         this.ensureBundleRecord(bundleName, kind === "bundle" ? asset : null, assetKey);
     }
 
@@ -1065,6 +1070,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._assetCache.delete(assetKey);
             this._assetCache.delete(scopedKey);
             this.removeAliasSource(record.assetName, scopedKey);
+            this.removeBundleActiveAssetKey(record);
             record.updateAsset(null);
             this.cleanupReleasedAssetRecord(assetKey, record);
         }
@@ -1345,15 +1351,36 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     private hasActiveNonBundleAssets(bundleName: string): boolean {
-        for (const record of this._assetRecordMap.values()) {
-            if (record.bundleName !== bundleName || record.kind === "bundle" || !record.asset) {
-                continue;
-            }
+        return (this._bundleActiveAssetKeyMap.get(bundleName)?.size ?? 0) > 0;
+    }
 
-            return true;
+    private addBundleActiveAssetKey(record: FLAssetRecord): void {
+        if (!record.bundleName || record.kind === "bundle" || !record.asset) {
+            return;
         }
 
-        return false;
+        let activeAssetKeys = this._bundleActiveAssetKeyMap.get(record.bundleName);
+        if (!activeAssetKeys) {
+            activeAssetKeys = new Set<string>();
+            this._bundleActiveAssetKeyMap.set(record.bundleName, activeAssetKeys);
+        }
+        activeAssetKeys.add(record.assetKey);
+    }
+
+    private removeBundleActiveAssetKey(record: FLAssetRecord): void {
+        if (!record.bundleName || record.kind === "bundle") {
+            return;
+        }
+
+        const activeAssetKeys = this._bundleActiveAssetKeyMap.get(record.bundleName);
+        if (!activeAssetKeys) {
+            return;
+        }
+
+        activeAssetKeys.delete(record.assetKey);
+        if (activeAssetKeys.size === 0) {
+            this._bundleActiveAssetKeyMap.delete(record.bundleName);
+        }
     }
 
     private pruneReleasedHistoryRecords(now = Date.now()): void {

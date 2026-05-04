@@ -6593,6 +6593,8 @@ async function testFrameworkExportsTaskNamespace(): Promise<void> {
     assert.equal(typeof frameworkExports.task.TaskPool, "function");
     assert.equal(typeof frameworkExports.task.FLAsyncTaskQueue, "function");
     assert.equal(typeof frameworkExports.task.FLAsyncTaskChain, "function");
+    assert.equal(typeof (frameworkExports as any).testAsyncTask, "undefined");
+    assert.equal(typeof (frameworkExports.task as any).testAsyncTask, "undefined");
 }
 
 async function testFrameworkExportsTaskInfraNamespace(): Promise<void> {
@@ -6601,6 +6603,7 @@ async function testFrameworkExportsTaskInfraNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.FLAsyncTaskQueue, "function");
     assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.FLAsyncTaskChain, "function");
     assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.AgentTaskBase, "function");
+    assert.equal(typeof (frameworkExports as any).taskInfra?.testAsyncTask, "undefined");
 }
 
 async function testFrameworkExportsStorageNamespace(): Promise<void> {
@@ -6929,6 +6932,34 @@ async function testRedDotModuleSupportsFirstSeenAndServerState(): Promise<void> 
     assert.equal(module.getState(redDots.Main).count, 5);
 }
 
+async function testRedDotModuleKeepsRuleErrorVisible(): Promise<void> {
+    const module = new RedDotModule();
+    const redDots = defineRedDotTree("godmud2", {
+        Main: {
+            BrokenRule: null
+        }
+    });
+    module.registerTree(redDots);
+
+    const dispose = module.registerRule(redDots.Main.BrokenRule, {
+        id: "broken",
+        evaluate: () => {
+            throw new Error("rule exploded");
+        }
+    });
+    module.flush();
+
+    const failedState = module.getState(redDots.Main.BrokenRule);
+    assert.equal(failedState.source, "rule-error");
+    assert.match(failedState.error?.message ?? "", /rule exploded/);
+
+    dispose();
+    module.flush();
+    const recoveredState = module.getState(redDots.Main.BrokenRule);
+    assert.equal(recoveredState.source, "empty");
+    assert.equal(recoveredState.error, null);
+}
+
 async function testGuideModuleUsesObjectKeysAndRejectsDuplicateTrees(): Promise<void> {
     const module = new GuideModule();
     const guidesA = defineGuideTree("godmud2", {
@@ -6947,6 +6978,57 @@ async function testGuideModuleUsesObjectKeysAndRejectsDuplicateTrees(): Promise<
     assert.equal(guidesA.Main.FirstBattle.id, "godmud2:Main.FirstBattle");
     assert.equal(module.resolveKey("godmud2:Main.FirstBattle"), guidesA.Main.FirstBattle);
     assert.throws(() => module.registerTree(guidesB), FlFrameworkException);
+}
+
+async function testGuideModuleRegistersConfigFlow(): Promise<void> {
+    const module = new GuideModule();
+    const actions: string[] = [];
+    module.setConfigConditionResolver((condition, context) => {
+        if (condition === "feature-open") {
+            return true;
+        }
+        if (typeof condition === "object" && condition.id === "event-ok") {
+            return (context.event?.payload as { ok?: boolean } | undefined)?.ok === true;
+        }
+        return false;
+    });
+    module.setHostAdapter({
+        executeAction: (action) => {
+            actions.push(action.type);
+        }
+    });
+
+    const flowKey = module.registerFlowConfig("godmud2", {
+        key: "Main.ConfigGuide",
+        when: "feature-open",
+        steps: [
+            {
+                key: "Main.ConfigGuide.Dialog",
+                actions: [{ type: "dialog" }]
+            },
+            {
+                key: ["Main", "ConfigGuide", "Click"],
+                waitEvent: "guide.click",
+                completeWhen: { id: "event-ok" },
+                actions: [{ type: "spotlight" }]
+            }
+        ]
+    });
+
+    assert.equal(flowKey.id, "godmud2:Main.ConfigGuide");
+    assert.equal(module.resolveKey("godmud2:Main.ConfigGuide.Dialog")?.id, "godmud2:Main.ConfigGuide.Dialog");
+
+    const running = module.start(flowKey);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(module.getState().status, "waiting");
+    assert.deepEqual(actions, ["dialog", "spotlight"]);
+    assert.equal(await module.notifyEvent("guide.click", { ok: false }), null);
+    const notified = await module.notifyEvent("guide.click", { ok: true });
+    const result = await running;
+
+    assert.equal(notified?.reason, "completed");
+    assert.equal(result.reason, "completed");
 }
 
 async function testGuideModuleRunsActionsLocksAndProgress(): Promise<void> {
@@ -7016,6 +7098,66 @@ async function testGuideModuleRunsActionsLocksAndProgress(): Promise<void> {
     const skipped = await module.start(guides.Main.FirstBattle);
     assert.equal(skipped.reason, "skipped");
     assert.deepEqual(actions, ["dialog", "spotlight"]);
+}
+
+async function testGuideModuleIgnoresDuplicateStepCompletion(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Battle: {
+            Reentry: {
+                First: null,
+                Second: null
+            }
+        }
+    });
+    let releaseFirstFinish: (() => void) | null = null;
+    let finishCalls = 0;
+
+    module.registerTree(guides);
+    module.setHostAdapter({
+        onStepFinish: () => {
+            finishCalls++;
+            if (finishCalls === 1) {
+                return new Promise<void>((resolve) => {
+                    releaseFirstFinish = resolve;
+                });
+            }
+            return undefined;
+        }
+    });
+    module.registerFlow({
+        key: guides.Battle.Reentry,
+        steps: [
+            {
+                key: guides.Battle.Reentry.First,
+                waitEvent: "guide.next"
+            },
+            {
+                key: guides.Battle.Reentry.Second,
+                waitEvent: "guide.done"
+            }
+        ]
+    });
+
+    const running = module.start(guides.Battle.Reentry);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    const firstCompletion = module.notifyEvent("guide.next");
+    const duplicateCompletion = module.notifyEvent("guide.next");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(finishCalls, 1);
+    assert.equal(await duplicateCompletion, null);
+    releaseFirstFinish?.();
+    assert.equal(await firstCompletion, null);
+    assert.equal(module.getState().stepKey, guides.Battle.Reentry.Second);
+    assert.equal(module.getState().status, "waiting");
+
+    const completed = await module.notifyEvent("guide.done");
+    const result = await running;
+    assert.equal(completed?.reason, "completed");
+    assert.equal(result.reason, "completed");
+    assert.equal(finishCalls, 2);
 }
 
 async function testGuideModuleWaitsForEventsAndCompletes(): Promise<void> {
@@ -10538,8 +10680,11 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "red dot module refreshes dirty rules and aggregates parents", run: testRedDotModuleRefreshesDirtyRulesAndAggregatesParents },
         { name: "red dot module supports login and schedule triggers", run: testRedDotModuleSupportsLoginAndScheduleTriggers },
         { name: "red dot module supports first seen and server state", run: testRedDotModuleSupportsFirstSeenAndServerState },
+        { name: "red dot module keeps rule error visible", run: testRedDotModuleKeepsRuleErrorVisible },
         { name: "guide module uses object keys and rejects duplicate trees", run: testGuideModuleUsesObjectKeysAndRejectsDuplicateTrees },
+        { name: "guide module registers config flow", run: testGuideModuleRegistersConfigFlow },
         { name: "guide module runs actions locks and progress", run: testGuideModuleRunsActionsLocksAndProgress },
+        { name: "guide module ignores duplicate step completion", run: testGuideModuleIgnoresDuplicateStepCompletion },
         { name: "guide module waits for events and completes", run: testGuideModuleWaitsForEventsAndCompletes },
         { name: "guide module releases locks on failure skip and destroy", run: testGuideModuleReleasesLocksOnFailureSkipAndDestroy },
         { name: "virtual list controller computes visible range", run: testVirtualListControllerComputesVisibleRange },
