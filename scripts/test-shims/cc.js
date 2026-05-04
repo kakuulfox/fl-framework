@@ -220,6 +220,40 @@ const view = {
     }
 };
 
+class LocalStorageShim {
+    constructor() {
+        this._items = new Map();
+    }
+
+    get length() {
+        return this._items.size;
+    }
+
+    key(index) {
+        return Array.from(this._items.keys())[index] ?? null;
+    }
+
+    getItem(key) {
+        return this._items.get(key) ?? null;
+    }
+
+    setItem(key, value) {
+        this._items.set(key, String(value));
+    }
+
+    removeItem(key) {
+        this._items.delete(key);
+    }
+
+    clear() {
+        this._items.clear();
+    }
+}
+
+const sys = {
+    localStorage: new LocalStorageShim()
+};
+
 module.exports = {
     _decorator,
     Asset,
@@ -236,6 +270,7 @@ module.exports = {
     Prefab,
     Sprite,
     SpriteFrame,
+    sys,
     Texture2D,
     UITransform,
     view,

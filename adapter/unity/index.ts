@@ -1,4 +1,4 @@
-import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
+import { asset, Entity, net, objectPool, storage, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     ConfigurableUnityAssetBridge,
@@ -39,6 +39,7 @@ import {
 import { UnityUICtrl, UnityUIHandle } from "./ui/unity-ui-ctrl";
 import { UnityUICtrlHelper, UnityUIShowConfigRegistry } from "./ui/unity-ui-ctrl-helper";
 import { UnityUIGroupHelper, UnityUIGroupHelperOptions } from "./ui/unity-ui-group-helper";
+import { UnityStorageBackendHooks, UnityStorageBackendOptions } from "./storage/unity-storage-backend";
 
 /**
  * Unity 适配器函数门面。
@@ -73,7 +74,9 @@ export type {
     UnityNetworkCodec,
     UnityUIHandle,
     UnityUIShowConfigRegistry,
-    UnityUIGroupHelperOptions
+    UnityUIGroupHelperOptions,
+    UnityStorageBackendHooks,
+    UnityStorageBackendOptions
 };
 
 export {
@@ -81,7 +84,8 @@ export {
     objectPool,
     ui,
     Entity,
-    net
+    net,
+    storage
 };
 
 export * from "./bootstrap/unity-framework-bootstrap";
@@ -95,4 +99,5 @@ export * from "./entity/unity-entity-helper";
 export * from "./entity/unity-entity-group-helper";
 export * from "./network/unity-network-channel-helper";
 export * from "./network/unity-network-bootstrap";
+export * from "./storage/unity-storage-backend";
 export * from "../common/asset-address-resolver";

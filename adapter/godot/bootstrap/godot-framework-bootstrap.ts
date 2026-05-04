@@ -29,6 +29,9 @@ export interface GodotFrameworkAdapterOptions {
 
     /** 未直接传入 `assetReleaseBackend` 时，用于创建默认 Godot 释放后端的参数。 */
     assetReleaseBackendOptions?: GodotAssetReleaseBackendOptions;
+
+    /** 分级本地存储后端。 */
+    storageBackend?: fl.storage.IStorageBackend;
 }
 
 /** Godot 实体分组启动描述。 */
@@ -185,6 +188,9 @@ export interface GodotFrameworkContext {
 
     /** RuntimeProfiler 模块。 */
     profilerModule: fl.RuntimeProfilerModule;
+
+    /** 分级本地存储模块。 */
+    storageModule: fl.storage.StorageModule;
 }
 
 /**
@@ -244,6 +250,7 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const objectPoolModule = fl.FLFrameworkLaunch.getModule(fl.objectPool.FLObjectPoolModule);
     const localizationModule = fl.FLFrameworkLaunch.getModule(fl.localization.LocalizationModule);
+    const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
 
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
     if (options.assetReleaseBackend !== undefined) {
@@ -263,6 +270,10 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     if (options.localizationHelper) {
         localizationModule.setLocalizationHelper(options.localizationHelper);
     }
+
+    if (options.storageBackend) {
+        storageModule.setBackend(options.storageBackend);
+    }
 }
 
 /**
@@ -279,6 +290,7 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
     const profilerModule = fl.FLFrameworkLaunch.getModule(fl.RuntimeProfilerModule);
+    const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
 
     const hasBootstrappedState = uiModule.uiGroupCount > 0
         || entityModule.entityGroupCount > 0
@@ -397,7 +409,8 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
         uiModule,
         entityModule,
         networkModule,
-        profilerModule
+        profilerModule,
+        storageModule
     };
 }
 

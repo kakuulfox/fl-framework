@@ -82,7 +82,7 @@ import { UIModule } from "../../src/ui/ui-module";
 import { OpenUICtrlInfo } from "../../src/ui/open-ui-ctrl-info";
 import { calculateVirtualListRange, VirtualListController } from "../../src/ui/virtual-list";
 import { FLZip } from "../../src/helper/fl-zip";
-import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, Node as CocosNode, SpriteFrame, UITransform as CocosUITransform } from "cc";
+import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, Node as CocosNode, SpriteFrame, sys as CocosSys, UITransform as CocosUITransform } from "cc";
 import { ColorRect as GodotColorRect, Control as GodotControl, Node as GodotNode, PackedScene, ResourceLoader } from "godot";
 import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
 import { CocosAssetHelper } from "../../adapter/cocos/asset/cocos-asset-helper";
@@ -96,11 +96,13 @@ import {
 import { CocosUIFreezeBackend } from "../../adapter/cocos/ui/cocos-ui-freeze-backend";
 import { CocosUICtrlHelper } from "../../adapter/cocos/ui/cocos-ui-ctrl-helper";
 import { JsonNetworkCodec as CocosJsonNetworkCodec } from "../../adapter/cocos/network/cocos-network-channel-helper";
+import { CocosLocalStorageBackend } from "../../adapter/cocos/storage/cocos-local-storage-backend";
 import { UnityAssetReleaseBackend } from "../../adapter/unity/asset/unity-asset-release-backend";
 import { UnityAssetHelper } from "../../adapter/unity/asset/unity-asset-helper";
 import { bindUnityFrameworkAdapters, bootstrapUnityFramework, UnityFrameworkDriver } from "../../adapter/unity/bootstrap/unity-framework-bootstrap";
 import { UnityEntityHelper } from "../../adapter/unity/entity/unity-entity-helper";
 import { UnityJsonNetworkCodec } from "../../adapter/unity/network/unity-network-channel-helper";
+import { UnityStorageBackend } from "../../adapter/unity/storage/unity-storage-backend";
 import { UnityUICtrlHelper } from "../../adapter/unity/ui/unity-ui-ctrl-helper";
 import { GodotAssetReleaseBackend } from "../../adapter/godot/asset/godot-asset-release-backend";
 import { DefaultGodotAssetAddressResolver, GodotAssetHelper } from "../../adapter/godot/asset/godot-asset-helper";
@@ -111,6 +113,7 @@ import { GodotEntityHelper } from "../../adapter/godot/entity/godot-entity-helpe
 import { GodotJsonNetworkCodec } from "../../adapter/godot/network/godot-network-channel-helper";
 import { createGodotNetworkChannel } from "../../adapter/godot/network/godot-network-bootstrap";
 import { GodotNativeNodeHandle, instantiateGodotNativeNode, isGodotNativeNodeHandle } from "../../adapter/godot/runtime/godot-native-node-handle";
+import { GodotStorageBackend } from "../../adapter/godot/storage/godot-storage-backend";
 import { GodotUICtrlHelper } from "../../adapter/godot/ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper } from "../../adapter/godot/ui/godot-ui-group-helper";
 import { applyGodotMaskVisual, bindGodotMaskClose, ensureGodotMaskNode } from "../../adapter/godot/ui/godot-ui-mask-helper";
@@ -123,6 +126,7 @@ import {
 } from "../../src/diagnostics/runtime-profiler-default-sinks";
 import { createRuntimeProfilerInspectorView } from "../../src/diagnostics/runtime-profiler-inspector-view";
 import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-module";
+import { BrowserLocalStorageBackend, MemoryStorageBackend, StorageModule, StorageScopeType } from "../../src/storage";
 
 type RegressionCase = {
     name: string;
@@ -6597,6 +6601,15 @@ async function testFrameworkExportsTaskInfraNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as { taskInfra?: Record<string, unknown> }).taskInfra?.AgentTaskBase, "function");
 }
 
+async function testFrameworkExportsStorageNamespace(): Promise<void> {
+    assert.ok((frameworkExports as any).storage);
+    assert.equal(typeof (frameworkExports as any).StorageModule, "function");
+    assert.equal(typeof (frameworkExports as any).storage.StorageModule, "function");
+    assert.equal(typeof (frameworkExports as any).storage.MemoryStorageBackend, "function");
+    assert.equal(typeof (frameworkExports as any).storage.BrowserLocalStorageBackend, "function");
+    assert.equal(typeof (frameworkExports as any).storage.HookStorageBackend, "function");
+}
+
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.ok((frameworkExports as any).cocosAdapter);
     assert.equal(typeof (frameworkExports as any).cocosAdapter.bootstrapCocosFramework, "function");
@@ -6615,6 +6628,7 @@ async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).CocosEntity, "function");
     assert.equal(typeof (frameworkExports as any).JsonNetworkCodec, "function");
     assert.equal(typeof (frameworkExports as any).bindCocosVirtualList, "function");
+    assert.equal(typeof (frameworkExports as any).CocosLocalStorageBackend, "function");
 }
 
 async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
@@ -6632,6 +6646,7 @@ async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
     assert.equal(typeof (unityFrameworkExports as any).UnityEntity, "function");
     assert.equal(typeof (unityFrameworkExports as any).UnityNetworkChannelHelper, "function");
     assert.equal(typeof (unityFrameworkExports as any).UnityJsonNetworkCodec, "function");
+    assert.equal(typeof (unityFrameworkExports as any).UnityStorageBackend, "function");
 }
 
 async function testFrameworkExportsGodotAdapterNamespace(): Promise<void> {
@@ -6653,6 +6668,102 @@ async function testFrameworkExportsGodotAdapterNamespace(): Promise<void> {
     assert.equal(typeof (godotFrameworkExports as any).GodotResourceLoaderAssetBridge, "function");
     assert.equal(typeof (godotFrameworkExports as any).GodotNativeNodeHandle, "function");
     assert.equal(typeof (godotFrameworkExports as any).ensureGodotMaskNode, "function");
+    assert.equal(typeof (godotFrameworkExports as any).GodotStorageBackend, "function");
+}
+
+async function testStorageModuleSeparatesGlobalAccountAndCharacterScopes(): Promise<void> {
+    const module = new StorageModule();
+    module.setNamespace("godmud2");
+
+    module.setString("volume", "80");
+    module.setString("server", "na", { scope: StorageScopeType.Account, accountId: "alice" });
+    module.setString("server", "eu", { scope: StorageScopeType.Account, accountId: "bob" });
+    module.setJson("position", { x: 3, y: 5 }, { scope: StorageScopeType.Character, accountId: "alice", roleId: "knight" });
+    module.setJson("position", { x: 8, y: 13 }, { scope: StorageScopeType.Character, accountId: "bob", characterId: "knight" });
+
+    assert.equal(module.getString("volume"), "80");
+    assert.equal(module.getString("server", { scope: StorageScopeType.Account, accountId: "alice" }), "na");
+    assert.equal(module.getString("server", { scope: StorageScopeType.Account, accountId: "bob" }), "eu");
+    assert.deepEqual(module.getJson("position", { scope: StorageScopeType.Character, accountId: "alice", roleId: "knight" }), { x: 3, y: 5 });
+    assert.deepEqual(module.getJson("position", { scope: StorageScopeType.Character, accountId: "bob", characterId: "knight" }), { x: 8, y: 13 });
+    assert.notEqual(
+        module.resolveKey("position", { scope: StorageScopeType.Character, accountId: "alice", roleId: "knight" }).fullKey,
+        module.resolveKey("position", { scope: StorageScopeType.Character, accountId: "bob", roleId: "knight" }).fullKey
+    );
+}
+
+async function testStorageModuleClearsScopeWithoutTouchingOtherScopes(): Promise<void> {
+    const module = new StorageModule();
+    module.setNamespace("godmud2");
+
+    module.setString("music", "on");
+    module.setString("token", "account-token", { scope: StorageScopeType.Account, accountId: "alice" });
+    module.setString("save", "role-save", { scope: StorageScopeType.Character, accountId: "alice", roleId: "knight" });
+
+    const removed = module.clearScope({ scope: StorageScopeType.Account, accountId: "alice" });
+
+    assert.equal(removed, 1);
+    assert.equal(module.getString("music"), "on");
+    assert.equal(module.getString("token", { scope: StorageScopeType.Account, accountId: "alice" }), null);
+    assert.equal(module.getString("save", { scope: StorageScopeType.Character, accountId: "alice", roleId: "knight" }), "role-save");
+}
+
+async function testStorageModuleDefaultScopeAndCustomSegments(): Promise<void> {
+    const module = new StorageModule();
+    module.setDefaultScope({ scope: StorageScopeType.Account, accountId: "alice", segments: ["settings"] });
+    module.setString("camera", "follow");
+
+    assert.equal(module.getString("camera"), "follow");
+    assert.equal(module.getString("camera", { scope: StorageScopeType.Account, accountId: "alice" }), null);
+    assert.match(module.resolveKey("camera").fullKey, /account:alice:data:settings:camera$/);
+}
+
+async function testStorageModuleRejectsInvalidScopedKeys(): Promise<void> {
+    const module = new StorageModule();
+
+    assert.throws(() => module.setString("", "bad"), FlFrameworkException);
+    assert.throws(() => module.setString("token", "bad", { scope: StorageScopeType.Account }), FlFrameworkException);
+    assert.throws(() => module.setString("save", "bad", { scope: StorageScopeType.Character, accountId: "alice" }), FlFrameworkException);
+    assert.throws(() => module.setString("session", "bad", { scope: StorageScopeType.Session }), FlFrameworkException);
+}
+
+async function testStorageBackendsBridgeHostStorage(): Promise<void> {
+    const browserStorage = new MemoryStorageBackend();
+    const browserBackend = new BrowserLocalStorageBackend({ storage: browserStorage as any });
+    browserBackend.setItem("browser:key", "value");
+    assert.equal(browserStorage.getItem("browser:key"), "value");
+
+    (CocosSys.localStorage as unknown as { clear(): void }).clear();
+    const cocosBackend = new CocosLocalStorageBackend();
+    cocosBackend.setItem("cocos:key", "value");
+    assert.equal(cocosBackend.getItem("cocos:key"), "value");
+    assert.deepEqual(cocosBackend.getAllKeys(), ["cocos:key"]);
+}
+
+async function testStorageHookBackendsUseProjectHooks(): Promise<void> {
+    const items = new Map<string, string>();
+    const hooks = {
+        getItem: (key: string) => items.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+            items.set(key, value);
+        },
+        removeItem: (key: string) => {
+            items.delete(key);
+        },
+        getAllKeys: () => Array.from(items.keys())
+    };
+
+    const godotModule = new StorageModule();
+    godotModule.setBackend(new GodotStorageBackend(hooks));
+    godotModule.setString("save", "godot", { scope: StorageScopeType.Character, accountId: "a", roleId: "r" });
+
+    const unityModule = new StorageModule();
+    unityModule.setBackend(new UnityStorageBackend(hooks));
+    unityModule.setString("save", "unity", { scope: StorageScopeType.Character, accountId: "a", roleId: "r2" });
+
+    assert.equal(godotModule.getString("save", { scope: StorageScopeType.Character, accountId: "a", roleId: "r" }), "godot");
+    assert.equal(unityModule.getString("save", { scope: StorageScopeType.Character, accountId: "a", roleId: "r2" }), "unity");
+    assert.equal(items.size, 2);
 }
 
 async function testVirtualListControllerComputesVisibleRange(): Promise<void> {
@@ -10029,9 +10140,16 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "task manager init requires empty manager", run: testTaskManagerInitRequiresEmptyManager },
         { name: "framework exports task namespace", run: testFrameworkExportsTaskNamespace },
         { name: "framework exports taskInfra namespace", run: testFrameworkExportsTaskInfraNamespace },
+        { name: "framework exports storage namespace", run: testFrameworkExportsStorageNamespace },
         { name: "framework exports cocos adapter namespace", run: testFrameworkExportsCocosAdapterNamespace },
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
+        { name: "storage module separates global account and character scopes", run: testStorageModuleSeparatesGlobalAccountAndCharacterScopes },
+        { name: "storage module clears scope without touching other scopes", run: testStorageModuleClearsScopeWithoutTouchingOtherScopes },
+        { name: "storage module default scope and custom segments", run: testStorageModuleDefaultScopeAndCustomSegments },
+        { name: "storage module rejects invalid scoped keys", run: testStorageModuleRejectsInvalidScopedKeys },
+        { name: "storage backends bridge host storage", run: testStorageBackendsBridgeHostStorage },
+        { name: "storage hook backends use project hooks", run: testStorageHookBackendsUseProjectHooks },
         { name: "virtual list controller computes visible range", run: testVirtualListControllerComputesVisibleRange },
         { name: "singleton stores instances per type", run: testSingletonStoresInstancesPerType },
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },

@@ -24,6 +24,7 @@ export * as http from "./http/index";
 export * as net from "./network/index";
 export * as localization from "./localization/index";
 export * as diagnostics from "./diagnostics/index";
+export * as storage from "./storage/index";
 
 export * as helper from "./helper/index";
 
@@ -35,6 +36,7 @@ export { FsmModule } from "./fsm/fsm-module";
 export { ProcedureModule } from "./procedure/procedure-module";
 export { RuntimeDiagnosticsModule } from "./diagnostics/runtime-diagnostics-module";
 export { RuntimeProfilerModule } from "./diagnostics/runtime-profiler-module";
+export { StorageModule } from "./storage/storage-module";
 export {
     RuntimeProfilerFileDiagnosticBundleSink,
     RuntimeProfilerMemoryDiagnosticBundleSink,

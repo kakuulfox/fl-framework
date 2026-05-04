@@ -1,4 +1,4 @@
-import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
+import { asset, Entity, net, objectPool, storage, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     ConfigurableGodotAssetBridge,
@@ -47,6 +47,7 @@ import {
 import { GodotUICtrl, GodotUIHandle } from "./ui/godot-ui-ctrl";
 import { GodotUICtrlHelper, GodotUIShowConfigRegistry } from "./ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "./ui/godot-ui-group-helper";
+import { GodotStorageBackendHooks, GodotStorageBackendOptions } from "./storage/godot-storage-backend";
 import type {
     GodotNativeNodeHandleOptions
 } from "./runtime/godot-native-node-handle";
@@ -91,7 +92,9 @@ export type {
     GodotNetworkCodec,
     GodotUIHandle,
     GodotUIShowConfigRegistry,
-    GodotUIGroupHelperOptions
+    GodotUIGroupHelperOptions,
+    GodotStorageBackendHooks,
+    GodotStorageBackendOptions
 };
 
 export {
@@ -99,7 +102,8 @@ export {
     objectPool,
     ui,
     Entity,
-    net
+    net,
+    storage
 };
 
 export * from "./bootstrap/godot-framework-bootstrap";
@@ -117,4 +121,5 @@ export * from "./entity/godot-entity-helper";
 export * from "./entity/godot-entity-group-helper";
 export * from "./network/godot-network-channel-helper";
 export * from "./network/godot-network-bootstrap";
+export * from "./storage/godot-storage-backend";
 export * from "../common/asset-address-resolver";

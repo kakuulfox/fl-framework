@@ -1,7 +1,7 @@
 import { Camera, Canvas, Component, Layers, Node, UITransform, view } from "cc";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { FLLogger } from "../../../src/base/fl-logger";
-import { asset, Entity, FLFrameworkLaunch, net, objectPool, RuntimeProfilerModule, ui } from "../../../src/fl-framework-core";
+import { asset, Entity, FLFrameworkLaunch, net, objectPool, RuntimeProfilerModule, storage, ui } from "../../../src/fl-framework-core";
 import { CocosAssetReleaseBackend, CocosAssetReleaseBackendOptions } from "../asset/cocos-asset-release-backend";
 import { CocosAssetScopeComponent } from "../asset/cocos-asset-scope-component";
 import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from "../asset/cocos-asset-helper";
@@ -9,6 +9,7 @@ import { CocosEntityGroupHelper } from "../entity/cocos-entity-group-helper";
 import { CocosEntityHelper, EntityPrefabRegistry } from "../entity/cocos-entity-helper";
 import { CocosRuntimeProfilerRenderSampler } from "../diagnostics/cocos-runtime-profiler-sampler";
 import { CocosNetworkChannelHelper, NetworkCodec } from "../network/cocos-network-channel-helper";
+import { CocosLocalStorageBackend } from "../storage/cocos-local-storage-backend";
 import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions } from "../ui/cocos-ui-freeze-backend";
 import { CocosUICtrlHelper, UIShowConfigRegistry } from "../ui/cocos-ui-ctrl-helper";
 import { CocosUIGroupHelper } from "../ui/cocos-ui-group-helper";
@@ -106,6 +107,9 @@ export interface CocosFrameworkBootstrapOptions {
     /** 默认 Cocos UI freeze 后端配置。 */
     uiFreezeBackendOptions?: CocosUIFreezeBackendOptions;
 
+    /** 自定义本地存储后端。未传时使用 Cocos sys.localStorage；传入 null 表示保留模块默认后端。 */
+    storageBackend?: storage.IStorageBackend | null;
+
     /** 业务侧显式提供的 UI 相机。传入 `null` 表示禁用框架自动接管。 */
     uiCamera?: Camera | null;
 
@@ -164,6 +168,9 @@ export interface CocosFrameworkContext {
 
     /** 运行时 Profiler 模块实例，用于 FPS、慢帧、内存和移动端日志快照。 */
     profilerModule: RuntimeProfilerModule;
+
+    /** 分级本地存储模块实例。 */
+    storageModule: storage.StorageModule;
 }
 
 function tryGetComponent<T>(node: unknown, componentType: new (...args: any[]) => T): T | null {
@@ -294,6 +301,7 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
     const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+    const storageModule = FLFrameworkLaunch.getModule(storage.StorageModule);
     const profilerSampler = new CocosRuntimeProfilerRenderSampler();
     profilerModule.setHostAdapter(profilerSampler);
     const pageRoot = options.pageRoot ?? options.uiRoot;
@@ -343,6 +351,11 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         : options.assetReleaseBackend;
     assetModule.setReleaseBackend(assetReleaseBackend);
     FLLogger.info("[framework][cocos] asset release backend configured");
+
+    if (options.storageBackend !== null) {
+        storageModule.setBackend(options.storageBackend ?? new CocosLocalStorageBackend());
+        FLLogger.info("[framework][cocos] storage backend configured");
+    }
 
     const assetHelper = new CocosAssetHelper({
         bundleResolver: options.bundleResolver,
@@ -407,7 +420,8 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         uiCamera,
         entityModule,
         networkModule,
-        profilerModule
+        profilerModule,
+        storageModule
     };
 }
 

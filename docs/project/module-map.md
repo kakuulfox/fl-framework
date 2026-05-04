@@ -31,6 +31,7 @@ tags: ["project", "modules", "map"]
 - `procedure`：全局流程控制
 - `task`：任务与异步任务链
 - `localization`：本地化文本与语言切换
+- `storage`：全局、账号、角色、会话等分级本地存储
 - `object-pool`：对象池
 - `mvvm`：数据绑定
 - `event`：事件系统

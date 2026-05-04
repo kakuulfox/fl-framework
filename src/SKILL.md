@@ -29,6 +29,7 @@ tags: ["src", "modules", "architecture"]
 - helper: `modules/helper/SKILL.md`
 - http: `modules/http/SKILL.md`
 - localization: `modules/localization/SKILL.md`
+- storage: `modules/storage/SKILL.md`
 - mvvm: `modules/mvvm/SKILL.md`
 - network: `modules/network/SKILL.md`
 - object-pool: `modules/object-pool/SKILL.md`

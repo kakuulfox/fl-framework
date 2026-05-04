@@ -1,4 +1,4 @@
-import { asset, Entity, net, objectPool, ui } from "../../src/fl-framework-core";
+import { asset, Entity, net, objectPool, storage, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     CocosAssetReleaseBackend,
@@ -30,6 +30,7 @@ import {
     JsonNetworkCodec,
     NetworkCodec
 } from "./network/cocos-network-channel-helper";
+import { CocosLocalStorageBackendOptions } from "./storage/cocos-local-storage-backend";
 import { CocosUICtrl } from "./ui/cocos-ui-ctrl";
 import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "./ui/cocos-ui-close-helper";
 import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory } from "./ui/cocos-ui-freeze-backend";
@@ -71,7 +72,8 @@ export type {
     EncodedPacket,
     CocosUIFreezeBackendOptions,
     CocosUIFreezeDisplay,
-    CocosUIFreezeDisplayFactory
+    CocosUIFreezeDisplayFactory,
+    CocosLocalStorageBackendOptions
 };
 
 export {
@@ -79,7 +81,8 @@ export {
     objectPool,
     ui,
     Entity,
-    net
+    net,
+    storage
 };
 
 export * from "./bootstrap/cocos-framework-bootstrap";
@@ -98,4 +101,5 @@ export * from "./entity/cocos-entity";
 export * from "./entity/cocos-entity-helper";
 export * from "./entity/cocos-entity-group-helper";
 export * from "./network/cocos-network-channel-helper";
+export * from "./storage/cocos-local-storage-backend";
 export * from "../common/asset-address-resolver";

@@ -40,6 +40,11 @@ export interface UnityFrameworkAdapterOptions {
      * 当未直接传入 `assetReleaseBackend` 时生效。
      */
     assetReleaseBackendOptions?: UnityAssetReleaseBackendOptions;
+
+    /**
+     * 分级本地存储后端。
+     */
+    storageBackend?: fl.storage.IStorageBackend;
 }
 
 /**
@@ -160,6 +165,11 @@ export interface UnityFrameworkContext {
      * 网络模块。
      */
     networkModule: fl.net.NetworkModule;
+
+    /**
+     * 分级本地存储模块。
+     */
+    storageModule: fl.storage.StorageModule;
 }
 
 /**
@@ -226,6 +236,7 @@ export function bindUnityFrameworkAdapters(options: UnityFrameworkAdapterOptions
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const objectPoolModule = fl.FLFrameworkLaunch.getModule(fl.objectPool.FLObjectPoolModule);
     const localizationModule = fl.FLFrameworkLaunch.getModule(fl.localization.LocalizationModule);
+    const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
 
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
     if (options.assetReleaseBackend !== undefined) {
@@ -245,6 +256,10 @@ export function bindUnityFrameworkAdapters(options: UnityFrameworkAdapterOptions
     if (options.localizationHelper) {
         localizationModule.setLocalizationHelper(options.localizationHelper);
     }
+
+    if (options.storageBackend) {
+        storageModule.setBackend(options.storageBackend);
+    }
 }
 
 /**
@@ -261,6 +276,7 @@ export function bootstrapUnityFramework(options: UnityFrameworkBootstrapOptions)
     const uiModule = fl.FLFrameworkLaunch.getModule(fl.ui.UIModule);
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
+    const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
     const uiGroupName = options.uiGroupName ?? "UI";
     const popupGroupName = options.popupGroupName ?? "Popup";
     const entityGroupName = options.entityGroupName ?? "Entity";
@@ -314,7 +330,8 @@ export function bootstrapUnityFramework(options: UnityFrameworkBootstrapOptions)
         objectPoolModule,
         uiModule,
         entityModule,
-        networkModule
+        networkModule,
+        storageModule
     };
 }
 

@@ -39,6 +39,7 @@ import { xxx } from "fl-framework";
 - `task`
 - `taskInfra`
 - `localization`
+- `storage`
 - `diagnostics`
 - `objectPool`
 - `mvvm`
@@ -84,6 +85,7 @@ import { xxx } from "fl-framework";
 - 辅助模块：[../api/module-helper.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-helper.md)
 - HTTP 模块：[../api/module-http.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-http.md)
 - 本地化模块：[../api/module-localization.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-localization.md)
+- 分级存储模块：[../api/module-storage.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-storage.md)
 - MVVM 模块：[../api/module-mvvm.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-mvvm.md)
 - 网络模块：[../api/module-network.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-network.md)
 - 运行时诊断模块：[../runtime-diagnostics-debug-module.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-debug-module.zh-CN.md)

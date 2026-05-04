@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-05-02T08:18:38.935Z",
+  "generated": "2026-05-04T15:47:06.118Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
-    "totalFiles": 23,
-    "totalModules": 23,
-    "totalSections": 170
+    "totalFiles": 24,
+    "totalModules": 24,
+    "totalSections": 178
   },
   "modules": {
     "docs": {
@@ -1046,6 +1046,65 @@
         }
       }
     },
+    "storage": {
+      "file": "src/modules/storage/SKILL.md",
+      "title": "fl-framework storage 模块",
+      "tags": [
+        "module",
+        "storage",
+        "persistence"
+      ],
+      "sections": {
+        "storage 模块": {
+          "level": 1,
+          "title": "storage 模块",
+          "start": 1,
+          "end": 73
+        },
+        "模块概览": {
+          "level": 2,
+          "title": "模块概览",
+          "start": 73,
+          "end": 146
+        },
+        "主要职责": {
+          "level": 2,
+          "title": "主要职责",
+          "start": 146,
+          "end": 362
+        },
+        "API 文档": {
+          "level": 2,
+          "title": "API 文档",
+          "start": 362,
+          "end": 442
+        },
+        "关键公开能力": {
+          "level": 2,
+          "title": "关键公开能力",
+          "start": 442,
+          "end": 655
+        },
+        "依赖关系": {
+          "level": 2,
+          "title": "依赖关系",
+          "start": 655,
+          "end": 815
+        },
+        "测试要求": {
+          "level": 2,
+          "title": "测试要求",
+          "start": 815,
+          "end": 1003
+        },
+        "关联文档": {
+          "level": 2,
+          "title": "关联文档",
+          "start": 1003,
+          "end": 1282
+        }
+      }
+    },
     "task": {
       "file": "src/modules/task/SKILL.md",
       "title": "fl-framework task 模块",
@@ -1260,7 +1319,7 @@
           "level": 2,
           "title": "模块说明",
           "start": 348,
-          "end": 973
+          "end": 1011
         }
       }
     },
@@ -1342,6 +1401,7 @@
       "network",
       "object-pool",
       "procedure",
+      "storage",
       "task",
       "ui",
       "util"
@@ -1418,6 +1478,12 @@
     ],
     "procedure": [
       "procedure"
+    ],
+    "storage": [
+      "storage"
+    ],
+    "persistence": [
+      "storage"
     ],
     "task": [
       "task"
