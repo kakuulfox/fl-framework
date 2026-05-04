@@ -20,16 +20,29 @@ export interface RedDotKey {
     readonly segments: readonly string[];
 }
 
+/**
+ * 红点树声明结构。
+ */
 export type RedDotTreeSchema = {
     readonly [name: string]: RedDotTreeSchema | null | true;
 };
 
+/**
+ * 红点树对象。
+ */
 export type RedDotTree<TSchema extends RedDotTreeSchema> = RedDotKey & {
     readonly [K in keyof TSchema]: TSchema[K] extends RedDotTreeSchema ? RedDotTree<TSchema[K]> : RedDotKey;
 };
 
 const KEY_FIELDS = new Set(["__redDotKeyBrand", "id", "namespace", "path", "segments"]);
 
+/**
+ * 创建单个红点 key。
+ *
+ * @param namespace 红点命名空间。
+ * @param path 命名空间内路径。
+ * @returns 红点 key 对象。
+ */
 export function defineRedDotKey(namespace: string, path: string | readonly string[]): RedDotKey {
     const normalizedNamespace = normalizeRedDotPart(namespace, "RedDot namespace is invalid.");
     const segments = typeof path === "string"
@@ -38,11 +51,24 @@ export function defineRedDotKey(namespace: string, path: string | readonly strin
     return createRedDotKey(normalizedNamespace, segments);
 }
 
+/**
+ * 创建声明式红点树。
+ *
+ * @param namespace 红点命名空间。
+ * @param schema 红点树结构。
+ * @returns 带对象 key 的红点树。
+ */
 export function defineRedDotTree<TSchema extends RedDotTreeSchema>(namespace: string, schema: TSchema): RedDotTree<TSchema> {
     const normalizedNamespace = normalizeRedDotPart(namespace, "RedDot namespace is invalid.");
     return buildTreeNode(normalizedNamespace, [], schema) as RedDotTree<TSchema>;
 }
 
+/**
+ * 判断值是否为红点 key。
+ *
+ * @param value 待判断值。
+ * @returns 是否为红点 key。
+ */
 export function isRedDotKey(value: unknown): value is RedDotKey {
     const probe = value as Partial<RedDotKey> | null | undefined;
     return !!probe
@@ -54,6 +80,12 @@ export function isRedDotKey(value: unknown): value is RedDotKey {
         && Array.isArray(probe.segments);
 }
 
+/**
+ * 遍历红点树中的全部 key。
+ *
+ * @param root 红点树根节点。
+ * @returns 红点 key 列表。
+ */
 export function collectRedDotKeys(root: RedDotKey): RedDotKey[] {
     const result: RedDotKey[] = [];
     const visited = new Set<string>();
@@ -61,6 +93,12 @@ export function collectRedDotKeys(root: RedDotKey): RedDotKey[] {
     return result;
 }
 
+/**
+ * 获取红点父节点 id。
+ *
+ * @param key 红点 key。
+ * @returns 父节点 id；根节点返回 null。
+ */
 export function getRedDotParentId(key: RedDotKey): string | null {
     if (key.segments.length <= 0) {
         return null;
@@ -68,6 +106,12 @@ export function getRedDotParentId(key: RedDotKey): string | null {
     return buildRedDotId(key.namespace, key.segments.slice(0, key.segments.length - 1));
 }
 
+/**
+ * 获取红点祖先节点 id 列表。
+ *
+ * @param key 红点 key。
+ * @returns 从父节点到根节点的 id 列表。
+ */
 export function getRedDotAncestorIds(key: RedDotKey): string[] {
     const result: string[] = [];
     for (let length = key.segments.length - 1; length >= 0; length--) {
@@ -76,6 +120,13 @@ export function getRedDotAncestorIds(key: RedDotKey): string[] {
     return result;
 }
 
+/**
+ * 构建红点 id。
+ *
+ * @param namespace 红点命名空间。
+ * @param segments 路径分段。
+ * @returns 稳定红点 id。
+ */
 export function buildRedDotId(namespace: string, segments: readonly string[]): string {
     return segments.length > 0 ? `${namespace}:${segments.join(".")}` : namespace;
 }

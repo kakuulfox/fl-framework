@@ -7,6 +7,11 @@ const sourceDirs = [
     path.join(rootDir, "src"),
     path.join(rootDir, "adapter")
 ];
+const exportedApiDocDirs = [
+    path.join(rootDir, "src", "storage"),
+    path.join(rootDir, "src", "red-dot"),
+    path.join(rootDir, "src", "guide")
+];
 const allowExtensions = new Set([".ts", ".tsx"]);
 const ignoredSuffixes = [".d.ts"];
 
@@ -92,12 +97,44 @@ function containsChinese(text) {
  * @returns {boolean}
  */
 function needsReturnsTag(node, sourceFile) {
-    if (ts.isMethodSignature(node) || node.kind === ts.SyntaxKind.GetAccessor) {
+    if (ts.isMethodSignature(node) || ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node) || node.kind === ts.SyntaxKind.GetAccessor) {
         const returnType = node.type ? node.type.getText(sourceFile).trim() : "";
         return Boolean(returnType) && returnType !== "void" && returnType !== "never" && returnType !== "Promise<void>";
     }
 
     return false;
+}
+
+/**
+ * Returns true when a source file belongs to exported API doc enforcement scope.
+ * @param {ts.SourceFile} sourceFile
+ * @returns {boolean}
+ */
+function shouldValidateExportedApi(sourceFile) {
+    return exportedApiDocDirs.some(dir => sourceFile.fileName.startsWith(dir + path.sep));
+}
+
+/**
+ * Returns true when a node has an export modifier.
+ * @param {ts.Node} node
+ * @returns {boolean}
+ */
+function isExported(node) {
+    return Boolean(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export);
+}
+
+/**
+ * Returns true when a class member is public API.
+ * @param {ts.ClassElement} member
+ * @returns {boolean}
+ */
+function isPublicClassMember(member) {
+    if (ts.isConstructorDeclaration(member)) {
+        return false;
+    }
+
+    const flags = ts.getCombinedModifierFlags(member);
+    return !(flags & ts.ModifierFlags.Private) && !(flags & ts.ModifierFlags.Protected);
 }
 
 /**
@@ -164,6 +201,54 @@ function getMemberName(member, sourceFile) {
 }
 
 /**
+ * Formats declaration names for diagnostics output.
+ * @param {ts.Node} node
+ * @param {ts.SourceFile} sourceFile
+ * @returns {string}
+ */
+function getDeclarationName(node, sourceFile) {
+    if (node.name) {
+        return node.name.getText(sourceFile);
+    }
+    return "<anonymous>";
+}
+
+/**
+ * Validates common JSDoc requirements for an exported API node.
+ * @param {Array<{file: string, line: number, message: string}>} issues
+ * @param {ts.SourceFile} sourceFile
+ * @param {ts.Node} node
+ * @param {string} label
+ */
+function validateDocumentedApiNode(issues, sourceFile, node, label) {
+    if (!hasJSDoc(node)) {
+        issues.push(createIssue(sourceFile, node, `${label} is missing JSDoc.`));
+        return;
+    }
+
+    const summaryText = getSummaryText(node);
+    if (!summaryText) {
+        issues.push(createIssue(sourceFile, node, `${label} is missing a summary line.`));
+    } else if (!containsChinese(summaryText)) {
+        issues.push(createIssue(sourceFile, node, `${label} summary must contain Chinese text.`));
+    }
+
+    if ((ts.isMethodDeclaration(node) || ts.isFunctionDeclaration(node)) && node.parameters) {
+        const documentedParams = new Set(getDocumentedParamNames(node, sourceFile));
+        for (const parameter of node.parameters) {
+            const paramName = parameter.name.getText(sourceFile);
+            if (!documentedParams.has(paramName)) {
+                issues.push(createIssue(sourceFile, node, `${label} is missing @param for "${paramName}".`));
+            }
+        }
+    }
+
+    if (needsReturnsTag(node, sourceFile) && !hasReturnsTag(node)) {
+        issues.push(createIssue(sourceFile, node, `${label} is missing @returns.`));
+    }
+}
+
+/**
  * Validates interface-level and member-level JSDoc.
  * @param {ts.SourceFile} sourceFile
  * @returns {Array<{file: string, line: number, message: string}>}
@@ -176,6 +261,32 @@ function validateSourceFile(sourceFile) {
      * @param {ts.Node} node
      */
     function visit(node) {
+        if (shouldValidateExportedApi(sourceFile)) {
+            if (ts.isClassDeclaration(node) && isExported(node)) {
+                const className = getDeclarationName(node, sourceFile);
+                validateDocumentedApiNode(issues, sourceFile, node, `Class "${className}"`);
+
+                for (const member of node.members) {
+                    if (!isPublicClassMember(member)) {
+                        continue;
+                    }
+                    if (ts.isMethodDeclaration(member) || ts.isGetAccessor(member) || ts.isSetAccessor(member)) {
+                        validateDocumentedApiNode(issues, sourceFile, member, `Class member "${className}.${getMemberName(member, sourceFile)}"`);
+                    }
+                }
+            }
+
+            if ((ts.isFunctionDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isEnumDeclaration(node)) && isExported(node)) {
+                validateDocumentedApiNode(issues, sourceFile, node, `Exported declaration "${getDeclarationName(node, sourceFile)}"`);
+            }
+
+            if (ts.isVariableStatement(node) && isExported(node)) {
+                for (const declaration of node.declarationList.declarations) {
+                    validateDocumentedApiNode(issues, sourceFile, node, `Exported declaration "${getDeclarationName(declaration, sourceFile)}"`);
+                }
+            }
+        }
+
         if (ts.isInterfaceDeclaration(node)) {
             const interfaceName = node.name.text;
             if (!hasJSDoc(node)) {

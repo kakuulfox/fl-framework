@@ -27,6 +27,9 @@ type ActiveLockRecord = {
     handle: GuideLockHandle | null;
 };
 
+/**
+ * 引导运行时模块。
+ */
 export class GuideModule extends FLFrameworkModule {
     private _registeredKeys = new Map<string, GuideKey>();
     private _flows = new Map<string, GuideFlowRecord>();
@@ -43,10 +46,19 @@ export class GuideModule extends FLFrameworkModule {
     private _nowProvider: () => number = () => Date.now();
     private _state: GuideState = this.createState("idle", null, null, -1, [], null);
 
+    /**
+     * 更新引导模块。
+     *
+     * @param _elapseSeconds 逻辑帧间隔。
+     * @param _realElapseSec 真实帧间隔。
+     */
     override update(_elapseSeconds: number, _realElapseSec: number): void {
         // GuideModule is event driven; update is reserved for future time-based guide triggers.
     }
 
+    /**
+     * 销毁模块并释放所有引导锁。
+     */
     override destroy(): void {
         this.releaseAllLocks();
         this._registeredKeys.clear();
@@ -65,6 +77,11 @@ export class GuideModule extends FLFrameworkModule {
         this._state = this.createState("idle", null, null, -1, [], null);
     }
 
+    /**
+     * 设置当前时间提供器。
+     *
+     * @param provider 时间戳提供函数。
+     */
     setNowProvider(provider: () => number): void {
         if (!provider) {
             throw new FlFrameworkException("Guide now provider is invalid.");
@@ -73,14 +90,29 @@ export class GuideModule extends FLFrameworkModule {
         this.emitState(this._state.status, this._currentFlow?.key ?? null, this._currentStep?.key ?? null, this._currentStepIndex, this._state.waitingFor, this._state.error);
     }
 
+    /**
+     * 设置宿主表现适配器。
+     *
+     * @param adapter 宿主适配器；传 null 可清除适配器。
+     */
     setHostAdapter(adapter: GuideHostAdapter | null): void {
         this._hostAdapter = adapter;
     }
 
+    /**
+     * 设置引导进度适配器。
+     *
+     * @param adapter 进度适配器；传 null 可清除适配器。
+     */
     setProgressAdapter(adapter: GuideProgressAdapter | null): void {
         this._progressAdapter = adapter;
     }
 
+    /**
+     * 注册一棵引导 key 树。
+     *
+     * @param root 引导树根 key。
+     */
     registerTree(root: GuideKey): void {
         this.assertGuideKey(root);
         for (const key of collectGuideKeys(root)) {
@@ -88,6 +120,11 @@ export class GuideModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 注册单个引导 key。
+     *
+     * @param key 引导 key。
+     */
     registerKey(key: GuideKey): void {
         this.assertGuideKey(key);
         const existing = this._registeredKeys.get(key.id);
@@ -97,6 +134,11 @@ export class GuideModule extends FLFrameworkModule {
         this._registeredKeys.set(key.id, key);
     }
 
+    /**
+     * 注册引导流程。
+     *
+     * @param flow 引导流程配置。
+     */
     registerFlow(flow: GuideFlow): void {
         this.validateFlow(flow);
         if (this._flows.has(flow.key.id)) {
@@ -105,6 +147,11 @@ export class GuideModule extends FLFrameworkModule {
         this._flows.set(flow.key.id, { flow });
     }
 
+    /**
+     * 注销引导流程。
+     *
+     * @param key 引导流程 key。
+     */
     unregisterFlow(key: GuideKey): void {
         this.assertGuideKey(key);
         if (this._currentFlow?.key.id === key.id) {
@@ -113,14 +160,32 @@ export class GuideModule extends FLFrameworkModule {
         this._flows.delete(key.id);
     }
 
+    /**
+     * 根据 id 解析已注册引导 key。
+     *
+     * @param id 引导 id。
+     * @returns 已注册 key；不存在时返回 null。
+     */
     resolveKey(id: string): GuideKey | null {
         return this._registeredKeys.get(this.normalizeId(id, "Guide id is invalid.")) ?? null;
     }
 
+    /**
+     * 获取当前引导状态。
+     *
+     * @returns 当前状态快照。
+     */
     getState(): GuideState {
         return this._state;
     }
 
+    /**
+     * 订阅引导状态变化。
+     *
+     * @param listener 状态监听器。
+     * @param emitImmediately 是否立即推送当前状态。
+     * @returns 取消订阅函数。
+     */
     bind(listener: GuideStateListener, emitImmediately = true): GuideUnsubscribe {
         if (!listener) {
             throw new FlFrameworkException("Guide listener is invalid.");
@@ -134,6 +199,13 @@ export class GuideModule extends FLFrameworkModule {
         };
     }
 
+    /**
+     * 尝试启动指定或当前可用引导流程。
+     *
+     * @param key 可选的引导流程 key。
+     * @param event 可选的触发事件。
+     * @returns 引导结果；没有可启动流程时返回 null。
+     */
     async tryStart(key?: GuideKey, event?: GuideEvent): Promise<GuideFlowResult | null> {
         const flow = key ? this.getFlow(key) : this.findEligibleFlow(event);
         if (!flow) {
@@ -142,6 +214,14 @@ export class GuideModule extends FLFrameworkModule {
         return this.start(flow.key, false, event);
     }
 
+    /**
+     * 启动指定引导流程。
+     *
+     * @param key 引导流程 key。
+     * @param force 是否忽略进度和进入条件强制启动。
+     * @param event 可选的触发事件。
+     * @returns 引导执行结果。
+     */
     async start(key: GuideKey, force = false, event?: GuideEvent): Promise<GuideFlowResult> {
         const flow = this.getFlowOrThrow(key);
         if (this._running) {
@@ -176,6 +256,13 @@ export class GuideModule extends FLFrameworkModule {
         return resultPromise;
     }
 
+    /**
+     * 通知业务事件并推进等待中的引导。
+     *
+     * @param type 事件类型。
+     * @param payload 事件负载。
+     * @returns 被推进的引导结果；没有完成流程时返回 null。
+     */
     async notifyEvent(type: string, payload?: unknown): Promise<GuideFlowResult | null> {
         const event = { type: this.normalizeId(type, "Guide event type is invalid."), payload };
         if (!this._running || !this._currentFlow || !this._currentStep) {
@@ -191,6 +278,12 @@ export class GuideModule extends FLFrameworkModule {
         return this.completeCurrentStep(event);
     }
 
+    /**
+     * 手动完成当前步骤。
+     *
+     * @param event 可选的完成事件。
+     * @returns 引导结果；流程未结束时返回 null。
+     */
     async completeCurrentStep(event?: GuideEvent): Promise<GuideFlowResult | null> {
         if (!this._running || !this._currentFlow || !this._currentStep) {
             return null;
@@ -205,6 +298,12 @@ export class GuideModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 跳过当前引导流程。
+     *
+     * @param markCompleted 是否把流程标记为已完成。
+     * @returns 引导结果；没有运行中流程时返回 null。
+     */
     async skip(markCompleted = false): Promise<GuideFlowResult | null> {
         if (!this._running || !this._currentFlow) {
             return null;
@@ -212,6 +311,11 @@ export class GuideModule extends FLFrameworkModule {
         return this.finishCurrentFlow("skipped", markCompleted);
     }
 
+    /**
+     * 取消当前引导流程。
+     *
+     * @returns 引导结果；没有运行中流程时返回 null。
+     */
     async cancel(): Promise<GuideFlowResult | null> {
         if (!this._running || !this._currentFlow) {
             return null;
@@ -219,6 +323,11 @@ export class GuideModule extends FLFrameworkModule {
         return this.finishCurrentFlow("cancelled", false);
     }
 
+    /**
+     * 重置指定流程进度。
+     *
+     * @param key 引导流程 key。
+     */
     resetProgress(key: GuideKey): void {
         this.assertGuideKey(key);
         this._progressAdapter?.setFlowCompleted(key, false);

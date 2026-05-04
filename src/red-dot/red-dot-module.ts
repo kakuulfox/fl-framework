@@ -49,6 +49,9 @@ type RedDotScheduleRecord = {
     nextTimestamp: number;
 };
 
+/**
+ * 红点状态运行时模块。
+ */
 export class RedDotModule extends FLFrameworkModule {
     private _nodes = new Map<string, RedDotNodeRecord>();
     private _dirtyNodeIds = new Set<string>();
@@ -60,11 +63,20 @@ export class RedDotModule extends FLFrameworkModule {
     private _autoRuleId = 0;
     private _nowProvider: () => number = () => Date.now();
 
+    /**
+     * 更新红点定时器并刷新脏节点。
+     *
+     * @param elapseSeconds 逻辑帧间隔。
+     * @param realElapseSec 真实帧间隔。
+     */
     override update(elapseSeconds: number, realElapseSec: number): void {
         this.updateSchedules(realElapseSec || elapseSeconds);
         this.flush();
     }
 
+    /**
+     * 销毁模块并清空所有红点状态。
+     */
     override destroy(): void {
         this._nodes.clear();
         this._dirtyNodeIds.clear();
@@ -77,6 +89,11 @@ export class RedDotModule extends FLFrameworkModule {
         this._nowProvider = () => Date.now();
     }
 
+    /**
+     * 设置当前时间提供器。
+     *
+     * @param provider 时间戳提供函数。
+     */
     setNowProvider(provider: () => number): void {
         if (!provider) {
             throw new FlFrameworkException("RedDot now provider is invalid.");
@@ -89,6 +106,11 @@ export class RedDotModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 注册一棵红点 key 树。
+     *
+     * @param root 红点树根 key。
+     */
     registerTree(root: RedDotKey): void {
         this.assertRedDotKey(root);
         for (const key of collectRedDotKeys(root)) {
@@ -96,6 +118,12 @@ export class RedDotModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 注册单个红点节点。
+     *
+     * @param key 红点 key。
+     * @param options 节点配置。
+     */
     registerNode(key: RedDotKey, options: RedDotNodeOptions = {}): void {
         const node = this.ensureNode(key, true);
         node.aggregate = options.aggregate ?? node.aggregate;
@@ -106,6 +134,13 @@ export class RedDotModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 注册红点规则。
+     *
+     * @param key 红点 key。
+     * @param rule 红点规则。
+     * @returns 取消注册函数。
+     */
     registerRule(key: RedDotKey, rule: RedDotRule): RedDotUnsubscribe {
         this.assertRedDotKey(key);
         if (!rule || typeof rule.evaluate !== "function") {
@@ -141,6 +176,11 @@ export class RedDotModule extends FLFrameworkModule {
         return () => this.removeRule(ruleRecordId);
     }
 
+    /**
+     * 移除指定规则。
+     *
+     * @param ruleId 规则 id。
+     */
     removeRule(ruleId: string): void {
         const record = this._rules.get(ruleId);
         if (!record) {
@@ -161,6 +201,12 @@ export class RedDotModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 设置红点手动值。
+     *
+     * @param key 红点 key。
+     * @param value 红点值。
+     */
     setValue(key: RedDotKey, value: RedDotValue): void {
         const node = this.ensureNode(key);
         node.hasManualValue = true;
@@ -168,10 +214,21 @@ export class RedDotModule extends FLFrameworkModule {
         this.markDirty(key);
     }
 
+    /**
+     * 应用服务端推送的红点状态。
+     *
+     * @param key 红点 key。
+     * @param value 服务端红点值。
+     */
     applyServerState(key: RedDotKey, value: RedDotValue): void {
         this.setValue(key, value);
     }
 
+    /**
+     * 清除红点手动值。
+     *
+     * @param key 红点 key。
+     */
     clearValue(key: RedDotKey): void {
         const node = this.ensureNode(key);
         if (!node.hasManualValue) {
@@ -182,10 +239,20 @@ export class RedDotModule extends FLFrameworkModule {
         this.markDirty(key);
     }
 
+    /**
+     * 标记指定红点节点为脏。
+     *
+     * @param key 红点 key。
+     */
     markDirty(key: RedDotKey): void {
         this._dirtyNodeIds.add(this.ensureNode(key).key.id);
     }
 
+    /**
+     * 按数据标签标记相关规则节点为脏。
+     *
+     * @param tag 数据标签。
+     */
     markDirtyByTag(tag: string): void {
         const ruleIds = this._tagRuleIds.get(this.normalizeId(tag, "RedDot dirty tag is invalid."));
         if (!ruleIds) {
@@ -199,6 +266,9 @@ export class RedDotModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 触发登录周期刷新。
+     */
     notifyLogin(): void {
         for (const ruleId of this._loginRuleIds) {
             const record = this._rules.get(ruleId);
@@ -208,6 +278,12 @@ export class RedDotModule extends FLFrameworkModule {
         }
     }
 
+    /**
+     * 注册定时刷新规则。
+     *
+     * @param options 定时刷新配置。
+     * @returns 取消定时刷新函数。
+     */
     registerSchedule(options: RedDotScheduleOptions): RedDotUnsubscribe {
         if (!options || !options.id) {
             throw new FlFrameworkException("RedDot schedule id is invalid.");
@@ -252,6 +328,13 @@ export class RedDotModule extends FLFrameworkModule {
         };
     }
 
+    /**
+     * 注册首次查看红点规则。
+     *
+     * @param key 红点 key。
+     * @param options 首次查看配置。
+     * @returns 首次查看控制句柄。
+     */
     registerFirstSeen(key: RedDotKey, options: RedDotFirstSeenOptions): RedDotFirstSeenHandle {
         if (!options || typeof options.readSeen !== "function" || typeof options.writeSeen !== "function") {
             throw new FlFrameworkException("RedDot first seen options are invalid.");
@@ -277,6 +360,14 @@ export class RedDotModule extends FLFrameworkModule {
         };
     }
 
+    /**
+     * 订阅红点状态变化。
+     *
+     * @param key 红点 key。
+     * @param listener 状态监听器。
+     * @param emitImmediately 是否立即推送当前状态。
+     * @returns 取消订阅函数。
+     */
     bind(key: RedDotKey, listener: RedDotStateListener, emitImmediately = true): RedDotUnsubscribe {
         if (!listener) {
             throw new FlFrameworkException("RedDot listener is invalid.");
@@ -292,14 +383,29 @@ export class RedDotModule extends FLFrameworkModule {
         };
     }
 
+    /**
+     * 获取红点状态。
+     *
+     * @param key 红点 key。
+     * @returns 红点状态。
+     */
     getState(key: RedDotKey): RedDotState {
         return this.ensureNode(key).state;
     }
 
+    /**
+     * 根据 id 解析已注册红点 key。
+     *
+     * @param id 红点 id。
+     * @returns 已注册 key；不存在时返回 null。
+     */
     resolveKey(id: string): RedDotKey | null {
         return this._nodes.get(this.normalizeId(id, "RedDot id is invalid."))?.key ?? null;
     }
 
+    /**
+     * 立即刷新所有脏红点节点。
+     */
     flush(): void {
         let guard = 0;
         while (this._dirtyNodeIds.size > 0) {

@@ -12,17 +12,36 @@ export class StorageModule extends FLFrameworkModule {
     private _namespace = "fl-framework";
     private _defaultScope: StorageScopeContext = { scope: StorageScopeType.Global };
 
+    /**
+     * 当前默认命名空间。
+     *
+     * @returns 命名空间。
+     */
     get namespace(): string {
         return this._namespace;
     }
 
+    /**
+     * 当前存储后端。
+     *
+     * @returns 存储后端。
+     */
     get backend(): IStorageBackend {
         return this._backend;
     }
 
+    /**
+     * 更新存储模块。
+     *
+     * @param _elapseSeconds 逻辑帧间隔。
+     * @param _realElapseSec 真实帧间隔。
+     */
     override update(_elapseSeconds: number, _realElapseSec: number): void {
     }
 
+    /**
+     * 销毁模块并恢复默认内存后端。
+     */
     override destroy(): void {
         this._backend = new MemoryStorageBackend();
         this._namespace = "fl-framework";
