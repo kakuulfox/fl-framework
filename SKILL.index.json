@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-05-04T16:47:43.476Z",
+  "generated": "2026-05-04T17:41:23.193Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
-    "totalFiles": 25,
-    "totalModules": 25,
-    "totalSections": 188
+    "totalFiles": 26,
+    "totalModules": 26,
+    "totalSections": 197
   },
   "modules": {
     "docs": {
@@ -612,6 +612,72 @@
           "title": "关联文档",
           "start": 607,
           "end": 862
+        }
+      }
+    },
+    "guide": {
+      "file": "src/modules/guide/SKILL.md",
+      "title": "fl-framework guide 模块",
+      "tags": [
+        "module",
+        "guide",
+        "runtime",
+        "ui"
+      ],
+      "sections": {
+        "guide 模块": {
+          "level": 1,
+          "title": "guide 模块",
+          "start": 1,
+          "end": 69
+        },
+        "模块概览": {
+          "level": 2,
+          "title": "模块概览",
+          "start": 69,
+          "end": 138
+        },
+        "主要职责": {
+          "level": 2,
+          "title": "主要职责",
+          "start": 138,
+          "end": 493
+        },
+        "API 文档": {
+          "level": 2,
+          "title": "API 文档",
+          "start": 493,
+          "end": 569
+        },
+        "关键公开能力": {
+          "level": 2,
+          "title": "关键公开能力",
+          "start": 569,
+          "end": 754
+        },
+        "使用约定": {
+          "level": 2,
+          "title": "使用约定",
+          "start": 754,
+          "end": 1126
+        },
+        "依赖关系": {
+          "level": 2,
+          "title": "依赖关系",
+          "start": 1126,
+          "end": 1395
+        },
+        "测试要求": {
+          "level": 2,
+          "title": "测试要求",
+          "start": 1395,
+          "end": 1518
+        },
+        "关联文档": {
+          "level": 2,
+          "title": "关联文档",
+          "start": 1518,
+          "end": 1699
         }
       }
     },
@@ -1391,7 +1457,7 @@
           "level": 2,
           "title": "模块说明",
           "start": 348,
-          "end": 1049
+          "end": 1083
         }
       }
     },
@@ -1455,6 +1521,7 @@
     "runtime": [
       "core",
       "diagnostics",
+      "guide",
       "red-dot"
     ],
     "infrastructure": [
@@ -1467,6 +1534,7 @@
       "entries",
       "event",
       "fsm",
+      "guide",
       "helper",
       "http",
       "localization",
@@ -1532,6 +1600,14 @@
     "fsm": [
       "fsm"
     ],
+    "guide": [
+      "guide"
+    ],
+    "ui": [
+      "guide",
+      "red-dot",
+      "ui"
+    ],
     "helper": [
       "helper"
     ],
@@ -1555,10 +1631,6 @@
     ],
     "red-dot": [
       "red-dot"
-    ],
-    "ui": [
-      "red-dot",
-      "ui"
     ],
     "storage": [
       "storage"

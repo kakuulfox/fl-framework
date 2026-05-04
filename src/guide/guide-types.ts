@@ -1,0 +1,275 @@
+import { GuideKey } from "./guide-key";
+
+/**
+ * 引导运行状态。
+ */
+export type GuideStatus = "idle" | "preparing" | "running" | "waiting" | "paused" | "completed" | "skipped" | "failed";
+
+/**
+ * 引导锁类型。
+ */
+export type GuideLockType = "input" | "ui" | "battle" | "camera" | "timeline" | "custom";
+
+/**
+ * 引导执行原因。
+ */
+export type GuideFinishReason = "completed" | "skipped" | "failed" | "cancelled";
+
+/**
+ * 引导事件。
+ */
+export interface GuideEvent {
+    /** 事件类型。 */
+    readonly type: string;
+
+    /** 事件负载。 */
+    readonly payload?: unknown;
+}
+
+/**
+ * 引导运行上下文。
+ */
+export interface GuideRuntimeContext {
+    /** 引导模块实例。 */
+    readonly module: unknown;
+
+    /** 当前引导流程。 */
+    readonly flow: GuideFlow;
+
+    /** 当前引导步骤。 */
+    readonly step: GuideStep | null;
+
+    /** 当前引导状态。 */
+    readonly state: GuideState;
+
+    /** 触发当前判断的事件。 */
+    readonly event?: GuideEvent;
+}
+
+/**
+ * 引导条件。
+ *
+ * @param context 引导运行上下文。
+ * @returns 是否满足条件。
+ */
+export type GuideCondition = (context: GuideRuntimeContext) => boolean;
+
+/**
+ * 引导动作描述。
+ */
+export interface GuideAction {
+    /** 动作 id，用于调试和宿主侧识别。 */
+    readonly id?: string;
+
+    /** 动作类型，例如 dialog、spotlight、moveCamera、timeline、custom。 */
+    readonly type: string;
+
+    /** 动作目标，例如 UI 节点、实体 id、镜头锚点或项目自定义目标。 */
+    readonly target?: unknown;
+
+    /** 动作参数，由宿主 adapter 解释。 */
+    readonly payload?: unknown;
+
+    /** 动作失败时是否继续后续动作。 */
+    readonly continueOnError?: boolean;
+}
+
+/**
+ * 引导锁请求。
+ */
+export interface GuideLockRequest {
+    /** 锁类型。 */
+    readonly type: GuideLockType | string;
+
+    /** 锁 id，缺省时使用类型作为 id。 */
+    readonly id?: string;
+
+    /** 锁参数，由宿主 adapter 解释。 */
+    readonly payload?: unknown;
+}
+
+/**
+ * 引导锁句柄。
+ */
+export interface GuideLockHandle {
+    /** 释放锁。 */
+    release(): void;
+}
+
+/**
+ * 引导步骤。
+ */
+export interface GuideStep {
+    /** 步骤 key。 */
+    readonly key: GuideKey;
+
+    /** 步骤进入条件。 */
+    readonly when?: GuideCondition;
+
+    /** 步骤完成条件。 */
+    readonly completeWhen?: GuideCondition;
+
+    /** 等待的事件类型。 */
+    readonly waitEvent?: string | readonly string[];
+
+    /** 步骤动作列表。 */
+    readonly actions?: readonly GuideAction[];
+
+    /** 步骤持有锁。 */
+    readonly locks?: readonly GuideLockRequest[];
+
+    /** action 执行后是否自动完成，默认为未设置 waitEvent 和 completeWhen 时自动完成。 */
+    readonly autoComplete?: boolean;
+}
+
+/**
+ * 引导流程。
+ */
+export interface GuideFlow {
+    /** 流程 key。 */
+    readonly key: GuideKey;
+
+    /** 流程优先级。 */
+    readonly priority?: number;
+
+    /** 流程进入条件。 */
+    readonly when?: GuideCondition;
+
+    /** 流程步骤列表。 */
+    readonly steps: readonly GuideStep[];
+
+    /** 已完成后是否允许再次运行。 */
+    readonly repeatable?: boolean;
+}
+
+/**
+ * 引导状态。
+ */
+export interface GuideState {
+    /** 当前状态。 */
+    readonly status: GuideStatus;
+
+    /** 当前流程 key。 */
+    readonly flowKey: GuideKey | null;
+
+    /** 当前步骤 key。 */
+    readonly stepKey: GuideKey | null;
+
+    /** 当前步骤索引。 */
+    readonly stepIndex: number;
+
+    /** 状态版本。 */
+    readonly version: number;
+
+    /** 更新时间戳。 */
+    readonly updatedAt: number;
+
+    /** 等待事件类型。 */
+    readonly waitingFor: readonly string[];
+
+    /** 失败原因。 */
+    readonly error: Error | null;
+}
+
+/**
+ * 引导执行结果。
+ */
+export interface GuideFlowResult {
+    /** 完成原因。 */
+    readonly reason: GuideFinishReason;
+
+    /** 流程 key。 */
+    readonly flowKey: GuideKey;
+
+    /** 失败原因。 */
+    readonly error?: Error;
+}
+
+/**
+ * 引导宿主适配器。
+ */
+export interface GuideHostAdapter {
+    /**
+     * 执行动作。
+     *
+     * @param action 动作描述。
+     * @param context 运行上下文。
+     * @returns 同步或异步完成信号。
+     */
+    executeAction?(action: GuideAction, context: GuideRuntimeContext): void | Promise<void>;
+
+    /**
+     * 申请锁。
+     *
+     * @param lock 锁请求。
+     * @param context 运行上下文。
+     * @returns 锁句柄。
+     */
+    acquireLock?(lock: GuideLockRequest, context: GuideRuntimeContext): GuideLockHandle | void;
+
+    /**
+     * 流程开始回调。
+     *
+     * @param context 运行上下文。
+     * @returns 同步或异步完成信号。
+     */
+    onFlowStart?(context: GuideRuntimeContext): void | Promise<void>;
+
+    /**
+     * 流程结束回调。
+     *
+     * @param result 执行结果。
+     * @param context 运行上下文。
+     * @returns 同步或异步完成信号。
+     */
+    onFlowFinish?(result: GuideFlowResult, context: GuideRuntimeContext): void | Promise<void>;
+
+    /**
+     * 步骤开始回调。
+     *
+     * @param context 运行上下文。
+     * @returns 同步或异步完成信号。
+     */
+    onStepStart?(context: GuideRuntimeContext): void | Promise<void>;
+
+    /**
+     * 步骤结束回调。
+     *
+     * @param context 运行上下文。
+     * @returns 同步或异步完成信号。
+     */
+    onStepFinish?(context: GuideRuntimeContext): void | Promise<void>;
+}
+
+/**
+ * 引导进度适配器。
+ */
+export interface GuideProgressAdapter {
+    /**
+     * 读取流程是否完成。
+     *
+     * @param key 流程 key。
+     * @returns 是否已完成。
+     */
+    isFlowCompleted(key: GuideKey): boolean;
+
+    /**
+     * 写入流程完成状态。
+     *
+     * @param key 流程 key。
+     * @param completed 是否完成。
+     */
+    setFlowCompleted(key: GuideKey, completed: boolean): void;
+}
+
+/**
+ * 引导状态监听器。
+ *
+ * @param state 引导状态。
+ */
+export type GuideStateListener = (state: GuideState) => void;
+
+/**
+ * 取消订阅函数。
+ */
+export type GuideUnsubscribe = () => void;

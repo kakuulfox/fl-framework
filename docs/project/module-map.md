@@ -33,6 +33,7 @@ tags: ["project", "modules", "map"]
 - `localization`：本地化文本与语言切换
 - `storage`：全局、账号、角色、会话等分级本地存储
 - `red-dot`：对象 key 驱动的红点状态引擎，支持 dirty 刷新、父子聚合、登录/定时/首次查看/服务端状态触发
+- `guide`：对象 key 驱动的引导运行时，支持 flow/step 编排、宿主 action、事件等待、锁释放和进度协议
 - `object-pool`：对象池
 - `mvvm`：数据绑定
 - `event`：事件系统
