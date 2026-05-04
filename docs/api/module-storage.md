@@ -6,7 +6,9 @@
 
 - `StorageModule`：分级存储模块入口。
 - `StorageScopeType`：内置层级枚举，包含 `Global`、`Account`、`Character`、`Session`、`Custom`。
-- `StorageScopeContext`：描述命名空间、账号、角色、会话和自定义分段。
+- `StorageScopeContext`：完整层级上下文，描述命名空间、账号、角色、会话和自定义分段。
+- `StorageScopeInput`：读写接口可接受的层级参数，支持 `StorageScopeContext`、`StorageScopeType` 或自定义 scope 字符串。
+- `StorageScopes`：便捷工厂，提供 `global/account/character/role/session/custom/named` 等上下文构造方法。
 - `IStorageBackend`：宿主存储后端接口。
 - `MemoryStorageBackend`：内存后端。
 - `BrowserLocalStorageBackend`：浏览器 `localStorage` 后端。
@@ -28,15 +30,19 @@ storageModule.setJson("position", { x: 1, y: 2 }, {
     accountId: "account-1",
     roleId: "role-1"
 });
+
+storageModule.setDefaultScope(StorageScopes.account("account-1"));
+storageModule.setString("token", "abc", StorageScopeType.Account);
+storageModule.setJson("position", { x: 1, y: 2 }, StorageScopes.role("account-1", "role-1"));
 ```
 
 ## 层级约定
 
-- 全局级：不绑定账号或角色。
-- 账号级：需要 `accountId`。
-- 角色级：需要 `characterId` 或 `roleId`，可选 `accountId` 用于网游账号隔离。
-- 会话级：需要 `sessionId`。
-- 自定义级：通过 `scope` 和 `segments` 扩展项目分区。
+- 全局级：不绑定账号或角色，可直接传 `StorageScopeType.Global`。
+- 账号级：需要 `accountId`，可用 `StorageScopes.account(accountId)` 构造。
+- 角色级：需要 `characterId` 或 `roleId`，可用 `StorageScopes.character(accountId, characterId)` 或 `StorageScopes.role(accountId, roleId)` 构造。
+- 会话级：需要 `sessionId`，可用 `StorageScopes.session(sessionId)` 构造。
+- 自定义级：通过 `StorageScopes.custom()`、`StorageScopes.named()` 或完整 `StorageScopeContext` 扩展项目分区。
 
 ## 适配器后端
 

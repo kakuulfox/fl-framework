@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated": "2026-05-04T15:47:06.118Z",
+  "generated": "2026-05-04T16:24:35.705Z",
   "git_commit": null,
   "active_changes": [],
   "stats": {
     "totalFiles": 24,
     "totalModules": 24,
-    "totalSections": 178
+    "totalSections": 179
   },
   "modules": {
     "docs": {
@@ -1059,49 +1059,55 @@
           "level": 1,
           "title": "storage 模块",
           "start": 1,
-          "end": 73
+          "end": 71
         },
         "模块概览": {
           "level": 2,
           "title": "模块概览",
-          "start": 73,
-          "end": 146
+          "start": 71,
+          "end": 144
         },
         "主要职责": {
           "level": 2,
           "title": "主要职责",
-          "start": 146,
-          "end": 362
+          "start": 144,
+          "end": 360
         },
         "API 文档": {
           "level": 2,
           "title": "API 文档",
-          "start": 362,
-          "end": 442
+          "start": 360,
+          "end": 440
         },
         "关键公开能力": {
           "level": 2,
           "title": "关键公开能力",
-          "start": 442,
-          "end": 655
+          "start": 440,
+          "end": 717
+        },
+        "使用约定": {
+          "level": 2,
+          "title": "使用约定",
+          "start": 717,
+          "end": 1107
         },
         "依赖关系": {
           "level": 2,
           "title": "依赖关系",
-          "start": 655,
-          "end": 815
+          "start": 1107,
+          "end": 1267
         },
         "测试要求": {
           "level": 2,
           "title": "测试要求",
-          "start": 815,
-          "end": 1003
+          "start": 1267,
+          "end": 1511
         },
         "关联文档": {
           "level": 2,
           "title": "关联文档",
-          "start": 1003,
-          "end": 1282
+          "start": 1511,
+          "end": 1790
         }
       }
     },

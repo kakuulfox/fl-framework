@@ -126,7 +126,7 @@ import {
 } from "../../src/diagnostics/runtime-profiler-default-sinks";
 import { createRuntimeProfilerInspectorView } from "../../src/diagnostics/runtime-profiler-inspector-view";
 import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-module";
-import { BrowserLocalStorageBackend, MemoryStorageBackend, StorageModule, StorageScopeType } from "../../src/storage";
+import { BrowserLocalStorageBackend, MemoryStorageBackend, StorageModule, StorageScopes, StorageScopeType } from "../../src/storage";
 
 type RegressionCase = {
     name: string;
@@ -6608,6 +6608,7 @@ async function testFrameworkExportsStorageNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).storage.MemoryStorageBackend, "function");
     assert.equal(typeof (frameworkExports as any).storage.BrowserLocalStorageBackend, "function");
     assert.equal(typeof (frameworkExports as any).storage.HookStorageBackend, "function");
+    assert.equal(typeof (frameworkExports as any).storage.StorageScopes, "object");
 }
 
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
@@ -6716,6 +6717,23 @@ async function testStorageModuleDefaultScopeAndCustomSegments(): Promise<void> {
     assert.equal(module.getString("camera"), "follow");
     assert.equal(module.getString("camera", { scope: StorageScopeType.Account, accountId: "alice" }), null);
     assert.match(module.resolveKey("camera").fullKey, /account:alice:data:settings:camera$/);
+}
+
+async function testStorageModuleAcceptsScopeTypeAndScopeFactories(): Promise<void> {
+    const module = new StorageModule();
+    module.setNamespace("godmud2");
+
+    module.setDefaultScope(StorageScopes.account("alice"));
+    module.setString("token", "account-token", StorageScopeType.Account);
+    module.setString("volume", "60", StorageScopeType.Global);
+    module.setJson("save", { stage: 2 }, StorageScopes.role("alice", "knight"));
+    module.setString("session-cache", "temp", StorageScopes.session("login-1", { segments: ["cache"] }));
+
+    assert.equal(module.getString("token", StorageScopes.account("alice")), "account-token");
+    assert.equal(module.getString("volume", StorageScopeType.Global), "60");
+    assert.deepEqual(module.getJson("save", StorageScopes.role("alice", "knight")), { stage: 2 });
+    assert.equal(module.getString("session-cache", { scope: StorageScopeType.Session, sessionId: "login-1", segments: ["cache"] }), "temp");
+    assert.match(module.resolveKey("save", StorageScopes.role("alice", "knight")).fullKey, /account:alice:character:knight:save$/);
 }
 
 async function testStorageModuleRejectsInvalidScopedKeys(): Promise<void> {
@@ -10147,6 +10165,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "storage module separates global account and character scopes", run: testStorageModuleSeparatesGlobalAccountAndCharacterScopes },
         { name: "storage module clears scope without touching other scopes", run: testStorageModuleClearsScopeWithoutTouchingOtherScopes },
         { name: "storage module default scope and custom segments", run: testStorageModuleDefaultScopeAndCustomSegments },
+        { name: "storage module accepts scope type and scope factories", run: testStorageModuleAcceptsScopeTypeAndScopeFactories },
         { name: "storage module rejects invalid scoped keys", run: testStorageModuleRejectsInvalidScopedKeys },
         { name: "storage backends bridge host storage", run: testStorageBackendsBridgeHostStorage },
         { name: "storage hook backends use project hooks", run: testStorageHookBackendsUseProjectHooks },

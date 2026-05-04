@@ -6,7 +6,7 @@ tags: ["module", "storage", "persistence"]
 
 # storage 模块
 
-> 层级：第 3 层（业务模块文档）  
+> 层级：第 3 层（业务模块文档）
 > 上层：[src/SKILL.md](../../SKILL.md)
 
 ## 模块概览
@@ -31,12 +31,22 @@ tags: ["module", "storage", "persistence"]
 - `StorageModule`
 - `StorageScopeType`
 - `StorageScopeContext`
+- `StorageScopeInput`
+- `StorageScopes`
+- `StorageScopeOptions`
 - `ResolvedStorageKey`
 - `IStorageBackend`
 - `StorageLike`
 - `MemoryStorageBackend`
 - `BrowserLocalStorageBackend`
 - `HookStorageBackend`
+
+## 使用约定
+
+- 简单全局读写可以不传 scope，或直接传 `StorageScopeType.Global`。
+- 账号、角色、会话级数据推荐用 `StorageScopes.account()`、`StorageScopes.role()`、`StorageScopes.character()`、`StorageScopes.session()` 构造上下文，减少项目侧手写对象。
+- `StorageScopeContext` 仍是完整表达形式，用于需要 `namespace`、`segments` 或项目自定义 scope 字符串的场景。
+- `setDefaultScope()` 可绑定当前账号或角色上下文；后续读写可直接传 `StorageScopeType.Account` / `StorageScopeType.Character` 来选择层级。
 
 ## 依赖关系
 
@@ -48,6 +58,7 @@ tags: ["module", "storage", "persistence"]
 
 - 单元/回归测试：覆盖全局、账号、角色、会话和自定义层级的 key 隔离。
 - 后端测试：覆盖 memory、browser localStorage、Cocos `sys.localStorage`、Godot/Unity hook backend。
+- 易用性测试：覆盖 `StorageScopeType` 直传与 `StorageScopes` 便捷工厂。
 - 边界测试：缺失账号/角色/会话 id、非法 key、JSON 解析失败和按 scope 清理。
 
 ## 关联文档

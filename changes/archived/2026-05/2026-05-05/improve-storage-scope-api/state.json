@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "feature": "improve-storage-scope-api",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/storage",
+    "tests/regression",
+    "docs/api/module-storage.md",
+    "src/modules/storage/SKILL.md"
+  ],
+  "completed": [
+    "archived",
+    "implementation_complete",
+    "index_regenerated",
+    "proposal_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "verification_passed"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-05-04T16:30:00.000Z"
+}

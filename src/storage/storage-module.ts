@@ -2,7 +2,7 @@ import { FlFrameworkException } from "../base/framework/core/fl-framework-except
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { IStorageBackend } from "./i-storage-backend";
 import { MemoryStorageBackend } from "./memory-storage-backend";
-import { ResolvedStorageKey, StorageScopeContext, StorageScopeType } from "./storage-scope";
+import { ResolvedStorageKey, StorageScopeContext, StorageScopeInput, StorageScopeType } from "./storage-scope";
 
 /**
  * 分级键值存储模块。
@@ -52,8 +52,8 @@ export class StorageModule extends FLFrameworkModule {
      * 设置默认层级上下文。
      * @param context 默认层级上下文。
      */
-    setDefaultScope(context: StorageScopeContext): void {
-        this._defaultScope = { ...context };
+    setDefaultScope(context: StorageScopeInput): void {
+        this._defaultScope = { ...this.toScopeContext(context) };
     }
 
     /**
@@ -62,7 +62,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param context 层级上下文。
      * @returns 完整后端键信息。
      */
-    resolveKey(key: string, context?: StorageScopeContext): ResolvedStorageKey {
+    resolveKey(key: string, context?: StorageScopeInput): ResolvedStorageKey {
         const sourceKey = this.normalizePart(key, "Storage key is invalid.");
         const mergedContext = this.mergeContext(context);
         const namespace = this.normalizePart(mergedContext.namespace ?? this._namespace, "Storage namespace is invalid.");
@@ -83,7 +83,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param context 层级上下文。
      * @returns 字符串值；不存在时返回 null。
      */
-    getString(key: string, context?: StorageScopeContext): string | null {
+    getString(key: string, context?: StorageScopeInput): string | null {
         return this._backend.getItem(this.resolveKey(key, context).fullKey);
     }
 
@@ -93,7 +93,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param value 字符串值。
      * @param context 层级上下文。
      */
-    setString(key: string, value: string, context?: StorageScopeContext): void {
+    setString(key: string, value: string, context?: StorageScopeInput): void {
         this._backend.setItem(this.resolveKey(key, context).fullKey, String(value));
     }
 
@@ -104,7 +104,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param defaultValue 默认值。
      * @returns JSON 值或默认值。
      */
-    getJson<TValue>(key: string, context?: StorageScopeContext, defaultValue?: TValue): TValue | null {
+    getJson<TValue>(key: string, context?: StorageScopeInput, defaultValue?: TValue): TValue | null {
         const value = this.getString(key, context);
         if (value == null) {
             return defaultValue ?? null;
@@ -123,7 +123,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param value JSON 值。
      * @param context 层级上下文。
      */
-    setJson(key: string, value: unknown, context?: StorageScopeContext): void {
+    setJson(key: string, value: unknown, context?: StorageScopeInput): void {
         this.setString(key, JSON.stringify(value), context);
     }
 
@@ -133,7 +133,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param context 层级上下文。
      * @returns 是否存在。
      */
-    hasItem(key: string, context?: StorageScopeContext): boolean {
+    hasItem(key: string, context?: StorageScopeInput): boolean {
         return this.getString(key, context) != null;
     }
 
@@ -142,7 +142,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param key 业务键。
      * @param context 层级上下文。
      */
-    removeItem(key: string, context?: StorageScopeContext): void {
+    removeItem(key: string, context?: StorageScopeInput): void {
         this._backend.removeItem(this.resolveKey(key, context).fullKey);
     }
 
@@ -151,7 +151,7 @@ export class StorageModule extends FLFrameworkModule {
      * @param context 层级上下文。
      * @returns 删除数量。
      */
-    clearScope(context?: StorageScopeContext): number {
+    clearScope(context?: StorageScopeInput): number {
         const prefix = this.resolveScopePrefix(context);
         return this.removeKeysByPrefix(prefix);
     }
@@ -176,7 +176,7 @@ export class StorageModule extends FLFrameworkModule {
         this._backend.clear();
     }
 
-    private resolveScopePrefix(context?: StorageScopeContext): string {
+    private resolveScopePrefix(context?: StorageScopeInput): string {
         const probeKey = "__scope_probe__";
         return this.resolveKey(probeKey, context).scopePrefix;
     }
@@ -197,12 +197,23 @@ export class StorageModule extends FLFrameworkModule {
         return removed;
     }
 
-    private mergeContext(context?: StorageScopeContext): StorageScopeContext {
+    private mergeContext(context?: StorageScopeInput): StorageScopeContext {
+        const scopeContext = this.toScopeContext(context);
         return {
             ...this._defaultScope,
-            ...context,
-            segments: context ? context.segments : this._defaultScope.segments
+            ...scopeContext,
+            segments: scopeContext ? scopeContext.segments : this._defaultScope.segments
         };
+    }
+
+    private toScopeContext(context?: StorageScopeInput): StorageScopeContext | undefined {
+        if (context == null) {
+            return undefined;
+        }
+        if (typeof context === "string") {
+            return { scope: context };
+        }
+        return context;
     }
 
     private resolveScopeParts(context: StorageScopeContext): string[] {
