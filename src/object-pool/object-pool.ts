@@ -397,28 +397,32 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
     defaultReleaseObjectFilterCallback(candidateObjects: T[], toReleaseCount: number, expiredTime: number): T[] {
         this._cacheToReleaseObjects.length = 0;
         if (expiredTime > 0) {
-            for (let index = candidateObjects.length - 1; index >= 0; index--) {
+            let writeIndex = 0;
+            for (let index = 0; index < candidateObjects.length; index++) {
                 const obj = candidateObjects[index];
                 if (obj.lastUseTime < expiredTime) {
                     this._cacheToReleaseObjects.push(obj);
-                    candidateObjects.splice(index, 1);
+                    continue;
                 }
 
+                candidateObjects[writeIndex++] = obj;
             }
+            candidateObjects.length = writeIndex;
             toReleaseCount -= this._cacheToReleaseObjects.length;
         }
-        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
-            for (let j = index + 1; j < candidateObjects.length; j++) {
-                if (candidateObjects[index].priority > candidateObjects[j].priority || (
-                    candidateObjects[index].priority === candidateObjects[j].priority &&
-                    candidateObjects[index].lastUseTime > candidateObjects[j].lastUseTime
-                )) {
-                    const temp = candidateObjects[index];
-                    candidateObjects[index] = candidateObjects[j];
-                    candidateObjects[j] = temp;
-                }
 
+        if (toReleaseCount <= 0) {
+            return this._cacheToReleaseObjects;
+        }
+
+        candidateObjects.sort((left, right) => {
+            const priorityDelta = left.priority - right.priority;
+            if (priorityDelta !== 0) {
+                return priorityDelta;
             }
+            return left.lastUseTime - right.lastUseTime;
+        });
+        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
             this._cacheToReleaseObjects.push(candidateObjects[index]);
             toReleaseCount--;
         }

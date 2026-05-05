@@ -2150,12 +2150,17 @@ class FLAsyncTaskQueue {
                     const taskPromise = task.runner(task, progressWrapper);
                     // 设置了超时时，使用 Promise.race 控制。
                     if (task.timeout > 0) {
+                        let timeoutTimer = null;
                         const timeoutPromise = new Promise((_, reject) => {
-                            setTimeout(() => {
+                            timeoutTimer = setTimeout(() => {
                                 reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
                             }, task.timeout * 1000);
                         });
-                        const success = await Promise.race([taskPromise, timeoutPromise]);
+                        const success = await Promise.race([taskPromise, timeoutPromise]).finally(() => {
+                            if (timeoutTimer) {
+                                clearTimeout(timeoutTimer);
+                            }
+                        });
                         if (success)
                             return true;
                     }
@@ -4630,6 +4635,8 @@ class FLAssetModule extends FLFrameworkModule {
     _assetIdleSweepIntervalSeconds = 1;
     _bundleIdleSweepIntervalSeconds = 1;
     _diagnosticsPruneIntervalSeconds = 1;
+    _assetIdleSweepIterator = null;
+    _assetIdleSweepBatchSize = 128;
     _nextAssetIdleSweepAt = 0;
     _nextBundleIdleSweepAt = 0;
     _nextDiagnosticsPruneAt = 0;
@@ -4647,6 +4654,7 @@ class FLAssetModule extends FLFrameworkModule {
         this._assetReleaseCallbackMap.clear();
         this._bundleReleasePolicyMap.clear();
         this._bundleActiveAssetKeyMap.clear();
+        this.resetAssetIdleSweepCursor();
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
@@ -4687,6 +4695,7 @@ class FLAssetModule extends FLFrameworkModule {
             this._assetReleaseCallbackMap.clear();
             this._bundleReleasePolicyMap.clear();
             this._bundleActiveAssetKeyMap.clear();
+            this.resetAssetIdleSweepCursor();
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
@@ -4771,6 +4780,7 @@ class FLAssetModule extends FLFrameworkModule {
         }
         this._assetIdleReleaseSeconds = seconds;
         this._nextAssetIdleSweepAt = 0;
+        this.resetAssetIdleSweepCursor();
     }
     /**
      * 设置 bundle 空闲清理窗口。
@@ -5460,10 +5470,25 @@ class FLAssetModule extends FLFrameworkModule {
     }
     sweepIdleAssets(now) {
         if (this._assetIdleReleaseSeconds <= 0) {
+            this.resetAssetIdleSweepCursor();
             return;
         }
+        if (!this._assetIdleSweepIterator) {
+            this._assetIdleSweepIterator = this._assetRecordMap.entries();
+        }
         const idleWindowMs = this._assetIdleReleaseSeconds * 1000;
-        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+        let scannedCount = 0;
+        while (scannedCount < this._assetIdleSweepBatchSize) {
+            const nextRecord = this._assetIdleSweepIterator.next();
+            if (nextRecord.done) {
+                this.resetAssetIdleSweepCursor();
+                break;
+            }
+            scannedCount++;
+            const [assetKey, record] = nextRecord.value;
+            if (this._assetRecordMap.get(assetKey) !== record) {
+                continue;
+            }
             if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
                 continue;
             }
@@ -5738,6 +5763,9 @@ class FLAssetModule extends FLFrameworkModule {
     pruneReleasedHistoryRecords(now = Date.now()) {
         this.pruneReleasedHistoryByRetentionWindow(now);
         this.pruneReleasedHistoryByMaxCount();
+    }
+    resetAssetIdleSweepCursor() {
+        this._assetIdleSweepIterator = null;
     }
     shouldRunTimedSweep(now, nextSweepAt, idleReleaseSeconds) {
         return idleReleaseSeconds > 0 && (nextSweepAt <= 0 || now >= nextSweepAt);
@@ -6741,24 +6769,29 @@ class ObjectPool extends ObjectPoolBase {
     defaultReleaseObjectFilterCallback(candidateObjects, toReleaseCount, expiredTime) {
         this._cacheToReleaseObjects.length = 0;
         if (expiredTime > 0) {
-            for (let index = candidateObjects.length - 1; index >= 0; index--) {
+            let writeIndex = 0;
+            for (let index = 0; index < candidateObjects.length; index++) {
                 const obj = candidateObjects[index];
                 if (obj.lastUseTime < expiredTime) {
                     this._cacheToReleaseObjects.push(obj);
-                    candidateObjects.splice(index, 1);
+                    continue;
                 }
+                candidateObjects[writeIndex++] = obj;
             }
+            candidateObjects.length = writeIndex;
             toReleaseCount -= this._cacheToReleaseObjects.length;
         }
-        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
-            for (let j = index + 1; j < candidateObjects.length; j++) {
-                if (candidateObjects[index].priority > candidateObjects[j].priority || (candidateObjects[index].priority === candidateObjects[j].priority &&
-                    candidateObjects[index].lastUseTime > candidateObjects[j].lastUseTime)) {
-                    const temp = candidateObjects[index];
-                    candidateObjects[index] = candidateObjects[j];
-                    candidateObjects[j] = temp;
-                }
+        if (toReleaseCount <= 0) {
+            return this._cacheToReleaseObjects;
+        }
+        candidateObjects.sort((left, right) => {
+            const priorityDelta = left.priority - right.priority;
+            if (priorityDelta !== 0) {
+                return priorityDelta;
             }
+            return left.lastUseTime - right.lastUseTime;
+        });
+        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
             this._cacheToReleaseObjects.push(candidateObjects[index]);
             toReleaseCount--;
         }
@@ -31453,13 +31486,16 @@ class RedDotModule extends FLFrameworkModule {
         const count = this.aggregateCounts(sourceCounts, node.aggregate);
         const value = count > 0 ? count : false;
         const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
-        const changed = node.state.count !== count
+        const semanticChanged = node.state.count !== count
             || node.state.active !== (count > 0)
             || node.state.error !== node.ruleError;
-        if (changed) {
+        const stateChanged = semanticChanged
+            || node.state.value !== value
+            || node.state.source !== source;
+        if (stateChanged) {
             node.state = this.createState(node.key, value, count, source, node.ruleError);
         }
-        return changed;
+        return semanticChanged;
     }
     aggregateCounts(counts, mode) {
         let result = 0;
@@ -31732,13 +31768,19 @@ class GuideModule extends FLFrameworkModule {
     _hostAdapter = null;
     _progressAdapter = null;
     _configConditionResolver = null;
+    _sortedFlowCache = [];
+    _eventFlowCache = new Map();
+    _sortedFlowCacheDirty = true;
     _currentFlow = null;
     _currentStep = null;
     _currentStepIndex = -1;
     _activeLocks = [];
     _running = false;
+    _activeFlowToken = null;
     _activeStepCompletionToken = null;
+    _isFinishing = false;
     _finishResolver = null;
+    _finishPromise = null;
     _version = 0;
     _nowProvider = () => Date.now();
     _state = this.createState("idle", null, null, -1, [], null);
@@ -31755,6 +31797,7 @@ class GuideModule extends FLFrameworkModule {
      * 销毁模块并释放所有引导锁。
      */
     destroy() {
+        const finishInProgress = this._isFinishing;
         this.releaseAllLocks();
         this._registeredKeys.clear();
         this._flows.clear();
@@ -31762,15 +31805,25 @@ class GuideModule extends FLFrameworkModule {
         this._hostAdapter = null;
         this._progressAdapter = null;
         this._configConditionResolver = null;
+        this._sortedFlowCache.length = 0;
+        this._eventFlowCache.clear();
+        this._sortedFlowCacheDirty = true;
         this._currentFlow = null;
         this._currentStep = null;
         this._currentStepIndex = -1;
         this._running = false;
+        this._activeFlowToken = null;
         this._activeStepCompletionToken = null;
-        if (this._finishResolver && this._state.flowKey) {
+        if (!finishInProgress) {
+            this._isFinishing = false;
+            this._finishPromise = null;
+        }
+        if (!finishInProgress && this._finishResolver && this._state.flowKey) {
             this._finishResolver({ reason: "cancelled", flowKey: this._state.flowKey });
         }
-        this._finishResolver = null;
+        if (!finishInProgress) {
+            this._finishResolver = null;
+        }
         this._state = this.createState("idle", null, null, -1, [], null);
     }
     /**
@@ -31844,6 +31897,7 @@ class GuideModule extends FLFrameworkModule {
             throw new FlFrameworkException(`Guide flow ${flow.key.id} is already registered.`);
         }
         this._flows.set(flow.key.id, { flow });
+        this.invalidateFlowCache();
     }
     /**
      * 从策划配表注册引导流程。
@@ -31867,7 +31921,9 @@ class GuideModule extends FLFrameworkModule {
         if (this._currentFlow?.key.id === key.id) {
             throw new FlFrameworkException("Cannot unregister running guide flow.");
         }
-        this._flows.delete(key.id);
+        if (this._flows.delete(key.id)) {
+            this.invalidateFlowCache();
+        }
     }
     /**
      * 根据 id 解析已注册引导 key。
@@ -31929,7 +31985,7 @@ class GuideModule extends FLFrameworkModule {
      */
     async start(key, force = false, event) {
         const flow = this.getFlowOrThrow(key);
-        if (this._running) {
+        if (this._running || this._isFinishing || this._finishPromise) {
             throw new FlFrameworkException("Guide flow is already running.");
         }
         if (!force && !flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
@@ -31943,15 +31999,23 @@ class GuideModule extends FLFrameworkModule {
         this._currentFlow = flow;
         this._currentStep = null;
         this._currentStepIndex = -1;
+        this._activeFlowToken = {};
+        const flowToken = this._activeFlowToken;
         this.emitState("preparing", flow.key, null, -1, [], null);
         const resultPromise = new Promise((resolve) => {
             this._finishResolver = resolve;
         });
         try {
             await this.safeCallHost((adapter, context) => adapter.onFlowStart?.(context), this.createRuntimeContext(flow, null, event));
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                return resultPromise;
+            }
             await this.advanceToNextStep(event);
         }
         catch (error) {
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                return resultPromise;
+            }
             await this.failCurrentFlow(error);
         }
         return resultPromise;
@@ -31965,6 +32029,9 @@ class GuideModule extends FLFrameworkModule {
      */
     async notifyEvent(type, payload) {
         const event = { type: this.normalizeId(type, "Guide event type is invalid."), payload };
+        if (this._isFinishing) {
+            return null;
+        }
         if (!this._running || !this._currentFlow || !this._currentStep) {
             return this.tryStart(undefined, event);
         }
@@ -31983,6 +32050,9 @@ class GuideModule extends FLFrameworkModule {
      * @returns 引导结果；流程未结束时返回 null。
      */
     async completeCurrentStep(event) {
+        if (this._isFinishing) {
+            return null;
+        }
         if (!this._running || !this._currentFlow || !this._currentStep) {
             return null;
         }
@@ -31993,10 +32063,11 @@ class GuideModule extends FLFrameworkModule {
         const flow = this._currentFlow;
         const step = this._currentStep;
         const stepIndex = this._currentStepIndex;
+        const flowToken = this._activeFlowToken;
         this._activeStepCompletionToken = token;
         try {
             await this.safeCallHost((adapter, context) => adapter.onStepFinish?.(context), this.createRuntimeContext(flow, step, event));
-            if (!this.isCurrentStepSnapshot(flow, step, stepIndex)) {
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
                 return null;
             }
             this._activeStepCompletionToken = null;
@@ -32004,7 +32075,7 @@ class GuideModule extends FLFrameworkModule {
             return this.advanceToNextStep(event);
         }
         catch (error) {
-            if (!this.isCurrentFlowSnapshot(flow)) {
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
                 return null;
             }
             return this.failCurrentFlow(error);
@@ -32022,6 +32093,9 @@ class GuideModule extends FLFrameworkModule {
      * @returns 引导结果；没有运行中流程时返回 null。
      */
     async skip(markCompleted = false) {
+        if (this._isFinishing) {
+            return this._finishPromise;
+        }
         if (!this._running || !this._currentFlow) {
             return null;
         }
@@ -32033,6 +32107,9 @@ class GuideModule extends FLFrameworkModule {
      * @returns 引导结果；没有运行中流程时返回 null。
      */
     async cancel() {
+        if (this._isFinishing) {
+            return this._finishPromise;
+        }
         if (!this._running || !this._currentFlow) {
             return null;
         }
@@ -32049,6 +32126,7 @@ class GuideModule extends FLFrameworkModule {
     }
     async advanceToNextStep(event) {
         const flow = this._currentFlow;
+        const flowToken = this._activeFlowToken;
         if (!flow) {
             return null;
         }
@@ -32058,19 +32136,25 @@ class GuideModule extends FLFrameworkModule {
             if (!step.when || step.when(this.createRuntimeContext(flow, step, event))) {
                 this._currentStep = step;
                 this._currentStepIndex = nextIndex;
-                await this.enterStep(flow, step, nextIndex, event);
+                await this.enterStep(flow, step, nextIndex, flowToken, event);
                 return null;
             }
             nextIndex++;
         }
+        if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+            return null;
+        }
         return this.finishCurrentFlow("completed", true);
     }
-    async enterStep(flow, step, stepIndex, event) {
+    async enterStep(flow, step, stepIndex, flowToken, event) {
         this.releaseAllLocks();
         this.emitState("running", flow.key, step.key, stepIndex, [], null);
         try {
             this.acquireStepLocks(flow, step, event);
             await this.safeCallHost((adapter, context) => adapter.onStepStart?.(context), this.createRuntimeContext(flow, step, event));
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return;
+            }
             for (const action of step.actions ?? []) {
                 try {
                     await this.executeAction(action, flow, step, event);
@@ -32080,21 +32164,36 @@ class GuideModule extends FLFrameworkModule {
                         throw error;
                     }
                 }
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
             }
             if (this.shouldWait(step, event)) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
                 this.emitState("waiting", flow.key, step.key, stepIndex, this.getWaitingEvents(step), null);
                 return;
             }
             if (step.completeWhen && !step.completeWhen(this.createRuntimeContext(flow, step, event))) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
                 this.emitState("waiting", flow.key, step.key, stepIndex, this.getWaitingEvents(step), null);
                 return;
             }
             const autoComplete = step.autoComplete ?? true;
             if (autoComplete) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
                 await this.completeCurrentStep(event);
             }
         }
         catch (error) {
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return;
+            }
             await this.failCurrentFlow(error);
         }
     }
@@ -32128,17 +32227,41 @@ class GuideModule extends FLFrameworkModule {
         return this.finishCurrentFlow("failed", false, error);
     }
     async finishCurrentFlow(reason, markCompleted, error) {
+        if (this._finishPromise) {
+            return this._finishPromise;
+        }
+        this._isFinishing = true;
+        let resolveFinish = () => undefined;
+        let rejectFinish = () => undefined;
+        const finishPromise = new Promise((resolve, reject) => {
+            resolveFinish = resolve;
+            rejectFinish = reject;
+        });
+        this._finishPromise = finishPromise;
+        this.finishCurrentFlowOnce(reason, markCompleted, error)
+            .then(resolveFinish, rejectFinish)
+            .finally(() => {
+            if (this._finishPromise === finishPromise) {
+                this._finishPromise = null;
+            }
+            this._isFinishing = false;
+        });
+        return finishPromise;
+    }
+    async finishCurrentFlowOnce(reason, markCompleted, error) {
         const flow = this._currentFlow;
         if (!flow) {
             throw new FlFrameworkException("Guide flow is not running.");
         }
+        const step = this._currentStep;
         this.releaseAllLocks();
+        this._activeFlowToken = null;
         this._activeStepCompletionToken = null;
         if (markCompleted) {
             this._progressAdapter?.setFlowCompleted(flow.key, true);
         }
         const result = error ? { reason, flowKey: flow.key, error } : { reason, flowKey: flow.key };
-        const context = this.createRuntimeContext(flow, this._currentStep, undefined);
+        const context = this.createRuntimeContext(flow, step, undefined);
         try {
             await this.safeCallHost((adapter, runtimeContext) => adapter.onFlowFinish?.(result, runtimeContext), context);
         }
@@ -32172,10 +32295,7 @@ class GuideModule extends FLFrameworkModule {
         return flow;
     }
     findEligibleFlow(event) {
-        const flows = Array.from(this._flows.values())
-            .map((record) => record.flow)
-            .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
-        for (const flow of flows) {
+        for (const flow of this.getSortedFlows(event)) {
             if (!flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
                 continue;
             }
@@ -32184,6 +32304,27 @@ class GuideModule extends FLFrameworkModule {
             }
         }
         return null;
+    }
+    getSortedFlows(event) {
+        if (this._sortedFlowCacheDirty) {
+            this._sortedFlowCache = Array.from(this._flows.values())
+                .map((record) => record.flow)
+                .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+            this._sortedFlowCacheDirty = false;
+        }
+        if (event) {
+            let eventFlows = this._eventFlowCache.get(event.type);
+            if (!eventFlows) {
+                eventFlows = this._sortedFlowCache.filter((flow) => this.canFlowStartFromEvent(flow, event.type));
+                this._eventFlowCache.set(event.type, eventFlows);
+            }
+            return eventFlows;
+        }
+        return this._sortedFlowCache;
+    }
+    invalidateFlowCache() {
+        this._sortedFlowCacheDirty = true;
+        this._eventFlowCache.clear();
     }
     validateFlow(flow) {
         if (!flow || !isGuideKey(flow.key)) {
@@ -32204,6 +32345,7 @@ class GuideModule extends FLFrameworkModule {
             }
             seenSteps.add(step.key.id);
         }
+        this.normalizeTriggerEvents(flow.triggerEvents);
     }
     createFlowFromConfig(namespace, config) {
         const normalizedNamespace = this.normalizeId(namespace, "Guide config namespace is invalid.");
@@ -32214,6 +32356,7 @@ class GuideModule extends FLFrameworkModule {
             key: this.resolveConfigKey(normalizedNamespace, config.key),
             priority: config.priority,
             repeatable: config.repeatable,
+            triggerEvents: this.normalizeTriggerEvents(config.triggerEvents),
             steps: config.steps.map((step) => this.createStepFromConfig(normalizedNamespace, step)),
             when: this.resolveConfigCondition(config.when)
         };
@@ -32257,6 +32400,16 @@ class GuideModule extends FLFrameworkModule {
             }
             return this._configConditionResolver(condition, context);
         };
+    }
+    canFlowStartFromEvent(flow, eventType) {
+        const triggerEvents = this.normalizeTriggerEvents(flow.triggerEvents);
+        return triggerEvents.length <= 0 || triggerEvents.includes(eventType);
+    }
+    normalizeTriggerEvents(triggerEvents) {
+        if (!triggerEvents) {
+            return [];
+        }
+        return triggerEvents.map((eventType) => this.normalizeId(eventType, "Guide trigger event type is invalid."));
     }
     createRuntimeContext(flow, step, event) {
         return {
@@ -32326,11 +32479,11 @@ class GuideModule extends FLFrameworkModule {
             // Listener errors belong to the presentation layer; keep guide state propagation alive.
         }
     }
-    isCurrentFlowSnapshot(flow) {
-        return this._running && this._currentFlow === flow;
+    isCurrentFlowSnapshot(flow, flowToken = this._activeFlowToken) {
+        return this._running && this._currentFlow === flow && this._activeFlowToken === flowToken;
     }
-    isCurrentStepSnapshot(flow, step, stepIndex) {
-        return this.isCurrentFlowSnapshot(flow)
+    isCurrentStepSnapshot(flow, step, stepIndex, flowToken = this._activeFlowToken) {
+        return this.isCurrentFlowSnapshot(flow, flowToken)
             && this._currentStep === step
             && this._currentStepIndex === stepIndex;
     }

@@ -510,13 +510,16 @@ export class RedDotModule extends FLFrameworkModule {
         const count = this.aggregateCounts(sourceCounts, node.aggregate);
         const value: RedDotValue = count > 0 ? count : false;
         const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
-        const changed = node.state.count !== count
+        const semanticChanged = node.state.count !== count
             || node.state.active !== (count > 0)
             || node.state.error !== node.ruleError;
-        if (changed) {
+        const stateChanged = semanticChanged
+            || node.state.value !== value
+            || node.state.source !== source;
+        if (stateChanged) {
             node.state = this.createState(node.key, value, count, source, node.ruleError);
         }
-        return changed;
+        return semanticChanged;
     }
 
     private aggregateCounts(counts: number[], mode: "any" | "sum" | "max" | "self"): number {

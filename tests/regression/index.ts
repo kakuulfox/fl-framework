@@ -4811,6 +4811,30 @@ async function testObjectPoolZeroAutoReleaseIntervalDisablesFrameSweep(): Promis
     assert.equal(pool.count, 0);
 }
 
+async function testObjectPoolReleaseUsesSortedCandidates(): Promise<void> {
+    const objectPoolModule = new FLObjectPoolModule();
+    const pool = objectPoolModule.createSingleSpawnObjectPool(DummyPooledObject, "sorted-release", 0, 10, Number.MAX_SAFE_INTEGER, 0);
+    const lowPriorityOld = new DummyPooledObject();
+    const lowPriorityNew = new DummyPooledObject();
+    const highPriorityOld = new DummyPooledObject();
+
+    lowPriorityOld.init({ id: "low-old" }, "same", false, 1);
+    lowPriorityNew.init({ id: "low-new" }, "same", false, 1);
+    highPriorityOld.init({ id: "high-old" }, "same", false, 5);
+    lowPriorityOld.lastUseTime = 10;
+    lowPriorityNew.lastUseTime = 20;
+    highPriorityOld.lastUseTime = 1;
+
+    pool.register(lowPriorityNew, false);
+    pool.register(highPriorityOld, false);
+    pool.register(lowPriorityOld, false);
+    pool.release(2);
+
+    assert.equal(pool.count, 1);
+    assert.equal(pool.canSpawn("same"), true);
+    assert.equal(pool.spawn("same"), highPriorityOld);
+}
+
 async function testObjectPoolOperationsAcceptWrapperObject(): Promise<void> {
     const objectPoolModule = new FLObjectPoolModule();
     const pool = objectPoolModule.createSingleSpawnObjectPool(DummyPooledObject, "wrapper-ops", 0, 4, Number.MAX_SAFE_INTEGER, 0);
@@ -6494,6 +6518,39 @@ async function testAsyncQueueAppendQueueUsesCustomWeightForProgress(): Promise<v
     ReferencePool.release(parentQueue);
 }
 
+async function testAsyncQueueClearsTimeoutTimerAfterFastSuccess(): Promise<void> {
+    const originalSetTimeout = globalThis.setTimeout;
+    const originalClearTimeout = globalThis.clearTimeout;
+    const timeoutHandles: unknown[] = [];
+    const clearedHandles: unknown[] = [];
+    const queue = FLAsyncTaskQueue.create("clear-timeout");
+
+    try {
+        (globalThis as unknown as { setTimeout: typeof setTimeout }).setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+            const handle = { handler, timeout, args };
+            timeoutHandles.push(handle);
+            return handle as unknown as ReturnType<typeof setTimeout>;
+        }) as typeof setTimeout;
+        (globalThis as unknown as { clearTimeout: typeof clearTimeout }).clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
+            clearedHandles.push(handle);
+        }) as typeof clearTimeout;
+
+        queue.append("fast-task", async () => true);
+        const task = (queue as unknown as { _taskList: FLAsyncTaskData[] })._taskList[0];
+        task.timeout = 60;
+
+        const success = await queue.run();
+
+        assert.equal(success, true);
+        assert.equal(timeoutHandles.length, 1);
+        assert.equal(clearedHandles[0], timeoutHandles[0]);
+    } finally {
+        (globalThis as unknown as { setTimeout: typeof setTimeout }).setTimeout = originalSetTimeout;
+        (globalThis as unknown as { clearTimeout: typeof clearTimeout }).clearTimeout = originalClearTimeout;
+        ReferencePool.release(queue);
+    }
+}
+
 async function testTaskManagerCreateTaskUsesDefaultPriorityWhenOmitted(): Promise<void> {
     const taskManager = new TaskManager();
 
@@ -6960,6 +7017,35 @@ async function testRedDotModuleKeepsRuleErrorVisible(): Promise<void> {
     assert.equal(recoveredState.error, null);
 }
 
+async function testRedDotModuleUpdatesDiagnosticSourceWithoutCountChange(): Promise<void> {
+    const module = new RedDotModule();
+    const redDots = defineRedDotTree("godmud2", {
+        Main: {
+            Mail: null
+        }
+    });
+    let hasMailRule = true;
+
+    module.registerTree(redDots);
+    module.registerRule(redDots.Main.Mail, {
+        id: "mail-rule",
+        evaluate: () => hasMailRule
+    });
+    module.flush();
+
+    assert.equal(module.getState(redDots.Main.Mail).source, "rule");
+
+    module.setValue(redDots.Main.Mail, true);
+    module.flush();
+    assert.equal(module.getState(redDots.Main.Mail).source, "manual");
+
+    module.clearValue(redDots.Main.Mail);
+    hasMailRule = true;
+    module.markDirty(redDots.Main.Mail);
+    module.flush();
+    assert.equal(module.getState(redDots.Main.Mail).source, "rule");
+}
+
 async function testGuideModuleUsesObjectKeysAndRejectsDuplicateTrees(): Promise<void> {
     const module = new GuideModule();
     const guidesA = defineGuideTree("godmud2", {
@@ -7158,6 +7244,271 @@ async function testGuideModuleIgnoresDuplicateStepCompletion(): Promise<void> {
     assert.equal(completed?.reason, "completed");
     assert.equal(result.reason, "completed");
     assert.equal(finishCalls, 2);
+}
+
+async function testGuideModuleIgnoresDuplicateFlowFinish(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Battle: {
+            FinishReentry: {
+                Step: null
+            }
+        }
+    });
+    let releaseFinish: (() => void) | null = null;
+    let finishCalls = 0;
+    let reentrantCancel: Promise<GuideFlowResult | null> | null = null;
+
+    module.registerTree(guides);
+    module.setHostAdapter({
+        onFlowFinish: () => {
+            finishCalls++;
+            reentrantCancel = module.cancel();
+            return new Promise<void>((resolve) => {
+                releaseFinish = resolve;
+            });
+        }
+    });
+    module.registerFlow({
+        key: guides.Battle.FinishReentry,
+        steps: [{
+            key: guides.Battle.FinishReentry.Step,
+            waitEvent: "guide.skip"
+        }]
+    });
+
+    const running = module.start(guides.Battle.FinishReentry);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    const firstSkip = module.skip();
+    const duplicateCancel = module.cancel();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(finishCalls, 1);
+    releaseFinish?.();
+
+    const firstResult = await firstSkip;
+    const duplicateResult = await duplicateCancel;
+    const reentrantResult = await reentrantCancel;
+    const runningResult = await running;
+
+    assert.equal(firstResult?.reason, "skipped");
+    assert.equal(duplicateResult?.reason, "skipped");
+    assert.equal(reentrantResult?.reason, "skipped");
+    assert.equal(runningResult.reason, "skipped");
+    assert.equal(finishCalls, 1);
+}
+
+async function testGuideModuleIgnoresEventsDuringFlowFinish(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Battle: {
+            Finishing: {
+                Step: null
+            }
+        }
+    });
+    let releaseFinish: (() => void) | null = null;
+    let finishCalls = 0;
+    let stepFinishCalls = 0;
+
+    module.registerTree(guides);
+    module.setHostAdapter({
+        onStepFinish: () => {
+            stepFinishCalls++;
+        },
+        onFlowFinish: () => {
+            finishCalls++;
+            return new Promise<void>((resolve) => {
+                releaseFinish = resolve;
+            });
+        }
+    });
+    module.registerFlow({
+        key: guides.Battle.Finishing,
+        steps: [{
+            key: guides.Battle.Finishing.Step,
+            waitEvent: "battle.ready"
+        }]
+    });
+
+    const running = module.start(guides.Battle.Finishing);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    const skipResultPromise = module.skip();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const ignoredResult = await module.notifyEvent("battle.ready");
+
+    assert.equal(ignoredResult, null);
+    assert.equal(stepFinishCalls, 0);
+    assert.equal(finishCalls, 1);
+
+    releaseFinish?.();
+    const skipResult = await skipResultPromise;
+    const runningResult = await running;
+
+    assert.equal(skipResult?.reason, "skipped");
+    assert.equal(runningResult.reason, "skipped");
+    assert.equal(stepFinishCalls, 0);
+    assert.equal(finishCalls, 1);
+}
+
+async function testGuideModuleFinishPromiseSurvivesImmediateDestroy(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Battle: {
+            DestroyDuringFinish: {
+                Step: null
+            }
+        }
+    });
+
+    module.registerTree(guides);
+    module.registerFlow({
+        key: guides.Battle.DestroyDuringFinish,
+        steps: [{
+            key: guides.Battle.DestroyDuringFinish.Step,
+            waitEvent: "battle.done"
+        }]
+    });
+
+    const running = module.start(guides.Battle.DestroyDuringFinish);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    const skipResultPromise = module.skip();
+    module.destroy();
+
+    const skipResult = await skipResultPromise;
+    const runningResult = await running;
+
+    assert.equal(skipResult?.reason, "skipped");
+    assert.equal(runningResult.reason, "skipped");
+}
+
+async function testGuideModuleIgnoresStaleAsyncStepAfterCancel(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Story: {
+            Cutscene: {
+                MoveCamera: null
+            }
+        }
+    });
+    const states: string[] = [];
+    let releaseAction: (() => void) | null = null;
+
+    module.registerTree(guides);
+    module.bind((state) => {
+        states.push(state.status);
+    }, false);
+    module.setHostAdapter({
+        executeAction: () => new Promise<void>((resolve) => {
+            releaseAction = resolve;
+        })
+    });
+    module.registerFlow({
+        key: guides.Story.Cutscene,
+        steps: [{
+            key: guides.Story.Cutscene.MoveCamera,
+            actions: [{ type: "camera.move" }],
+            waitEvent: "story.cameraComplete"
+        }]
+    });
+
+    const running = module.start(guides.Story.Cutscene);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const cancelResult = await module.cancel();
+    const runningResult = await running;
+    const stateCountAfterCancel = states.length;
+
+    releaseAction?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(cancelResult?.reason, "cancelled");
+    assert.equal(runningResult.reason, "cancelled");
+    assert.equal(module.getState().status, "idle");
+    assert.deepEqual(states.slice(stateCountAfterCancel), []);
+}
+
+async function testGuideModuleInvalidatesSortedFlowCache(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Main: {
+            Low: {
+                Step: null
+            },
+            High: {
+                Step: null
+            }
+        }
+    });
+
+    module.registerTree(guides);
+    module.registerFlow({
+        key: guides.Main.Low,
+        priority: 1,
+        repeatable: true,
+        steps: [{ key: guides.Main.Low.Step }]
+    });
+    module.registerFlow({
+        key: guides.Main.High,
+        priority: 10,
+        repeatable: true,
+        steps: [{ key: guides.Main.High.Step }]
+    });
+
+    const firstResult = await module.tryStart();
+    module.unregisterFlow(guides.Main.High);
+    const secondResult = await module.tryStart();
+
+    assert.equal(firstResult?.flowKey, guides.Main.High);
+    assert.equal(secondResult?.flowKey, guides.Main.Low);
+}
+
+async function testGuideModuleUsesTriggerEventsForIdleStartCandidates(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Main: {
+            BattleOnly: {
+                Step: null
+            },
+            UiOnly: {
+                Step: null
+            }
+        }
+    });
+    let battleConditionCalls = 0;
+    let uiConditionCalls = 0;
+
+    module.registerTree(guides);
+    module.registerFlow({
+        key: guides.Main.BattleOnly,
+        priority: 10,
+        repeatable: true,
+        triggerEvents: ["battle.win"],
+        when: () => {
+            battleConditionCalls++;
+            return true;
+        },
+        steps: [{ key: guides.Main.BattleOnly.Step }]
+    });
+    module.registerFlow({
+        key: guides.Main.UiOnly,
+        priority: 1,
+        repeatable: true,
+        triggerEvents: ["ui.open"],
+        when: () => {
+            uiConditionCalls++;
+            return true;
+        },
+        steps: [{ key: guides.Main.UiOnly.Step }]
+    });
+
+    const uiResult = await module.notifyEvent("ui.open");
+
+    assert.equal(uiResult?.flowKey, guides.Main.UiOnly);
+    assert.equal(battleConditionCalls, 0);
+    assert.equal(uiConditionCalls, 1);
 }
 
 async function testGuideModuleWaitsForEventsAndCompletes(): Promise<void> {
@@ -7412,6 +7763,46 @@ async function testAssetModuleDestroyClearsCacheAndHelper(): Promise<void> {
     assert.throws(() => {
         assetModule.loadBundle("bundle-a", () => {});
     }, /Asset helper is invalid/);
+}
+
+async function testAssetModuleIdleReleaseScansInBatches(): Promise<void> {
+    const assetModule = new FLAssetModule();
+    const assetHelper = new FakeAssetHelper();
+    const assets = Array.from({ length: 5 }, (_, index) => ({ id: `idle-${index}` }));
+
+    assets.forEach((asset, index) => {
+        assetHelper.setAssetResult("idle-bundle", `asset-${index}`, FLAssetHandle.create(asset, 0, null), Object);
+    });
+    assetModule.addLoadAssetAgentHelper(assetHelper as any);
+    assetModule.setAssetIdleReleaseSeconds(0.001);
+    (assetModule as unknown as { _assetIdleSweepBatchSize: number })._assetIdleSweepBatchSize = 2;
+
+    const handles: Array<FLAssetHandle<any> | null> = [];
+    for (let index = 0; index < assets.length; index++) {
+        handles.push(await assetModule.loadAssetAsync("idle-bundle", `asset-${index}`, Object));
+    }
+
+    try {
+        await new Promise<void>((resolve) => setTimeout(resolve, 2));
+        assetModule.update(0, 0);
+
+        assert.equal(assetModule.getAsset("idle-bundle", "asset-0", Object), null);
+        assert.equal(assetModule.getAsset("idle-bundle", "asset-1", Object), null);
+        assert.equal(assetModule.getAsset("idle-bundle", "asset-2", Object), assets[2]);
+
+        for (let index = 0; index < 3; index++) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 2));
+            assetModule.update(0, 0);
+        }
+
+        for (let index = 0; index < assets.length; index++) {
+            assert.equal(assetModule.getAsset("idle-bundle", `asset-${index}`, Object), null);
+        }
+    } finally {
+        for (const handle of handles) {
+            handle?.clear();
+        }
+    }
 }
 
 async function testAssetModuleDestroyFlushesAssetAndBundleBackendRelease(): Promise<void> {
@@ -10612,6 +11003,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework multimap remove last value keeps structure valid", run: testFrameworkMultiMapRemoveLastValueKeepsStructureValid },
         { name: "object pool release zero is no-op", run: testObjectPoolReleaseZeroIsNoOp },
         { name: "object pool zero auto release interval disables frame sweep", run: testObjectPoolZeroAutoReleaseIntervalDisablesFrameSweep },
+        { name: "object pool release uses sorted candidates", run: testObjectPoolReleaseUsesSortedCandidates },
         { name: "object pool operations accept wrapper object", run: testObjectPoolOperationsAcceptWrapperObject },
         { name: "object pool double unspawn does not invoke callback", run: testObjectPoolDoubleUnspawnDoesNotInvokeCallback },
         { name: "object pool rejects duplicate registration", run: testObjectPoolRejectsDuplicateRegistration },
@@ -10655,6 +11047,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "async queue parallel progress supports duplicate names", run: testAsyncQueueParallelProgressSupportsDuplicateNames },
         { name: "async queue register child queue does not override clear", run: testAsyncQueueRegisterChildQueueDoesNotOverrideClear },
         { name: "async queue append queue uses custom weight for progress", run: testAsyncQueueAppendQueueUsesCustomWeightForProgress },
+        { name: "async queue clears timeout timer after fast success", run: testAsyncQueueClearsTimeoutTimerAfterFastSuccess },
         { name: "task manager create task uses default priority when omitted", run: testTaskManagerCreateTaskUsesDefaultPriorityWhenOmitted },
         { name: "task manager cancel all tasks alias works", run: testTaskManagerCancelAllTasksAliasWorks },
         { name: "task manager update continues after task failure", run: testTaskManagerUpdateContinuesAfterTaskFailure },
@@ -10681,10 +11074,17 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "red dot module supports login and schedule triggers", run: testRedDotModuleSupportsLoginAndScheduleTriggers },
         { name: "red dot module supports first seen and server state", run: testRedDotModuleSupportsFirstSeenAndServerState },
         { name: "red dot module keeps rule error visible", run: testRedDotModuleKeepsRuleErrorVisible },
+        { name: "red dot module updates diagnostic source without count change", run: testRedDotModuleUpdatesDiagnosticSourceWithoutCountChange },
         { name: "guide module uses object keys and rejects duplicate trees", run: testGuideModuleUsesObjectKeysAndRejectsDuplicateTrees },
         { name: "guide module registers config flow", run: testGuideModuleRegistersConfigFlow },
         { name: "guide module runs actions locks and progress", run: testGuideModuleRunsActionsLocksAndProgress },
         { name: "guide module ignores duplicate step completion", run: testGuideModuleIgnoresDuplicateStepCompletion },
+        { name: "guide module ignores duplicate flow finish", run: testGuideModuleIgnoresDuplicateFlowFinish },
+        { name: "guide module ignores events during flow finish", run: testGuideModuleIgnoresEventsDuringFlowFinish },
+        { name: "guide module finish promise survives immediate destroy", run: testGuideModuleFinishPromiseSurvivesImmediateDestroy },
+        { name: "guide module ignores stale async step after cancel", run: testGuideModuleIgnoresStaleAsyncStepAfterCancel },
+        { name: "guide module invalidates sorted flow cache", run: testGuideModuleInvalidatesSortedFlowCache },
+        { name: "guide module uses trigger events for idle start candidates", run: testGuideModuleUsesTriggerEventsForIdleStartCandidates },
         { name: "guide module waits for events and completes", run: testGuideModuleWaitsForEventsAndCompletes },
         { name: "guide module releases locks on failure skip and destroy", run: testGuideModuleReleasesLocksOnFailureSkipAndDestroy },
         { name: "virtual list controller computes visible range", run: testVirtualListControllerComputesVisibleRange },
@@ -10692,6 +11092,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },
         { name: "asset module failed load does not delete other scoped cache", run: testAssetModuleFailedLoadDoesNotDeleteOtherScopedCache },
         { name: "asset module destroy clears cache and helper", run: testAssetModuleDestroyClearsCacheAndHelper },
+        { name: "asset module idle release scans in batches", run: testAssetModuleIdleReleaseScansInBatches },
         { name: "bootstrap unity framework wires framework modules and groups", run: testBootstrapUnityFrameworkWiresFrameworkModulesAndGroups },
         { name: "unity framework driver bootstraps updates and shuts down", run: testUnityFrameworkDriverBootstrapsUpdatesAndShutsDown },
         { name: "bootstrap cocos framework rejects duplicate bootstrap without shutdown", run: testBootstrapCocosFrameworkRejectsDuplicateBootstrapWithoutShutdown },

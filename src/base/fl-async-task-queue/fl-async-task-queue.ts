@@ -662,13 +662,18 @@ export class FLAsyncTaskQueue implements IReference {
 
                     // 设置了超时时，使用 Promise.race 控制。
                     if (task.timeout > 0) {
+                        let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
                         const timeoutPromise = new Promise<boolean>((_, reject) => {
-                            setTimeout(() => {
+                            timeoutTimer = setTimeout(() => {
                                 reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
                             }, task.timeout * 1000);
                         });
 
-                        const success = await Promise.race([taskPromise, timeoutPromise]);
+                        const success = await Promise.race([taskPromise, timeoutPromise]).finally(() => {
+                            if (timeoutTimer) {
+                                clearTimeout(timeoutTimer);
+                            }
+                        });
                         if (success) return true;
                     } else {
                         const success = await taskPromise;

@@ -68,6 +68,8 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private _assetIdleSweepIntervalSeconds = 1;
     private _bundleIdleSweepIntervalSeconds = 1;
     private _diagnosticsPruneIntervalSeconds = 1;
+    private _assetIdleSweepIterator: IterableIterator<[string, FLAssetRecord]> | null = null;
+    private _assetIdleSweepBatchSize = 128;
     private _nextAssetIdleSweepAt = 0;
     private _nextBundleIdleSweepAt = 0;
     private _nextDiagnosticsPruneAt = 0;
@@ -86,6 +88,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetReleaseCallbackMap.clear();
         this._bundleReleasePolicyMap.clear();
         this._bundleActiveAssetKeyMap.clear();
+        this.resetAssetIdleSweepCursor();
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
@@ -129,6 +132,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._assetReleaseCallbackMap.clear();
             this._bundleReleasePolicyMap.clear();
             this._bundleActiveAssetKeyMap.clear();
+            this.resetAssetIdleSweepCursor();
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
@@ -225,6 +229,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
         this._assetIdleReleaseSeconds = seconds;
         this._nextAssetIdleSweepAt = 0;
+        this.resetAssetIdleSweepCursor();
     }
 
     /**
@@ -1048,11 +1053,29 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
     private sweepIdleAssets(now: number): void {
         if (this._assetIdleReleaseSeconds <= 0) {
+            this.resetAssetIdleSweepCursor();
             return;
         }
 
+        if (!this._assetIdleSweepIterator) {
+            this._assetIdleSweepIterator = this._assetRecordMap.entries();
+        }
+
         const idleWindowMs = this._assetIdleReleaseSeconds * 1000;
-        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+        let scannedCount = 0;
+        while (scannedCount < this._assetIdleSweepBatchSize) {
+            const nextRecord = this._assetIdleSweepIterator.next();
+            if (nextRecord.done) {
+                this.resetAssetIdleSweepCursor();
+                break;
+            }
+
+            scannedCount++;
+            const [assetKey, record] = nextRecord.value;
+            if (this._assetRecordMap.get(assetKey) !== record) {
+                continue;
+            }
+
             if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
                 continue;
             }
@@ -1386,6 +1409,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private pruneReleasedHistoryRecords(now = Date.now()): void {
         this.pruneReleasedHistoryByRetentionWindow(now);
         this.pruneReleasedHistoryByMaxCount();
+    }
+
+    private resetAssetIdleSweepCursor(): void {
+        this._assetIdleSweepIterator = null;
     }
 
     private shouldRunTimedSweep(now: number, nextSweepAt: number, idleReleaseSeconds: number): boolean {

@@ -156,6 +156,9 @@ export interface GuideFlow {
     /** 流程进入条件。 */
     readonly when?: GuideCondition;
 
+    /** 能触发该流程自动启动的事件类型；为空时作为通用候选流程。 */
+    readonly triggerEvents?: readonly string[];
+
     /** 流程步骤列表。 */
     readonly steps: readonly GuideStep[];
 
@@ -207,6 +210,9 @@ export interface GuideFlowConfig {
 
     /** 流程进入条件。 */
     readonly when?: GuideConfigCondition;
+
+    /** 能触发该流程自动启动的事件类型；适合策划配表按事件收窄候选流程。 */
+    readonly triggerEvents?: readonly string[];
 
     /** 流程步骤列表。 */
     readonly steps: readonly GuideStepConfig[];

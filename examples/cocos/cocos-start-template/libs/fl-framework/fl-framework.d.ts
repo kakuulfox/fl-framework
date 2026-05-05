@@ -6427,6 +6427,8 @@ declare module "src/asset/fl-asset-module" {
         private _assetIdleSweepIntervalSeconds;
         private _bundleIdleSweepIntervalSeconds;
         private _diagnosticsPruneIntervalSeconds;
+        private _assetIdleSweepIterator;
+        private _assetIdleSweepBatchSize;
         private _nextAssetIdleSweepAt;
         private _nextBundleIdleSweepAt;
         private _nextDiagnosticsPruneAt;
@@ -6588,6 +6590,7 @@ declare module "src/asset/fl-asset-module" {
         private addBundleActiveAssetKey;
         private removeBundleActiveAssetKey;
         private pruneReleasedHistoryRecords;
+        private resetAssetIdleSweepCursor;
         private shouldRunTimedSweep;
         private shouldRunDiagnosticsPrune;
         private resolveNextSweepAt;
@@ -14979,6 +14982,8 @@ declare module "src/guide/guide-types" {
         readonly priority?: number;
         /** 流程进入条件。 */
         readonly when?: GuideCondition;
+        /** 能触发该流程自动启动的事件类型；为空时作为通用候选流程。 */
+        readonly triggerEvents?: readonly string[];
         /** 流程步骤列表。 */
         readonly steps: readonly GuideStep[];
         /** 已完成后是否允许再次运行。 */
@@ -15018,6 +15023,8 @@ declare module "src/guide/guide-types" {
         readonly priority?: number;
         /** 流程进入条件。 */
         readonly when?: GuideConfigCondition;
+        /** 能触发该流程自动启动的事件类型；适合策划配表按事件收窄候选流程。 */
+        readonly triggerEvents?: readonly string[];
         /** 流程步骤列表。 */
         readonly steps: readonly GuideStepConfig[];
         /** 已完成后是否允许再次运行。 */
@@ -15149,13 +15156,19 @@ declare module "src/guide/guide-module" {
         private _hostAdapter;
         private _progressAdapter;
         private _configConditionResolver;
+        private _sortedFlowCache;
+        private _eventFlowCache;
+        private _sortedFlowCacheDirty;
         private _currentFlow;
         private _currentStep;
         private _currentStepIndex;
         private _activeLocks;
         private _running;
+        private _activeFlowToken;
         private _activeStepCompletionToken;
+        private _isFinishing;
         private _finishResolver;
+        private _finishPromise;
         private _version;
         private _nowProvider;
         private _state;
@@ -15304,14 +15317,19 @@ declare module "src/guide/guide-module" {
         private executeAction;
         private failCurrentFlow;
         private finishCurrentFlow;
+        private finishCurrentFlowOnce;
         private getFlow;
         private getFlowOrThrow;
         private findEligibleFlow;
+        private getSortedFlows;
+        private invalidateFlowCache;
         private validateFlow;
         private createFlowFromConfig;
         private createStepFromConfig;
         private resolveConfigKey;
         private resolveConfigCondition;
+        private canFlowStartFromEvent;
+        private normalizeTriggerEvents;
         private createRuntimeContext;
         private shouldWait;
         private getWaitingEvents;
