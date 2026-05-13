@@ -122,6 +122,7 @@ UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfi
 - `allowInRelease` / `buildType`：release 构建保护；`buildType=release/production` 且未显式允许时，核心停止写入帧、日志、timeline 和资源归因。
 - `samplingIntervalMs` / `panelRefreshIntervalMs`：采样和面板刷新建议值；`update()` 自动采样会按采样间隔节流。
 - `remoteUploadEnabled`：诊断包分发开关；核心不会在关闭时触发 sink 分发。
+- `RuntimeProfilerSnapshot.self`：profiler 自身开销与策略阻断统计，覆盖快照采集、诊断包生成、分发耗时、采样节流和被策略跳过的写入次数。
 - `maxPanelLines` / `maxLogLines`：移动端面板安全上限，避免 profiler UI 自身造成卡顿。
 - `captureLogPayloads`：默认 `false`，不保留日志原始 `message` 和 `optionalParams`，只保留文本。
 - `redactLogText` / `logRedactionPatterns`：默认开启日志文本脱敏，覆盖 token、password、secret、authorization、cookie、Bearer 和邮箱等常见敏感片段。
@@ -163,7 +164,7 @@ UI 层不要再解析各模块内部快照结构；应优先消费 `RuntimeProfi
 ## Diagnostic Bundle 现场包
 
 - `RuntimeProfilerModule.captureEnvironmentInfo()` 读取 host adapter 的宿主环境信息，字段覆盖 engine、runtime、platform、os、renderer、vendor、gfxAPI、userAgent、buildType 和项目 metadata。
-- `RuntimeProfilerModule.createDiagnosticBundle()` 生成跨引擎 `RuntimeProfilerDiagnosticBundle`，包含 controls、inspector、report、environment、tags、metadata 和文本摘要；默认 `exportMode: "safe"`，会脱敏 URL、路径、userAgent、ownerName、token、secret、resource key 和高风险 payload。
+- `RuntimeProfilerModule.createDiagnosticBundle()` 生成跨引擎 `RuntimeProfilerDiagnosticBundle`，包含 controls、inspector、self、report、environment、tags、metadata 和文本摘要；默认 `exportMode: "safe"`，会脱敏 URL、路径、userAgent、ownerName、token、secret、resource key 和高风险 payload。
 - `RuntimeProfilerModule.exportDiagnosticBundleJson()` 返回可复制、上传或落盘的 JSON 字符串，适合移动端玩家反馈、QA 附件和自动化压测留档。
 - `RuntimeProfilerInspectorActionKind` 支持 `copyBundle`，`executeInspectorAction({ actionId: "overview.copyBundle" })` 可直接返回 JSON 文本和 bundle 对象。
 - 新 adapter 优先实现 `IRuntimeProfilerHostAdapter.captureEnvironmentInfo()`，Cocos/Godot/Unity UI 不应各自拼环境字段。

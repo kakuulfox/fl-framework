@@ -1315,6 +1315,52 @@ export interface RuntimeProfilerInspectorSnapshot {
     readonly text: string;
 }
 
+/** Runtime Profiler 自身开销与采样策略统计。 */
+export interface RuntimeProfilerSelfMetrics {
+    /** 统计采集时间戳，单位毫秒。 */
+    readonly capturedAt: number;
+    /** 已生成 profiler 快照次数。 */
+    readonly snapshotCaptureCount: number;
+    /** 上一次快照采集耗时，单位毫秒。 */
+    readonly lastSnapshotCaptureMs: number;
+    /** 平均快照采集耗时，单位毫秒。 */
+    readonly averageSnapshotCaptureMs: number;
+    /** 最大快照采集耗时，单位毫秒。 */
+    readonly maxSnapshotCaptureMs: number;
+    /** 已生成诊断包次数。 */
+    readonly bundleBuildCount: number;
+    /** 上一次诊断包生成耗时，单位毫秒。 */
+    readonly lastBundleBuildMs: number;
+    /** 平均诊断包生成耗时，单位毫秒。 */
+    readonly averageBundleBuildMs: number;
+    /** 最大诊断包生成耗时，单位毫秒。 */
+    readonly maxBundleBuildMs: number;
+    /** 已触发诊断包分发次数。 */
+    readonly bundleDispatchCount: number;
+    /** 上一次诊断包分发耗时，单位毫秒。 */
+    readonly lastBundleDispatchMs: number;
+    /** 平均诊断包分发耗时，单位毫秒。 */
+    readonly averageBundleDispatchMs: number;
+    /** 最大诊断包分发耗时，单位毫秒。 */
+    readonly maxBundleDispatchMs: number;
+    /** 实际写入的帧采样数。 */
+    readonly frameSamplesRecorded: number;
+    /** 被监控策略阻断的帧采样数。 */
+    readonly frameSamplesSkipped: number;
+    /** 被采样间隔节流的帧采样数。 */
+    readonly frameSamplesThrottled: number;
+    /** 被监控策略阻断的日志条目数。 */
+    readonly logEntriesSkipped: number;
+    /** 被监控策略阻断的 timeline 事件数。 */
+    readonly timelineEventsSkipped: number;
+    /** 被监控策略阻断的资源归因记录数。 */
+    readonly resourceAttributionsSkipped: number;
+    /** 被策略阻断的诊断包分发次数。 */
+    readonly dispatchesBlocked: number;
+    /** 最近一次策略阻断原因。 */
+    readonly lastPolicyReason?: string;
+}
+
 /** Runtime Profiler 诊断包导出模式。 */
 export type RuntimeProfilerDiagnosticBundleExportMode = "safe" | "full";
 
@@ -1367,6 +1413,8 @@ export interface RuntimeProfilerDiagnosticBundle {
     readonly controls: RuntimeProfilerControlSnapshot;
     /** Inspector 快照。 */
     readonly inspector: RuntimeProfilerInspectorSnapshot;
+    /** Profiler 自身开销与采样策略统计。 */
+    readonly self: RuntimeProfilerSelfMetrics;
     /** 文本报告和结构化报告。 */
     readonly report: RuntimeProfilerReport;
     /** 诊断包摘要行。 */
@@ -1479,4 +1527,6 @@ export interface RuntimeProfilerSnapshot {
     readonly trends: readonly RuntimeProfilerTrendSample[];
     /** 健康摘要。 */
     readonly health: RuntimeProfilerHealthSummary;
+    /** Profiler 自身开销与采样策略统计。 */
+    readonly self: RuntimeProfilerSelfMetrics;
 }

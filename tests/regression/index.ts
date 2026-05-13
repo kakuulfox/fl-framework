@@ -6540,6 +6540,91 @@ async function testRuntimeProfilerDiagnosticBundleSafeExport(): Promise<void> {
     }
 }
 
+async function testRuntimeProfilerSelfMetrics(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configureMonitor({
+            buildType: "development",
+            remoteUploadEnabled: true,
+            samplingIntervalMs: 1_000_000
+        });
+
+        profilerModule.update(1 / 60, 0);
+        profilerModule.update(1 / 30, 0);
+        const snapshot = profilerModule.captureSnapshot({ includeDiagnostics: false });
+        assert.equal(snapshot.self.snapshotCaptureCount, 1);
+        assert.equal(snapshot.self.frameSamplesRecorded, 1);
+        assert.equal(snapshot.self.frameSamplesThrottled, 1);
+        assert.equal(snapshot.self.lastSnapshotCaptureMs >= 0, true);
+        assert.equal(snapshot.self.averageSnapshotCaptureMs >= 0, true);
+        assert.equal(snapshot.self.maxSnapshotCaptureMs >= snapshot.self.lastSnapshotCaptureMs, true);
+
+        const inspector = profilerModule.captureInspectorSnapshot({ includeDiagnostics: false });
+        assert.equal(inspector.panels.some((panel) => panel.id === "profiler" && panel.source === "profiler.self"), true);
+
+        const bundle = profilerModule.createDiagnosticBundle({
+            bundleId: "self-metrics-bundle",
+            includeDiagnostics: false
+        });
+        assert.equal(bundle.self.bundleBuildCount >= 1, true);
+        assert.equal(JSON.stringify(bundle).includes("\"self\""), true);
+
+        let dispatchedSelfBuildCount = 0;
+        profilerModule.addDiagnosticBundleSink({
+            dispatchDiagnosticBundle: (nextBundle) => {
+                dispatchedSelfBuildCount = nextBundle.self.bundleBuildCount;
+                return {
+                    handled: true,
+                    sinkId: "self-metrics-sink",
+                    success: true
+                };
+            },
+            id: "self-metrics-sink"
+        });
+        const dispatchSummary = profilerModule.dispatchDiagnosticBundle({
+            bundleId: "self-metrics-dispatch",
+            includeDiagnostics: false,
+            sinkIds: ["self-metrics-sink"]
+        });
+        assert.equal(dispatchSummary.successCount, 1);
+        assert.equal(dispatchSummary.bundle.self.bundleDispatchCount, 1);
+        assert.equal(dispatchSummary.bundle.self.lastBundleDispatchMs >= 0, true);
+        assert.equal(dispatchedSelfBuildCount >= 1, true);
+
+        profilerModule.configureMonitor({
+            allowInRelease: false,
+            buildType: "release"
+        });
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("self-metrics-blocked");
+        assert.equal(profilerModule.recordTimelineEvent({ category: "blocked", name: "timeline" }), null);
+        assert.equal(profilerModule.upsertResourceAttribution({
+            id: "self-blocked",
+            key: "texture:self-blocked",
+            kind: "texture"
+        }), null);
+        const blockedDispatch = profilerModule.dispatchDiagnosticBundle({
+            bundleId: "self-metrics-blocked-dispatch",
+            includeDiagnostics: false,
+            sinkIds: ["self-metrics-sink"]
+        });
+        assert.equal(blockedDispatch.successCount, 0);
+        assert.equal(blockedDispatch.bundle.self.frameSamplesSkipped >= 1, true);
+        assert.equal(blockedDispatch.bundle.self.logEntriesSkipped >= 1, true);
+        assert.equal(blockedDispatch.bundle.self.timelineEventsSkipped >= 1, true);
+        assert.equal(blockedDispatch.bundle.self.resourceAttributionsSkipped >= 1, true);
+        assert.equal(blockedDispatch.bundle.self.dispatchesBlocked >= 1, true);
+        assert.equal(blockedDispatch.bundle.self.lastPolicyReason?.length > 0, true);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
 async function testTaskPoolShutdownReleasesTasksAndShutsAgents(): Promise<void> {
     ReferencePool.clearAll();
 
@@ -11208,6 +11293,7 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime profiler default diagnostic bundle sinks", run: testRuntimeProfilerDefaultDiagnosticBundleSinks },
         { name: "runtime profiler enforces monitor policy and sampling interval", run: testRuntimeProfilerMonitorPolicyAndSampling },
         { name: "runtime profiler diagnostic bundle safe export redacts sensitive data", run: testRuntimeProfilerDiagnosticBundleSafeExport },
+        { name: "runtime profiler exposes self metrics", run: testRuntimeProfilerSelfMetrics },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },

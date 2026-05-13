@@ -207,6 +207,7 @@ Cocos adapter 继续通过 `CocosRuntimeProfilerRenderSampler` 注册到 `Runtim
 - `captureControlSnapshot()`：返回 `RuntimeProfilerControlSnapshot`。
 - 内容包含：`enabled`、`allowInRelease`、`buildType`、`samplingIntervalMs`、`panelRefreshIntervalMs`、`remoteUploadEnabled`、`maxPanelLines`、`maxLogLines`、`captureLogPayloads`、`redactLogText`、redaction pattern 数量和规则阈值摘要。
 - `enabled=false` 或 `buildType=release/production` 且未显式 `allowInRelease` 时，核心不再写入帧、日志、timeline 和资源归因；自动 `update()` 采样会按 `samplingIntervalMs` 节流。
+- `RuntimeProfilerSnapshot.self` 会记录 profiler 自身开销：快照采集、诊断包生成、诊断包分发耗时，以及被采样间隔或监控策略阻断的写入次数。Inspector 会显示独立的 `Profiler` 面板，便于确认调试工具本身没有成为性能压力源。
 - `captureInspectorSnapshot()` 会自动生成 `controls` panel，Cocos/Godot/Unity 调试 UI 不再需要自己拼 monitor 配置。
 - `RuntimeProfilerInspectorAction` 现在带 `targetKey`、`requiresValue` 和 `description`，面板可直接识别 toggle / configure / copy / clear 的真实语义。
 - `executeInspectorAction(request)` / `updateControlValue(key, value)`：统一动作执行入口，示例 UI、远程调试页和自动化脚本都应走这层，不再直接改内部状态。
@@ -236,7 +237,7 @@ Cocos adapter 继续通过 `CocosRuntimeProfilerRenderSampler` 注册到 `Runtim
 `RuntimeProfilerModule` 现在提供跨引擎诊断包能力，用于玩家反馈、QA 附件、远程上报和自动化压测留档：
 
 - `captureEnvironmentInfo()`：读取宿主 adapter 提供的 engine、engineVersion、runtime、platform、os、renderer、vendor、gfxAPI、userAgent、buildType 和自定义 metadata。
-- `createDiagnosticBundle(options)`：一次性生成 `RuntimeProfilerDiagnosticBundle`，包含 `controls`、`inspector`、`report`、环境信息、tags、metadata 和文本摘要；默认 `exportMode: "safe"` 会脱敏 URL、路径、userAgent、ownerName、token、secret、resource key 和高风险 payload。
+- `createDiagnosticBundle(options)`：一次性生成 `RuntimeProfilerDiagnosticBundle`，包含 `controls`、`inspector`、`self`、`report`、环境信息、tags、metadata 和文本摘要；默认 `exportMode: "safe"` 会脱敏 URL、路径、userAgent、ownerName、token、secret、resource key 和高风险 payload。
 - `exportDiagnosticBundleJson(options)`：直接导出可上传或落盘的 JSON 字符串。
 - `copyBundle` action：通过 `executeInspectorAction({ actionId: "overview.copyBundle" })` 可导出完整 JSON bundle，和现有 `copyReport` 文本报告并存。
 

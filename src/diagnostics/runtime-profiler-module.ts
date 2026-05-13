@@ -76,6 +76,7 @@ import {
     RuntimeProfilerRuleTrendEvidence,
     RuntimeProfilerRuleThresholdOptions,
     RuntimeProfilerRuleThresholds,
+    RuntimeProfilerSelfMetrics,
     RuntimeProfilerSettings,
     RuntimeProfilerSnapshot,
     RuntimeProfilerTimelineCategorySummary,
@@ -114,6 +115,8 @@ const DEFAULT_MONITOR_MAX_PANEL_LINES = 64;
 const DEFAULT_MONITOR_MAX_LOG_LINES = 120;
 const DEFAULT_CAPTURE_LOG_PAYLOADS = false;
 const DEFAULT_REDACT_LOG_TEXT = true;
+const DEFAULT_WARN_PROFILER_CAPTURE_MS = 8;
+const DEFAULT_ERROR_PROFILER_CAPTURE_MS = 16;
 const DEFAULT_LOG_REDACTION_PATTERNS = [
     "[\"']?\\b(?:password|passwd|pwd|token|secret|authorization|auth|session|cookie)\\b[\"']?\\s*[:=]\\s*[\"']?[^\"'\\s,;}]+[\"']?",
     "\\bBearer\\s+[A-Za-z0-9._~+/=-]+",
@@ -192,6 +195,26 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private _timelineSequence = 0;
     private _lastUpdateSampleAt = 0;
     private _cachedEnvironmentInfo: RuntimeProfilerEnvironmentInfo | null = null;
+    private _snapshotCaptureCount = 0;
+    private _snapshotCaptureTotalMs = 0;
+    private _snapshotCaptureMaxMs = 0;
+    private _snapshotCaptureLastMs = 0;
+    private _bundleBuildCount = 0;
+    private _bundleBuildTotalMs = 0;
+    private _bundleBuildMaxMs = 0;
+    private _bundleBuildLastMs = 0;
+    private _bundleDispatchCount = 0;
+    private _bundleDispatchTotalMs = 0;
+    private _bundleDispatchMaxMs = 0;
+    private _bundleDispatchLastMs = 0;
+    private _frameSamplesRecorded = 0;
+    private _frameSamplesSkipped = 0;
+    private _frameSamplesThrottled = 0;
+    private _logEntriesSkipped = 0;
+    private _timelineEventsSkipped = 0;
+    private _resourceAttributionsSkipped = 0;
+    private _dispatchesBlocked = 0;
+    private _lastPolicyReason: string | undefined;
     private _startTime = Date.now();
 
     public override init(): void {
@@ -207,6 +230,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._timelineSequence = 0;
         this._lastUpdateSampleAt = 0;
         this._cachedEnvironmentInfo = null;
+        this.resetSelfMetrics();
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
         addRuntimeProfilerTraceSink(this);
@@ -227,10 +251,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._ruleTrendValues.clear();
         this._lastUpdateSampleAt = 0;
         this._cachedEnvironmentInfo = null;
+        this.resetSelfMetrics();
     }
 
     public override update(elapseSeconds: number, realElapseSec: number): void {
         if (!this.isProfilerCollectionEnabled()) {
+            this.recordFramePolicySkip();
             return;
         }
 
@@ -345,12 +371,17 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const ruleThresholds = { ...monitor.rules };
         const collectionEnabled = this.isProfilerCollectionEnabled();
         const buildType = this.resolveCurrentBuildType() ?? "unknown";
+        const self = this.captureSelfMetricsSnapshot();
         const items: RuntimeProfilerControlItem[] = [
             this.createControlItem("monitor.enabled", "Monitor Enabled", "monitor", monitor.enabled, "boolean", true, "Enable runtime profiler sampling and rules."),
             this.createControlItem("monitor.allowInRelease", "Allow In Release", "monitor", monitor.allowInRelease, "boolean", DEFAULT_ALLOW_IN_RELEASE, "Allow profiler in release builds when the project explicitly opts in."),
             this.createControlItem("monitor.buildType", "Build Type", "monitor", buildType, "readonly", null, "Detected build type used by release gating."),
             this.createControlItem("monitor.remoteUploadEnabled", "Remote Upload", "monitor", monitor.remoteUploadEnabled, "boolean", DEFAULT_REMOTE_UPLOAD_ENABLED, "Allow future remote uploader integrations to send profiler reports."),
             this.createControlItem("diagnostic.bundleSinkCount", "Bundle Sinks", "diagnostic", this._diagnosticBundleSinks.size, "readonly", 0, "Registered diagnostic bundle sinks."),
+            this.createControlItem("profiler.self.snapshotCaptureMs", "Snapshot Capture", "profiler", Number(self.lastSnapshotCaptureMs.toFixed(3)), "readonly", 0, "Last profiler snapshot capture cost.", "ms"),
+            this.createControlItem("profiler.self.averageCaptureMs", "Average Capture", "profiler", Number(self.averageSnapshotCaptureMs.toFixed(3)), "readonly", 0, "Average profiler snapshot capture cost.", "ms"),
+            this.createControlItem("profiler.self.throttledFrames", "Throttled Frames", "profiler", self.frameSamplesThrottled, "readonly", 0, "Frame samples skipped by sampling interval."),
+            this.createControlItem("profiler.self.policySkipped", "Policy Skips", "profiler", self.frameSamplesSkipped + self.logEntriesSkipped + self.timelineEventsSkipped + self.resourceAttributionsSkipped, "readonly", 0, "Writes skipped because monitor policy blocked collection."),
             this.createControlItem("monitor.samplingIntervalMs", "Sampling Interval", "sampling", monitor.samplingIntervalMs, "number", DEFAULT_SAMPLING_INTERVAL_MS, "Recommended runtime sampling cadence.", "ms"),
             this.createControlItem("monitor.panelRefreshIntervalMs", "Panel Refresh", "sampling", monitor.panelRefreshIntervalMs, "number", DEFAULT_PANEL_REFRESH_INTERVAL_MS, "Recommended profiler panel refresh cadence.", "ms"),
             this.createControlItem("monitor.minSustainedTrendWindowMs", "Trend Warmup Window", "sampling", monitor.minSustainedTrendWindowMs, "number", DEFAULT_MIN_SUSTAINED_TREND_WINDOW_MS, "Minimum retained trend window before sustained-growth leak rules become active.", "ms"),
@@ -527,6 +558,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public recordFrame(deltaSeconds: number): void {
         if (!this.isProfilerCollectionEnabled()) {
+            this.recordFramePolicySkip();
             return;
         }
 
@@ -544,6 +576,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             fps: deltaMs > 0 ? 1000 / deltaMs : 0,
             timestamp
         });
+        this._frameSamplesRecorded++;
         this.trimFrameSamples();
     }
 
@@ -553,6 +586,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public log(entry: FLLogEntry): void {
         if (!this.isProfilerCollectionEnabled()) {
+            this._logEntriesSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
             return;
         }
 
@@ -616,6 +651,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public recordTimelineEvent(input: RuntimeProfilerTimelineEventInput): RuntimeProfilerTimelineEvent | null {
         if (!this.isProfilerCollectionEnabled()) {
+            this._timelineEventsSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
             return null;
         }
 
@@ -671,6 +708,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public upsertResourceAttribution(input: RuntimeProfilerResourceAttributionInput): RuntimeProfilerResourceAttribution | null {
         if (!this.isProfilerCollectionEnabled()) {
+            this._resourceAttributionsSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
             return null;
         }
 
@@ -736,6 +775,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @param options 采集选项。
      */
     public captureSnapshot(options?: RuntimeProfilerCaptureOptions): RuntimeProfilerSnapshot {
+        const captureStartedAt = this.readHighResolutionNowMs();
         const capturedAt = Date.now();
         const collectionEnabled = this.isProfilerCollectionEnabled();
         const logs = collectionEnabled ? this.getRecentLogs(options?.logOptions) : [];
@@ -762,11 +802,13 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 warnLogCount: logSummary.warnCount
             });
         }
+        this.recordSnapshotCaptureOverhead(this.readHighResolutionElapsedMs(captureStartedAt));
+        const self = this.captureSelfMetricsSnapshot(capturedAt);
         return {
             capturedAt,
             diagnostics,
             frame,
-            health: this.buildHealthSummary(frame, render, memory, logSummary),
+            health: this.buildHealthSummary(frame, render, memory, logSummary, self),
             logs,
             logSummary,
             memory,
@@ -774,6 +816,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             resources,
             resourceSummary,
             sequence: ++this._sequence,
+            self,
             settings: this.createSettingsSnapshot(),
             timeline,
             timelineSummary,
@@ -902,6 +945,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 适合玩家反馈、QA 附件或远程上报的结构化诊断包。
      */
     public createDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleOptions): RuntimeProfilerDiagnosticBundle {
+        const bundleStartedAt = this.readHighResolutionNowMs();
         const exportMode = options?.exportMode ?? DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE;
         const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
         const inspector = this.captureInspectorSnapshot({
@@ -927,6 +971,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             inspector,
             report
         });
+        this.recordBundleBuildOverhead(this.readHighResolutionElapsedMs(bundleStartedAt));
+        const self = this.captureSelfMetricsSnapshot();
 
         const bundle: RuntimeProfilerDiagnosticBundle = {
             buildId: this.normalizeOptionalText(options?.buildId),
@@ -940,6 +986,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             report,
             runtimeId: this.normalizeOptionalText(options?.runtimeId),
             schemaVersion: "fl.profiler.bundle.v1",
+            self,
             sessionId: this.normalizeOptionalText(options?.sessionId),
             summaryLines,
             tags: this.normalizeTags(options?.tags),
@@ -965,22 +1012,27 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
      */
     public dispatchDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleDispatchOptions): RuntimeProfilerDiagnosticBundleDispatchSummary {
+        const dispatchStartedAt = this.readHighResolutionNowMs();
         const bundle = this.createDiagnosticBundle(options);
         if (!this.isProfilerCollectionEnabled()) {
-            return this.createDiagnosticBundleDispatchSummary(bundle, [{
+            this._dispatchesBlocked++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return this.createFinalDiagnosticBundleDispatchSummary(bundle, [{
                 handled: false,
                 message: this.createProfilerDisabledReason(),
                 sinkId: "<disabled>",
                 success: false
-            }]);
+            }], dispatchStartedAt);
         }
         if (!this._settings.monitor.remoteUploadEnabled) {
-            return this.createDiagnosticBundleDispatchSummary(bundle, [{
+            this._dispatchesBlocked++;
+            this._lastPolicyReason = "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.";
+            return this.createFinalDiagnosticBundleDispatchSummary(bundle, [{
                 handled: false,
                 message: "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.",
                 sinkId: "<disabled>",
                 success: false
-            }]);
+            }], dispatchStartedAt);
         }
 
         const requestedSinkIds = this.normalizeDiagnosticBundleSinkIds(options?.sinkIds);
@@ -1017,7 +1069,19 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             }
         }
 
-        return this.createDiagnosticBundleDispatchSummary(bundle, results);
+        return this.createFinalDiagnosticBundleDispatchSummary(bundle, results, dispatchStartedAt);
+    }
+
+    private createFinalDiagnosticBundleDispatchSummary(
+        bundle: RuntimeProfilerDiagnosticBundle,
+        results: readonly RuntimeProfilerDiagnosticBundleDispatchResult[],
+        startedAt: number
+    ): RuntimeProfilerDiagnosticBundleDispatchSummary {
+        this.recordBundleDispatchOverhead(this.readHighResolutionElapsedMs(startedAt));
+        return this.createDiagnosticBundleDispatchSummary({
+            ...bundle,
+            self: this.captureSelfMetricsSnapshot()
+        }, results);
     }
 
     private executeBuiltInInspectorAction(
@@ -1374,8 +1438,100 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return undefined;
     }
 
+    private readHighResolutionNowMs(): number {
+        const globalScope = globalThis as unknown as {
+            readonly performance?: {
+                now?: () => number;
+            };
+        };
+        if (typeof globalScope.performance?.now === "function") {
+            return globalScope.performance.now();
+        }
+        return Date.now();
+    }
+
+    private readHighResolutionElapsedMs(startedAt: number): number {
+        return Math.max(0, this.readHighResolutionNowMs() - startedAt);
+    }
+
+    private recordFramePolicySkip(): void {
+        this._frameSamplesSkipped++;
+        this._lastPolicyReason = this.createProfilerDisabledReason();
+    }
+
+    private resetSelfMetrics(): void {
+        this._snapshotCaptureCount = 0;
+        this._snapshotCaptureTotalMs = 0;
+        this._snapshotCaptureMaxMs = 0;
+        this._snapshotCaptureLastMs = 0;
+        this._bundleBuildCount = 0;
+        this._bundleBuildTotalMs = 0;
+        this._bundleBuildMaxMs = 0;
+        this._bundleBuildLastMs = 0;
+        this._bundleDispatchCount = 0;
+        this._bundleDispatchTotalMs = 0;
+        this._bundleDispatchMaxMs = 0;
+        this._bundleDispatchLastMs = 0;
+        this._frameSamplesRecorded = 0;
+        this._frameSamplesSkipped = 0;
+        this._frameSamplesThrottled = 0;
+        this._logEntriesSkipped = 0;
+        this._timelineEventsSkipped = 0;
+        this._resourceAttributionsSkipped = 0;
+        this._dispatchesBlocked = 0;
+        this._lastPolicyReason = undefined;
+    }
+
+    private recordSnapshotCaptureOverhead(durationMs: number): void {
+        this._snapshotCaptureCount++;
+        this._snapshotCaptureLastMs = durationMs;
+        this._snapshotCaptureTotalMs += durationMs;
+        this._snapshotCaptureMaxMs = Math.max(this._snapshotCaptureMaxMs, durationMs);
+    }
+
+    private recordBundleBuildOverhead(durationMs: number): void {
+        this._bundleBuildCount++;
+        this._bundleBuildLastMs = durationMs;
+        this._bundleBuildTotalMs += durationMs;
+        this._bundleBuildMaxMs = Math.max(this._bundleBuildMaxMs, durationMs);
+    }
+
+    private recordBundleDispatchOverhead(durationMs: number): void {
+        this._bundleDispatchCount++;
+        this._bundleDispatchLastMs = durationMs;
+        this._bundleDispatchTotalMs += durationMs;
+        this._bundleDispatchMaxMs = Math.max(this._bundleDispatchMaxMs, durationMs);
+    }
+
+    private captureSelfMetricsSnapshot(capturedAt: number = Date.now()): RuntimeProfilerSelfMetrics {
+        return {
+            averageBundleBuildMs: this._bundleBuildCount > 0 ? this._bundleBuildTotalMs / this._bundleBuildCount : 0,
+            averageBundleDispatchMs: this._bundleDispatchCount > 0 ? this._bundleDispatchTotalMs / this._bundleDispatchCount : 0,
+            averageSnapshotCaptureMs: this._snapshotCaptureCount > 0 ? this._snapshotCaptureTotalMs / this._snapshotCaptureCount : 0,
+            bundleBuildCount: this._bundleBuildCount,
+            bundleDispatchCount: this._bundleDispatchCount,
+            capturedAt,
+            dispatchesBlocked: this._dispatchesBlocked,
+            frameSamplesRecorded: this._frameSamplesRecorded,
+            frameSamplesSkipped: this._frameSamplesSkipped,
+            frameSamplesThrottled: this._frameSamplesThrottled,
+            lastBundleBuildMs: this._bundleBuildLastMs,
+            lastBundleDispatchMs: this._bundleDispatchLastMs,
+            lastPolicyReason: this._lastPolicyReason,
+            lastSnapshotCaptureMs: this._snapshotCaptureLastMs,
+            logEntriesSkipped: this._logEntriesSkipped,
+            maxBundleBuildMs: this._bundleBuildMaxMs,
+            maxBundleDispatchMs: this._bundleDispatchMaxMs,
+            maxSnapshotCaptureMs: this._snapshotCaptureMaxMs,
+            resourceAttributionsSkipped: this._resourceAttributionsSkipped,
+            snapshotCaptureCount: this._snapshotCaptureCount,
+            timelineEventsSkipped: this._timelineEventsSkipped
+        };
+    }
+
     private shouldSampleUpdate(timestamp: number): boolean {
         if (this._lastUpdateSampleAt > 0 && timestamp - this._lastUpdateSampleAt < this._settings.monitor.samplingIntervalMs) {
+            this._frameSamplesThrottled++;
             return false;
         }
 
@@ -2633,6 +2789,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             this.buildOverviewInspectorPanel(snapshot, options),
             this.buildIncidentsInspectorPanel(incidents, options),
             this.buildControlInspectorPanel(options),
+            this.buildProfilerSelfInspectorPanel(snapshot, options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
             this.buildMemoryInspectorPanel(snapshot, options),
@@ -2668,7 +2825,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             `Render DC ${this.formatCount(snapshot.render.drawCalls ?? 0)} / Tri ${this.formatCount(snapshot.render.triangles ?? 0)} / Vtx ${this.formatCount(snapshot.render.vertices ?? 0)}`,
             `Memory Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} / GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)}`,
             `Logs total ${snapshot.logSummary.totalCount} / W${snapshot.logSummary.warnCount} / E${snapshot.logSummary.errorCount}`,
-            `Diagnostics sections ${sectionCount} / issues ${issueCount}`
+            `Diagnostics sections ${sectionCount} / issues ${issueCount}`,
+            `Profiler self snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`
         ];
         if (snapshot.health.alerts.length > 0) {
             lines.push("", "Health Alerts");
@@ -2762,6 +2920,53 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             source: "profiler.controls",
             summary: `Sampling ${controls.settings.monitor.samplingIntervalMs}ms, refresh ${controls.settings.monitor.panelRefreshIntervalMs}ms, rules ${Object.keys(controls.ruleThresholds).length}`,
             title: "Controls"
+        });
+    }
+
+    private buildProfilerSelfInspectorPanel(snapshot: RuntimeProfilerSnapshot, options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const self = snapshot.self;
+        const skippedWrites =
+            self.frameSamplesSkipped
+            + self.logEntriesSkipped
+            + self.timelineEventsSkipped
+            + self.resourceAttributionsSkipped;
+        const maxOverheadMs = Math.max(self.maxSnapshotCaptureMs, self.maxBundleBuildMs, self.maxBundleDispatchMs);
+        const severity: RuntimeProfilerHealthSeverity = maxOverheadMs >= DEFAULT_ERROR_PROFILER_CAPTURE_MS
+            ? "error"
+            : maxOverheadMs >= DEFAULT_WARN_PROFILER_CAPTURE_MS
+                ? "warning"
+                : "ok";
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Snapshots", name: "snapshotCaptureCount", value: self.snapshotCaptureCount },
+            { label: "Last", name: "lastSnapshotCaptureMs", unit: "ms", value: Number(self.lastSnapshotCaptureMs.toFixed(3)) },
+            { label: "Avg", name: "averageSnapshotCaptureMs", unit: "ms", value: Number(self.averageSnapshotCaptureMs.toFixed(3)) },
+            { label: "Max", name: "maxSnapshotCaptureMs", severity, unit: "ms", value: Number(self.maxSnapshotCaptureMs.toFixed(3)) },
+            { label: "Bundles", name: "bundleBuildCount", value: self.bundleBuildCount },
+            { label: "Dispatch", name: "bundleDispatchCount", value: self.bundleDispatchCount },
+            { label: "Recorded", name: "frameSamplesRecorded", value: self.frameSamplesRecorded },
+            { label: "Throttled", name: "frameSamplesThrottled", value: self.frameSamplesThrottled },
+            { label: "Policy Skips", name: "skippedWrites", value: skippedWrites }
+        ];
+        const lines = [
+            `Snapshot capture last ${self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${self.averageSnapshotCaptureMs.toFixed(3)}ms / max ${self.maxSnapshotCaptureMs.toFixed(3)}ms / count ${self.snapshotCaptureCount}`,
+            `Bundle build last ${self.lastBundleBuildMs.toFixed(3)}ms / avg ${self.averageBundleBuildMs.toFixed(3)}ms / max ${self.maxBundleBuildMs.toFixed(3)}ms / count ${self.bundleBuildCount}`,
+            `Bundle dispatch last ${self.lastBundleDispatchMs.toFixed(3)}ms / avg ${self.averageBundleDispatchMs.toFixed(3)}ms / max ${self.maxBundleDispatchMs.toFixed(3)}ms / count ${self.bundleDispatchCount}`,
+            `Frame samples recorded ${self.frameSamplesRecorded} / throttled ${self.frameSamplesThrottled} / policy-skipped ${self.frameSamplesSkipped}`,
+            `Skipped writes logs=${self.logEntriesSkipped}, timeline=${self.timelineEventsSkipped}, resources=${self.resourceAttributionsSkipped}, dispatches=${self.dispatchesBlocked}`,
+            `Last policy reason: ${self.lastPolicyReason ?? "-"}`
+        ];
+        return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("profiler"),
+            alertCount: severity === "ok" ? 0 : 1,
+            entries,
+            id: "profiler",
+            issueCount: skippedWrites + self.dispatchesBlocked,
+            lines,
+            options,
+            severity,
+            source: "profiler.self",
+            summary: `Self overhead max ${maxOverheadMs.toFixed(3)}ms, throttled ${self.frameSamplesThrottled}, skipped ${skippedWrites}`,
+            title: "Profiler"
         });
     }
 
@@ -3844,6 +4049,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             `Memory: used ${this.formatBytes(memory.usedMemoryBytes)} / total ${this.formatBytes(memory.totalMemoryBytes)} / GPU ${this.formatBytes(memory.gpuMemoryBytes)} / texture ${this.formatBytes(memory.textureMemoryBytes)} / buffer ${this.formatBytes(memory.bufferMemoryBytes)}`,
             `Logs: total ${snapshot.logSummary.totalCount} / warn ${snapshot.logSummary.warnCount} / error ${snapshot.logSummary.errorCount}`,
             `Resources: total ${snapshot.resourceSummary.totalCount} / CPU ${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)} / GPU ${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Profiler Self: snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`,
             `Controls: monitor=${String(input.controls.settings.monitor.enabled)} / remote=${String(input.controls.settings.monitor.remoteUploadEnabled)} / sampling=${input.controls.settings.monitor.samplingIntervalMs}ms`,
             `Report lines: ${input.report.summaryLines.length}`
         ];
@@ -4283,7 +4489,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             `Memory: ${this.formatMemoryReportLine(snapshot.memory)}`,
             `Logs: total=${snapshot.logSummary.totalCount}, warn=${snapshot.logSummary.warnCount}, error=${snapshot.logSummary.errorCount}`,
             `Timeline: total=${snapshot.timelineSummary.totalCount}, warn=${snapshot.timelineSummary.warningCount}, error=${snapshot.timelineSummary.errorCount}`,
-            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`
+            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Profiler Self: snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / max ${snapshot.self.maxSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`
         ];
 
         if (snapshot.health.alerts.length > 0) {
@@ -4434,7 +4641,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         frame: RuntimeProfilerFrameStats,
         render: RuntimeProfilerRenderStats,
         memory: RuntimeMemorySnapshot,
-        logSummary: RuntimeProfilerLogSummary
+        logSummary: RuntimeProfilerLogSummary,
+        self: RuntimeProfilerSelfMetrics
     ): RuntimeProfilerHealthSummary {
         const thresholds = this._settings.healthThresholds;
         const alerts: RuntimeProfilerHealthAlert[] = [];
@@ -4526,6 +4734,21 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 severity: "warning",
                 source: "Log",
                 message: `${logSummary.warnCount} warning logs captured.`
+            });
+        }
+
+        const maxProfilerCaptureMs = Math.max(self.maxSnapshotCaptureMs, self.maxBundleBuildMs, self.maxBundleDispatchMs);
+        if (maxProfilerCaptureMs >= DEFAULT_ERROR_PROFILER_CAPTURE_MS) {
+            alerts.push({
+                severity: "error",
+                source: "Profiler",
+                message: `Profiler self overhead ${maxProfilerCaptureMs.toFixed(1)}ms exceeds ${DEFAULT_ERROR_PROFILER_CAPTURE_MS}ms.`
+            });
+        } else if (maxProfilerCaptureMs >= DEFAULT_WARN_PROFILER_CAPTURE_MS) {
+            alerts.push({
+                severity: "warning",
+                source: "Profiler",
+                message: `Profiler self overhead ${maxProfilerCaptureMs.toFixed(1)}ms exceeds ${DEFAULT_WARN_PROFILER_CAPTURE_MS}ms.`
             });
         }
 
