@@ -325,6 +325,29 @@ function checkScripts() {
         "--no-save",
         "file:libs/fl-framework"
     ]);
+
+    checkProfilerCommercialReadiness();
+}
+
+function checkProfilerCommercialReadiness() {
+    assertIncludes(`${exampleRel}/assets/scripts/ui/template-debug-ui-ctrl.ts`, [
+        "KPI_CARD_IDS",
+        "updateKpiCards",
+        "copyBundle",
+        "dispatchBundle",
+        "Cocos Runtime Diagnostic Bundle",
+        "drawResourceGraphVisual",
+        "resolveGraphNodeWidth",
+        "drawInspectorTableHint"
+    ]);
+
+    assertIncludes(`${exampleRel}/assets/scripts/ui/template-profiler-ui-ctrl.ts`, [
+        "PERFORMANCE",
+        "PERF WARNING",
+        "PERF CRITICAL",
+        "formatSelfCapture",
+        "Self ${this.formatSelfCapture"
+    ]);
 }
 
 function main() {

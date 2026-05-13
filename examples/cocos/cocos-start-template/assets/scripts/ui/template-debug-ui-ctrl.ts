@@ -105,11 +105,13 @@ type DetailFilterMode = "all" | "warn" | "error";
 type ToolbarAction = "primary" | "secondary" | "filter" | "search" | "pagePrev" | "pageNext";
 type ControlEditorAction = "categoryPrev" | "categoryNext" | "filterToggle" | "stepToggle" | "selectPrev" | "selectNext" | "valuePrev" | "valueNext" | "reset";
 type ControlStepMode = "fine" | "coarse";
+type KpiCardId = "health" | "frame" | "memory" | "self";
 
 const LOG_PANEL_MODES: readonly LogPanelMode[] = ["latest", "warn", "error"];
 const DETAIL_FILTER_MODES: readonly DetailFilterMode[] = ["all", "warn", "error"];
 const TOOLBAR_ACTIONS: readonly ToolbarAction[] = ["primary", "secondary", "filter", "search", "pagePrev", "pageNext"];
 const CONTROL_EDITOR_ACTIONS: readonly ControlEditorAction[] = ["categoryPrev", "categoryNext", "filterToggle", "stepToggle", "selectPrev", "selectNext", "valuePrev", "valueNext", "reset"];
+const KPI_CARD_IDS: readonly KpiCardId[] = ["health", "frame", "memory", "self"];
 
 interface RuntimeHealthAlert {
     readonly message: string;
@@ -133,6 +135,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private _summaryLabel: Label | null = null;
     private _detailLabel: Label | null = null;
     private _issueLabel: Label | null = null;
+    private readonly _kpiCardNodes = new Map<KpiCardId, Node>();
+    private readonly _kpiValueLabels = new Map<KpiCardId, Label>();
+    private readonly _kpiCaptionLabels = new Map<KpiCardId, Label>();
     private _controlSnapshot: RuntimeProfilerControlSnapshot | null = null;
     private _inspectorSnapshot: RuntimeProfilerInspectorSnapshot | null = null;
     private _snapshot: RuntimeSnapshot | null = null;
@@ -388,6 +393,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const visualTransform = this._inspectorVisualNode.getComponent(UITransform) ?? this._inspectorVisualNode.addComponent(UITransform);
         visualTransform.setContentSize(HISTORY_GRAPH_WIDTH, INSPECTOR_VISUAL_HEIGHT);
         this._inspectorVisualNode.active = false;
+        this.syncKpiCards();
 
         this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -18, "FPS");
         this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -68, "帧耗时");
@@ -430,7 +436,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.hideLegacyPrefabLabels();
         this.ensureLabel("TitleLabel", -282, 180, 272, 34, 24, 30, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, true);
         this.ensureLabel("SubtitleLabel", 20, 180, 468, 30, 12, 15, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, false);
-        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, 76, DETAIL_TEXT_WIDTH, 40, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, 38, DETAIL_TEXT_WIDTH, 22, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("DetailLabel", DETAIL_CENTER_X, -48, DETAIL_TEXT_WIDTH, 158, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("IssueLabel", DETAIL_CENTER_X, -216, DETAIL_TEXT_WIDTH, 28, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
@@ -438,6 +444,53 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this._summaryLabel = this.findLabel("SummaryLabel");
         this._detailLabel = this.findLabel("DetailLabel");
         this._issueLabel = this.findLabel("IssueLabel");
+    }
+
+    private syncKpiCards(): void {
+        if (!this._contentNode) {
+            return;
+        }
+
+        const cardWidth = 122;
+        const cardHeight = 40;
+        const gap = 10;
+        const totalWidth = KPI_CARD_IDS.length * cardWidth + (KPI_CARD_IDS.length - 1) * gap;
+        const startX = DETAIL_CENTER_X - totalWidth / 2 + cardWidth / 2;
+        KPI_CARD_IDS.forEach((cardId, index) => {
+            const cardNode = this.ensureNode(this._contentNode!, `Kpi_${cardId}`);
+            cardNode.setPosition(startX + index * (cardWidth + gap), 78, 0);
+            const transform = cardNode.getComponent(UITransform) ?? cardNode.addComponent(UITransform);
+            transform.setContentSize(cardWidth, cardHeight);
+            this._kpiCardNodes.set(cardId, cardNode);
+
+            const valueNode = this.ensureNode(cardNode, "Value");
+            valueNode.setPosition(0, 8, 0);
+            const valueTransform = valueNode.getComponent(UITransform) ?? valueNode.addComponent(UITransform);
+            valueTransform.setContentSize(cardWidth - 14, 18);
+            const valueLabel = valueNode.getComponent(Label) ?? valueNode.addComponent(Label);
+            valueLabel.fontSize = 13;
+            valueLabel.lineHeight = 16;
+            valueLabel.enableWrapText = false;
+            valueLabel.overflow = Label.Overflow.CLAMP;
+            valueLabel.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
+            valueLabel.verticalAlign = VERTICAL_ALIGN_CENTER;
+            valueLabel.isBold = true;
+            this._kpiValueLabels.set(cardId, valueLabel);
+
+            const captionNode = this.ensureNode(cardNode, "Caption");
+            captionNode.setPosition(0, -10, 0);
+            const captionTransform = captionNode.getComponent(UITransform) ?? captionNode.addComponent(UITransform);
+            captionTransform.setContentSize(cardWidth - 14, 14);
+            const captionLabel = captionNode.getComponent(Label) ?? captionNode.addComponent(Label);
+            captionLabel.fontSize = 9;
+            captionLabel.lineHeight = 11;
+            captionLabel.enableWrapText = false;
+            captionLabel.overflow = Label.Overflow.CLAMP;
+            captionLabel.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
+            captionLabel.verticalAlign = VERTICAL_ALIGN_CENTER;
+            captionLabel.color = new Color(139, 161, 190, 255);
+            this._kpiCaptionLabels.set(cardId, captionLabel);
+        });
     }
 
     private hideLegacyPrefabLabels(): void {
@@ -863,12 +916,15 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         if (panel.id === "logs") {
             return action === "primary"
                 ? this.findPanelAction(panel, (candidate) => candidate.kind === "clearLogs")
-                : this.findPanelAction(panel, (candidate) => candidate.kind === "copyReport");
+                : this.findPanelAction(panel, (candidate) => candidate.kind === "dispatchBundle" && candidate.enabled !== false)
+                    ?? this.findPanelAction(panel, (candidate) => candidate.kind === "copyBundle")
+                    ?? this.findPanelAction(panel, (candidate) => candidate.kind === "copyReport");
         }
 
         return action === "primary"
             ? this.findPanelAction(panel, (candidate) => candidate.kind === "copyReport")
-            : null;
+            : this.findPanelAction(panel, (candidate) => candidate.kind === "dispatchBundle" && candidate.enabled !== false)
+                ?? this.findPanelAction(panel, (candidate) => candidate.kind === "copyBundle");
     }
 
     private findPanelAction(
@@ -899,6 +955,39 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                         reverse: true
                     },
                     title: "Runtime Inspector Export"
+                }
+            };
+        }
+
+        if (panelAction.kind === "copyBundle" || panelAction.kind === "dispatchBundle") {
+            return {
+                actionId: panelAction.id,
+                bundleOptions: {
+                    diagnosticsOptions: {
+                        activeAssetsOnly: true,
+                        includeAssetHistory: false
+                    },
+                    exportMode: "safe",
+                    includeDiagnostics: true,
+                    logOptions: {
+                        limit: 180,
+                        reverse: true
+                    },
+                    maxLogLines: 140,
+                    maxPanelLines: 140,
+                    metadata: {
+                        source: "TemplateDebugUICtrl",
+                        topic: this._selectedTopicId
+                    },
+                    resourceOptions: {
+                        limit: 180,
+                        reverse: true
+                    },
+                    tags: ["cocos", "runtime-profiler", this._selectedTopicId],
+                    title: "Cocos Runtime Diagnostic Bundle"
+                },
+                dispatchOptions: {
+                    requireSuccess: false
                 }
             };
         }
@@ -1001,23 +1090,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const logSummary = this._profilerSnapshot?.logSummary;
         const profiler = this._profilerSnapshot;
         const runtimeAlerts = this.buildRuntimeHealthAlerts(snapshot, profiler ?? null);
-        this._summaryLabel.string = this._selectedTopicId === HISTORY_TOPIC_ID
-            ? `#${snapshot.sequence}  运行 ${this.formatDuration(snapshot.uptimeMs)}  FPS ${profiler?.frame.currentFps.toFixed(0) ?? "-"}  帧 ${profiler?.frame.currentFrameMs.toFixed(1) ?? "-"}ms  日志 E${logSummary?.errorCount ?? 0}/W${logSummary?.warnCount ?? 0}`
-            : this._selectedTopicId === "controls"
-                ? [
-                    `#${snapshot.sequence}  运行 ${this.formatDuration(snapshot.uptimeMs)}  FPS ${profiler?.frame.currentFps.toFixed(0) ?? "-"}  帧 ${profiler?.frame.currentFrameMs.toFixed(1) ?? "-"}ms`,
-                    this.buildControlSummaryLine()
-                ].join("\n")
-            : this._selectedTopicId === "logs"
-                ? [
-                    `日志控制台  ${this.formatLogPanelMode(this._logPanelMode)}  |  点击“日志”切换过滤`,
-                    `总数 ${logSummary?.totalCount ?? 0}  可见 ${logSummary?.visibleCount ?? 0}  E${logSummary?.errorCount ?? 0}/W${logSummary?.warnCount ?? 0}`
-                ].join("\n")
-            : [
-                `#${snapshot.sequence}  运行 ${this.formatDuration(snapshot.uptimeMs)}  FPS ${profiler?.frame.currentFps.toFixed(0) ?? "-"}  帧 ${profiler?.frame.currentFrameMs.toFixed(1) ?? "-"}ms`,
-                `${profiler ? this.formatRenderSummary(profiler) : "渲染 -"}  日志 E${logSummary?.errorCount ?? 0}/W${logSummary?.warnCount ?? 0}`
-            ].join("\n");
-        this._summaryLabel.color = new Color(226, 238, 249, 255);
+        this.updateKpiCards(snapshot, profiler ?? null, runtimeAlerts);
+        this._summaryLabel.string = this.buildPanelContextLine(snapshot, profiler ?? null, logSummary);
+        this._summaryLabel.color = new Color(178, 198, 224, 255);
 
         this.applyDetailText(this.buildSelectedTopicDetail(snapshot), false);
         this._detailLabel.color = new Color(236, 242, 248, 255);
@@ -1032,7 +1107,92 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this._issueLabel.color = this.resolveHealthColor(runtimeAlerts, snapshot.issues.length > 0);
     }
 
+    private buildPanelContextLine(
+        snapshot: RuntimeSnapshot,
+        profiler: RuntimeProfilerSnapshot | null,
+        logSummary: RuntimeProfilerSnapshot["logSummary"] | undefined
+    ): string {
+        if (this._selectedTopicId === "controls") {
+            return this.buildControlSummaryLine();
+        }
+        if (this._selectedTopicId === "logs") {
+            return `日志 ${this.formatLogPanelMode(this._logPanelMode)} / 总数 ${logSummary?.totalCount ?? 0} / E${logSummary?.errorCount ?? 0} W${logSummary?.warnCount ?? 0}`;
+        }
+        const panel = this.findInspectorPanel(this._selectedTopicId);
+        const topic = panel?.title ? this.localizeRuntimeText(panel.title) : this._selectedTopicId === HISTORY_TOPIC_ID ? "趋势曲线" : "运行总览";
+        const frame = profiler ? ` / ${profiler.frame.currentFrameMs.toFixed(1)}ms` : "";
+        return `${topic} / #${snapshot.sequence} / 运行 ${this.formatDuration(snapshot.uptimeMs)}${frame}`;
+    }
+
+    private updateKpiCards(
+        snapshot: RuntimeSnapshot,
+        profiler: RuntimeProfilerSnapshot | null,
+        runtimeAlerts: readonly RuntimeHealthAlert[]
+    ): void {
+        const errorCount = runtimeAlerts.filter((alert) => alert.severity === "error").length + snapshot.issues.filter((issue) => issue.severity === "error").length;
+        const warningCount = runtimeAlerts.filter((alert) => alert.severity === "warning").length + snapshot.issues.filter((issue) => issue.severity === "warning").length;
+        const severity = errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok";
+        this.updateKpiCard("health", severity === "ok" ? "OK" : severity === "warning" ? `W${warningCount}` : `E${errorCount}`, "Health", severity);
+        this.updateKpiCard(
+            "frame",
+            profiler ? `${profiler.frame.currentFps.toFixed(0)} FPS` : "-",
+            profiler ? `${profiler.frame.currentFrameMs.toFixed(1)}ms frame` : "Frame",
+            profiler?.health.severity ?? severity
+        );
+        this.updateKpiCard(
+            "memory",
+            profiler ? this.formatProfilerMemorySummary(profiler).replace(/\s+/g, " ") : this.formatMemorySummary(snapshot),
+            "Memory",
+            runtimeAlerts.some((alert) => alert.source.toLowerCase().includes("memory")) ? "warning" : "ok"
+        );
+        this.updateKpiCard(
+            "self",
+            profiler ? `${profiler.self.lastSnapshotCaptureMs.toFixed(profiler.self.lastSnapshotCaptureMs >= 10 ? 0 : 1)}ms` : "-",
+            `Self / skip ${profiler?.self.frameSamplesSkipped ?? 0}`,
+            profiler && profiler.self.maxSnapshotCaptureMs >= 16 ? "error" : profiler && profiler.self.maxSnapshotCaptureMs >= 8 ? "warning" : "ok"
+        );
+    }
+
+    private updateKpiCard(cardId: KpiCardId, value: string, caption: string, severity: "ok" | "warning" | "error"): void {
+        const cardNode = this._kpiCardNodes.get(cardId);
+        if (!cardNode) {
+            return;
+        }
+
+        const graphics = cardNode.getComponent(Graphics) ?? cardNode.addComponent(Graphics);
+        graphics.clear();
+        const accent = severity === "error"
+            ? new Color(255, 121, 105, 255)
+            : severity === "warning"
+                ? new Color(244, 183, 77, 255)
+                : new Color(106, 231, 147, 255);
+        graphics.fillColor = new Color(8, 20, 36, 248);
+        graphics.roundRect(-61, -20, 122, 40, 8);
+        graphics.fill();
+        graphics.fillColor = accent;
+        graphics.roundRect(-56, -16, 4, 32, 2);
+        graphics.fill();
+        graphics.lineWidth = 1;
+        graphics.strokeColor = new Color(accent.r, accent.g, accent.b, 145);
+        graphics.roundRect(-61, -20, 122, 40, 8);
+        graphics.stroke();
+
+        const valueLabel = this._kpiValueLabels.get(cardId);
+        if (valueLabel) {
+            valueLabel.string = this.truncateText(value, 16);
+            valueLabel.color = new Color(232, 241, 250, 255);
+        }
+        const captionLabel = this._kpiCaptionLabels.get(cardId);
+        if (captionLabel) {
+            captionLabel.string = this.truncateText(caption, 18);
+        }
+    }
+
     private applyErrorToLabels(error: unknown): void {
+        this.updateKpiCard("health", "ERR", "Capture", "error");
+        this.updateKpiCard("frame", "-", "Frame", "error");
+        this.updateKpiCard("memory", "-", "Memory", "error");
+        this.updateKpiCard("self", "-", "Self", "error");
         if (this._summaryLabel) {
             this._summaryLabel.string = "诊断采集失败。";
             this._summaryLabel.color = new Color(255, 150, 136, 255);
@@ -2138,6 +2298,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 return action.value === true ? '开启' : '关闭';
             case 'remoteUpload':
                 return action.value === true ? '上报开' : '上报关';
+            case 'dispatchBundle':
+                return '上报';
+            case 'copyBundle':
+                return 'Bundle';
             case 'clearLogs':
                 return '清空';
             case 'copyReport':
@@ -2219,7 +2383,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 break;
             case "logList":
             case "table":
-                this.clearInspectorVisual();
+                this.drawInspectorTableHint(this._inspectorVisualNode, visual);
                 break;
             default:
                 this.clearInspectorVisual();
@@ -2244,6 +2408,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const visuals = panel?.visuals ?? [];
         return visuals.find((visual) => visual.kind === "resourceGraph")
             ?? visuals.find((visual) => visual.kind === "sparkline" || visual.kind === "barChart")
+            ?? visuals.find((visual) => visual.kind === "table" || visual.kind === "logList")
             ?? null;
     }
 
@@ -3131,8 +3296,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const labelNode = this._detailLabel.node;
         const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
         if (this._selectedTopicId === HISTORY_TOPIC_ID) {
-            labelNode.setPosition(DETAIL_CENTER_X, 44, 0);
-            transform.setContentSize(DETAIL_TEXT_WIDTH, 38);
+            labelNode.setPosition(DETAIL_CENTER_X, 17, 0);
+            transform.setContentSize(DETAIL_TEXT_WIDTH, 18);
             this._detailLabel.fontSize = 11;
             this._detailLabel.lineHeight = 14;
             this._detailLabel.enableWrapText = false;
@@ -3140,16 +3305,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         if (this.selectedTopicUsesVisualArea()) {
-            labelNode.setPosition(DETAIL_CENTER_X, 34, 0);
-            transform.setContentSize(DETAIL_TEXT_WIDTH, 76);
+            labelNode.setPosition(DETAIL_CENTER_X, 8, 0);
+            transform.setContentSize(DETAIL_TEXT_WIDTH, 42);
             this._detailLabel.fontSize = 11;
             this._detailLabel.lineHeight = 13;
             this._detailLabel.enableWrapText = false;
             return;
         }
 
-        labelNode.setPosition(DETAIL_CENTER_X, -58, 0);
-        transform.setContentSize(DETAIL_TEXT_WIDTH, 198);
+        labelNode.setPosition(DETAIL_CENTER_X, -64, 0);
+        transform.setContentSize(DETAIL_TEXT_WIDTH, 188);
         this._detailLabel.fontSize = 11;
         this._detailLabel.lineHeight = 14;
         this._detailLabel.enableWrapText = false;
