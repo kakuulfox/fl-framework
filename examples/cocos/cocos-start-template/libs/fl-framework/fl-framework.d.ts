@@ -1681,6 +1681,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly enabled?: boolean;
         /** release 构建是否允许 profiler。 */
         readonly allowInRelease?: boolean;
+        /** 当前构建类型；传入 `release`/`production` 时会触发 release 保护。 */
+        readonly buildType?: string;
         /** 建议采样间隔，单位毫秒。 */
         readonly samplingIntervalMs?: number;
         /** 建议面板刷新间隔，单位毫秒。 */
@@ -1708,6 +1710,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly enabled: boolean;
         /** release 构建是否允许 profiler。 */
         readonly allowInRelease: boolean;
+        /** 当前构建类型；未显式配置时由宿主环境采样。 */
+        readonly buildType?: string;
         /** 建议采样间隔，单位毫秒。 */
         readonly samplingIntervalMs: number;
         /** 建议面板刷新间隔，单位毫秒。 */
@@ -2121,11 +2125,60 @@ declare module "src/diagnostics/runtime-profiler-types" {
         /** 可复制或上传的纯文本 Inspector 报告。*/
         readonly text: string;
     }
+    /** Runtime Profiler 自身开销与采样策略统计。 */
+    export interface RuntimeProfilerSelfMetrics {
+        /** 统计采集时间戳，单位毫秒。 */
+        readonly capturedAt: number;
+        /** 已生成 profiler 快照次数。 */
+        readonly snapshotCaptureCount: number;
+        /** 上一次快照采集耗时，单位毫秒。 */
+        readonly lastSnapshotCaptureMs: number;
+        /** 平均快照采集耗时，单位毫秒。 */
+        readonly averageSnapshotCaptureMs: number;
+        /** 最大快照采集耗时，单位毫秒。 */
+        readonly maxSnapshotCaptureMs: number;
+        /** 已生成诊断包次数。 */
+        readonly bundleBuildCount: number;
+        /** 上一次诊断包生成耗时，单位毫秒。 */
+        readonly lastBundleBuildMs: number;
+        /** 平均诊断包生成耗时，单位毫秒。 */
+        readonly averageBundleBuildMs: number;
+        /** 最大诊断包生成耗时，单位毫秒。 */
+        readonly maxBundleBuildMs: number;
+        /** 已触发诊断包分发次数。 */
+        readonly bundleDispatchCount: number;
+        /** 上一次诊断包分发耗时，单位毫秒。 */
+        readonly lastBundleDispatchMs: number;
+        /** 平均诊断包分发耗时，单位毫秒。 */
+        readonly averageBundleDispatchMs: number;
+        /** 最大诊断包分发耗时，单位毫秒。 */
+        readonly maxBundleDispatchMs: number;
+        /** 实际写入的帧采样数。 */
+        readonly frameSamplesRecorded: number;
+        /** 被监控策略阻断的帧采样数。 */
+        readonly frameSamplesSkipped: number;
+        /** 被采样间隔节流的帧采样数。 */
+        readonly frameSamplesThrottled: number;
+        /** 被监控策略阻断的日志条目数。 */
+        readonly logEntriesSkipped: number;
+        /** 被监控策略阻断的 timeline 事件数。 */
+        readonly timelineEventsSkipped: number;
+        /** 被监控策略阻断的资源归因记录数。 */
+        readonly resourceAttributionsSkipped: number;
+        /** 被策略阻断的诊断包分发次数。 */
+        readonly dispatchesBlocked: number;
+        /** 最近一次策略阻断原因。 */
+        readonly lastPolicyReason?: string;
+    }
+    /** Runtime Profiler 诊断包导出模式。 */
+    export type RuntimeProfilerDiagnosticBundleExportMode = "safe" | "full";
     /**
      * Runtime Profiler 诊断包导出选项。
      * 诊断包用于玩家反馈、QA 附件、远程上报和自动化压测留档。
      */
     export interface RuntimeProfilerDiagnosticBundleOptions extends RuntimeProfilerInspectorOptions {
+        /** 导出模式；`safe` 会脱敏路径、URL、账号、token、资源 key 等高风险字段，默认 `safe`。 */
+        readonly exportMode?: RuntimeProfilerDiagnosticBundleExportMode;
         /** 诊断包稳定 id；未传入时由核心生成。 */
         readonly bundleId?: string;
         /** 会话 id，例如一次启动或一次压测 run。 */
@@ -2143,6 +2196,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
     export interface RuntimeProfilerDiagnosticBundle {
         /** 诊断包协议版本。 */
         readonly schemaVersion: "fl.profiler.bundle.v1";
+        /** 诊断包导出模式。 */
+        readonly exportMode: RuntimeProfilerDiagnosticBundleExportMode;
         /** 诊断包稳定 id。 */
         readonly bundleId: string;
         /** 诊断包标题。 */
@@ -2165,6 +2220,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly controls: RuntimeProfilerControlSnapshot;
         /** Inspector 快照。 */
         readonly inspector: RuntimeProfilerInspectorSnapshot;
+        /** Profiler 自身开销与采样策略统计。 */
+        readonly self: RuntimeProfilerSelfMetrics;
         /** 文本报告和结构化报告。 */
         readonly report: RuntimeProfilerReport;
         /** 诊断包摘要行。 */
@@ -2271,6 +2328,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly trends: readonly RuntimeProfilerTrendSample[];
         /** 健康摘要。 */
         readonly health: RuntimeProfilerHealthSummary;
+        /** Profiler 自身开销与采样策略统计。 */
+        readonly self: RuntimeProfilerSelfMetrics;
     }
 }
 declare module "src/base/fl-runtime-profiler-trace" {
@@ -4344,6 +4403,8 @@ declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
         private readFiniteNumber;
         private sumOptionalNumbers;
         private readText;
+        private resolveBuildType;
+        private readBoolean;
         private countSceneNodes;
         private resolveCounterLabel;
         private resolveCounterUnit;
@@ -13730,6 +13791,28 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private readonly _ruleTrendValues;
         private _sequence;
         private _timelineSequence;
+        private _lastUpdateSampleAt;
+        private _cachedEnvironmentInfo;
+        private _snapshotCaptureCount;
+        private _snapshotCaptureTotalMs;
+        private _snapshotCaptureMaxMs;
+        private _snapshotCaptureLastMs;
+        private _bundleBuildCount;
+        private _bundleBuildTotalMs;
+        private _bundleBuildMaxMs;
+        private _bundleBuildLastMs;
+        private _bundleDispatchCount;
+        private _bundleDispatchTotalMs;
+        private _bundleDispatchMaxMs;
+        private _bundleDispatchLastMs;
+        private _frameSamplesRecorded;
+        private _frameSamplesSkipped;
+        private _frameSamplesThrottled;
+        private _logEntriesSkipped;
+        private _timelineEventsSkipped;
+        private _resourceAttributionsSkipped;
+        private _dispatchesBlocked;
+        private _lastPolicyReason;
         private _startTime;
         init(): void;
         destroy(): void;
@@ -13814,6 +13897,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @param deltaSeconds 帧间隔，单位秒。
          */
         recordFrame(deltaSeconds: number): void;
+        private recordFrameSample;
         /**
          * 接收 `FLLogger` 旁路日志。
          * @param entry 日志条目。
@@ -13921,6 +14005,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
          */
         dispatchDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleDispatchOptions): RuntimeProfilerDiagnosticBundleDispatchSummary;
+        private createFinalDiagnosticBundleDispatchSummary;
         private executeBuiltInInspectorAction;
         private dispatchDiagnosticBundleToSink;
         private createDiagnosticBundleDispatchSummary;
@@ -13931,11 +14016,28 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private createActionExecutionResult;
         private findInspectorAction;
         private resolveActionKindFromId;
+        private readHighResolutionNowMs;
+        private readHighResolutionElapsedMs;
+        private recordFramePolicySkip;
+        private resetSelfMetrics;
+        private recordSnapshotCaptureOverhead;
+        private recordBundleBuildOverhead;
+        private recordBundleDispatchOverhead;
+        private captureSelfMetricsSnapshot;
+        private shouldSampleUpdate;
+        private isProfilerCollectionEnabled;
+        private isProfilerBlockedByRelease;
+        private createProfilerDisabledReason;
+        private resolveCurrentBuildType;
+        private isReleaseBuildType;
         private captureDiagnosticsSnapshot;
         private createDefaultEnvironmentInfo;
         private mergeEnvironmentInfo;
+        private cloneEnvironmentInfo;
         private captureRenderStats;
         private captureMemoryStats;
+        private createProfilerDisabledRenderStats;
+        private createProfilerDisabledMemoryStats;
         private createRenderMemorySnapshot;
         private mergeMemorySnapshots;
         private normalizeMemorySnapshot;
@@ -13943,11 +14045,18 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private filterLogs;
         private sanitizeLogPayload;
         private sanitizeLogText;
+        private sanitizeDiagnosticBundle;
+        private sanitizeDiagnosticValue;
+        private sanitizeDiagnosticText;
+        private shouldRedactDiagnosticField;
         private buildLogSummary;
+        private createEmptyLogSummary;
         private filterTimelineEvents;
         private buildTimelineSummary;
+        private createEmptyTimelineSummary;
         private filterResourceAttributions;
         private buildResourceSummary;
+        private createEmptyResourceSummary;
         private evaluateRuleResults;
         private buildRuntimeProfilerIncidents;
         private buildRuleIncidentEvidence;
@@ -13961,6 +14070,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildOverviewInspectorPanel;
         private buildIncidentsInspectorPanel;
         private buildControlInspectorPanel;
+        private buildProfilerSelfInspectorPanel;
         private buildRulesInspectorPanel;
         private buildPerformanceInspectorPanel;
         private buildMemoryInspectorPanel;

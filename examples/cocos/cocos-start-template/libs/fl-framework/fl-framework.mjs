@@ -26391,11 +26391,21 @@ const DEFAULT_MONITOR_MAX_PANEL_LINES = 64;
 const DEFAULT_MONITOR_MAX_LOG_LINES = 120;
 const DEFAULT_CAPTURE_LOG_PAYLOADS = false;
 const DEFAULT_REDACT_LOG_TEXT = true;
+const DEFAULT_WARN_PROFILER_CAPTURE_MS = 8;
+const DEFAULT_ERROR_PROFILER_CAPTURE_MS = 16;
 const DEFAULT_LOG_REDACTION_PATTERNS = [
     "[\"']?\\b(?:password|passwd|pwd|token|secret|authorization|auth|session|cookie)\\b[\"']?\\s*[:=]\\s*[\"']?[^\"'\\s,;}]+[\"']?",
     "\\bBearer\\s+[A-Za-z0-9._~+/=-]+",
     "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"
 ];
+const DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE = "safe";
+const DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS = [
+    "\\bhttps?:\\/\\/[^\\s\"'<>]+",
+    "\\b[A-Za-z]:\\\\[^\\s\"'<>]+",
+    "(?:\\.{1,2}\\/|\\/)[A-Za-z0-9_.-][^\\s\"'<>]*",
+    "\\b(?:asset|bundle|texture|prefab|audio|scene|resource|resources|ui):[^\\s\"'<>]+"
+];
+const RELEASE_BUILD_TYPES = new Set(["production", "prod", "release", "shipping", "minified"]);
 const DEFAULT_WARN_LOG_COUNT = 20;
 const DEFAULT_ERROR_LOG_COUNT = 1;
 const DEFAULT_WARN_RESOURCE_COUNT = 120;
@@ -26457,6 +26467,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     _ruleTrendValues = new Map();
     _sequence = 0;
     _timelineSequence = 0;
+    _lastUpdateSampleAt = 0;
+    _cachedEnvironmentInfo = null;
+    _snapshotCaptureCount = 0;
+    _snapshotCaptureTotalMs = 0;
+    _snapshotCaptureMaxMs = 0;
+    _snapshotCaptureLastMs = 0;
+    _bundleBuildCount = 0;
+    _bundleBuildTotalMs = 0;
+    _bundleBuildMaxMs = 0;
+    _bundleBuildLastMs = 0;
+    _bundleDispatchCount = 0;
+    _bundleDispatchTotalMs = 0;
+    _bundleDispatchMaxMs = 0;
+    _bundleDispatchLastMs = 0;
+    _frameSamplesRecorded = 0;
+    _frameSamplesSkipped = 0;
+    _frameSamplesThrottled = 0;
+    _logEntriesSkipped = 0;
+    _timelineEventsSkipped = 0;
+    _resourceAttributionsSkipped = 0;
+    _dispatchesBlocked = 0;
+    _lastPolicyReason;
     _startTime = Date.now();
     init() {
         this._settings = RuntimeProfilerModule.createDefaultSettings();
@@ -26469,6 +26501,9 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._ruleTrendValues.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
+        this._lastUpdateSampleAt = 0;
+        this._cachedEnvironmentInfo = null;
+        this.resetSelfMetrics();
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
         addRuntimeProfilerTraceSink(this);
@@ -26486,9 +26521,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._lastUpdateSampleAt = 0;
+        this._cachedEnvironmentInfo = null;
+        this.resetSelfMetrics();
     }
     update(elapseSeconds, realElapseSec) {
-        this.recordFrame(realElapseSec || elapseSeconds);
+        if (!this.isProfilerCollectionEnabled()) {
+            this.recordFramePolicySkip();
+            return;
+        }
+        const timestamp = Date.now();
+        if (!this.shouldSampleUpdate(timestamp)) {
+            return;
+        }
+        this.recordFrameSample(realElapseSec || elapseSeconds, timestamp);
     }
     /**
      * 更新 Profiler 配置。
@@ -26505,6 +26551,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             monitor: this.resolveMonitorSettings(options.monitor, this._settings.monitor),
             slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
         };
+        this._lastUpdateSampleAt = 0;
         this.trimFrameSamples();
         this.trimTrendSamples();
         this.trimLogs();
@@ -26521,6 +26568,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             ...this._settings,
             monitor: this.resolveMonitorSettings(options, this._settings.monitor)
         };
+        this._lastUpdateSampleAt = 0;
         return this.createSettingsSnapshot();
     }
     /**
@@ -26536,6 +26584,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      */
     setHostAdapter(adapter) {
         this._hostAdapter = adapter;
+        this._cachedEnvironmentInfo = null;
     }
     /**
      * 注册诊断包分发 sink。
@@ -26580,11 +26629,19 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const settings = this.createSettingsSnapshot();
         const monitor = settings.monitor;
         const ruleThresholds = { ...monitor.rules };
+        const collectionEnabled = this.isProfilerCollectionEnabled();
+        const buildType = this.resolveCurrentBuildType() ?? "unknown";
+        const self = this.captureSelfMetricsSnapshot();
         const items = [
             this.createControlItem("monitor.enabled", "Monitor Enabled", "monitor", monitor.enabled, "boolean", true, "Enable runtime profiler sampling and rules."),
             this.createControlItem("monitor.allowInRelease", "Allow In Release", "monitor", monitor.allowInRelease, "boolean", DEFAULT_ALLOW_IN_RELEASE, "Allow profiler in release builds when the project explicitly opts in."),
+            this.createControlItem("monitor.buildType", "Build Type", "monitor", buildType, "readonly", null, "Detected build type used by release gating."),
             this.createControlItem("monitor.remoteUploadEnabled", "Remote Upload", "monitor", monitor.remoteUploadEnabled, "boolean", DEFAULT_REMOTE_UPLOAD_ENABLED, "Allow future remote uploader integrations to send profiler reports."),
             this.createControlItem("diagnostic.bundleSinkCount", "Bundle Sinks", "diagnostic", this._diagnosticBundleSinks.size, "readonly", 0, "Registered diagnostic bundle sinks."),
+            this.createControlItem("profiler.self.snapshotCaptureMs", "Snapshot Capture", "profiler", Number(self.lastSnapshotCaptureMs.toFixed(3)), "readonly", 0, "Last profiler snapshot capture cost.", "ms"),
+            this.createControlItem("profiler.self.averageCaptureMs", "Average Capture", "profiler", Number(self.averageSnapshotCaptureMs.toFixed(3)), "readonly", 0, "Average profiler snapshot capture cost.", "ms"),
+            this.createControlItem("profiler.self.throttledFrames", "Throttled Frames", "profiler", self.frameSamplesThrottled, "readonly", 0, "Frame samples skipped by sampling interval."),
+            this.createControlItem("profiler.self.policySkipped", "Policy Skips", "profiler", self.frameSamplesSkipped + self.logEntriesSkipped + self.timelineEventsSkipped + self.resourceAttributionsSkipped, "readonly", 0, "Writes skipped because monitor policy blocked collection."),
             this.createControlItem("monitor.samplingIntervalMs", "Sampling Interval", "sampling", monitor.samplingIntervalMs, "number", DEFAULT_SAMPLING_INTERVAL_MS, "Recommended runtime sampling cadence.", "ms"),
             this.createControlItem("monitor.panelRefreshIntervalMs", "Panel Refresh", "sampling", monitor.panelRefreshIntervalMs, "number", DEFAULT_PANEL_REFRESH_INTERVAL_MS, "Recommended profiler panel refresh cadence.", "ms"),
             this.createControlItem("monitor.minSustainedTrendWindowMs", "Trend Warmup Window", "sampling", monitor.minSustainedTrendWindowMs, "number", DEFAULT_MIN_SUSTAINED_TREND_WINDOW_MS, "Minimum retained trend window before sustained-growth leak rules become active.", "ms"),
@@ -26643,7 +26700,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 },
                 {
                     description: "Dispatch the current runtime diagnostic bundle to registered sinks.",
-                    enabled: monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
+                    enabled: collectionEnabled && monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
                     id: "controls.dispatchBundle",
                     kind: "dispatchBundle",
                     label: "Dispatch Bundle"
@@ -26749,6 +26806,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @param deltaSeconds 帧间隔，单位秒。
      */
     recordFrame(deltaSeconds) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this.recordFramePolicySkip();
+            return;
+        }
+        this.recordFrameSample(deltaSeconds, Date.now());
+    }
+    recordFrameSample(deltaSeconds, timestamp) {
         if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
             return;
         }
@@ -26756,8 +26820,9 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._frameSamples.push({
             deltaMs,
             fps: deltaMs > 0 ? 1000 / deltaMs : 0,
-            timestamp: Date.now()
+            timestamp
         });
+        this._frameSamplesRecorded++;
         this.trimFrameSamples();
     }
     /**
@@ -26765,6 +26830,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @param entry 日志条目。
      */
     log(entry) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this._logEntriesSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return;
+        }
         const safeText = this.sanitizeLogText(entry.text);
         const capturePayloads = this._settings.monitor.captureLogPayloads;
         this._logs.push({
@@ -26821,6 +26891,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 已写入的事件；输入无效时返回 null。
      */
     recordTimelineEvent(input) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this._timelineEventsSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return null;
+        }
         const category = input.category?.trim();
         const name = input.name?.trim();
         if (!category || !name) {
@@ -26868,6 +26943,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 已写入的资源归因记录；输入无效时返回 null。
      */
     upsertResourceAttribution(input) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this._resourceAttributionsSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return null;
+        }
         const id = input.id?.trim();
         const kind = input.kind?.trim();
         const key = input.key?.trim();
@@ -26925,34 +27005,40 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @param options 采集选项。
      */
     captureSnapshot(options) {
+        const captureStartedAt = this.readHighResolutionNowMs();
         const capturedAt = Date.now();
-        const logs = this.getRecentLogs(options?.logOptions);
-        const logSummary = this.buildLogSummary(logs);
-        const frame = this.buildFrameStats();
-        const render = this.captureRenderStats();
-        const memory = this.captureMemoryStats(capturedAt, render);
-        const timeline = this.getTimelineEvents(options?.timelineOptions);
-        const resources = this.getResourceAttributions(options?.resourceOptions);
-        const diagnostics = options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
-        const resourceSummary = this.buildResourceSummary(resources);
-        const timelineSummary = this.buildTimelineSummary(timeline);
-        this.recordTrendSample(capturedAt, memory, render, {
-            activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
-            activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
-            activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
-            diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
-            errorLogCount: logSummary.errorCount,
-            networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
-            resourceCount: resourceSummary.totalCount,
-            resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
-            resourceSizeBytes: resourceSummary.totalSizeBytes,
-            warnLogCount: logSummary.warnCount
-        });
+        const collectionEnabled = this.isProfilerCollectionEnabled();
+        const logs = collectionEnabled ? this.getRecentLogs(options?.logOptions) : [];
+        const logSummary = collectionEnabled ? this.buildLogSummary(logs) : this.createEmptyLogSummary();
+        const frame = collectionEnabled ? this.buildFrameStats() : this.buildFrameStats([]);
+        const render = collectionEnabled ? this.captureRenderStats() : this.createProfilerDisabledRenderStats();
+        const memory = collectionEnabled ? this.captureMemoryStats(capturedAt, render) : this.createProfilerDisabledMemoryStats();
+        const timeline = collectionEnabled ? this.getTimelineEvents(options?.timelineOptions) : [];
+        const resources = collectionEnabled ? this.getResourceAttributions(options?.resourceOptions) : [];
+        const diagnostics = collectionEnabled && options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
+        const resourceSummary = collectionEnabled ? this.buildResourceSummary(resources) : this.createEmptyResourceSummary();
+        const timelineSummary = collectionEnabled ? this.buildTimelineSummary(timeline) : this.createEmptyTimelineSummary();
+        if (collectionEnabled) {
+            this.recordTrendSample(capturedAt, memory, render, {
+                activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
+                activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
+                activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
+                diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
+                errorLogCount: logSummary.errorCount,
+                networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
+                resourceCount: resourceSummary.totalCount,
+                resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
+                resourceSizeBytes: resourceSummary.totalSizeBytes,
+                warnLogCount: logSummary.warnCount
+            });
+        }
+        this.recordSnapshotCaptureOverhead(this.readHighResolutionElapsedMs(captureStartedAt));
+        const self = this.captureSelfMetricsSnapshot(capturedAt);
         return {
             capturedAt,
             diagnostics,
             frame,
-            health: this.buildHealthSummary(frame, render, memory, logSummary),
+            health: this.buildHealthSummary(frame, render, memory, logSummary, self),
             logs,
             logSummary,
             memory,
@@ -26960,10 +27046,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             resources,
             resourceSummary,
             sequence: ++this._sequence,
+            self,
             settings: this.createSettingsSnapshot(),
             timeline,
             timelineSummary,
-            trends: this._trendSamples.map((sample) => ({ ...sample })),
+            trends: collectionEnabled ? this._trendSamples.map((sample) => ({ ...sample })) : [],
             uptimeMs: Math.max(0, capturedAt - this._startTime)
         };
     }
@@ -27048,21 +27135,30 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 可进入诊断包的宿主环境快照。
      */
     captureEnvironmentInfo() {
+        if (this._cachedEnvironmentInfo) {
+            return this.cloneEnvironmentInfo(this._cachedEnvironmentInfo);
+        }
         const fallback = this.createDefaultEnvironmentInfo();
         if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
-            return {
+            const environment = {
                 ...fallback,
                 notes: ["No host adapter environment sampler registered."]
             };
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
         try {
-            return this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+            const environment = this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
         catch (error) {
-            return {
+            const environment = {
                 ...fallback,
                 notes: [`Environment sampler failed: ${error instanceof Error ? error.message : String(error)}`]
             };
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
     }
     /**
@@ -27071,6 +27167,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 适合玩家反馈、QA 附件或远程上报的结构化诊断包。
      */
     createDiagnosticBundle(options) {
+        const bundleStartedAt = this.readHighResolutionNowMs();
+        const exportMode = options?.exportMode ?? DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE;
         const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
         const inspector = this.captureInspectorSnapshot({
             ...options,
@@ -27095,23 +27193,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             inspector,
             report
         });
-        return {
+        this.recordBundleBuildOverhead(this.readHighResolutionElapsedMs(bundleStartedAt));
+        const self = this.captureSelfMetricsSnapshot();
+        const bundle = {
             buildId: this.normalizeOptionalText(options?.buildId),
             bundleId,
             controls,
             environment,
+            exportMode,
             generatedAt,
             inspector,
             metadata: this.cloneMetadata(options?.metadata),
             report,
             runtimeId: this.normalizeOptionalText(options?.runtimeId),
             schemaVersion: "fl.profiler.bundle.v1",
+            self,
             sessionId: this.normalizeOptionalText(options?.sessionId),
             summaryLines,
             tags: this.normalizeTags(options?.tags),
             text: [title, `Generated: ${new Date(generatedAt).toISOString()}`, "", ...summaryLines].join("\n"),
             title
         };
+        return exportMode === "safe" ? this.sanitizeDiagnosticBundle(bundle) : bundle;
     }
     /**
      * 导出跨引擎运行诊断包 JSON。
@@ -27127,7 +27230,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
      */
     dispatchDiagnosticBundle(options) {
+        const dispatchStartedAt = this.readHighResolutionNowMs();
         const bundle = this.createDiagnosticBundle(options);
+        if (!this.isProfilerCollectionEnabled()) {
+            this._dispatchesBlocked++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return this.createFinalDiagnosticBundleDispatchSummary(bundle, [{
+                    handled: false,
+                    message: this.createProfilerDisabledReason(),
+                    sinkId: "<disabled>",
+                    success: false
+                }], dispatchStartedAt);
+        }
+        if (!this._settings.monitor.remoteUploadEnabled) {
+            this._dispatchesBlocked++;
+            this._lastPolicyReason = "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.";
+            return this.createFinalDiagnosticBundleDispatchSummary(bundle, [{
+                    handled: false,
+                    message: "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.",
+                    sinkId: "<disabled>",
+                    success: false
+                }], dispatchStartedAt);
+        }
         const requestedSinkIds = this.normalizeDiagnosticBundleSinkIds(options?.sinkIds);
         const results = [];
         if (requestedSinkIds.length > 0) {
@@ -27161,13 +27285,27 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 });
             }
         }
-        return this.createDiagnosticBundleDispatchSummary(bundle, results);
+        return this.createFinalDiagnosticBundleDispatchSummary(bundle, results, dispatchStartedAt);
+    }
+    createFinalDiagnosticBundleDispatchSummary(bundle, results, startedAt) {
+        this.recordBundleDispatchOverhead(this.readHighResolutionElapsedMs(startedAt));
+        return this.createDiagnosticBundleDispatchSummary({
+            ...bundle,
+            self: this.captureSelfMetricsSnapshot()
+        }, results);
     }
     executeBuiltInInspectorAction(request, context) {
         const action = context.action;
         const actionId = request.actionId.trim();
         const kind = action?.kind ?? this.resolveActionKindFromId(actionId);
         const targetKey = request.controlKey?.trim() || action?.targetKey?.trim();
+        if (action?.enabled === false) {
+            return this.createActionExecutionResult(request, action, {
+                handled: true,
+                message: `Profiler action is disabled: ${actionId}`,
+                success: false
+            });
+        }
         switch (kind) {
             case "toggle":
                 if (!targetKey) {
@@ -27385,6 +27523,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 return this.configureMonitor({ enabled: value === true });
             case "monitor.allowInRelease":
                 return this.configureMonitor({ allowInRelease: value === true });
+            case "monitor.buildType":
+                return this.configureMonitor({ buildType: typeof value === "string" ? value : undefined });
             case "monitor.remoteUploadEnabled":
                 return this.configureMonitor({ remoteUploadEnabled: value === true });
             case "monitor.samplingIntervalMs":
@@ -27458,6 +27598,134 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         return undefined;
     }
+    readHighResolutionNowMs() {
+        const globalScope = globalThis;
+        if (typeof globalScope.performance?.now === "function") {
+            return globalScope.performance.now();
+        }
+        return Date.now();
+    }
+    readHighResolutionElapsedMs(startedAt) {
+        return Math.max(0, this.readHighResolutionNowMs() - startedAt);
+    }
+    recordFramePolicySkip() {
+        this._frameSamplesSkipped++;
+        this._lastPolicyReason = this.createProfilerDisabledReason();
+    }
+    resetSelfMetrics() {
+        this._snapshotCaptureCount = 0;
+        this._snapshotCaptureTotalMs = 0;
+        this._snapshotCaptureMaxMs = 0;
+        this._snapshotCaptureLastMs = 0;
+        this._bundleBuildCount = 0;
+        this._bundleBuildTotalMs = 0;
+        this._bundleBuildMaxMs = 0;
+        this._bundleBuildLastMs = 0;
+        this._bundleDispatchCount = 0;
+        this._bundleDispatchTotalMs = 0;
+        this._bundleDispatchMaxMs = 0;
+        this._bundleDispatchLastMs = 0;
+        this._frameSamplesRecorded = 0;
+        this._frameSamplesSkipped = 0;
+        this._frameSamplesThrottled = 0;
+        this._logEntriesSkipped = 0;
+        this._timelineEventsSkipped = 0;
+        this._resourceAttributionsSkipped = 0;
+        this._dispatchesBlocked = 0;
+        this._lastPolicyReason = undefined;
+    }
+    recordSnapshotCaptureOverhead(durationMs) {
+        this._snapshotCaptureCount++;
+        this._snapshotCaptureLastMs = durationMs;
+        this._snapshotCaptureTotalMs += durationMs;
+        this._snapshotCaptureMaxMs = Math.max(this._snapshotCaptureMaxMs, durationMs);
+    }
+    recordBundleBuildOverhead(durationMs) {
+        this._bundleBuildCount++;
+        this._bundleBuildLastMs = durationMs;
+        this._bundleBuildTotalMs += durationMs;
+        this._bundleBuildMaxMs = Math.max(this._bundleBuildMaxMs, durationMs);
+    }
+    recordBundleDispatchOverhead(durationMs) {
+        this._bundleDispatchCount++;
+        this._bundleDispatchLastMs = durationMs;
+        this._bundleDispatchTotalMs += durationMs;
+        this._bundleDispatchMaxMs = Math.max(this._bundleDispatchMaxMs, durationMs);
+    }
+    captureSelfMetricsSnapshot(capturedAt = Date.now()) {
+        return {
+            averageBundleBuildMs: this._bundleBuildCount > 0 ? this._bundleBuildTotalMs / this._bundleBuildCount : 0,
+            averageBundleDispatchMs: this._bundleDispatchCount > 0 ? this._bundleDispatchTotalMs / this._bundleDispatchCount : 0,
+            averageSnapshotCaptureMs: this._snapshotCaptureCount > 0 ? this._snapshotCaptureTotalMs / this._snapshotCaptureCount : 0,
+            bundleBuildCount: this._bundleBuildCount,
+            bundleDispatchCount: this._bundleDispatchCount,
+            capturedAt,
+            dispatchesBlocked: this._dispatchesBlocked,
+            frameSamplesRecorded: this._frameSamplesRecorded,
+            frameSamplesSkipped: this._frameSamplesSkipped,
+            frameSamplesThrottled: this._frameSamplesThrottled,
+            lastBundleBuildMs: this._bundleBuildLastMs,
+            lastBundleDispatchMs: this._bundleDispatchLastMs,
+            lastPolicyReason: this._lastPolicyReason,
+            lastSnapshotCaptureMs: this._snapshotCaptureLastMs,
+            logEntriesSkipped: this._logEntriesSkipped,
+            maxBundleBuildMs: this._bundleBuildMaxMs,
+            maxBundleDispatchMs: this._bundleDispatchMaxMs,
+            maxSnapshotCaptureMs: this._snapshotCaptureMaxMs,
+            resourceAttributionsSkipped: this._resourceAttributionsSkipped,
+            snapshotCaptureCount: this._snapshotCaptureCount,
+            timelineEventsSkipped: this._timelineEventsSkipped
+        };
+    }
+    shouldSampleUpdate(timestamp) {
+        if (this._lastUpdateSampleAt > 0 && timestamp - this._lastUpdateSampleAt < this._settings.monitor.samplingIntervalMs) {
+            this._frameSamplesThrottled++;
+            return false;
+        }
+        this._lastUpdateSampleAt = timestamp;
+        return true;
+    }
+    isProfilerCollectionEnabled() {
+        return this._settings.monitor.enabled && !this.isProfilerBlockedByRelease();
+    }
+    isProfilerBlockedByRelease() {
+        return !this._settings.monitor.allowInRelease && this.isReleaseBuildType(this.resolveCurrentBuildType());
+    }
+    createProfilerDisabledReason() {
+        if (!this._settings.monitor.enabled) {
+            return "Runtime profiler monitor is disabled.";
+        }
+        if (this.isProfilerBlockedByRelease()) {
+            return "Runtime profiler is blocked in release builds.";
+        }
+        return "Runtime profiler collection is disabled by monitor policy.";
+    }
+    resolveCurrentBuildType() {
+        const explicitBuildType = this.normalizeOptionalText(this._settings.monitor.buildType);
+        if (explicitBuildType) {
+            return explicitBuildType;
+        }
+        const cachedBuildType = this.normalizeOptionalText(this._cachedEnvironmentInfo?.buildType);
+        if (cachedBuildType) {
+            return cachedBuildType;
+        }
+        const defaultEnvironment = this.createDefaultEnvironmentInfo();
+        if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
+            return this.normalizeOptionalText(defaultEnvironment.buildType);
+        }
+        try {
+            const environment = this.mergeEnvironmentInfo(defaultEnvironment, this._hostAdapter.captureEnvironmentInfo());
+            this._cachedEnvironmentInfo = environment;
+            return this.normalizeOptionalText(environment.buildType);
+        }
+        catch {
+            return this.normalizeOptionalText(defaultEnvironment.buildType);
+        }
+    }
+    isReleaseBuildType(buildType) {
+        const normalized = buildType?.trim().toLowerCase();
+        return normalized ? RELEASE_BUILD_TYPES.has(normalized) : false;
+    }
     captureDiagnosticsSnapshot(options) {
         const diagnosticsModule = FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
             ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
@@ -27495,6 +27763,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             ...value,
             metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
             notes: notes.length > 0 ? notes : undefined
+        };
+    }
+    cloneEnvironmentInfo(value) {
+        return {
+            ...value,
+            metadata: value.metadata ? { ...value.metadata } : undefined,
+            notes: value.notes ? [...value.notes] : undefined
         };
     }
     captureRenderStats() {
@@ -27539,6 +27814,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 supported: false
             }));
         }
+    }
+    createProfilerDisabledRenderStats() {
+        return {
+            supported: false,
+            source: "runtime-profiler-disabled",
+            notes: [this.createProfilerDisabledReason()]
+        };
+    }
+    createProfilerDisabledMemoryStats() {
+        return {
+            supported: false,
+            source: "runtime-profiler-disabled",
+            notes: [this.createProfilerDisabledReason()]
+        };
     }
     createRenderMemorySnapshot(render) {
         const textureMemoryBytes = render.textureMemoryBytes;
@@ -27622,8 +27911,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             usedMemoryBytes
         };
     }
-    buildFrameStats() {
-        if (this._frameSamples.length === 0) {
+    buildFrameStats(samples = this._frameSamples) {
+        if (samples.length === 0) {
             return {
                 averageFps: 0,
                 averageFrameMs: 0,
@@ -27639,12 +27928,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 slowFrameRatio: 0
             };
         }
-        const latest = this._frameSamples[this._frameSamples.length - 1];
+        const latest = samples[samples.length - 1];
         let totalFrameMs = 0;
         let minFrameMs = Number.POSITIVE_INFINITY;
         let maxFrameMs = 0;
         let slowFrameCount = 0;
-        for (const sample of this._frameSamples) {
+        for (const sample of samples) {
             totalFrameMs += sample.deltaMs;
             minFrameMs = Math.min(minFrameMs, sample.deltaMs);
             maxFrameMs = Math.max(maxFrameMs, sample.deltaMs);
@@ -27652,7 +27941,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 slowFrameCount++;
             }
         }
-        const averageFrameMs = totalFrameMs / this._frameSamples.length;
+        const averageFrameMs = totalFrameMs / samples.length;
         return {
             averageFps: averageFrameMs > 0 ? 1000 / averageFrameMs : 0,
             averageFrameMs,
@@ -27662,10 +27951,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             maxFrameMs,
             minFps: maxFrameMs > 0 ? 1000 / maxFrameMs : 0,
             minFrameMs,
-            sampleCount: this._frameSamples.length,
-            samples: this._frameSamples.map((sample) => ({ ...sample })),
+            sampleCount: samples.length,
+            samples: samples.map((sample) => ({ ...sample })),
             slowFrameCount,
-            slowFrameRatio: slowFrameCount / this._frameSamples.length
+            slowFrameRatio: slowFrameCount / samples.length
         };
     }
     filterLogs(options) {
@@ -27726,6 +28015,74 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         return result;
     }
+    sanitizeDiagnosticBundle(bundle) {
+        return this.sanitizeDiagnosticValue(bundle);
+    }
+    sanitizeDiagnosticValue(value, key, depth = 0) {
+        if (value == null || typeof value === "number" || typeof value === "boolean") {
+            return value;
+        }
+        if (typeof value === "string") {
+            const sanitized = this.sanitizeDiagnosticText(value);
+            return this.shouldRedactDiagnosticField(key) && sanitized.length > 0 ? "[redacted]" : sanitized;
+        }
+        if (Array.isArray(value)) {
+            if (this.shouldRedactDiagnosticField(key)) {
+                return value.length > 0 ? ["[redacted]"] : [];
+            }
+            return value.map((item) => this.sanitizeDiagnosticValue(item, key, depth + 1));
+        }
+        if (typeof value === "object") {
+            if (this.shouldRedactDiagnosticField(key)) {
+                return "[redacted]";
+            }
+            if (depth >= 8) {
+                return "[redacted]";
+            }
+            const result = {};
+            for (const [entryKey, entryValue] of Object.entries(value)) {
+                result[entryKey] = this.sanitizeDiagnosticValue(entryValue, entryKey, depth + 1);
+            }
+            return result;
+        }
+        return undefined;
+    }
+    sanitizeDiagnosticText(text) {
+        let result = this.sanitizeLogText(text);
+        if (!this._settings.monitor.redactLogText || result.length === 0) {
+            return result;
+        }
+        for (const pattern of DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS) {
+            try {
+                result = result.replace(new RegExp(pattern, "gi"), "[redacted]");
+            }
+            catch {
+                continue;
+            }
+        }
+        return result;
+    }
+    shouldRedactDiagnosticField(key) {
+        const normalized = key?.trim().toLowerCase();
+        if (!normalized) {
+            return false;
+        }
+        return normalized === "useragent"
+            || normalized === "url"
+            || normalized === "path"
+            || normalized === "endpoint"
+            || normalized === "authorization"
+            || normalized === "cookie"
+            || normalized === "headers"
+            || normalized === "payload"
+            || normalized === "data"
+            || normalized === "ownername"
+            || normalized.includes("password")
+            || normalized.includes("passwd")
+            || normalized.includes("secret")
+            || normalized.includes("token")
+            || normalized.includes("email");
+    }
     buildLogSummary(visibleLogs) {
         let debugCount = 0;
         let infoCount = 0;
@@ -27764,6 +28121,18 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             totalCount: this._logs.length,
             visibleCount: visibleLogs.length,
             warnCount
+        };
+    }
+    createEmptyLogSummary() {
+        return {
+            debugCount: 0,
+            errorCount: 0,
+            groupCount: 0,
+            groupEndCount: 0,
+            infoCount: 0,
+            totalCount: 0,
+            visibleCount: 0,
+            warnCount: 0
         };
     }
     filterTimelineEvents(options) {
@@ -27822,6 +28191,15 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             warningCount
         };
     }
+    createEmptyTimelineSummary() {
+        return {
+            categories: [],
+            errorCount: 0,
+            totalCount: 0,
+            visibleCount: 0,
+            warningCount: 0
+        };
+    }
     filterResourceAttributions(options) {
         const kindSet = options?.kinds ? new Set(options.kinds) : null;
         const ownerTypeSet = options?.ownerTypes ? new Set(options.ownerTypes) : null;
@@ -27868,6 +28246,17 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             visibleCount: visibleResources.length
         };
     }
+    createEmptyResourceSummary() {
+        return {
+            byKind: [],
+            byOwnerType: [],
+            dependencyCount: 0,
+            totalCount: 0,
+            totalGpuMemoryBytes: 0,
+            totalSizeBytes: 0,
+            visibleCount: 0
+        };
+    }
     evaluateRuleResults(snapshot) {
         const monitor = this._settings.monitor;
         if (!monitor.enabled) {
@@ -27878,6 +28267,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                     message: "Runtime profiler monitor is disabled.",
                     scope: "diagnostics",
                     severity: "ok"
+                })
+            ];
+        }
+        if (this.isProfilerBlockedByRelease()) {
+            const buildType = this.resolveCurrentBuildType() ?? "unknown";
+            return [
+                this.createRuleResult({
+                    detail: `buildType=${buildType}, allowInRelease=${String(monitor.allowInRelease)}`,
+                    id: "monitor.release_blocked",
+                    label: "Release Protection",
+                    message: "Runtime profiler collection is blocked in this release build.",
+                    scope: "diagnostics",
+                    severity: "ok",
+                    value: buildType
                 })
             ];
         }
@@ -28431,6 +28834,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             this.buildOverviewInspectorPanel(snapshot, options),
             this.buildIncidentsInspectorPanel(incidents, options),
             this.buildControlInspectorPanel(options),
+            this.buildProfilerSelfInspectorPanel(snapshot, options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
             this.buildMemoryInspectorPanel(snapshot, options),
@@ -28463,7 +28867,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Render DC ${this.formatCount(snapshot.render.drawCalls ?? 0)} / Tri ${this.formatCount(snapshot.render.triangles ?? 0)} / Vtx ${this.formatCount(snapshot.render.vertices ?? 0)}`,
             `Memory Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} / GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)}`,
             `Logs total ${snapshot.logSummary.totalCount} / W${snapshot.logSummary.warnCount} / E${snapshot.logSummary.errorCount}`,
-            `Diagnostics sections ${sectionCount} / issues ${issueCount}`
+            `Diagnostics sections ${sectionCount} / issues ${issueCount}`,
+            `Profiler self snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`
         ];
         if (snapshot.health.alerts.length > 0) {
             lines.push("", "Health Alerts");
@@ -28554,6 +28959,51 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             source: "profiler.controls",
             summary: `Sampling ${controls.settings.monitor.samplingIntervalMs}ms, refresh ${controls.settings.monitor.panelRefreshIntervalMs}ms, rules ${Object.keys(controls.ruleThresholds).length}`,
             title: "Controls"
+        });
+    }
+    buildProfilerSelfInspectorPanel(snapshot, options) {
+        const self = snapshot.self;
+        const skippedWrites = self.frameSamplesSkipped
+            + self.logEntriesSkipped
+            + self.timelineEventsSkipped
+            + self.resourceAttributionsSkipped;
+        const maxOverheadMs = Math.max(self.maxSnapshotCaptureMs, self.maxBundleBuildMs, self.maxBundleDispatchMs);
+        const severity = maxOverheadMs >= DEFAULT_ERROR_PROFILER_CAPTURE_MS
+            ? "error"
+            : maxOverheadMs >= DEFAULT_WARN_PROFILER_CAPTURE_MS
+                ? "warning"
+                : "ok";
+        const entries = [
+            { label: "Snapshots", name: "snapshotCaptureCount", value: self.snapshotCaptureCount },
+            { label: "Last", name: "lastSnapshotCaptureMs", unit: "ms", value: Number(self.lastSnapshotCaptureMs.toFixed(3)) },
+            { label: "Avg", name: "averageSnapshotCaptureMs", unit: "ms", value: Number(self.averageSnapshotCaptureMs.toFixed(3)) },
+            { label: "Max", name: "maxSnapshotCaptureMs", severity, unit: "ms", value: Number(self.maxSnapshotCaptureMs.toFixed(3)) },
+            { label: "Bundles", name: "bundleBuildCount", value: self.bundleBuildCount },
+            { label: "Dispatch", name: "bundleDispatchCount", value: self.bundleDispatchCount },
+            { label: "Recorded", name: "frameSamplesRecorded", value: self.frameSamplesRecorded },
+            { label: "Throttled", name: "frameSamplesThrottled", value: self.frameSamplesThrottled },
+            { label: "Policy Skips", name: "skippedWrites", value: skippedWrites }
+        ];
+        const lines = [
+            `Snapshot capture last ${self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${self.averageSnapshotCaptureMs.toFixed(3)}ms / max ${self.maxSnapshotCaptureMs.toFixed(3)}ms / count ${self.snapshotCaptureCount}`,
+            `Bundle build last ${self.lastBundleBuildMs.toFixed(3)}ms / avg ${self.averageBundleBuildMs.toFixed(3)}ms / max ${self.maxBundleBuildMs.toFixed(3)}ms / count ${self.bundleBuildCount}`,
+            `Bundle dispatch last ${self.lastBundleDispatchMs.toFixed(3)}ms / avg ${self.averageBundleDispatchMs.toFixed(3)}ms / max ${self.maxBundleDispatchMs.toFixed(3)}ms / count ${self.bundleDispatchCount}`,
+            `Frame samples recorded ${self.frameSamplesRecorded} / throttled ${self.frameSamplesThrottled} / policy-skipped ${self.frameSamplesSkipped}`,
+            `Skipped writes logs=${self.logEntriesSkipped}, timeline=${self.timelineEventsSkipped}, resources=${self.resourceAttributionsSkipped}, dispatches=${self.dispatchesBlocked}`,
+            `Last policy reason: ${self.lastPolicyReason ?? "-"}`
+        ];
+        return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("profiler"),
+            alertCount: severity === "ok" ? 0 : 1,
+            entries,
+            id: "profiler",
+            issueCount: skippedWrites + self.dispatchesBlocked,
+            lines,
+            options,
+            severity,
+            source: "profiler.self",
+            summary: `Self overhead max ${maxOverheadMs.toFixed(3)}ms, throttled ${self.frameSamplesThrottled}, skipped ${skippedWrites}`,
+            title: "Profiler"
         });
     }
     buildRulesInspectorPanel(ruleResults, options) {
@@ -29529,6 +29979,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Memory: used ${this.formatBytes(memory.usedMemoryBytes)} / total ${this.formatBytes(memory.totalMemoryBytes)} / GPU ${this.formatBytes(memory.gpuMemoryBytes)} / texture ${this.formatBytes(memory.textureMemoryBytes)} / buffer ${this.formatBytes(memory.bufferMemoryBytes)}`,
             `Logs: total ${snapshot.logSummary.totalCount} / warn ${snapshot.logSummary.warnCount} / error ${snapshot.logSummary.errorCount}`,
             `Resources: total ${snapshot.resourceSummary.totalCount} / CPU ${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)} / GPU ${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Profiler Self: snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`,
             `Controls: monitor=${String(input.controls.settings.monitor.enabled)} / remote=${String(input.controls.settings.monitor.remoteUploadEnabled)} / sampling=${input.controls.settings.monitor.samplingIntervalMs}ms`,
             `Report lines: ${input.report.summaryLines.length}`
         ];
@@ -29882,7 +30333,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Memory: ${this.formatMemoryReportLine(snapshot.memory)}`,
             `Logs: total=${snapshot.logSummary.totalCount}, warn=${snapshot.logSummary.warnCount}, error=${snapshot.logSummary.errorCount}`,
             `Timeline: total=${snapshot.timelineSummary.totalCount}, warn=${snapshot.timelineSummary.warningCount}, error=${snapshot.timelineSummary.errorCount}`,
-            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`
+            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Profiler Self: snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / max ${snapshot.self.maxSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`
         ];
         if (snapshot.health.alerts.length > 0) {
             lines.push("", "Alerts:");
@@ -29994,7 +30446,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         });
         this.trimTrendSamples();
     }
-    buildHealthSummary(frame, render, memory, logSummary) {
+    buildHealthSummary(frame, render, memory, logSummary, self) {
         const thresholds = this._settings.healthThresholds;
         const alerts = [];
         if (frame.averageFps > 0 && frame.averageFps < thresholds.errorAverageFps) {
@@ -30085,6 +30537,21 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 severity: "warning",
                 source: "Log",
                 message: `${logSummary.warnCount} warning logs captured.`
+            });
+        }
+        const maxProfilerCaptureMs = Math.max(self.maxSnapshotCaptureMs, self.maxBundleBuildMs, self.maxBundleDispatchMs);
+        if (maxProfilerCaptureMs >= DEFAULT_ERROR_PROFILER_CAPTURE_MS) {
+            alerts.push({
+                severity: "error",
+                source: "Profiler",
+                message: `Profiler self overhead ${maxProfilerCaptureMs.toFixed(1)}ms exceeds ${DEFAULT_ERROR_PROFILER_CAPTURE_MS}ms.`
+            });
+        }
+        else if (maxProfilerCaptureMs >= DEFAULT_WARN_PROFILER_CAPTURE_MS) {
+            alerts.push({
+                severity: "warning",
+                source: "Profiler",
+                message: `Profiler self overhead ${maxProfilerCaptureMs.toFixed(1)}ms exceeds ${DEFAULT_WARN_PROFILER_CAPTURE_MS}ms.`
             });
         }
         const errorCount = alerts.filter((alert) => alert.severity === "error").length;
@@ -30241,8 +30708,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         };
     }
     resolveMonitorSettings(value, fallback) {
+        const hasBuildType = value ? Object.prototype.hasOwnProperty.call(value, "buildType") : false;
         return {
             allowInRelease: value?.allowInRelease ?? fallback.allowInRelease,
+            buildType: hasBuildType ? this.normalizeOptionalText(value?.buildType) : fallback.buildType,
             captureLogPayloads: value?.captureLogPayloads ?? fallback.captureLogPayloads,
             enabled: value?.enabled ?? fallback.enabled,
             logRedactionPatterns: value?.logRedactionPatterns ? [...value.logRedactionPatterns] : [...fallback.logRedactionPatterns],
@@ -30339,6 +30808,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     static createDefaultMonitorSettings() {
         return {
             allowInRelease: DEFAULT_ALLOW_IN_RELEASE,
+            buildType: undefined,
             captureLogPayloads: DEFAULT_CAPTURE_LOG_PAYLOADS,
             enabled: DEFAULT_MONITOR_ENABLED,
             logRedactionPatterns: [...DEFAULT_LOG_REDACTION_PATTERNS],
@@ -40060,6 +40530,7 @@ class CocosRuntimeProfilerRenderSampler {
         const legacy = cclegacy;
         const globalScope = globalThis;
         return {
+            buildType: this.resolveBuildType(legacy, globalScope),
             engine: "cocos",
             engineVersion: this.readText(legacy.ENGINE_VERSION),
             gfxAPI: device?.gfxAPI,
@@ -40275,6 +40746,28 @@ class CocosRuntimeProfilerRenderSampler {
     }
     readText(value) {
         return typeof value === "string" && value.length > 0 ? value : undefined;
+    }
+    resolveBuildType(legacy, globalScope) {
+        const isEditor = this.readBoolean(globalScope.CC_EDITOR) ?? this.readBoolean(legacy.EDITOR);
+        if (isEditor === true) {
+            return "editor";
+        }
+        const isPreview = this.readBoolean(globalScope.CC_PREVIEW) ?? this.readBoolean(legacy.PREVIEW);
+        if (isPreview === true) {
+            return "preview";
+        }
+        const isDebug = this.readBoolean(globalScope.CC_DEBUG) ?? this.readBoolean(legacy.DEBUG);
+        const isDev = this.readBoolean(globalScope.CC_DEV) ?? this.readBoolean(legacy.DEV);
+        if (isDebug === true || isDev === true) {
+            return "development";
+        }
+        if (isDebug === false || isDev === false) {
+            return "release";
+        }
+        return undefined;
+    }
+    readBoolean(value) {
+        return typeof value === "boolean" ? value : undefined;
     }
     countSceneNodes() {
         const getScene = director.getScene;
