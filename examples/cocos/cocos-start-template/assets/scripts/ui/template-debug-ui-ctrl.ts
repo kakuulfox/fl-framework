@@ -33,6 +33,7 @@ type RuntimeProfilerControlItem = RuntimeProfilerControlSnapshot["items"][number
 type RuntimeProfilerSnapshot = RuntimeProfilerInspectorSnapshot["snapshot"];
 type RuntimeSnapshot = NonNullable<RuntimeProfilerSnapshot["diagnostics"]>;
 type RuntimeProfilerLogEntry = RuntimeProfilerSnapshot["logs"][number];
+type RuntimeProfilerResourceAttribution = RuntimeProfilerSnapshot["resources"][number];
 type RuntimeDiagnosticIssue = RuntimeSnapshot["issues"][number];
 type RuntimeSection = RuntimeSnapshot["sections"][number];
 
@@ -53,8 +54,8 @@ const NAV_BUTTON_HEIGHT = 20;
 const NAV_BUTTON_GAP = 1;
 const KPI_CARD_Y = 54;
 const SUMMARY_LABEL_Y = 24;
-const VISUAL_DETAIL_LABEL_Y = -4;
-const VISUAL_DETAIL_LABEL_HEIGHT = 34;
+const VISUAL_DETAIL_LABEL_Y = -8;
+const VISUAL_DETAIL_LABEL_HEIGHT = 46;
 const DETAIL_TEXT_WIDTH = DETAIL_WIDTH - 42;
 const DETAIL_VISIBLE_LINE_COUNT = 10;
 const DETAIL_TEXT_PADDING_Y = 6;
@@ -460,7 +461,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.ensureLabel("DetailLabel", DETAIL_CENTER_X, -48, DETAIL_TEXT_WIDTH, 158, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("IssueLabel", DETAIL_CENTER_X, -216, DETAIL_TEXT_WIDTH, 28, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
-        this.updateLabel("SubtitleLabel", "性能采集 / 诊断规则 / 资源归因 / 日志 / 操作", new Color(158, 181, 211, 255));
+        this.updateLabel("SubtitleLabel", "性能采集 / 诊断规则 / 资源来源 / 日志 / 操作", new Color(158, 181, 211, 255));
         this._summaryLabel = this.findLabel("SummaryLabel");
         if (this._summaryLabel) {
             this._summaryLabel.enableWrapText = false;
@@ -1273,6 +1274,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return `${this.buildSelectedControlDetail()}\n\n${this.buildInspectorPanelDetail(panel)}`;
         }
 
+        if (panel.id === "resources") {
+            return this.buildResourcesReadableDetail(panel);
+        }
+
         if (panel.id === "incidents") {
             return [
                 "根因分析：把规则命中、健康告警和诊断问题关联到相关面板，帮助判断优先排查方向。",
@@ -1522,6 +1527,45 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return `${index + 1}. ${item.kind} ${item.key} / ${owner} / CPU ${this.formatBytes(item.sizeBytes)} / GPU ${this.formatBytes(item.gpuMemoryBytes)} / deps ${deps}`;
         }));
         return lines.join("\n");
+    }
+
+    private buildResourcesReadableDetail(_panel: RuntimeProfilerInspectorPanel): string {
+        const snapshot = this._profilerSnapshot;
+        const lines: string[] = [
+            "资源来源：看谁持有资源、占用多少内存、依赖了什么；用于排查资源释放不掉和内存增长。"
+        ];
+        if (!snapshot || snapshot.resources.length === 0) {
+            lines.push("暂无资源来源记录。");
+            return lines.join("\n");
+        }
+
+        const summary = snapshot.resourceSummary;
+        lines.push(`概览 ${summary.visibleCount}/${summary.totalCount} 条 / CPU ${this.formatBytes(summary.totalSizeBytes)} / GPU ${this.formatBytes(summary.totalGpuMemoryBytes)} / 依赖 ${summary.dependencyCount}`);
+        lines.push(...snapshot.resources.slice(0, 6).map((item, index) => this.formatResourceAttributionLine(item, index)));
+        if (snapshot.resources.length > 6) {
+            lines.push(`还有 ${snapshot.resources.length - 6} 条，使用搜索或翻页查看。`);
+        }
+        return lines.join("\n");
+    }
+
+    private formatResourceAttributionLine(item: RuntimeProfilerResourceAttribution, index: number): string {
+        const owner = this.formatResourceOwner(item);
+        const resource = `${this.localizeGraphKind(item.kind)} ${this.compactResourceKey(item.key)}`;
+        const gpuMemory = item.gpuMemoryBytes ?? 0;
+        const cpuMemory = item.sizeBytes ?? 0;
+        const memory = gpuMemory > 0
+            ? `GPU ${this.formatBytesShort(gpuMemory)}`
+            : cpuMemory > 0
+                ? `CPU ${this.formatBytesShort(cpuMemory)}`
+                : "内存 -";
+        const dependencyCount = item.dependencies?.length ?? 0;
+        return `${index + 1}. ${owner} -> ${resource} / ${memory} / 依赖 ${dependencyCount}`;
+    }
+
+    private formatResourceOwner(item: RuntimeProfilerResourceAttribution): string {
+        const ownerType = item.ownerType ?? "owner";
+        const ownerName = item.ownerName ?? item.ownerId ?? ownerType;
+        return `${this.localizeGraphKind(ownerType)} ${this.compactResourceKey(ownerName)}`;
     }
 
     private buildMemoryDetail(snapshot: RuntimeSnapshot): string {
@@ -2089,6 +2133,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bHistory\b/g, "曲线"],
             [/\bMemory\b/g, "内存"],
             [/\bResources\b/g, "资源"],
+            [/\bResource Attribution\b/g, "资源来源"],
+            [/\bResource Dependency Graph\b/g, "资源来源图"],
+            [/\bResource\b/g, "资源"],
+            [/\bDependency\b/g, "依赖"],
             [/\bTimeline\b/g, "时间线"],
             [/\bLogs\b/g, "日志"],
             [/\bLog Console\b/g, "日志控制台"],
@@ -2142,6 +2190,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bVisuals\b/g, "可视化"],
             [/\bRecords\b/g, "记录"],
             [/\bOwners\b/g, "归属"],
+            [/\bOwner\b/g, "使用方"],
             [/\bKinds\b/g, "类型"],
             [/\bDraw Calls\b/g, "绘制调用"],
             [/\bInstances\b/g, "实例"],
@@ -2557,12 +2606,12 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this.drawInspectorVisualEmpty(graphics, "No resource graph");
             return;
         }
-        this.updateInspectorVisualLabels(graphNode, "资源依赖图", this.resolveVisualLegendText(visual, ["归属", "资源", "依赖"]));
+        this.updateInspectorVisualLabels(graphNode, "资源来源图", this.resolveVisualLegendText(visual, ["使用方", "占用资源", "依赖项"]));
 
         const positions = new Map<string, { x: number; y: number }>();
-        const ownerNodes = allNodes.filter((node) => node.kind === "owner").slice(0, 5);
-        const dependencyNodes = allNodes.filter((node) => node.kind === "dependency").slice(0, 5);
-        const resourceNodes = allNodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency").slice(0, 7);
+        const ownerNodes = allNodes.filter((node) => node.kind === "owner").slice(0, 4);
+        const dependencyNodes = allNodes.filter((node) => node.kind === "dependency").slice(0, 4);
+        const resourceNodes = allNodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency").slice(0, 5);
         const nodes = [...ownerNodes, ...resourceNodes, ...dependencyNodes];
         const visibleNodeIds = new Set(nodes.map((node) => node.id));
         const edges = (visual.edges ?? [])
@@ -2572,9 +2621,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.layoutGraphColumn(resourceNodes, positions, 0);
         this.layoutGraphColumn(dependencyNodes, positions, 176);
 
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -236, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "归属 Owner", new Color(255, 199, 96, 255), true, 8, 10);
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -54, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "资源 Resource", new Color(106, 231, 147, 255), true, 8, 10);
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 124, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 116, 12, "依赖 Dependency", new Color(112, 196, 240, 255), true, 8, 10);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -236, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "使用方", new Color(255, 199, 96, 255), true, 9, 11);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -54, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "占用资源", new Color(106, 231, 147, 255), true, 9, 11);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 124, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 116, 12, "依赖资源", new Color(112, 196, 240, 255), true, 9, 11);
 
         graphics.lineWidth = 1.2;
         graphics.strokeColor = new Color(76, 131, 196, 95);
@@ -2623,7 +2672,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             position.y,
             width,
             12,
-            this.truncateText(this.formatGraphNodeLabel(node), node.kind === "dependency" ? 14 : 16),
+            this.truncateText(this.formatGraphNodeLabel(node), node.kind === "dependency" ? 12 : 14),
             new Color(212, 229, 246, 235),
             false,
             8,
@@ -2632,21 +2681,44 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private formatGraphNodeLabel(node: RuntimeProfilerInspectorGraphNode): string {
+        const label = this.compactResourceKey(node.label);
         if (node.kind === "owner") {
-            return `${this.localizeGraphKind(node.ownerType ?? "owner")}:${node.label}`;
+            return `${this.localizeGraphKind(node.ownerType ?? "owner")} ${label}`;
         }
         if (node.kind === "dependency") {
-            return `依赖:${node.label}`;
+            return label;
         }
 
         const memoryText = node.gpuMemoryBytes != null && node.gpuMemoryBytes > 0
-            ? ` ${this.formatBytes(node.gpuMemoryBytes)}`
+            ? ` ${this.formatBytesShort(node.gpuMemoryBytes)}`
             : "";
-        return `${this.localizeGraphKind(node.kind ?? "resource")}:${node.label}${memoryText}`;
+        return `${this.localizeGraphKind(node.kind ?? "resource")} ${label}${memoryText}`;
+    }
+
+    private compactResourceKey(value: string | number | null | undefined): string {
+        let text = String(value ?? "-").replace(/\\/g, "/").trim();
+        if (text.length === 0) {
+            return "-";
+        }
+
+        text = text
+            .replace(/^fl-asset:/i, "")
+            .replace(/^asset-cache:/i, "")
+            .replace(/^(asset|prefab|texture|material|audio|scene|script|bundle|buffer):/i, "")
+            .replace(/^resources\//i, "")
+            .replace(/(^|:)resources\//gi, "$1");
+        text = text.replace(/\.(prefab|png|jpg|jpeg|webp|plist|json|atlas|material|effect|mp3|wav)\b.*/i, ".$1");
+        const pathParts = text.split("/").filter((part) => part.length > 0);
+        if (pathParts.length > 2) {
+            text = pathParts.slice(-2).join("/");
+        }
+        return text.length > 0 ? text : "-";
     }
 
     private localizeGraphKind(kind: string): string {
         switch (kind) {
+            case "asset-cache":
+                return "缓存";
             case "asset":
                 return "资产";
             case "bundle":
