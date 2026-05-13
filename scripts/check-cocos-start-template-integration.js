@@ -336,17 +336,24 @@ function checkProfilerCommercialReadiness() {
         "copyBundle",
         "dispatchBundle",
         "Cocos Runtime Diagnostic Bundle",
+        "resolvePanelFitScale",
+        "NAV_CENTER_Y",
+        "性能采集 / 诊断规则 / 资源归因 / 日志 / 操作",
+        "根因分析",
+        "诊断包",
+        "暂无图表数据",
         "drawResourceGraphVisual",
         "resolveGraphNodeWidth",
         "drawInspectorTableHint"
     ]);
 
     assertIncludes(`${exampleRel}/assets/scripts/ui/template-profiler-ui-ctrl.ts`, [
-        "PERFORMANCE",
-        "PERF WARNING",
-        "PERF CRITICAL",
+        "性能监控",
+        "性能告警",
+        "严重问题",
+        "性能采集失败",
         "formatSelfCapture",
-        "Self ${this.formatSelfCapture"
+        "自身 ${this.formatSelfCapture"
     ]);
 }
 

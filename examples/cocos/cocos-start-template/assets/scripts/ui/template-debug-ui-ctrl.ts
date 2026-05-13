@@ -42,7 +42,8 @@ const PANEL_HEIGHT = 500;
 const CONTENT_WIDTH = 736;
 const CONTENT_HEIGHT = 408;
 const NAV_WIDTH = 132;
-const NAV_HEIGHT = 404;
+const NAV_HEIGHT = 374;
+const NAV_CENTER_Y = -44;
 const DETAIL_WIDTH = 568;
 const DETAIL_HEIGHT = 356;
 const DETAIL_CENTER_Y = -58;
@@ -76,8 +77,9 @@ const VERTICAL_ALIGN_CENTER = 1;
 const HISTORY_TOPIC_ID = "history";
 const PANEL_TOPIC_LABELS: Readonly<Record<string, string>> = {
     overview: "总览",
-    incidents: "归因",
+    incidents: "根因",
     controls: "控制",
+    profiler: "自监控",
     rules: "规则",
     performance: "渲染",
     memory: "内存",
@@ -309,6 +311,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const panelTransform = this._panelNode.getComponent(UITransform) ?? this._panelNode.addComponent(UITransform);
         panelTransform.setContentSize(PANEL_WIDTH, PANEL_HEIGHT);
+        const panelScale = this.resolvePanelFitScale();
+        this._panelNode.setScale(panelScale, panelScale, 1);
         this._panelNode.setPosition(0, 0, 0);
 
         const contentTransform = this._contentNode.getComponent(UITransform) ?? this._contentNode.addComponent(UITransform);
@@ -317,7 +321,19 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const navTransform = this._navNode.getComponent(UITransform) ?? this._navNode.addComponent(UITransform);
         navTransform.setContentSize(NAV_WIDTH, NAV_HEIGHT);
-        this._navNode.setPosition(-296, DETAIL_CENTER_Y, 0);
+        this._navNode.setPosition(-296, NAV_CENTER_Y, 0);
+    }
+
+    private resolvePanelFitScale(): number {
+        const visibleSize = view.getVisibleSize();
+        const designSize = view.getDesignResolutionSize();
+        const width = visibleSize.width > 0 ? visibleSize.width : designSize.width;
+        const height = visibleSize.height > 0 ? visibleSize.height : designSize.height;
+        if (width <= 0 || height <= 0) {
+            return 1;
+        }
+
+        return this.clampNumber(Math.min((width - 24) / PANEL_WIDTH, (height - 24) / PANEL_HEIGHT), 0.72, 1);
     }
 
     private syncPanelChrome(): void {
@@ -412,10 +428,10 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private ensureGraphTitle(graphNode: Node, title: string): void {
         const labelNode = this.ensureNode(graphNode, "Title");
-        labelNode.setPosition(-HISTORY_GRAPH_WIDTH / 2 + 12, HISTORY_GRAPH_HEIGHT / 2 - 11, 0);
+        labelNode.setPosition(-HISTORY_GRAPH_WIDTH / 2 + 10, 0, 0);
         const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
         transform.setAnchorPoint(0, 0.5);
-        transform.setContentSize(88, 14);
+        transform.setContentSize(54, 16);
         const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
         label.string = title;
         label.fontSize = 10;
@@ -434,13 +450,13 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         this.hideLegacyPrefabLabels();
-        this.ensureLabel("TitleLabel", -282, 180, 272, 34, 24, 30, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, true);
-        this.ensureLabel("SubtitleLabel", 20, 180, 468, 30, 12, 15, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, false);
-        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, 38, DETAIL_TEXT_WIDTH, 22, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("TitleLabel", -236, 180, 272, 34, 24, 30, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, true);
+        this.ensureLabel("SubtitleLabel", 54, 180, 432, 30, 12, 15, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, false);
+        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, 20, DETAIL_TEXT_WIDTH, 22, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("DetailLabel", DETAIL_CENTER_X, -48, DETAIL_TEXT_WIDTH, 158, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("IssueLabel", DETAIL_CENTER_X, -216, DETAIL_TEXT_WIDTH, 28, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
-        this.updateLabel("SubtitleLabel", "RuntimeProfiler / Diagnostics / Resources / Logs / Actions", new Color(158, 181, 211, 255));
+        this.updateLabel("SubtitleLabel", "性能采集 / 诊断规则 / 资源归因 / 日志 / 操作", new Color(158, 181, 211, 255));
         this._summaryLabel = this.findLabel("SummaryLabel");
         this._detailLabel = this.findLabel("DetailLabel");
         this._issueLabel = this.findLabel("IssueLabel");
@@ -458,7 +474,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const startX = DETAIL_CENTER_X - totalWidth / 2 + cardWidth / 2;
         KPI_CARD_IDS.forEach((cardId, index) => {
             const cardNode = this.ensureNode(this._contentNode!, `Kpi_${cardId}`);
-            cardNode.setPosition(startX + index * (cardWidth + gap), 78, 0);
+            cardNode.setPosition(startX + index * (cardWidth + gap), 58, 0);
             const transform = cardNode.getComponent(UITransform) ?? cardNode.addComponent(UITransform);
             transform.setContentSize(cardWidth, cardHeight);
             this._kpiCardNodes.set(cardId, cardNode);
@@ -578,25 +594,26 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this._topicButtonNodes.delete(topicId);
         }
 
-        const startY = (topics.length - 1) * (NAV_BUTTON_HEIGHT + NAV_BUTTON_GAP) / 2;
+        const navMetrics = this.resolveNavigationMetrics(topics.length);
+        const startY = (topics.length - 1) * navMetrics.step / 2;
         topics.forEach((topic, index) => {
             const buttonNode = this.ensureNode(this._navNode!, `Nav_${topic.id}`);
             buttonNode.active = true;
-            buttonNode.setPosition(0, startY - index * (NAV_BUTTON_HEIGHT + NAV_BUTTON_GAP), 0);
+            buttonNode.setPosition(0, startY - index * navMetrics.step, 0);
             buttonNode.getComponent(BlockInputEvents) ?? buttonNode.addComponent(BlockInputEvents);
 
             const transform = buttonNode.getComponent(UITransform) ?? buttonNode.addComponent(UITransform);
-            transform.setContentSize(NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT);
+            transform.setContentSize(NAV_BUTTON_WIDTH, navMetrics.buttonHeight);
 
             const labelNode = this.ensureNode(buttonNode, "Label");
             const labelTransform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
-            labelTransform.setContentSize(NAV_BUTTON_WIDTH - 18, NAV_BUTTON_HEIGHT - 4);
+            labelTransform.setContentSize(NAV_BUTTON_WIDTH - 18, Math.max(12, navMetrics.buttonHeight - 4));
             labelNode.setPosition(0, 0, 0);
 
             const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
             label.string = topic.label;
-            label.fontSize = 12;
-            label.lineHeight = 15;
+            label.fontSize = navMetrics.buttonHeight <= 16 ? 11 : 12;
+            label.lineHeight = navMetrics.buttonHeight <= 16 ? 13 : 15;
             label.enableWrapText = false;
             label.overflow = Label.Overflow.CLAMP;
             label.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
@@ -608,6 +625,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             (buttonNode as unknown as { __debugTopicId?: DebugTopicId }).__debugTopicId = topicId;
             this._topicButtonNodes.set(topicId, buttonNode);
         });
+    }
+
+    private resolveNavigationMetrics(topicCount: number): { buttonHeight: number; step: number } {
+        const safeCount = Math.max(1, topicCount);
+        const availableHeight = NAV_HEIGHT - 18;
+        const step = Math.min(NAV_BUTTON_HEIGHT + NAV_BUTTON_GAP, availableHeight / safeCount);
+        return {
+            buttonHeight: this.clampNumber(Math.floor(step - NAV_BUTTON_GAP), 15, NAV_BUTTON_HEIGHT),
+            step
+        };
     }
 
     private syncCloseButton(): void {
@@ -1132,23 +1159,23 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const errorCount = runtimeAlerts.filter((alert) => alert.severity === "error").length + snapshot.issues.filter((issue) => issue.severity === "error").length;
         const warningCount = runtimeAlerts.filter((alert) => alert.severity === "warning").length + snapshot.issues.filter((issue) => issue.severity === "warning").length;
         const severity = errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok";
-        this.updateKpiCard("health", severity === "ok" ? "OK" : severity === "warning" ? `W${warningCount}` : `E${errorCount}`, "Health", severity);
+        this.updateKpiCard("health", severity === "ok" ? "OK" : severity === "warning" ? `W${warningCount}` : `E${errorCount}`, "健康", severity);
         this.updateKpiCard(
             "frame",
             profiler ? `${profiler.frame.currentFps.toFixed(0)} FPS` : "-",
-            profiler ? `${profiler.frame.currentFrameMs.toFixed(1)}ms frame` : "Frame",
+            profiler ? `帧 ${profiler.frame.currentFrameMs.toFixed(1)}ms` : "帧",
             profiler?.health.severity ?? severity
         );
         this.updateKpiCard(
             "memory",
-            profiler ? this.formatProfilerMemorySummary(profiler).replace(/\s+/g, " ") : this.formatMemorySummary(snapshot),
-            "Memory",
+            profiler ? this.formatProfilerMemoryKpi(profiler) : this.formatMemorySummary(snapshot),
+            "内存",
             runtimeAlerts.some((alert) => alert.source.toLowerCase().includes("memory")) ? "warning" : "ok"
         );
         this.updateKpiCard(
             "self",
             profiler ? `${profiler.self.lastSnapshotCaptureMs.toFixed(profiler.self.lastSnapshotCaptureMs >= 10 ? 0 : 1)}ms` : "-",
-            `Self / skip ${profiler?.self.frameSamplesSkipped ?? 0}`,
+            `自身 / 跳过 ${profiler?.self.frameSamplesSkipped ?? 0}`,
             profiler && profiler.self.maxSnapshotCaptureMs >= 16 ? "error" : profiler && profiler.self.maxSnapshotCaptureMs >= 8 ? "warning" : "ok"
         );
     }
@@ -1188,11 +1215,21 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
     }
 
+    private formatProfilerMemoryKpi(snapshot: RuntimeProfilerSnapshot): string {
+        const used = snapshot.memory.usedMemoryBytes
+            ?? snapshot.memory.usedJSHeapSize
+            ?? snapshot.memory.heapUsed
+            ?? snapshot.memory.rss
+            ?? snapshot.memory.gpuMemoryBytes
+            ?? this.resolveGpuMemoryTotal(snapshot.render.textureMemoryBytes, snapshot.render.bufferMemoryBytes);
+        return this.formatBytesShort(used);
+    }
+
     private applyErrorToLabels(error: unknown): void {
-        this.updateKpiCard("health", "ERR", "Capture", "error");
-        this.updateKpiCard("frame", "-", "Frame", "error");
-        this.updateKpiCard("memory", "-", "Memory", "error");
-        this.updateKpiCard("self", "-", "Self", "error");
+        this.updateKpiCard("health", "ERR", "采集", "error");
+        this.updateKpiCard("frame", "-", "帧", "error");
+        this.updateKpiCard("memory", "-", "内存", "error");
+        this.updateKpiCard("self", "-", "自身", "error");
         if (this._summaryLabel) {
             this._summaryLabel.string = "诊断采集失败。";
             this._summaryLabel.color = new Color(255, 150, 136, 255);
@@ -1226,6 +1263,15 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         if (panel.id === "controls") {
             return `${this.buildSelectedControlDetail()}\n\n${this.buildInspectorPanelDetail(panel)}`;
+        }
+
+        if (panel.id === "incidents") {
+            return [
+                "根因分析：把规则命中、健康告警和诊断问题关联到相关面板，帮助判断优先排查方向。",
+                "它不是调用栈；如果需要原始证据，请切到规则、内存、资源、日志等面板。",
+                "",
+                this.buildInspectorPanelDetail(panel)
+            ].join("\n");
         }
 
         return this.buildInspectorPanelDetail(panel);
@@ -1927,6 +1973,23 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         return `${value} B`;
     }
 
+    private formatBytesShort(value?: number): string {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            return "-";
+        }
+
+        if (value >= 1024 * 1024 * 1024) {
+            return `${(value / 1024 / 1024 / 1024).toFixed(1)}G`;
+        }
+        if (value >= 1024 * 1024) {
+            return `${(value / 1024 / 1024).toFixed(value >= 100 * 1024 * 1024 ? 0 : 1)}M`;
+        }
+        if (value >= 1024) {
+            return `${(value / 1024).toFixed(0)}K`;
+        }
+        return `${Math.round(value)}B`;
+    }
+
     private bytesToMegabytes(value?: number): number {
         if (typeof value !== "number" || !Number.isFinite(value)) {
             return 0;
@@ -2005,10 +2068,13 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bWarn Sustained Memory Growth\b/g, "持续内存增长告警"],
             [/\bError Sustained Memory Growth\b/g, "持续内存增长错误"],
             [/\bOverview\b/g, "总览"],
-            [/\bIncidents\b/g, "归因"],
-            [/\bIncident\b/g, "归因"],
+            [/\bIncidents\b/g, "根因分析"],
+            [/\bIncident\b/g, "根因"],
             [/\bControls\b/g, "控制"],
+            [/\bProfiler Self\b/g, "自监控"],
+            [/\bProfiler\b/g, "自监控"],
             [/\bRules\b/g, "规则"],
+            [/\bRule Results\b/g, "规则结果"],
             [/\bPerformance Overview\b/g, "性能总览"],
             [/\bPerformance\b/g, "性能"],
             [/\bRender\b/g, "渲染"],
@@ -2038,7 +2104,31 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             [/\bSeverity\b/g, "级别"],
             [/\bAlerts\b/g, "告警"],
             [/\bHealth\b/g, "健康"],
+            [/\bSnapshot capture\b/g, "快照采集"],
+            [/\bBundle build\b/g, "诊断包构建"],
+            [/\bBundle dispatch\b/g, "诊断包分发"],
+            [/\bFrame recorded\b/g, "帧记录"],
+            [/\bSkipped writes\b/g, "跳过写入"],
+            [/\bLast policy reason\b/g, "最后策略原因"],
+            [/\bself\b/g, "自身"],
+            [/\blast\b/g, "最近"],
+            [/\bcount\b/g, "次数"],
+            [/\bthreshold\b/g, "阈值"],
+            [/\bratio\b/g, "占比"],
+            [/\bcapture\b/g, "采集"],
+            [/\bbundle\b/g, "诊断包"],
+            [/\bdispatch\b/g, "分发"],
+            [/\brecorded\b/g, "已记录"],
+            [/\bthrottled\b/g, "节流"],
+            [/\bpolicy-skipped\b/g, "策略跳过"],
+            [/\blogs\b/g, "日志"],
+            [/\btimeline\b/g, "时间线"],
+            [/\bresources\b/g, "资源"],
+            [/\bdispatches\b/g, "分发"],
             [/\bMetrics\b/g, "指标"],
+            [/\bTimings\b/g, "耗时"],
+            [/\bCounters\b/g, "计数器"],
+            [/\bCounter\b/g, "计数器"],
             [/\bDetails\b/g, "详情"],
             [/\bNotes\b/g, "备注"],
             [/\bVisuals\b/g, "可视化"],
@@ -2183,18 +2273,19 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     private refreshNavigationVisuals(): void {
         for (const [topicId, buttonNode] of this._topicButtonNodes) {
             const selected = topicId === this._selectedTopicId;
+            const height = buttonNode.getComponent(UITransform)?.contentSize.height ?? NAV_BUTTON_HEIGHT;
             const graphics = buttonNode.getComponent(Graphics) ?? buttonNode.addComponent(Graphics);
             graphics.clear();
             graphics.fillColor = selected ? new Color(30, 55, 91, 255) : new Color(10, 23, 41, 235);
-            graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -NAV_BUTTON_HEIGHT / 2, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT, 6);
+            graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -height / 2, NAV_BUTTON_WIDTH, height, 6);
             graphics.fill();
             if (selected) {
                 graphics.fillColor = new Color(244, 183, 77, 255);
-                graphics.roundRect(-NAV_BUTTON_WIDTH / 2 + 5, -NAV_BUTTON_HEIGHT / 2 + 4, 4, NAV_BUTTON_HEIGHT - 8, 2);
+                graphics.roundRect(-NAV_BUTTON_WIDTH / 2 + 5, -height / 2 + 4, 4, Math.max(5, height - 8), 2);
                 graphics.fill();
                 graphics.lineWidth = 1;
                 graphics.strokeColor = new Color(72, 132, 205, 230);
-                graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -NAV_BUTTON_HEIGHT / 2, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT, 6);
+                graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -height / 2, NAV_BUTTON_WIDTH, height, 6);
                 graphics.stroke();
             }
 
@@ -2299,9 +2390,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             case 'remoteUpload':
                 return action.value === true ? '上报开' : '上报关';
             case 'dispatchBundle':
-                return '上报';
+                return '发送包';
             case 'copyBundle':
-                return 'Bundle';
+                return '诊断包';
             case 'clearLogs':
                 return '清空';
             case 'copyReport':
@@ -2383,7 +2474,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 break;
             case "logList":
             case "table":
-                this.drawInspectorTableHint(this._inspectorVisualNode, visual);
+                this.clearInspectorVisual();
                 break;
             default:
                 this.clearInspectorVisual();
@@ -2408,7 +2499,6 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const visuals = panel?.visuals ?? [];
         return visuals.find((visual) => visual.kind === "resourceGraph")
             ?? visuals.find((visual) => visual.kind === "sparkline" || visual.kind === "barChart")
-            ?? visuals.find((visual) => visual.kind === "table" || visual.kind === "logList")
             ?? null;
     }
 
@@ -2420,7 +2510,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const graphics = this.prepareInspectorVisualCanvas(graphNode);
         const series = visual.series?.filter((item) => item.points.length > 0).slice(0, 4) ?? [];
         if (series.length === 0) {
-            this.drawInspectorVisualEmpty(graphics, "No chart data");
+            this.drawInspectorVisualEmpty(graphics, "暂无图表数据");
             return;
         }
         this.updateInspectorVisualLabels(graphNode, visual.title ?? "", this.resolveVisualLegendText(visual, series.map((item) => item.label)));
@@ -2671,7 +2761,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 .join("  ");
         }
 
-        const colorNames = ["绿", "青", "蓝", "黄"];
+        const colorNames = ["绿", "黄", "蓝", "紫"];
         return fallbackLabels
             .slice(0, 4)
             .map((label, index) => `${colorNames[index] ?? ""}=${this.localizeRuntimeText(label)}`)
@@ -2680,11 +2770,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private resolveLegendColorLabel(color: string | undefined): string {
         switch (color?.toLowerCase()) {
+            case "#66e793":
+                return "绿";
+            case "#f4b74d":
             case "#ffc760":
             case "#ffc762":
                 return "黄";
-            case "#66e793":
-                return "绿";
+            case "#b58cff":
+                return "紫";
             case "#70f0d0":
                 return "青";
             case "#66d4f5":
@@ -3149,11 +3242,11 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             case 0:
                 return new Color(106, 231, 147, 255);
             case 1:
-                return new Color(112, 240, 208, 255);
+                return new Color(244, 183, 77, 255);
             case 2:
                 return new Color(102, 212, 245, 255);
             default:
-                return new Color(255, 199, 96, 255);
+                return new Color(181, 140, 255, 255);
         }
     }
 
@@ -3200,13 +3293,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return;
         }
 
+        const labelColumnWidth = 64;
         const paddingX = 10;
         const paddingY = 6;
-        const availableWidth = HISTORY_GRAPH_WIDTH - paddingX * 2;
+        const availableWidth = HISTORY_GRAPH_WIDTH - labelColumnWidth - paddingX * 2;
         const availableHeight = HISTORY_GRAPH_HEIGHT - paddingY * 2;
         const sampleCount = Math.max(1, values.length);
         const barWidth = Math.max(2, availableWidth / HISTORY_SAMPLE_COUNT - 1);
-        const firstX = -HISTORY_GRAPH_WIDTH / 2 + paddingX;
+        const firstX = -HISTORY_GRAPH_WIDTH / 2 + labelColumnWidth + paddingX;
         const baseY = -HISTORY_GRAPH_HEIGHT / 2 + paddingY;
         const range = Math.max(1, maxValue - minValue);
 
@@ -3214,7 +3308,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             const thresholdY = baseY + availableHeight * this.clampNumber((slowFrameThresholdMs - minValue) / range, 0, 1);
             graphics.lineWidth = 1;
             graphics.strokeColor = new Color(255, 121, 105, 150);
-            graphics.moveTo(-HISTORY_GRAPH_WIDTH / 2 + paddingX, thresholdY);
+            graphics.moveTo(firstX, thresholdY);
             graphics.lineTo(HISTORY_GRAPH_WIDTH / 2 - paddingX, thresholdY);
             graphics.stroke();
         }

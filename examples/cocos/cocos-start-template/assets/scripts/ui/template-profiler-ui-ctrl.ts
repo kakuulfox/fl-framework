@@ -111,7 +111,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         this.configurePanelLayout(panelNode, stageSize);
         this.drawPanel(panelNode);
 
-        this._titleLabel = this.createLabel("TitleLabel", "PERFORMANCE", LABEL_LEFT, 58, 136, 20, 13, new Color(255, 221, 147, 255), true);
+        this._titleLabel = this.createLabel("TitleLabel", "性能监控", LABEL_LEFT, 58, 136, 20, 13, new Color(255, 221, 147, 255), true);
         this._fpsLabel = this.createLabel("FpsLabel", "", LABEL_LEFT, 35, LABEL_WIDTH, 20, 14, new Color(142, 235, 171, 255), true);
         this._runtimeLabel = this.createLabel("RuntimeLabel", "", LABEL_LEFT, 14, LABEL_WIDTH, 17, 11, new Color(190, 211, 238, 255), false);
         this._resourceLabel = this.createLabel("ResourceLabel", "", LABEL_LEFT, -4, LABEL_WIDTH, 17, 11, new Color(190, 211, 238, 255), false);
@@ -293,7 +293,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         const ruleWarnings = inspector?.ruleResults.filter((result) => result.severity === "warning").length ?? 0;
         const ruleErrors = inspector?.ruleResults.filter((result) => result.severity === "error").length ?? 0;
         if (this._titleLabel) {
-            this._titleLabel.string = severity === "ok" ? "PERFORMANCE" : severity === "warning" ? "PERF WARNING" : "PERF CRITICAL";
+            this._titleLabel.string = severity === "ok" ? "性能监控" : severity === "warning" ? "性能告警" : "严重问题";
             this._titleLabel.color = this.resolveProfilerHealthColor(severity);
         }
 
@@ -315,7 +315,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         }
 
         if (this._memoryLabel) {
-            this._memoryLabel.string = `Mem ${this.formatMemoryCompact(snapshot)}  GPU ${this.formatGpuMemoryCompact(snapshot)}  Self ${this.formatSelfCapture(snapshot)}`;
+            this._memoryLabel.string = `内存 ${this.formatMemoryCompact(snapshot)}  GPU ${this.formatGpuMemoryCompact(snapshot)}  自身 ${this.formatSelfCapture(snapshot)}`;
             this._memoryLabel.color = this.resolveProfilerHealthColor(severity, new Color(190, 211, 238, 255));
         }
 
@@ -324,7 +324,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
     private applyError(error: unknown): void {
         if (this._fpsLabel) {
-            this._fpsLabel.string = "Profiler 采集失败";
+            this._fpsLabel.string = "性能采集失败";
             this._fpsLabel.color = new Color(255, 154, 140, 255);
         }
         if (this._runtimeLabel) {
@@ -415,10 +415,10 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
     private formatRenderLine(snapshot: RuntimeProfilerSnapshot): string {
         const render = snapshot.render;
         if (!render.supported) {
-            return "DC -  Tri -  Vtx -";
+            return "DC -  三角 -  顶点 -";
         }
 
-        return `DC ${this.formatCount(render.drawCalls)}  Tri ${this.formatCount(render.triangles)}  Vtx ${this.formatCount(render.vertices)}`;
+        return `DC ${this.formatCount(render.drawCalls)}  三角 ${this.formatCount(render.triangles)}  顶点 ${this.formatCount(render.vertices)}`;
     }
 
     private formatTimingLine(snapshot: RuntimeProfilerSnapshot): string {
@@ -427,13 +427,13 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         const render = RuntimeProfilerModule.findRenderCounter(snapshot, "render");
         const physics = RuntimeProfilerModule.findRenderCounter(snapshot, "physics");
         if (!game && !render && !physics) {
-            return `Tex ${this.formatTextureMemoryCompact(snapshot)}  Buf ${this.formatBufferMemoryCompact(snapshot)}`;
+            return `贴图 ${this.formatTextureMemoryCompact(snapshot)}  缓冲 ${this.formatBufferMemoryCompact(snapshot)}`;
         }
 
         return [
-            `Game ${this.formatCounterCompact(game?.value, game?.unit)}`,
-            `R ${this.formatCounterCompact(render?.value, render?.unit)}`,
-            `Phys ${this.formatCounterCompact(physics?.value, physics?.unit)}`
+            `逻辑 ${this.formatCounterCompact(game?.value, game?.unit)}`,
+            `渲染 ${this.formatCounterCompact(render?.value, render?.unit)}`,
+            `物理 ${this.formatCounterCompact(physics?.value, physics?.unit)}`
         ].join("  ");
     }
 
