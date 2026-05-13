@@ -817,6 +817,8 @@ export interface RuntimeProfilerMonitorOptions {
     readonly enabled?: boolean;
     /** release 构建是否允许 profiler。 */
     readonly allowInRelease?: boolean;
+    /** 当前构建类型；传入 `release`/`production` 时会触发 release 保护。 */
+    readonly buildType?: string;
     /** 建议采样间隔，单位毫秒。 */
     readonly samplingIntervalMs?: number;
     /** 建议面板刷新间隔，单位毫秒。 */
@@ -845,6 +847,8 @@ export interface RuntimeProfilerMonitorSettings {
     readonly enabled: boolean;
     /** release 构建是否允许 profiler。 */
     readonly allowInRelease: boolean;
+    /** 当前构建类型；未显式配置时由宿主环境采样。 */
+    readonly buildType?: string;
     /** 建议采样间隔，单位毫秒。 */
     readonly samplingIntervalMs: number;
     /** 建议面板刷新间隔，单位毫秒。 */
@@ -1311,11 +1315,16 @@ export interface RuntimeProfilerInspectorSnapshot {
     readonly text: string;
 }
 
+/** Runtime Profiler 诊断包导出模式。 */
+export type RuntimeProfilerDiagnosticBundleExportMode = "safe" | "full";
+
 /**
  * Runtime Profiler 诊断包导出选项。
  * 诊断包用于玩家反馈、QA 附件、远程上报和自动化压测留档。
  */
 export interface RuntimeProfilerDiagnosticBundleOptions extends RuntimeProfilerInspectorOptions {
+    /** 导出模式；`safe` 会脱敏路径、URL、账号、token、资源 key 等高风险字段，默认 `safe`。 */
+    readonly exportMode?: RuntimeProfilerDiagnosticBundleExportMode;
     /** 诊断包稳定 id；未传入时由核心生成。 */
     readonly bundleId?: string;
     /** 会话 id，例如一次启动或一次压测 run。 */
@@ -1334,6 +1343,8 @@ export interface RuntimeProfilerDiagnosticBundleOptions extends RuntimeProfilerI
 export interface RuntimeProfilerDiagnosticBundle {
     /** 诊断包协议版本。 */
     readonly schemaVersion: "fl.profiler.bundle.v1";
+    /** 诊断包导出模式。 */
+    readonly exportMode: RuntimeProfilerDiagnosticBundleExportMode;
     /** 诊断包稳定 id。 */
     readonly bundleId: string;
     /** 诊断包标题。 */

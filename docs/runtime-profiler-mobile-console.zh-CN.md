@@ -205,7 +205,8 @@ Cocos adapter 继续通过 `CocosRuntimeProfilerRenderSampler` 注册到 `Runtim
 ### Control Plane
 
 - `captureControlSnapshot()`：返回 `RuntimeProfilerControlSnapshot`。
-- 内容包含：`enabled`、`allowInRelease`、`samplingIntervalMs`、`panelRefreshIntervalMs`、`remoteUploadEnabled`、`maxPanelLines`、`maxLogLines`、`captureLogPayloads`、`redactLogText`、redaction pattern 数量和规则阈值摘要。
+- 内容包含：`enabled`、`allowInRelease`、`buildType`、`samplingIntervalMs`、`panelRefreshIntervalMs`、`remoteUploadEnabled`、`maxPanelLines`、`maxLogLines`、`captureLogPayloads`、`redactLogText`、redaction pattern 数量和规则阈值摘要。
+- `enabled=false` 或 `buildType=release/production` 且未显式 `allowInRelease` 时，核心不再写入帧、日志、timeline 和资源归因；自动 `update()` 采样会按 `samplingIntervalMs` 节流。
 - `captureInspectorSnapshot()` 会自动生成 `controls` panel，Cocos/Godot/Unity 调试 UI 不再需要自己拼 monitor 配置。
 - `RuntimeProfilerInspectorAction` 现在带 `targetKey`、`requiresValue` 和 `description`，面板可直接识别 toggle / configure / copy / clear 的真实语义。
 - `executeInspectorAction(request)` / `updateControlValue(key, value)`：统一动作执行入口，示例 UI、远程调试页和自动化脚本都应走这层，不再直接改内部状态。
@@ -235,11 +236,11 @@ Cocos adapter 继续通过 `CocosRuntimeProfilerRenderSampler` 注册到 `Runtim
 `RuntimeProfilerModule` 现在提供跨引擎诊断包能力，用于玩家反馈、QA 附件、远程上报和自动化压测留档：
 
 - `captureEnvironmentInfo()`：读取宿主 adapter 提供的 engine、engineVersion、runtime、platform、os、renderer、vendor、gfxAPI、userAgent、buildType 和自定义 metadata。
-- `createDiagnosticBundle(options)`：一次性生成 `RuntimeProfilerDiagnosticBundle`，包含 `controls`、`inspector`、`report`、环境信息、tags、metadata 和文本摘要。
+- `createDiagnosticBundle(options)`：一次性生成 `RuntimeProfilerDiagnosticBundle`，包含 `controls`、`inspector`、`report`、环境信息、tags、metadata 和文本摘要；默认 `exportMode: "safe"` 会脱敏 URL、路径、userAgent、ownerName、token、secret、resource key 和高风险 payload。
 - `exportDiagnosticBundleJson(options)`：直接导出可上传或落盘的 JSON 字符串。
 - `copyBundle` action：通过 `executeInspectorAction({ actionId: "overview.copyBundle" })` 可导出完整 JSON bundle，和现有 `copyReport` 文本报告并存。
 
-诊断包协议版本固定为 `fl.profiler.bundle.v1`。业务侧可以传入 `bundleId`、`sessionId`、`buildId`、`runtimeId`、`tags` 和 `metadata`，但不要放明文账号、token、手机号等隐私信息。日志仍沿用 profiler 的脱敏策略，默认不保留原始 `message/optionalParams`。
+诊断包协议版本固定为 `fl.profiler.bundle.v1`。业务侧可以传入 `bundleId`、`sessionId`、`buildId`、`runtimeId`、`tags` 和 `metadata`，但不要放明文账号、token、手机号等隐私信息。日志仍沿用 profiler 的脱敏策略，默认不保留原始 `message/optionalParams`。内部 QA 如需完整资源 key 或业务 metadata，可显式传 `exportMode: "full"`，不要把 full 包直接进入玩家反馈或公网远程上报。
 
 Cocos adapter 已通过 `CocosRuntimeProfilerRenderSampler.captureEnvironmentInfo()` 接入基础环境采样；Godot/Unity adapter 后续应实现同一 `IRuntimeProfilerHostAdapter.captureEnvironmentInfo()` 合约，而不是在各自 UI 中拼私有字段。
 
@@ -283,7 +284,7 @@ const summary = profiler.dispatchDiagnosticBundle({
 
 - `addDiagnosticBundleSink(sink)`：注册内存、文件、远程或自定义 sink。
 - `removeDiagnosticBundleSink(id)` / `clearDiagnosticBundleSinks()` / `getDiagnosticBundleSinkIds()`：管理分发目标。
-- `dispatchDiagnosticBundle(options)`：生成一次 `RuntimeProfilerDiagnosticBundle` 并分发到指定 sink；未传 `sinkIds` 时分发到全部启用 sink。
+- `dispatchDiagnosticBundle(options)`：生成一次 `RuntimeProfilerDiagnosticBundle` 并分发到指定 sink；未传 `sinkIds` 时分发到全部启用 sink；默认分发 safe 包。
 - `RuntimeProfilerDiagnosticBundleDispatchSummary`：返回 bundle、每个 sink 的结果、成功/失败/接管数量和可复制文本摘要。
 - `dispatchBundle` action：`executeInspectorAction({ actionId: "overview.dispatchBundle" })` 可让运行时 UI、远程面板或自动化脚本走同一条框架 action 管道。
 
@@ -291,7 +292,7 @@ const summary = profiler.dispatchDiagnosticBundle({
 
 - 核心模块不内置 HTTP、文件系统、压缩、鉴权或重试，避免把引擎和业务后台耦合进框架内核。
 - 远程上传如果是异步流程，sink 应同步返回 `queued` 或业务自定义结果，并在 sink 内部处理队列、重试和错误上报。
-- `remoteUploadEnabled` 是运行策略开关；UI 可以用它控制 `dispatchBundle` 是否可点，但业务代码仍可直接调用 `dispatchDiagnosticBundle()` 做自动化留档。
+- `remoteUploadEnabled` 是运行策略开关；核心分发和 `dispatchBundle` action 都会检查它，避免未授权的远程、文件或内存 sink 管道被误触发。
 - Cocos/Godot adapter 后续只需要提供 host metrics、环境信息和可选 sink，不需要改核心诊断包协议。
 
 ## 14. 2026-04-24：默认 Diagnostic Bundle Sink 套件

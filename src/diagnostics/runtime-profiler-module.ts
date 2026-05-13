@@ -54,6 +54,7 @@ import {
     RuntimeProfilerDiagnosticBundleDispatchOptions,
     RuntimeProfilerDiagnosticBundleDispatchResult,
     RuntimeProfilerDiagnosticBundleDispatchSummary,
+    RuntimeProfilerDiagnosticBundleExportMode,
     RuntimeProfilerDiagnosticBundleOptions,
     RuntimeProfilerEnvironmentInfo,
     IRuntimeProfilerDiagnosticBundleSink,
@@ -118,6 +119,14 @@ const DEFAULT_LOG_REDACTION_PATTERNS = [
     "\\bBearer\\s+[A-Za-z0-9._~+/=-]+",
     "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"
 ];
+const DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE: RuntimeProfilerDiagnosticBundleExportMode = "safe";
+const DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS = [
+    "\\bhttps?:\\/\\/[^\\s\"'<>]+",
+    "\\b[A-Za-z]:\\\\[^\\s\"'<>]+",
+    "(?:\\.{1,2}\\/|\\/)[A-Za-z0-9_.-][^\\s\"'<>]*",
+    "\\b(?:asset|bundle|texture|prefab|audio|scene|resource|resources|ui):[^\\s\"'<>]+"
+];
+const RELEASE_BUILD_TYPES = new Set(["production", "prod", "release", "shipping", "minified"]);
 const DEFAULT_WARN_LOG_COUNT = 20;
 const DEFAULT_ERROR_LOG_COUNT = 1;
 const DEFAULT_WARN_RESOURCE_COUNT = 120;
@@ -181,6 +190,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private readonly _ruleTrendValues = new Map<string, number>();
     private _sequence = 0;
     private _timelineSequence = 0;
+    private _lastUpdateSampleAt = 0;
+    private _cachedEnvironmentInfo: RuntimeProfilerEnvironmentInfo | null = null;
     private _startTime = Date.now();
 
     public override init(): void {
@@ -194,6 +205,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._ruleTrendValues.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
+        this._lastUpdateSampleAt = 0;
+        this._cachedEnvironmentInfo = null;
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
         addRuntimeProfilerTraceSink(this);
@@ -212,10 +225,21 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._lastUpdateSampleAt = 0;
+        this._cachedEnvironmentInfo = null;
     }
 
     public override update(elapseSeconds: number, realElapseSec: number): void {
-        this.recordFrame(realElapseSec || elapseSeconds);
+        if (!this.isProfilerCollectionEnabled()) {
+            return;
+        }
+
+        const timestamp = Date.now();
+        if (!this.shouldSampleUpdate(timestamp)) {
+            return;
+        }
+
+        this.recordFrameSample(realElapseSec || elapseSeconds, timestamp);
     }
 
     /**
@@ -233,6 +257,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             monitor: this.resolveMonitorSettings(options.monitor, this._settings.monitor),
             slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
         };
+        this._lastUpdateSampleAt = 0;
         this.trimFrameSamples();
         this.trimTrendSamples();
         this.trimLogs();
@@ -250,6 +275,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             ...this._settings,
             monitor: this.resolveMonitorSettings(options, this._settings.monitor)
         };
+        this._lastUpdateSampleAt = 0;
         return this.createSettingsSnapshot();
     }
 
@@ -267,6 +293,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public setHostAdapter(adapter: IRuntimeProfilerHostAdapter | null): void {
         this._hostAdapter = adapter;
+        this._cachedEnvironmentInfo = null;
     }
 
     /**
@@ -316,9 +343,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const settings = this.createSettingsSnapshot();
         const monitor = settings.monitor;
         const ruleThresholds = { ...monitor.rules };
+        const collectionEnabled = this.isProfilerCollectionEnabled();
+        const buildType = this.resolveCurrentBuildType() ?? "unknown";
         const items: RuntimeProfilerControlItem[] = [
             this.createControlItem("monitor.enabled", "Monitor Enabled", "monitor", monitor.enabled, "boolean", true, "Enable runtime profiler sampling and rules."),
             this.createControlItem("monitor.allowInRelease", "Allow In Release", "monitor", monitor.allowInRelease, "boolean", DEFAULT_ALLOW_IN_RELEASE, "Allow profiler in release builds when the project explicitly opts in."),
+            this.createControlItem("monitor.buildType", "Build Type", "monitor", buildType, "readonly", null, "Detected build type used by release gating."),
             this.createControlItem("monitor.remoteUploadEnabled", "Remote Upload", "monitor", monitor.remoteUploadEnabled, "boolean", DEFAULT_REMOTE_UPLOAD_ENABLED, "Allow future remote uploader integrations to send profiler reports."),
             this.createControlItem("diagnostic.bundleSinkCount", "Bundle Sinks", "diagnostic", this._diagnosticBundleSinks.size, "readonly", 0, "Registered diagnostic bundle sinks."),
             this.createControlItem("monitor.samplingIntervalMs", "Sampling Interval", "sampling", monitor.samplingIntervalMs, "number", DEFAULT_SAMPLING_INTERVAL_MS, "Recommended runtime sampling cadence.", "ms"),
@@ -380,7 +410,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 },
                 {
                     description: "Dispatch the current runtime diagnostic bundle to registered sinks.",
-                    enabled: monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
+                    enabled: collectionEnabled && monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
                     id: "controls.dispatchBundle",
                     kind: "dispatchBundle",
                     label: "Dispatch Bundle"
@@ -496,6 +526,14 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @param deltaSeconds 帧间隔，单位秒。
      */
     public recordFrame(deltaSeconds: number): void {
+        if (!this.isProfilerCollectionEnabled()) {
+            return;
+        }
+
+        this.recordFrameSample(deltaSeconds, Date.now());
+    }
+
+    private recordFrameSample(deltaSeconds: number, timestamp: number): void {
         if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
             return;
         }
@@ -504,7 +542,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._frameSamples.push({
             deltaMs,
             fps: deltaMs > 0 ? 1000 / deltaMs : 0,
-            timestamp: Date.now()
+            timestamp
         });
         this.trimFrameSamples();
     }
@@ -514,6 +552,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @param entry 日志条目。
      */
     public log(entry: FLLogEntry): void {
+        if (!this.isProfilerCollectionEnabled()) {
+            return;
+        }
+
         const safeText = this.sanitizeLogText(entry.text);
         const capturePayloads = this._settings.monitor.captureLogPayloads;
         this._logs.push({
@@ -573,6 +615,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 已写入的事件；输入无效时返回 null。
      */
     public recordTimelineEvent(input: RuntimeProfilerTimelineEventInput): RuntimeProfilerTimelineEvent | null {
+        if (!this.isProfilerCollectionEnabled()) {
+            return null;
+        }
+
         const category = input.category?.trim();
         const name = input.name?.trim();
         if (!category || !name) {
@@ -624,6 +670,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 已写入的资源归因记录；输入无效时返回 null。
      */
     public upsertResourceAttribution(input: RuntimeProfilerResourceAttributionInput): RuntimeProfilerResourceAttribution | null {
+        if (!this.isProfilerCollectionEnabled()) {
+            return null;
+        }
+
         const id = input.id?.trim();
         const kind = input.kind?.trim();
         const key = input.key?.trim();
@@ -687,28 +737,31 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public captureSnapshot(options?: RuntimeProfilerCaptureOptions): RuntimeProfilerSnapshot {
         const capturedAt = Date.now();
-        const logs = this.getRecentLogs(options?.logOptions);
-        const logSummary = this.buildLogSummary(logs);
-        const frame = this.buildFrameStats();
-        const render = this.captureRenderStats();
-        const memory = this.captureMemoryStats(capturedAt, render);
-        const timeline = this.getTimelineEvents(options?.timelineOptions);
-        const resources = this.getResourceAttributions(options?.resourceOptions);
-        const diagnostics = options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
-        const resourceSummary = this.buildResourceSummary(resources);
-        const timelineSummary = this.buildTimelineSummary(timeline);
-        this.recordTrendSample(capturedAt, memory, render, {
-            activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
-            activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
-            activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
-            diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
-            errorLogCount: logSummary.errorCount,
-            networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
-            resourceCount: resourceSummary.totalCount,
-            resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
-            resourceSizeBytes: resourceSummary.totalSizeBytes,
-            warnLogCount: logSummary.warnCount
-        });
+        const collectionEnabled = this.isProfilerCollectionEnabled();
+        const logs = collectionEnabled ? this.getRecentLogs(options?.logOptions) : [];
+        const logSummary = collectionEnabled ? this.buildLogSummary(logs) : this.createEmptyLogSummary();
+        const frame = collectionEnabled ? this.buildFrameStats() : this.buildFrameStats([]);
+        const render = collectionEnabled ? this.captureRenderStats() : this.createProfilerDisabledRenderStats();
+        const memory = collectionEnabled ? this.captureMemoryStats(capturedAt, render) : this.createProfilerDisabledMemoryStats();
+        const timeline = collectionEnabled ? this.getTimelineEvents(options?.timelineOptions) : [];
+        const resources = collectionEnabled ? this.getResourceAttributions(options?.resourceOptions) : [];
+        const diagnostics = collectionEnabled && options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
+        const resourceSummary = collectionEnabled ? this.buildResourceSummary(resources) : this.createEmptyResourceSummary();
+        const timelineSummary = collectionEnabled ? this.buildTimelineSummary(timeline) : this.createEmptyTimelineSummary();
+        if (collectionEnabled) {
+            this.recordTrendSample(capturedAt, memory, render, {
+                activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
+                activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
+                activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
+                diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
+                errorLogCount: logSummary.errorCount,
+                networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
+                resourceCount: resourceSummary.totalCount,
+                resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
+                resourceSizeBytes: resourceSummary.totalSizeBytes,
+                warnLogCount: logSummary.warnCount
+            });
+        }
         return {
             capturedAt,
             diagnostics,
@@ -724,7 +777,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             settings: this.createSettingsSnapshot(),
             timeline,
             timelineSummary,
-            trends: this._trendSamples.map((sample) => ({ ...sample })),
+            trends: collectionEnabled ? this._trendSamples.map((sample) => ({ ...sample })) : [],
             uptimeMs: Math.max(0, capturedAt - this._startTime)
         };
     }
@@ -815,21 +868,31 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 可进入诊断包的宿主环境快照。
      */
     public captureEnvironmentInfo(): RuntimeProfilerEnvironmentInfo {
+        if (this._cachedEnvironmentInfo) {
+            return this.cloneEnvironmentInfo(this._cachedEnvironmentInfo);
+        }
+
         const fallback = this.createDefaultEnvironmentInfo();
         if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
-            return {
+            const environment = {
                 ...fallback,
                 notes: ["No host adapter environment sampler registered."]
             };
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
 
         try {
-            return this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+            const environment = this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         } catch (error) {
-            return {
+            const environment = {
                 ...fallback,
                 notes: [`Environment sampler failed: ${error instanceof Error ? error.message : String(error)}`]
             };
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
     }
 
@@ -839,6 +902,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      * @returns 适合玩家反馈、QA 附件或远程上报的结构化诊断包。
      */
     public createDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleOptions): RuntimeProfilerDiagnosticBundle {
+        const exportMode = options?.exportMode ?? DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE;
         const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
         const inspector = this.captureInspectorSnapshot({
             ...options,
@@ -864,11 +928,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             report
         });
 
-        return {
+        const bundle: RuntimeProfilerDiagnosticBundle = {
             buildId: this.normalizeOptionalText(options?.buildId),
             bundleId,
             controls,
             environment,
+            exportMode,
             generatedAt,
             inspector,
             metadata: this.cloneMetadata(options?.metadata),
@@ -881,6 +946,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             text: [title, `Generated: ${new Date(generatedAt).toISOString()}`, "", ...summaryLines].join("\n"),
             title
         };
+
+        return exportMode === "safe" ? this.sanitizeDiagnosticBundle(bundle) : bundle;
     }
 
     /**
@@ -899,6 +966,23 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
      */
     public dispatchDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleDispatchOptions): RuntimeProfilerDiagnosticBundleDispatchSummary {
         const bundle = this.createDiagnosticBundle(options);
+        if (!this.isProfilerCollectionEnabled()) {
+            return this.createDiagnosticBundleDispatchSummary(bundle, [{
+                handled: false,
+                message: this.createProfilerDisabledReason(),
+                sinkId: "<disabled>",
+                success: false
+            }]);
+        }
+        if (!this._settings.monitor.remoteUploadEnabled) {
+            return this.createDiagnosticBundleDispatchSummary(bundle, [{
+                handled: false,
+                message: "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.",
+                sinkId: "<disabled>",
+                success: false
+            }]);
+        }
+
         const requestedSinkIds = this.normalizeDiagnosticBundleSinkIds(options?.sinkIds);
         const results: RuntimeProfilerDiagnosticBundleDispatchResult[] = [];
 
@@ -944,6 +1028,14 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const actionId = request.actionId.trim();
         const kind = action?.kind ?? this.resolveActionKindFromId(actionId);
         const targetKey = request.controlKey?.trim() || action?.targetKey?.trim();
+
+        if (action?.enabled === false) {
+            return this.createActionExecutionResult(request, action, {
+                handled: true,
+                message: `Profiler action is disabled: ${actionId}`,
+                success: false
+            });
+        }
 
         switch (kind) {
             case "toggle":
@@ -1194,6 +1286,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 return this.configureMonitor({ enabled: value === true });
             case "monitor.allowInRelease":
                 return this.configureMonitor({ allowInRelease: value === true });
+            case "monitor.buildType":
+                return this.configureMonitor({ buildType: typeof value === "string" ? value : undefined });
             case "monitor.remoteUploadEnabled":
                 return this.configureMonitor({ remoteUploadEnabled: value === true });
             case "monitor.samplingIntervalMs":
@@ -1280,6 +1374,63 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return undefined;
     }
 
+    private shouldSampleUpdate(timestamp: number): boolean {
+        if (this._lastUpdateSampleAt > 0 && timestamp - this._lastUpdateSampleAt < this._settings.monitor.samplingIntervalMs) {
+            return false;
+        }
+
+        this._lastUpdateSampleAt = timestamp;
+        return true;
+    }
+
+    private isProfilerCollectionEnabled(): boolean {
+        return this._settings.monitor.enabled && !this.isProfilerBlockedByRelease();
+    }
+
+    private isProfilerBlockedByRelease(): boolean {
+        return !this._settings.monitor.allowInRelease && this.isReleaseBuildType(this.resolveCurrentBuildType());
+    }
+
+    private createProfilerDisabledReason(): string {
+        if (!this._settings.monitor.enabled) {
+            return "Runtime profiler monitor is disabled.";
+        }
+        if (this.isProfilerBlockedByRelease()) {
+            return "Runtime profiler is blocked in release builds.";
+        }
+        return "Runtime profiler collection is disabled by monitor policy.";
+    }
+
+    private resolveCurrentBuildType(): string | undefined {
+        const explicitBuildType = this.normalizeOptionalText(this._settings.monitor.buildType);
+        if (explicitBuildType) {
+            return explicitBuildType;
+        }
+
+        const cachedBuildType = this.normalizeOptionalText(this._cachedEnvironmentInfo?.buildType);
+        if (cachedBuildType) {
+            return cachedBuildType;
+        }
+
+        const defaultEnvironment = this.createDefaultEnvironmentInfo();
+        if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
+            return this.normalizeOptionalText(defaultEnvironment.buildType);
+        }
+
+        try {
+            const environment = this.mergeEnvironmentInfo(defaultEnvironment, this._hostAdapter.captureEnvironmentInfo());
+            this._cachedEnvironmentInfo = environment;
+            return this.normalizeOptionalText(environment.buildType);
+        } catch {
+            return this.normalizeOptionalText(defaultEnvironment.buildType);
+        }
+    }
+
+    private isReleaseBuildType(buildType: string | undefined): boolean {
+        const normalized = buildType?.trim().toLowerCase();
+        return normalized ? RELEASE_BUILD_TYPES.has(normalized) : false;
+    }
+
     private captureDiagnosticsSnapshot(options?: RuntimeProfilerCaptureOptions) {
         const diagnosticsModule =
             FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
@@ -1341,6 +1492,14 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
+    private cloneEnvironmentInfo(value: RuntimeProfilerEnvironmentInfo): RuntimeProfilerEnvironmentInfo {
+        return {
+            ...value,
+            metadata: value.metadata ? { ...value.metadata } : undefined,
+            notes: value.notes ? [...value.notes] : undefined
+        };
+    }
+
     private captureRenderStats(): RuntimeProfilerRenderStats {
         const sampler = this._hostAdapter?.captureRenderStats ? this._hostAdapter : this._renderSampler;
         if (!sampler) {
@@ -1384,6 +1543,22 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 supported: false
             }));
         }
+    }
+
+    private createProfilerDisabledRenderStats(): RuntimeProfilerRenderStats {
+        return {
+            supported: false,
+            source: "runtime-profiler-disabled",
+            notes: [this.createProfilerDisabledReason()]
+        };
+    }
+
+    private createProfilerDisabledMemoryStats(): RuntimeMemorySnapshot {
+        return {
+            supported: false,
+            source: "runtime-profiler-disabled",
+            notes: [this.createProfilerDisabledReason()]
+        };
     }
 
     private createRenderMemorySnapshot(render: RuntimeProfilerRenderStats): RuntimeMemorySnapshot {
@@ -1477,8 +1652,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
-    private buildFrameStats(): RuntimeProfilerFrameStats {
-        if (this._frameSamples.length === 0) {
+    private buildFrameStats(samples: readonly RuntimeProfilerFrameSample[] = this._frameSamples): RuntimeProfilerFrameStats {
+        if (samples.length === 0) {
             return {
                 averageFps: 0,
                 averageFrameMs: 0,
@@ -1495,12 +1670,12 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             };
         }
 
-        const latest = this._frameSamples[this._frameSamples.length - 1];
+        const latest = samples[samples.length - 1];
         let totalFrameMs = 0;
         let minFrameMs = Number.POSITIVE_INFINITY;
         let maxFrameMs = 0;
         let slowFrameCount = 0;
-        for (const sample of this._frameSamples) {
+        for (const sample of samples) {
             totalFrameMs += sample.deltaMs;
             minFrameMs = Math.min(minFrameMs, sample.deltaMs);
             maxFrameMs = Math.max(maxFrameMs, sample.deltaMs);
@@ -1509,7 +1684,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             }
         }
 
-        const averageFrameMs = totalFrameMs / this._frameSamples.length;
+        const averageFrameMs = totalFrameMs / samples.length;
         return {
             averageFps: averageFrameMs > 0 ? 1000 / averageFrameMs : 0,
             averageFrameMs,
@@ -1519,10 +1694,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             maxFrameMs,
             minFps: maxFrameMs > 0 ? 1000 / maxFrameMs : 0,
             minFrameMs,
-            sampleCount: this._frameSamples.length,
-            samples: this._frameSamples.map((sample) => ({ ...sample })),
+            sampleCount: samples.length,
+            samples: samples.map((sample) => ({ ...sample })),
             slowFrameCount,
-            slowFrameRatio: slowFrameCount / this._frameSamples.length
+            slowFrameRatio: slowFrameCount / samples.length
         };
     }
 
@@ -1587,6 +1762,80 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         return result;
     }
 
+    private sanitizeDiagnosticBundle(bundle: RuntimeProfilerDiagnosticBundle): RuntimeProfilerDiagnosticBundle {
+        return this.sanitizeDiagnosticValue(bundle) as RuntimeProfilerDiagnosticBundle;
+    }
+
+    private sanitizeDiagnosticValue(value: unknown, key?: string, depth = 0): unknown {
+        if (value == null || typeof value === "number" || typeof value === "boolean") {
+            return value;
+        }
+        if (typeof value === "string") {
+            const sanitized = this.sanitizeDiagnosticText(value);
+            return this.shouldRedactDiagnosticField(key) && sanitized.length > 0 ? "[redacted]" : sanitized;
+        }
+        if (Array.isArray(value)) {
+            if (this.shouldRedactDiagnosticField(key)) {
+                return value.length > 0 ? ["[redacted]"] : [];
+            }
+            return value.map((item) => this.sanitizeDiagnosticValue(item, key, depth + 1));
+        }
+        if (typeof value === "object") {
+            if (this.shouldRedactDiagnosticField(key)) {
+                return "[redacted]";
+            }
+            if (depth >= 8) {
+                return "[redacted]";
+            }
+
+            const result: Record<string, unknown> = {};
+            for (const [entryKey, entryValue] of Object.entries(value as Record<string, unknown>)) {
+                result[entryKey] = this.sanitizeDiagnosticValue(entryValue, entryKey, depth + 1);
+            }
+            return result;
+        }
+        return undefined;
+    }
+
+    private sanitizeDiagnosticText(text: string): string {
+        let result = this.sanitizeLogText(text);
+        if (!this._settings.monitor.redactLogText || result.length === 0) {
+            return result;
+        }
+
+        for (const pattern of DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS) {
+            try {
+                result = result.replace(new RegExp(pattern, "gi"), "[redacted]");
+            } catch {
+                continue;
+            }
+        }
+        return result;
+    }
+
+    private shouldRedactDiagnosticField(key: string | undefined): boolean {
+        const normalized = key?.trim().toLowerCase();
+        if (!normalized) {
+            return false;
+        }
+
+        return normalized === "useragent"
+            || normalized === "url"
+            || normalized === "path"
+            || normalized === "endpoint"
+            || normalized === "authorization"
+            || normalized === "cookie"
+            || normalized === "headers"
+            || normalized === "payload"
+            || normalized === "data"
+            || normalized === "ownername"
+            || normalized.includes("password")
+            || normalized.includes("passwd")
+            || normalized.includes("secret")
+            || normalized.includes("token")
+            || normalized.includes("email");
+    }
+
     private buildLogSummary(visibleLogs: readonly FLLogEntry[]): RuntimeProfilerLogSummary {
         let debugCount = 0;
         let infoCount = 0;
@@ -1626,6 +1875,19 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             totalCount: this._logs.length,
             visibleCount: visibleLogs.length,
             warnCount
+        };
+    }
+
+    private createEmptyLogSummary(): RuntimeProfilerLogSummary {
+        return {
+            debugCount: 0,
+            errorCount: 0,
+            groupCount: 0,
+            groupEndCount: 0,
+            infoCount: 0,
+            totalCount: 0,
+            visibleCount: 0,
+            warnCount: 0
         };
     }
 
@@ -1690,6 +1952,16 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
+    private createEmptyTimelineSummary(): RuntimeProfilerTimelineSummary {
+        return {
+            categories: [],
+            errorCount: 0,
+            totalCount: 0,
+            visibleCount: 0,
+            warningCount: 0
+        };
+    }
+
     private filterResourceAttributions(options?: RuntimeProfilerResourceQueryOptions): RuntimeProfilerResourceAttribution[] {
         const kindSet = options?.kinds ? new Set(options.kinds) : null;
         const ownerTypeSet = options?.ownerTypes ? new Set(options.ownerTypes) : null;
@@ -1741,6 +2013,18 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         };
     }
 
+    private createEmptyResourceSummary(): RuntimeProfilerResourceSummary {
+        return {
+            byKind: [],
+            byOwnerType: [],
+            dependencyCount: 0,
+            totalCount: 0,
+            totalGpuMemoryBytes: 0,
+            totalSizeBytes: 0,
+            visibleCount: 0
+        };
+    }
+
     private evaluateRuleResults(snapshot: RuntimeProfilerSnapshot): RuntimeProfilerRuleResult[] {
         const monitor = this._settings.monitor;
         if (!monitor.enabled) {
@@ -1751,6 +2035,20 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                     message: "Runtime profiler monitor is disabled.",
                     scope: "diagnostics",
                     severity: "ok"
+                })
+            ];
+        }
+        if (this.isProfilerBlockedByRelease()) {
+            const buildType = this.resolveCurrentBuildType() ?? "unknown";
+            return [
+                this.createRuleResult({
+                    detail: `buildType=${buildType}, allowInRelease=${String(monitor.allowInRelease)}`,
+                    id: "monitor.release_blocked",
+                    label: "Release Protection",
+                    message: "Runtime profiler collection is blocked in this release build.",
+                    scope: "diagnostics",
+                    severity: "ok",
+                    value: buildType
                 })
             ];
         }
@@ -4420,8 +4718,10 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         value: RuntimeProfilerMonitorOptions | undefined,
         fallback: RuntimeProfilerMonitorSettings
     ): RuntimeProfilerMonitorSettings {
+        const hasBuildType = value ? Object.prototype.hasOwnProperty.call(value, "buildType") : false;
         return {
             allowInRelease: value?.allowInRelease ?? fallback.allowInRelease,
+            buildType: hasBuildType ? this.normalizeOptionalText(value?.buildType) : fallback.buildType,
             captureLogPayloads: value?.captureLogPayloads ?? fallback.captureLogPayloads,
             enabled: value?.enabled ?? fallback.enabled,
             logRedactionPatterns: value?.logRedactionPatterns ? [...value.logRedactionPatterns] : [...fallback.logRedactionPatterns],
@@ -4527,6 +4827,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private static createDefaultMonitorSettings(): RuntimeProfilerMonitorSettings {
         return {
             allowInRelease: DEFAULT_ALLOW_IN_RELEASE,
+            buildType: undefined,
             captureLogPayloads: DEFAULT_CAPTURE_LOG_PAYLOADS,
             enabled: DEFAULT_MONITOR_ENABLED,
             logRedactionPatterns: [...DEFAULT_LOG_REDACTION_PATTERNS],

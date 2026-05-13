@@ -80,6 +80,14 @@ type CocosSysLike = {
     readonly platform?: string | number;
 };
 
+type CocosLegacyLike = {
+    readonly ENGINE_VERSION?: string;
+    readonly DEBUG?: boolean;
+    readonly DEV?: boolean;
+    readonly EDITOR?: boolean;
+    readonly PREVIEW?: boolean;
+};
+
 /**
  * Cocos 渲染统计采样器。
  * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
@@ -89,8 +97,12 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
         const root = director.root;
         const device = root?.device as CocosDeviceLike | null | undefined;
         const sysInfo = sys as unknown as CocosSysLike;
-        const legacy = cclegacy as unknown as { readonly ENGINE_VERSION?: string };
+        const legacy = cclegacy as unknown as CocosLegacyLike;
         const globalScope = globalThis as unknown as {
+            readonly CC_DEBUG?: boolean;
+            readonly CC_DEV?: boolean;
+            readonly CC_EDITOR?: boolean;
+            readonly CC_PREVIEW?: boolean;
             readonly navigator?: {
                 readonly language?: string;
                 readonly platform?: string;
@@ -99,6 +111,7 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
         };
 
         return {
+            buildType: this.resolveBuildType(legacy, globalScope),
             engine: "cocos",
             engineVersion: this.readText(legacy.ENGINE_VERSION),
             gfxAPI: device?.gfxAPI,
@@ -337,6 +350,40 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
 
     private readText(value: unknown): string | undefined {
         return typeof value === "string" && value.length > 0 ? value : undefined;
+    }
+
+    private resolveBuildType(
+        legacy: CocosLegacyLike,
+        globalScope: {
+            readonly CC_DEBUG?: boolean;
+            readonly CC_DEV?: boolean;
+            readonly CC_EDITOR?: boolean;
+            readonly CC_PREVIEW?: boolean;
+        }
+    ): string | undefined {
+        const isEditor = this.readBoolean(globalScope.CC_EDITOR) ?? this.readBoolean(legacy.EDITOR);
+        if (isEditor === true) {
+            return "editor";
+        }
+
+        const isPreview = this.readBoolean(globalScope.CC_PREVIEW) ?? this.readBoolean(legacy.PREVIEW);
+        if (isPreview === true) {
+            return "preview";
+        }
+
+        const isDebug = this.readBoolean(globalScope.CC_DEBUG) ?? this.readBoolean(legacy.DEBUG);
+        const isDev = this.readBoolean(globalScope.CC_DEV) ?? this.readBoolean(legacy.DEV);
+        if (isDebug === true || isDev === true) {
+            return "development";
+        }
+        if (isDebug === false || isDev === false) {
+            return "release";
+        }
+        return undefined;
+    }
+
+    private readBoolean(value: unknown): boolean | undefined {
+        return typeof value === "boolean" ? value : undefined;
     }
 
     private countSceneNodes(): number | undefined {

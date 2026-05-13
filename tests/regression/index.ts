@@ -6123,8 +6123,8 @@ async function testRuntimeProfilerExecutesInspectorActionsAndHostAdapterContract
             }
         });
         assert.equal(noSinkDispatchResult.success, false);
-        assert.equal(noSinkDispatchResult.dispatch?.failureCount, 1);
-        assert.equal(noSinkDispatchResult.dispatch?.results[0]?.sinkId, "<none>");
+        assert.equal(noSinkDispatchResult.dispatch, undefined);
+        assert.equal(noSinkDispatchResult.message?.includes("disabled"), true);
 
         const copyResult = profilerModule.executeInspectorAction({
             actionId: "logs.copyReport",
@@ -6368,6 +6368,171 @@ async function testRuntimeProfilerDefaultDiagnosticBundleSinks(): Promise<void> 
         assert.equal(actionResult.dispatch?.successCount, 2);
         assert.equal(defaultSinks.memory?.getLatestBundle()?.bundleId, "helper-bundle");
         assert.equal(defaultSinks.remoteQueue?.peekQueue()?.endpoint, "app://feedback");
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
+async function testRuntimeProfilerMonitorPolicyAndSampling(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        let renderCaptureCount = 0;
+        let memoryCaptureCount = 0;
+        profilerModule.setHostAdapter({
+            captureEnvironmentInfo: () => ({
+                buildType: "development",
+                engine: "policy-test"
+            }),
+            captureMemoryStats: () => {
+                memoryCaptureCount++;
+                return {
+                    source: "policy-memory",
+                    supported: true,
+                    usedMemoryBytes: 2048
+                };
+            },
+            captureRenderStats: () => {
+                renderCaptureCount++;
+                return {
+                    drawCalls: 2,
+                    source: "policy-render",
+                    supported: true,
+                    triangles: 12
+                };
+            }
+        });
+
+        profilerModule.configureMonitor({
+            allowInRelease: false,
+            buildType: "release",
+            enabled: true,
+            samplingIntervalMs: 1_000_000
+        });
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.warn("release-blocked token=should-not-capture");
+        assert.equal(profilerModule.recordTimelineEvent({ category: "asset", name: "blocked" }), null);
+        assert.equal(profilerModule.upsertResourceAttribution({
+            id: "blocked-resource",
+            key: "texture:blocked",
+            kind: "texture"
+        }), null);
+
+        const blockedSnapshot = profilerModule.captureSnapshot({ includeDiagnostics: true });
+        assert.equal(blockedSnapshot.frame.sampleCount, 0);
+        assert.equal(blockedSnapshot.logSummary.totalCount, 0);
+        assert.equal(blockedSnapshot.timelineSummary.totalCount, 0);
+        assert.equal(blockedSnapshot.resourceSummary.totalCount, 0);
+        assert.equal(blockedSnapshot.diagnostics, null);
+        assert.equal(blockedSnapshot.render.source, "runtime-profiler-disabled");
+        assert.equal(blockedSnapshot.memory.source, "runtime-profiler-disabled");
+        assert.equal(renderCaptureCount, 0);
+        assert.equal(memoryCaptureCount, 0);
+        assert.equal(profilerModule.captureInspectorSnapshot({ includeDiagnostics: false }).ruleResults[0]?.id, "monitor.release_blocked");
+
+        profilerModule.configureMonitor({
+            buildType: "development",
+            samplingIntervalMs: 1_000_000
+        });
+        profilerModule.update(1 / 60, 0);
+        profilerModule.update(1 / 30, 0);
+        const throttledSnapshot = profilerModule.captureSnapshot({ includeDiagnostics: false });
+        assert.equal(throttledSnapshot.frame.sampleCount, 1);
+        assert.equal(throttledSnapshot.render.source, "policy-render");
+        assert.equal(throttledSnapshot.memory.source.includes("policy-memory"), true);
+
+        profilerModule.configureMonitor({
+            allowInRelease: true,
+            buildType: "release",
+            samplingIntervalMs: 1
+        });
+        profilerModule.recordFrame(1 / 45);
+        FLLogger.error("release opt-in log");
+        const releaseAllowedSnapshot = profilerModule.captureSnapshot({ includeDiagnostics: false });
+        assert.equal(releaseAllowedSnapshot.frame.sampleCount, 2);
+        assert.equal(releaseAllowedSnapshot.logSummary.errorCount, 1);
+        assert.equal(releaseAllowedSnapshot.timelineSummary.errorCount, 1);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+        FLLogger.clearLogSinks();
+        FLLogger.setLogger();
+    }
+}
+
+async function testRuntimeProfilerDiagnosticBundleSafeExport(): Promise<void> {
+    FLFrameworkLaunch.shutdown();
+    FLLogger.clearLogSinks();
+
+    try {
+        const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+        profilerModule.configureMonitor({
+            buildType: "development",
+            captureLogPayloads: true,
+            remoteUploadEnabled: true
+        });
+        profilerModule.setHostAdapter({
+            captureEnvironmentInfo: () => ({
+                buildType: "development",
+                engine: "safe-export-test",
+                userAgent: "secret-browser token=env-secret"
+            })
+        });
+
+        profilerModule.recordFrame(1 / 60);
+        FLLogger.error(
+            "safe export password=player-secret alice@example.com",
+            { path: "C:\\Users\\Alice\\secret.png", token: "payload-secret" }
+        );
+        profilerModule.upsertResourceAttribution({
+            data: {
+                token: "resource-secret"
+            },
+            id: "private-texture",
+            key: "texture:private/player-token.png",
+            kind: "texture",
+            ownerName: "alice@example.com",
+            sizeBytes: 1024
+        });
+
+        const safeBundle = profilerModule.createDiagnosticBundle({
+            bundleId: "safe-bundle",
+            includeDiagnostics: false,
+            metadata: {
+                note: "keep",
+                token: "metadata-secret"
+            },
+            title: "Safe Bundle"
+        });
+        const safeJson = JSON.stringify(safeBundle);
+        assert.equal(safeBundle.exportMode, "safe");
+        assert.equal(safeBundle.metadata.note, "keep");
+        assert.equal(safeBundle.metadata.token, "[redacted]");
+        assert.equal(safeJson.includes("metadata-secret"), false);
+        assert.equal(safeJson.includes("payload-secret"), false);
+        assert.equal(safeJson.includes("resource-secret"), false);
+        assert.equal(safeJson.includes("texture:private/player-token.png"), false);
+        assert.equal(safeJson.includes("alice@example.com"), false);
+        assert.equal(safeJson.includes("C:\\Users\\Alice"), false);
+        assert.equal(safeJson.includes("secret-browser"), false);
+
+        const fullBundle = profilerModule.createDiagnosticBundle({
+            bundleId: "full-bundle",
+            exportMode: "full",
+            includeDiagnostics: false,
+            metadata: {
+                token: "metadata-secret"
+            },
+            title: "Full Bundle"
+        });
+        const fullJson = JSON.stringify(fullBundle);
+        assert.equal(fullBundle.exportMode, "full");
+        assert.equal(fullJson.includes("metadata-secret"), true);
+        assert.equal(fullJson.includes("texture:private/player-token.png"), true);
+        assert.equal(fullJson.includes("alice@example.com"), true);
     } finally {
         FLFrameworkLaunch.shutdown();
         FLLogger.clearLogSinks();
@@ -11041,6 +11206,8 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "runtime profiler builds inspector view model", run: testRuntimeProfilerBuildsInspectorViewModel },
         { name: "runtime profiler executes inspector actions and host adapter contract", run: testRuntimeProfilerExecutesInspectorActionsAndHostAdapterContract },
         { name: "runtime profiler default diagnostic bundle sinks", run: testRuntimeProfilerDefaultDiagnosticBundleSinks },
+        { name: "runtime profiler enforces monitor policy and sampling interval", run: testRuntimeProfilerMonitorPolicyAndSampling },
+        { name: "runtime profiler diagnostic bundle safe export redacts sensitive data", run: testRuntimeProfilerDiagnosticBundleSafeExport },
         { name: "task pool shutdown releases tasks and shuts agents", run: testTaskPoolShutdownReleasesTasksAndShutsAgents },
         { name: "async task chain releases sub task data", run: testAsyncTaskChainReleasesSubTaskData },
         { name: "async task chain propagates sub task output", run: testAsyncTaskChainPropagatesSubTaskOutput },
