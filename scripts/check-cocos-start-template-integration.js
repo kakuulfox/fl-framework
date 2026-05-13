@@ -347,6 +347,7 @@ function checkProfilerCommercialReadiness() {
         "buildResourcesReadableDetail",
         "updateResourceVisualLabels",
         "compactResourceKey",
+        "fitResourceGraphLabel",
         "资源来源图",
         "使用方",
         "占用资源",

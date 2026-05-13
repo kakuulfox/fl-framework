@@ -2681,7 +2681,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         position: { x: number; y: number }
     ): void {
         const width = this.resolveGraphNodeWidth(node) - 14;
-        const maxLength = node.kind === "dependency" ? 14 : node.kind === "owner" ? 16 : 18;
+        const maxLength = node.kind === "dependency" ? 22 : node.kind === "owner" ? 22 : 24;
         this.updateInspectorVisualLabel(
             graphNode,
             `GraphNodeLabel${index}`,
@@ -2689,7 +2689,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             position.y,
             width,
             RESOURCE_GRAPH_NODE_HEIGHT,
-            this.truncateText(this.formatGraphNodeLabel(node), maxLength),
+            this.fitResourceGraphLabel(this.formatGraphNodeLabel(node), maxLength),
             new Color(243, 249, 255, 255),
             false,
             RESOURCE_GRAPH_NODE_FONT_SIZE,
@@ -2718,18 +2718,50 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return "-";
         }
 
+        const assetKeyMatch = text.match(/^(asset|prefab|texture|material|audio|scene|script|bundle|buffer):([^:]*):([^:]*)(?::.*)?$/i);
+        if (assetKeyMatch) {
+            text = assetKeyMatch[3] || assetKeyMatch[2] || text;
+        }
+
         text = text
             .replace(/^fl-asset:/i, "")
             .replace(/^asset-cache:/i, "")
             .replace(/^(asset|prefab|texture|material|audio|scene|script|bundle|buffer):/i, "")
+            .replace(/^resources[.:/_-]+/i, "")
             .replace(/^resources\//i, "")
+            .replace(/(^|[:/])resources[.:/_-]+/gi, "$1")
             .replace(/(^|:)resources\//gi, "$1");
-        text = text.replace(/\.(prefab|png|jpg|jpeg|webp|plist|json|atlas|material|effect|mp3|wav)\b.*/i, ".$1");
+        text = text.replace(/\.(prefab|png|jpg|jpeg|webp|plist|json|atlas|material|effect|mp3|wav)\b.*/i, "");
         const pathParts = text.split("/").filter((part) => part.length > 0);
         if (pathParts.length > 2) {
             text = pathParts.slice(-2).join("/");
         }
         return text.length > 0 ? text : "-";
+    }
+
+    private fitResourceGraphLabel(value: string, maxLength: number): string {
+        const text = value.trim();
+        if (text.length <= maxLength) {
+            return text;
+        }
+
+        const noExtension = text.replace(/\.[^.\/\s]+$/i, "");
+        if (noExtension.length <= maxLength) {
+            return noExtension;
+        }
+
+        const segments = noExtension.split(/[/:]/).filter((part) => part.length > 0);
+        const tailTwo = segments.slice(-2).join("/");
+        if (tailTwo.length > 0 && tailTwo.length <= maxLength) {
+            return tailTwo;
+        }
+
+        const tailOne = segments[segments.length - 1] ?? noExtension;
+        if (tailOne.length <= maxLength) {
+            return tailOne;
+        }
+
+        return tailOne.slice(0, maxLength);
     }
 
     private localizeGraphKind(kind: string): string {
@@ -3360,12 +3392,12 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private resolveGraphNodeWidth(node: RuntimeProfilerInspectorGraphNode | undefined): number {
         if (node?.kind === "owner") {
-            return 146;
+            return 158;
         }
         if (node?.kind === "dependency") {
-            return 128;
+            return 144;
         }
-        return 150;
+        return 178;
     }
 
     private drawHistoryGraph(
