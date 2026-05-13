@@ -56,6 +56,9 @@ const KPI_CARD_Y = 54;
 const SUMMARY_LABEL_Y = 24;
 const VISUAL_DETAIL_LABEL_Y = -8;
 const VISUAL_DETAIL_LABEL_HEIGHT = 46;
+const RESOURCE_GRAPH_NODE_HEIGHT = 18;
+const RESOURCE_GRAPH_NODE_FONT_SIZE = 10;
+const RESOURCE_GRAPH_NODE_LINE_HEIGHT = 12;
 const DETAIL_TEXT_WIDTH = DETAIL_WIDTH - 42;
 const DETAIL_VISIBLE_LINE_COUNT = 10;
 const DETAIL_TEXT_PADDING_Y = 6;
@@ -2606,27 +2609,27 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             this.drawInspectorVisualEmpty(graphics, "No resource graph");
             return;
         }
-        this.updateInspectorVisualLabels(graphNode, "资源来源图", this.resolveVisualLegendText(visual, ["使用方", "占用资源", "依赖项"]));
+        this.updateResourceVisualLabels(graphNode);
 
         const positions = new Map<string, { x: number; y: number }>();
-        const ownerNodes = allNodes.filter((node) => node.kind === "owner").slice(0, 4);
-        const dependencyNodes = allNodes.filter((node) => node.kind === "dependency").slice(0, 4);
-        const resourceNodes = allNodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency").slice(0, 5);
+        const ownerNodes = allNodes.filter((node) => node.kind === "owner").slice(0, 2);
+        const dependencyNodes = allNodes.filter((node) => node.kind === "dependency").slice(0, 2);
+        const resourceNodes = allNodes.filter((node) => node.kind !== "owner" && node.kind !== "dependency").slice(0, 4);
         const nodes = [...ownerNodes, ...resourceNodes, ...dependencyNodes];
         const visibleNodeIds = new Set(nodes.map((node) => node.id));
         const edges = (visual.edges ?? [])
             .filter((edge) => visibleNodeIds.has(edge.from) && visibleNodeIds.has(edge.to))
             .slice(0, 28);
-        this.layoutGraphColumn(ownerNodes, positions, -176);
+        this.layoutGraphColumn(ownerNodes, positions, -172);
         this.layoutGraphColumn(resourceNodes, positions, 0);
-        this.layoutGraphColumn(dependencyNodes, positions, 176);
+        this.layoutGraphColumn(dependencyNodes, positions, 172);
 
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -236, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "使用方", new Color(255, 199, 96, 255), true, 9, 11);
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -54, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "占用资源", new Color(106, 231, 147, 255), true, 9, 11);
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 124, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 116, 12, "依赖资源", new Color(112, 196, 240, 255), true, 9, 11);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -236, INSPECTOR_VISUAL_HEIGHT / 2 - 36, 108, 14, "使用方", new Color(255, 218, 126, 255), true, 10, 12);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -54, INSPECTOR_VISUAL_HEIGHT / 2 - 36, 108, 14, "占用资源", new Color(118, 239, 159, 255), true, 10, 12);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 124, INSPECTOR_VISUAL_HEIGHT / 2 - 36, 116, 14, "依赖资源", new Color(130, 212, 255, 255), true, 10, 12);
 
-        graphics.lineWidth = 1.2;
-        graphics.strokeColor = new Color(76, 131, 196, 95);
+        graphics.lineWidth = 1.6;
+        graphics.strokeColor = new Color(93, 171, 238, 135);
         for (const edge of edges) {
             const from = positions.get(edge.from);
             const to = positions.get(edge.to);
@@ -2646,16 +2649,29 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
                 return;
             }
             const width = this.resolveGraphNodeWidth(node);
-            const height = node.kind === "owner" ? 16 : 14;
+            const height = RESOURCE_GRAPH_NODE_HEIGHT;
             graphics.fillColor = node.kind === "owner"
-                ? new Color(78, 60, 32, 240)
+                ? new Color(105, 76, 34, 252)
                 : node.kind === "dependency"
-                    ? new Color(22, 58, 82, 235)
+                    ? new Color(27, 82, 123, 248)
                     : this.resolveGraphNodeColor(node);
             graphics.roundRect(position.x - width / 2, position.y - height / 2, width, height, 7);
             graphics.fill();
+            graphics.lineWidth = 1;
+            graphics.strokeColor = node.kind === "owner"
+                ? new Color(255, 207, 105, 150)
+                : node.kind === "dependency"
+                    ? new Color(129, 212, 255, 150)
+                    : new Color(118, 239, 159, 145);
+            graphics.roundRect(position.x - width / 2, position.y - height / 2, width, height, 7);
+            graphics.stroke();
             this.drawGraphNodeLabel(graphNode, node, index, position);
         });
+    }
+
+    private updateResourceVisualLabels(graphNode: Node): void {
+        this.updateInspectorVisualLabel(graphNode, "VisualTitle", -HISTORY_GRAPH_WIDTH / 2 + 16, INSPECTOR_VISUAL_HEIGHT / 2 - 16, 136, 18, "资源来源图", new Color(255, 230, 151, 255), true, 11, 13);
+        this.updateInspectorVisualLabel(graphNode, "VisualLegend", -HISTORY_GRAPH_WIDTH / 2 + 158, INSPECTOR_VISUAL_HEIGHT / 2 - 16, 330, 18, "黄=使用方  绿=资源  蓝=依赖", new Color(213, 232, 249, 255), false, 10, 12);
     }
 
     private drawGraphNodeLabel(
@@ -2665,18 +2681,19 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         position: { x: number; y: number }
     ): void {
         const width = this.resolveGraphNodeWidth(node) - 14;
+        const maxLength = node.kind === "dependency" ? 14 : node.kind === "owner" ? 16 : 18;
         this.updateInspectorVisualLabel(
             graphNode,
             `GraphNodeLabel${index}`,
             position.x - width / 2,
             position.y,
             width,
-            12,
-            this.truncateText(this.formatGraphNodeLabel(node), node.kind === "dependency" ? 12 : 14),
-            new Color(212, 229, 246, 235),
+            RESOURCE_GRAPH_NODE_HEIGHT,
+            this.truncateText(this.formatGraphNodeLabel(node), maxLength),
+            new Color(243, 249, 255, 255),
             false,
-            8,
-            10
+            RESOURCE_GRAPH_NODE_FONT_SIZE,
+            RESOURCE_GRAPH_NODE_LINE_HEIGHT
         );
     }
 
@@ -3301,8 +3318,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         x: number
     ): void {
         const count = Math.max(1, nodes.length);
-        const top = INSPECTOR_VISUAL_HEIGHT / 2 - 50;
-        const step = Math.min(18, (INSPECTOR_VISUAL_HEIGHT - 58) / count);
+        const top = INSPECTOR_VISUAL_HEIGHT / 2 - 54;
+        const availableHeight = INSPECTOR_VISUAL_HEIGHT - 70;
+        const step = count > 1 ? Math.min(22, availableHeight / (count - 1)) : 0;
         nodes.forEach((node, index) => {
             positions.set(node.id, {
                 x,
@@ -3335,16 +3353,19 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return new Color(255, 121, 105, 255);
         }
         if (node.severity === "warning") {
-            return new Color(89, 68, 31, 245);
+            return new Color(119, 82, 30, 252);
         }
-        return new Color(17, 69, 49, 245);
+        return new Color(20, 101, 68, 252);
     }
 
     private resolveGraphNodeWidth(node: RuntimeProfilerInspectorGraphNode | undefined): number {
-        if (node?.kind === "dependency") {
-            return 112;
+        if (node?.kind === "owner") {
+            return 146;
         }
-        return 128;
+        if (node?.kind === "dependency") {
+            return 128;
+        }
+        return 150;
     }
 
     private drawHistoryGraph(
