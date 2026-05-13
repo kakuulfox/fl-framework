@@ -22,15 +22,15 @@ interface StageSize {
 }
 
 const REFRESH_INTERVAL_SECONDS = 0.5;
-const PANEL_WIDTH = 224;
-const PANEL_HEIGHT = 150;
+const PANEL_WIDTH = 260;
+const PANEL_HEIGHT = 158;
 const PANEL_MARGIN = 16;
-const DETAIL_BUTTON_WIDTH = 44;
-const DETAIL_BUTTON_HEIGHT = 20;
-const LABEL_LEFT = -98;
-const LABEL_WIDTH = 194;
-const GRAPH_WIDTH = 190;
-const GRAPH_HEIGHT = 34;
+const DETAIL_BUTTON_WIDTH = 52;
+const DETAIL_BUTTON_HEIGHT = 22;
+const LABEL_LEFT = -116;
+const LABEL_WIDTH = 224;
+const GRAPH_WIDTH = 224;
+const GRAPH_HEIGHT = 36;
 const GRAPH_MAX_BAR_COUNT = 38;
 const TARGET_FPS = 60;
 const MOUSE_UP_EVENT = "mouse-up";
@@ -111,11 +111,11 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         this.configurePanelLayout(panelNode, stageSize);
         this.drawPanel(panelNode);
 
-        this._titleLabel = this.createLabel("TitleLabel", "Profiler", LABEL_LEFT, 56, 100, 22, 16, new Color(255, 221, 147, 255), true);
-        this._fpsLabel = this.createLabel("FpsLabel", "", LABEL_LEFT, 33, LABEL_WIDTH, 18, 12, new Color(142, 235, 171, 255), false);
-        this._runtimeLabel = this.createLabel("RuntimeLabel", "", LABEL_LEFT, 14, LABEL_WIDTH, 18, 12, new Color(190, 211, 238, 255), false);
-        this._resourceLabel = this.createLabel("ResourceLabel", "", LABEL_LEFT, -5, LABEL_WIDTH, 18, 12, new Color(190, 211, 238, 255), false);
-        this._memoryLabel = this.createLabel("MemoryLabel", "", LABEL_LEFT, -24, LABEL_WIDTH, 18, 12, new Color(190, 211, 238, 255), false);
+        this._titleLabel = this.createLabel("TitleLabel", "PERFORMANCE", LABEL_LEFT, 58, 136, 20, 13, new Color(255, 221, 147, 255), true);
+        this._fpsLabel = this.createLabel("FpsLabel", "", LABEL_LEFT, 35, LABEL_WIDTH, 20, 14, new Color(142, 235, 171, 255), true);
+        this._runtimeLabel = this.createLabel("RuntimeLabel", "", LABEL_LEFT, 14, LABEL_WIDTH, 17, 11, new Color(190, 211, 238, 255), false);
+        this._resourceLabel = this.createLabel("ResourceLabel", "", LABEL_LEFT, -4, LABEL_WIDTH, 17, 11, new Color(190, 211, 238, 255), false);
+        this._memoryLabel = this.createLabel("MemoryLabel", "", LABEL_LEFT, -22, LABEL_WIDTH, 17, 11, new Color(190, 211, 238, 255), false);
         this._graphNode = this.ensureGraphNode(panelNode);
         this._detailButtonNode = this.createDetailButton(panelNode);
     }
@@ -162,16 +162,19 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
     private drawPanel(panelNode: Node): void {
         const graphics = panelNode.getComponent(Graphics) ?? panelNode.addComponent(Graphics);
         graphics.clear();
-        graphics.fillColor = new Color(8, 17, 30, 250);
-        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 14);
+        graphics.fillColor = new Color(6, 12, 22, 248);
+        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 12);
         graphics.fill();
-        graphics.lineWidth = 2;
-        graphics.strokeColor = new Color(91, 153, 235, 255);
-        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 14);
+        graphics.fillColor = new Color(11, 24, 42, 232);
+        graphics.roundRect(-PANEL_WIDTH / 2 + 8, -PANEL_HEIGHT / 2 + 8, PANEL_WIDTH - 16, PANEL_HEIGHT - 16, 10);
+        graphics.fill();
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(72, 126, 194, 255);
+        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 12);
         graphics.stroke();
 
-        graphics.fillColor = new Color(255, 198, 96, 255);
-        graphics.roundRect(-PANEL_WIDTH / 2 + 10, PANEL_HEIGHT / 2 - 12, PANEL_WIDTH - 20, 4, 2);
+        graphics.fillColor = new Color(244, 183, 77, 255);
+        graphics.roundRect(-PANEL_WIDTH / 2 + 12, PANEL_HEIGHT / 2 - 13, PANEL_WIDTH - 24, 3, 1.5);
         graphics.fill();
     }
 
@@ -207,7 +210,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
     private createDetailButton(parent: Node): Node {
         const buttonNode = this.ensureNode(parent, "DetailButton");
-        buttonNode.setPosition(78, 56, 0);
+        buttonNode.setPosition(95, 57, 0);
         buttonNode.getComponent(BlockInputEvents) ?? buttonNode.addComponent(BlockInputEvents);
 
         const transform = buttonNode.getComponent(UITransform) ?? buttonNode.addComponent(UITransform);
@@ -215,12 +218,12 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
         const graphics = buttonNode.getComponent(Graphics) ?? buttonNode.addComponent(Graphics);
         graphics.clear();
-        graphics.fillColor = new Color(24, 44, 72, 255);
-        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 9);
+        graphics.fillColor = new Color(31, 46, 68, 255);
+        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 7);
         graphics.fill();
-        graphics.lineWidth = 1.5;
-        graphics.strokeColor = new Color(113, 177, 248, 255);
-        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 9);
+        graphics.lineWidth = 1.1;
+        graphics.strokeColor = new Color(92, 134, 190, 255);
+        graphics.roundRect(-DETAIL_BUTTON_WIDTH / 2, -DETAIL_BUTTON_HEIGHT / 2, DETAIL_BUTTON_WIDTH, DETAIL_BUTTON_HEIGHT, 7);
         graphics.stroke();
 
         const labelNode = this.ensureNode(buttonNode, "Label");
@@ -241,7 +244,7 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
 
     private ensureGraphNode(parent: Node): Node {
         const graphNode = this.ensureNode(parent, "FrameTrendGraph");
-        graphNode.setPosition(0, -55, 0);
+        graphNode.setPosition(0, -57, 0);
         const transform = graphNode.getComponent(UITransform) ?? graphNode.addComponent(UITransform);
         transform.setContentSize(GRAPH_WIDTH, GRAPH_HEIGHT);
         return graphNode;
@@ -290,12 +293,12 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         const ruleWarnings = inspector?.ruleResults.filter((result) => result.severity === "warning").length ?? 0;
         const ruleErrors = inspector?.ruleResults.filter((result) => result.severity === "error").length ?? 0;
         if (this._titleLabel) {
-            this._titleLabel.string = severity === "ok" ? "Profiler" : severity === "warning" ? "Profiler WARN" : "Profiler ERR";
+            this._titleLabel.string = severity === "ok" ? "PERFORMANCE" : severity === "warning" ? "PERF WARNING" : "PERF CRITICAL";
             this._titleLabel.color = this.resolveProfilerHealthColor(severity);
         }
 
         if (this._fpsLabel) {
-            this._fpsLabel.string = `FPS ${frame.currentFps.toFixed(0)}  Frame ${frame.currentFrameMs.toFixed(1)}ms`;
+            this._fpsLabel.string = `FPS ${frame.currentFps.toFixed(0)}   ${frame.currentFrameMs.toFixed(1)}ms`;
             this._fpsLabel.color = severity === "ok"
                 ? new Color(142, 235, 171, 255)
                 : severity === "warning"
@@ -308,11 +311,11 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
         }
 
         if (this._resourceLabel) {
-            this._resourceLabel.string = this.formatTimingLine(snapshot);
+            this._resourceLabel.string = `${this.formatTimingLine(snapshot)}  A${ruleErrors}/${ruleWarnings}`;
         }
 
         if (this._memoryLabel) {
-            this._memoryLabel.string = `M ${this.formatMemoryCompact(snapshot)} G ${this.formatGpuMemoryCompact(snapshot)} L${snapshot.logSummary.errorCount}/${snapshot.logSummary.warnCount} R${ruleErrors}/${ruleWarnings}`;
+            this._memoryLabel.string = `Mem ${this.formatMemoryCompact(snapshot)}  GPU ${this.formatGpuMemoryCompact(snapshot)}  Self ${this.formatSelfCapture(snapshot)}`;
             this._memoryLabel.color = this.resolveProfilerHealthColor(severity, new Color(190, 211, 238, 255));
         }
 
@@ -432,6 +435,15 @@ export class TemplateProfilerUICtrl extends CocosUICtrl {
             `R ${this.formatCounterCompact(render?.value, render?.unit)}`,
             `Phys ${this.formatCounterCompact(physics?.value, physics?.unit)}`
         ].join("  ");
+    }
+
+    private formatSelfCapture(snapshot: RuntimeProfilerSnapshot): string {
+        const value = snapshot.self.lastSnapshotCaptureMs;
+        if (!Number.isFinite(value)) {
+            return "-";
+        }
+
+        return `${value.toFixed(value >= 10 ? 0 : 1)}ms`;
     }
 
     private resolveProfilerHealthColor(severity: ProfilerHealthSeverity, okColor = new Color(142, 235, 171, 255)): Color {

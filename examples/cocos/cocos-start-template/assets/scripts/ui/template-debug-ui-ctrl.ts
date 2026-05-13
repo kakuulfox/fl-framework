@@ -37,29 +37,31 @@ type RuntimeDiagnosticIssue = RuntimeSnapshot["issues"][number];
 type RuntimeSection = RuntimeSnapshot["sections"][number];
 
 const REFRESH_INTERVAL_SECONDS = 0.5;
-const PANEL_WIDTH = 720;
+const PANEL_WIDTH = 800;
 const PANEL_HEIGHT = 500;
-const CONTENT_WIDTH = 650;
-const CONTENT_HEIGHT = 400;
-const NAV_WIDTH = 128;
-const NAV_HEIGHT = 372;
-const DETAIL_WIDTH = 500;
-const DETAIL_HEIGHT = 330;
+const CONTENT_WIDTH = 736;
+const CONTENT_HEIGHT = 408;
+const NAV_WIDTH = 132;
+const NAV_HEIGHT = 404;
+const DETAIL_WIDTH = 568;
+const DETAIL_HEIGHT = 356;
 const DETAIL_CENTER_Y = -58;
+const DETAIL_CENTER_X = 82;
 const NAV_BUTTON_WIDTH = 112;
 const NAV_BUTTON_HEIGHT = 20;
 const NAV_BUTTON_GAP = 1;
+const DETAIL_TEXT_WIDTH = DETAIL_WIDTH - 42;
 const DETAIL_VISIBLE_LINE_COUNT = 10;
 const DETAIL_TEXT_PADDING_Y = 6;
 const DETAIL_TOUCH_PIXELS_PER_LINE = 18;
 const DETAIL_WHEEL_LINES = 3;
 const HISTORY_SAMPLE_COUNT = 40;
-const HISTORY_GRAPH_WIDTH = 440;
-const HISTORY_GRAPH_HEIGHT = 32;
-const INSPECTOR_VISUAL_HEIGHT = 104;
-const TOOLBAR_BUTTON_WIDTH = 54;
-const TOOLBAR_BUTTON_HEIGHT = 22;
-const TOOLBAR_BUTTON_GAP = 5;
+const HISTORY_GRAPH_WIDTH = DETAIL_WIDTH - 62;
+const HISTORY_GRAPH_HEIGHT = 38;
+const INSPECTOR_VISUAL_HEIGHT = 126;
+const TOOLBAR_BUTTON_WIDTH = 58;
+const TOOLBAR_BUTTON_HEIGHT = 24;
+const TOOLBAR_BUTTON_GAP = 7;
 const CONTROL_EDITOR_BUTTON_WIDTH = 54;
 const CONTROL_EDITOR_BUTTON_HEIGHT = 18;
 const CONTROL_EDITOR_BUTTON_SPACING_X = 6;
@@ -310,7 +312,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const navTransform = this._navNode.getComponent(UITransform) ?? this._navNode.addComponent(UITransform);
         navTransform.setContentSize(NAV_WIDTH, NAV_HEIGHT);
-        this._navNode.setPosition(-260, DETAIL_CENTER_Y, 0);
+        this._navNode.setPosition(-296, DETAIL_CENTER_Y, 0);
     }
 
     private syncPanelChrome(): void {
@@ -320,71 +322,82 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const graphics = this._panelNode.getComponent(Graphics) ?? this._panelNode.addComponent(Graphics);
         graphics.clear();
-        graphics.fillColor = new Color(8, 17, 30, 255);
-        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 30);
+        graphics.fillColor = new Color(6, 12, 22, 255);
+        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 24);
         graphics.fill();
-        graphics.lineWidth = 2.4;
-        graphics.strokeColor = new Color(88, 154, 236, 255);
-        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 30);
+        graphics.fillColor = new Color(10, 22, 38, 242);
+        graphics.roundRect(-PANEL_WIDTH / 2 + 12, -PANEL_HEIGHT / 2 + 12, PANEL_WIDTH - 24, PANEL_HEIGHT - 24, 20);
+        graphics.fill();
+        graphics.lineWidth = 1.4;
+        graphics.strokeColor = new Color(79, 139, 210, 255);
+        graphics.roundRect(-PANEL_WIDTH / 2, -PANEL_HEIGHT / 2, PANEL_WIDTH, PANEL_HEIGHT, 24);
         graphics.stroke();
 
         const accentNode = this.ensureNode(this._panelNode, "AccentBar");
         const accentTransform = accentNode.getComponent(UITransform) ?? accentNode.addComponent(UITransform);
-        accentTransform.setContentSize(620, 6);
-        accentNode.setPosition(0, PANEL_HEIGHT / 2 - 46, 0);
+        const accentWidth = PANEL_WIDTH - 210;
+        accentTransform.setContentSize(accentWidth, 4);
+        accentNode.setPosition(-82, PANEL_HEIGHT / 2 - 46, 0);
         const accentGraphics = accentNode.getComponent(Graphics) ?? accentNode.addComponent(Graphics);
         accentGraphics.clear();
-        accentGraphics.fillColor = new Color(255, 197, 96, 255);
-        accentGraphics.roundRect(-310, -3, 620, 6, 3);
+        accentGraphics.fillColor = new Color(244, 183, 77, 255);
+        accentGraphics.roundRect(-accentWidth / 2, -2, accentWidth, 4, 2);
         accentGraphics.fill();
 
         const navGraphics = this._navNode.getComponent(Graphics) ?? this._navNode.addComponent(Graphics);
         navGraphics.clear();
-        navGraphics.fillColor = new Color(11, 23, 40, 250);
-        navGraphics.roundRect(-NAV_WIDTH / 2, -NAV_HEIGHT / 2, NAV_WIDTH, NAV_HEIGHT, 20);
+        navGraphics.fillColor = new Color(7, 16, 29, 245);
+        navGraphics.roundRect(-NAV_WIDTH / 2, -NAV_HEIGHT / 2, NAV_WIDTH, NAV_HEIGHT, 14);
         navGraphics.fill();
-        navGraphics.lineWidth = 1.6;
-        navGraphics.strokeColor = new Color(53, 95, 151, 255);
-        navGraphics.roundRect(-NAV_WIDTH / 2, -NAV_HEIGHT / 2, NAV_WIDTH, NAV_HEIGHT, 20);
+        navGraphics.lineWidth = 1;
+        navGraphics.strokeColor = new Color(35, 70, 118, 230);
+        navGraphics.roundRect(-NAV_WIDTH / 2, -NAV_HEIGHT / 2, NAV_WIDTH, NAV_HEIGHT, 14);
         navGraphics.stroke();
 
         const detailFrame = this.ensureNode(this._contentNode, "DetailFrame");
         this._detailFrameNode = detailFrame;
-        detailFrame.setPosition(76, DETAIL_CENTER_Y, 0);
+        detailFrame.setPosition(DETAIL_CENTER_X, DETAIL_CENTER_Y, 0);
         detailFrame.getComponent(BlockInputEvents) ?? detailFrame.addComponent(BlockInputEvents);
         const detailTransform = detailFrame.getComponent(UITransform) ?? detailFrame.addComponent(UITransform);
         detailTransform.setContentSize(DETAIL_WIDTH, DETAIL_HEIGHT);
         const detailGraphics = detailFrame.getComponent(Graphics) ?? detailFrame.addComponent(Graphics);
         detailGraphics.clear();
-        detailGraphics.fillColor = new Color(11, 23, 41, 250);
-        detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 22);
+        detailGraphics.fillColor = new Color(8, 18, 32, 252);
+        detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 18);
         detailGraphics.fill();
-        detailGraphics.lineWidth = 1.6;
-        detailGraphics.strokeColor = new Color(58, 101, 160, 255);
-        detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 22);
+        detailGraphics.fillColor = new Color(11, 25, 45, 235);
+        detailGraphics.roundRect(-DETAIL_WIDTH / 2 + 12, DETAIL_HEIGHT / 2 - 74, DETAIL_WIDTH - 24, 52, 12);
+        detailGraphics.fill();
+        detailGraphics.lineWidth = 1.1;
+        detailGraphics.strokeColor = new Color(47, 91, 150, 240);
+        detailGraphics.roundRect(-DETAIL_WIDTH / 2, -DETAIL_HEIGHT / 2, DETAIL_WIDTH, DETAIL_HEIGHT, 18);
+        detailGraphics.stroke();
+        detailGraphics.strokeColor = new Color(31, 61, 104, 210);
+        detailGraphics.moveTo(-DETAIL_WIDTH / 2 + 18, DETAIL_HEIGHT / 2 - 82);
+        detailGraphics.lineTo(DETAIL_WIDTH / 2 - 18, DETAIL_HEIGHT / 2 - 82);
         detailGraphics.stroke();
 
         this._toolbarNode = this.ensureNode(detailFrame, "Toolbar");
-        this._toolbarNode.setPosition(0, DETAIL_HEIGHT / 2 - 5, 0);
+        this._toolbarNode.setPosition(0, DETAIL_HEIGHT / 2 - 24, 0);
         const toolbarTransform = this._toolbarNode.getComponent(UITransform) ?? this._toolbarNode.addComponent(UITransform);
         toolbarTransform.setContentSize(DETAIL_WIDTH - 36, TOOLBAR_BUTTON_HEIGHT);
         this.syncToolbar();
 
         this._inspectorVisualNode = this.ensureNode(this._contentNode, "InspectorVisualGraph");
-        this._inspectorVisualNode.setPosition(76, -96, 0);
+        this._inspectorVisualNode.setPosition(DETAIL_CENTER_X, -112, 0);
         const visualTransform = this._inspectorVisualNode.getComponent(UITransform) ?? this._inspectorVisualNode.addComponent(UITransform);
         visualTransform.setContentSize(HISTORY_GRAPH_WIDTH, INSPECTOR_VISUAL_HEIGHT);
         this._inspectorVisualNode.active = false;
 
-        this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -34, "FPS");
-        this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -82, "帧耗时");
-        this._historyMemoryGraphNode = this.ensureHistoryGraphNode("HistoryMemoryGraph", -130, "内存MB");
+        this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -18, "FPS");
+        this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -68, "帧耗时");
+        this._historyMemoryGraphNode = this.ensureHistoryGraphNode("HistoryMemoryGraph", -118, "内存MB");
         this.setHistoryGraphsVisible(false);
     }
 
     private ensureHistoryGraphNode(nodeName: string, posY: number, title: string): Node {
         const graphNode = this.ensureNode(this._contentNode!, nodeName);
-        graphNode.setPosition(76, posY, 0);
+        graphNode.setPosition(DETAIL_CENTER_X, posY, 0);
         const transform = graphNode.getComponent(UITransform) ?? graphNode.addComponent(UITransform);
         transform.setContentSize(HISTORY_GRAPH_WIDTH, HISTORY_GRAPH_HEIGHT);
         this.ensureGraphTitle(graphNode, title);
@@ -415,13 +428,13 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         this.hideLegacyPrefabLabels();
-        this.ensureLabel("TitleLabel", 0, 170, 620, 38, 27, 34, HORIZONTAL_ALIGN_CENTER, VERTICAL_ALIGN_CENTER, true);
-        this.ensureLabel("SubtitleLabel", 76, 134, 500, 24, 13, 18, HORIZONTAL_ALIGN_CENTER, VERTICAL_ALIGN_CENTER, false);
-        this.ensureLabel("SummaryLabel", 76, 58, 460, 38, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
-        this.ensureLabel("DetailLabel", 76, -44, 460, 142, 12, 16, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
-        this.ensureLabel("IssueLabel", 76, -174, 460, 28, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("TitleLabel", -282, 180, 272, 34, 24, 30, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, true);
+        this.ensureLabel("SubtitleLabel", 20, 180, 468, 30, 12, 15, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, false);
+        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, 76, DETAIL_TEXT_WIDTH, 40, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("DetailLabel", DETAIL_CENTER_X, -48, DETAIL_TEXT_WIDTH, 158, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("IssueLabel", DETAIL_CENTER_X, -216, DETAIL_TEXT_WIDTH, 28, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
-        this.updateLabel("SubtitleLabel", "RuntimeProfiler + RuntimeDiagnostics：渲染、日志、框架、资源、UI、网络、内存与问题", new Color(175, 197, 226, 255));
+        this.updateLabel("SubtitleLabel", "RuntimeProfiler / Diagnostics / Resources / Logs / Actions", new Color(158, 181, 211, 255));
         this._summaryLabel = this.findLabel("SummaryLabel");
         this._detailLabel = this.findLabel("DetailLabel");
         this._issueLabel = this.findLabel("IssueLabel");
@@ -550,7 +563,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         const closeButtonNode = this.ensureNode(this._panelNode, "CloseButton");
-        closeButtonNode.setPosition(PANEL_WIDTH / 2 - 78, PANEL_HEIGHT / 2 - 48, 0);
+        closeButtonNode.setPosition(PANEL_WIDTH / 2 - 74, PANEL_HEIGHT / 2 - 48, 0);
         closeButtonNode.getComponent(BlockInputEvents) ?? closeButtonNode.addComponent(BlockInputEvents);
 
         const transform = closeButtonNode.getComponent(UITransform) ?? closeButtonNode.addComponent(UITransform);
@@ -558,12 +571,12 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const graphics = closeButtonNode.getComponent(Graphics) ?? closeButtonNode.addComponent(Graphics);
         graphics.clear();
-        graphics.fillColor = new Color(27, 45, 72, 255);
-        graphics.roundRect(-41, -16, 82, 32, 10);
+        graphics.fillColor = new Color(30, 44, 66, 255);
+        graphics.roundRect(-41, -16, 82, 32, 8);
         graphics.fill();
-        graphics.lineWidth = 1.6;
-        graphics.strokeColor = new Color(119, 174, 240, 255);
-        graphics.roundRect(-41, -16, 82, 32, 10);
+        graphics.lineWidth = 1.2;
+        graphics.strokeColor = new Color(91, 133, 190, 255);
+        graphics.roundRect(-41, -16, 82, 32, 8);
         graphics.stroke();
 
         const labelNode = this.ensureNode(closeButtonNode, "Label");
@@ -573,8 +586,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
         const label = labelNode.getComponent(Label) ?? labelNode.addComponent(Label);
         label.string = "关闭";
-        label.fontSize = 15;
-        label.lineHeight = 19;
+        label.fontSize = 14;
+        label.lineHeight = 18;
         label.enableWrapText = false;
         label.overflow = Label.Overflow.CLAMP;
         label.horizontalAlign = HORIZONTAL_ALIGN_CENTER;
@@ -2012,17 +2025,22 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             const selected = topicId === this._selectedTopicId;
             const graphics = buttonNode.getComponent(Graphics) ?? buttonNode.addComponent(Graphics);
             graphics.clear();
-            graphics.fillColor = selected ? new Color(36, 69, 112, 255) : new Color(13, 28, 49, 255);
-            graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -NAV_BUTTON_HEIGHT / 2, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT, 12);
+            graphics.fillColor = selected ? new Color(30, 55, 91, 255) : new Color(10, 23, 41, 235);
+            graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -NAV_BUTTON_HEIGHT / 2, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT, 6);
             graphics.fill();
-            graphics.lineWidth = selected ? 2 : 1.2;
-            graphics.strokeColor = selected ? new Color(255, 199, 98, 255) : new Color(55, 101, 164, 255);
-            graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -NAV_BUTTON_HEIGHT / 2, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT, 12);
-            graphics.stroke();
+            if (selected) {
+                graphics.fillColor = new Color(244, 183, 77, 255);
+                graphics.roundRect(-NAV_BUTTON_WIDTH / 2 + 5, -NAV_BUTTON_HEIGHT / 2 + 4, 4, NAV_BUTTON_HEIGHT - 8, 2);
+                graphics.fill();
+                graphics.lineWidth = 1;
+                graphics.strokeColor = new Color(72, 132, 205, 230);
+                graphics.roundRect(-NAV_BUTTON_WIDTH / 2, -NAV_BUTTON_HEIGHT / 2, NAV_BUTTON_WIDTH, NAV_BUTTON_HEIGHT, 6);
+                graphics.stroke();
+            }
 
             const label = buttonNode.getChildByName("Label")?.getComponent(Label) ?? null;
             if (label) {
-                label.color = selected ? new Color(255, 238, 196, 255) : new Color(225, 235, 248, 255);
+                label.color = selected ? new Color(255, 238, 196, 255) : new Color(179, 198, 224, 255);
                 label.isBold = selected;
             }
         }
@@ -2048,16 +2066,20 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
             const graphics = buttonNode.getComponent(Graphics) ?? buttonNode.addComponent(Graphics);
             graphics.clear();
-            graphics.fillColor = state.enabled ? new Color(14, 31, 54, 245) : new Color(13, 22, 38, 220);
-            graphics.roundRect(-TOOLBAR_BUTTON_WIDTH / 2, -TOOLBAR_BUTTON_HEIGHT / 2, TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT, 10);
+            graphics.fillColor = state.accent
+                ? new Color(55, 74, 101, 250)
+                : state.enabled
+                    ? new Color(14, 31, 52, 245)
+                    : new Color(12, 20, 34, 220);
+            graphics.roundRect(-TOOLBAR_BUTTON_WIDTH / 2, -TOOLBAR_BUTTON_HEIGHT / 2, TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT, 7);
             graphics.fill();
             graphics.lineWidth = 1.2;
             graphics.strokeColor = state.accent
-                ? new Color(255, 199, 98, 255)
+                ? new Color(244, 183, 77, 255)
                 : state.enabled
-                    ? new Color(64, 116, 178, 255)
+                    ? new Color(49, 92, 150, 255)
                     : new Color(54, 74, 104, 255);
-            graphics.roundRect(-TOOLBAR_BUTTON_WIDTH / 2, -TOOLBAR_BUTTON_HEIGHT / 2, TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT, 10);
+            graphics.roundRect(-TOOLBAR_BUTTON_WIDTH / 2, -TOOLBAR_BUTTON_HEIGHT / 2, TOOLBAR_BUTTON_WIDTH, TOOLBAR_BUTTON_HEIGHT, 7);
             graphics.stroke();
 
             const label = buttonNode.getChildByName('Label')?.getComponent(Label) ?? null;
@@ -2283,24 +2305,26 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const edges = (visual.edges ?? [])
             .filter((edge) => visibleNodeIds.has(edge.from) && visibleNodeIds.has(edge.to))
             .slice(0, 28);
-        this.layoutGraphColumn(ownerNodes, positions, -160);
+        this.layoutGraphColumn(ownerNodes, positions, -176);
         this.layoutGraphColumn(resourceNodes, positions, 0);
-        this.layoutGraphColumn(dependencyNodes, positions, 160);
+        this.layoutGraphColumn(dependencyNodes, positions, 176);
 
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -198, INSPECTOR_VISUAL_HEIGHT / 2 - 32, 82, 12, "归属 Owner", new Color(255, 199, 96, 255), true, 8, 10);
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -42, INSPECTOR_VISUAL_HEIGHT / 2 - 32, 94, 12, "资源 Resource", new Color(106, 231, 147, 255), true, 8, 10);
-        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 112, INSPECTOR_VISUAL_HEIGHT / 2 - 32, 104, 12, "依赖 Dependency", new Color(112, 196, 240, 255), true, 8, 10);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelOwner", -236, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "归属 Owner", new Color(255, 199, 96, 255), true, 8, 10);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelResource", -54, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 108, 12, "资源 Resource", new Color(106, 231, 147, 255), true, 8, 10);
+        this.updateInspectorVisualLabel(graphNode, "GraphColumnLabelDependency", 124, INSPECTOR_VISUAL_HEIGHT / 2 - 34, 116, 12, "依赖 Dependency", new Color(112, 196, 240, 255), true, 8, 10);
 
         graphics.lineWidth = 1.2;
-        graphics.strokeColor = new Color(76, 131, 196, 150);
+        graphics.strokeColor = new Color(76, 131, 196, 95);
         for (const edge of edges) {
             const from = positions.get(edge.from);
             const to = positions.get(edge.to);
             if (!from || !to) {
                 continue;
             }
-            graphics.moveTo(from.x, from.y);
-            graphics.lineTo(to.x, to.y);
+            const fromWidth = this.resolveGraphNodeWidth(allNodes.find((node) => node.id === edge.from));
+            const toWidth = this.resolveGraphNodeWidth(allNodes.find((node) => node.id === edge.to));
+            graphics.moveTo(from.x + Math.sign(to.x - from.x || 1) * fromWidth / 2, from.y);
+            graphics.lineTo(to.x - Math.sign(to.x - from.x || 1) * toWidth / 2, to.y);
             graphics.stroke();
         }
 
@@ -2309,12 +2333,14 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             if (!position) {
                 return;
             }
+            const width = this.resolveGraphNodeWidth(node);
+            const height = node.kind === "owner" ? 16 : 14;
             graphics.fillColor = node.kind === "owner"
-                ? new Color(255, 199, 96, 240)
+                ? new Color(78, 60, 32, 240)
                 : node.kind === "dependency"
-                    ? new Color(112, 196, 240, 230)
+                    ? new Color(22, 58, 82, 235)
                     : this.resolveGraphNodeColor(node);
-            graphics.circle(position.x, position.y, node.kind === "owner" ? 8 : 6);
+            graphics.roundRect(position.x - width / 2, position.y - height / 2, width, height, 7);
             graphics.fill();
             this.drawGraphNodeLabel(graphNode, node, index, position);
         });
@@ -2326,17 +2352,15 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         index: number,
         position: { x: number; y: number }
     ): void {
-        const isDependency = node.kind === "dependency";
-        const labelX = position.x + 10;
-        const width = isDependency ? 78 : 118;
+        const width = this.resolveGraphNodeWidth(node) - 14;
         this.updateInspectorVisualLabel(
             graphNode,
             `GraphNodeLabel${index}`,
-            labelX,
+            position.x - width / 2,
             position.y,
             width,
             12,
-            this.truncateText(this.formatGraphNodeLabel(node), isDependency ? 13 : 18),
+            this.truncateText(this.formatGraphNodeLabel(node), node.kind === "dependency" ? 14 : 16),
             new Color(212, 229, 246, 235),
             false,
             8,
@@ -2421,8 +2445,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
     }
 
     private updateInspectorVisualLabels(graphNode: Node, title: string, legend: string): void {
-        this.updateInspectorVisualLabel(graphNode, "VisualTitle", -HISTORY_GRAPH_WIDTH / 2 + 14, INSPECTOR_VISUAL_HEIGHT / 2 - 14, 120, 16, this.localizeRuntimeText(title), new Color(255, 219, 140, 255), true);
-        this.updateInspectorVisualLabel(graphNode, "VisualLegend", -HISTORY_GRAPH_WIDTH / 2 + 140, INSPECTOR_VISUAL_HEIGHT / 2 - 14, 286, 16, this.localizeRuntimeText(legend), new Color(175, 207, 235, 255), false);
+        this.updateInspectorVisualLabel(graphNode, "VisualTitle", -HISTORY_GRAPH_WIDTH / 2 + 16, INSPECTOR_VISUAL_HEIGHT / 2 - 16, 136, 16, this.localizeRuntimeText(title), new Color(255, 219, 140, 255), true);
+        this.updateInspectorVisualLabel(graphNode, "VisualLegend", -HISTORY_GRAPH_WIDTH / 2 + 158, INSPECTOR_VISUAL_HEIGHT / 2 - 16, 330, 16, this.localizeRuntimeText(legend), new Color(175, 207, 235, 255), false);
     }
 
     private updateInspectorVisualLabel(
@@ -2939,8 +2963,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         x: number
     ): void {
         const count = Math.max(1, nodes.length);
-        const top = INSPECTOR_VISUAL_HEIGHT / 2 - 24;
-        const step = Math.min(26, (INSPECTOR_VISUAL_HEIGHT - 44) / count);
+        const top = INSPECTOR_VISUAL_HEIGHT / 2 - 50;
+        const step = Math.min(18, (INSPECTOR_VISUAL_HEIGHT - 58) / count);
         nodes.forEach((node, index) => {
             positions.set(node.id, {
                 x,
@@ -2973,9 +2997,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
             return new Color(255, 121, 105, 255);
         }
         if (node.severity === "warning") {
-            return new Color(255, 198, 96, 255);
+            return new Color(89, 68, 31, 245);
         }
-        return new Color(106, 231, 147, 240);
+        return new Color(17, 69, 49, 245);
+    }
+
+    private resolveGraphNodeWidth(node: RuntimeProfilerInspectorGraphNode | undefined): number {
+        if (node?.kind === "dependency") {
+            return 112;
+        }
+        return 128;
     }
 
     private drawHistoryGraph(
@@ -3100,8 +3131,8 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const labelNode = this._detailLabel.node;
         const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
         if (this._selectedTopicId === HISTORY_TOPIC_ID) {
-            labelNode.setPosition(76, 12, 0);
-            transform.setContentSize(460, 32);
+            labelNode.setPosition(DETAIL_CENTER_X, 44, 0);
+            transform.setContentSize(DETAIL_TEXT_WIDTH, 38);
             this._detailLabel.fontSize = 11;
             this._detailLabel.lineHeight = 14;
             this._detailLabel.enableWrapText = false;
@@ -3109,16 +3140,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         }
 
         if (this.selectedTopicUsesVisualArea()) {
-            labelNode.setPosition(76, 8, 0);
-            transform.setContentSize(460, 64);
+            labelNode.setPosition(DETAIL_CENTER_X, 34, 0);
+            transform.setContentSize(DETAIL_TEXT_WIDTH, 76);
             this._detailLabel.fontSize = 11;
             this._detailLabel.lineHeight = 13;
             this._detailLabel.enableWrapText = false;
             return;
         }
 
-        labelNode.setPosition(76, -54, 0);
-        transform.setContentSize(460, 184);
+        labelNode.setPosition(DETAIL_CENTER_X, -58, 0);
+        transform.setContentSize(DETAIL_TEXT_WIDTH, 198);
         this._detailLabel.fontSize = 11;
         this._detailLabel.lineHeight = 14;
         this._detailLabel.enableWrapText = false;
@@ -3248,9 +3279,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
 
     private resolveDetailWrapUnits(): number {
         const transform = this._detailLabel?.node.getComponent(UITransform);
-        const width = transform?.contentSize.width ?? 480;
+        const width = transform?.contentSize.width ?? DETAIL_TEXT_WIDTH;
         const fontSize = this._detailLabel?.fontSize ?? 13;
-        return this.clampNumber(Math.floor(width / Math.max(6, fontSize * 0.54)), 44, 76);
+        return this.clampNumber(Math.floor(width / Math.max(6, fontSize * 0.54)), 52, 92);
     }
 
     private wrapDetailLine(line: string, maxUnits: number): string[] {
