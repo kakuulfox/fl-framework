@@ -51,6 +51,10 @@ const DETAIL_CENTER_X = 82;
 const NAV_BUTTON_WIDTH = 112;
 const NAV_BUTTON_HEIGHT = 20;
 const NAV_BUTTON_GAP = 1;
+const KPI_CARD_Y = 54;
+const SUMMARY_LABEL_Y = 24;
+const VISUAL_DETAIL_LABEL_Y = -4;
+const VISUAL_DETAIL_LABEL_HEIGHT = 34;
 const DETAIL_TEXT_WIDTH = DETAIL_WIDTH - 42;
 const DETAIL_VISIBLE_LINE_COUNT = 10;
 const DETAIL_TEXT_PADDING_Y = 6;
@@ -411,9 +415,9 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this._inspectorVisualNode.active = false;
         this.syncKpiCards();
 
-        this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -18, "FPS");
-        this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -68, "帧耗时");
-        this._historyMemoryGraphNode = this.ensureHistoryGraphNode("HistoryMemoryGraph", -118, "内存MB");
+        this._historyFpsGraphNode = this.ensureHistoryGraphNode("HistoryFpsGraph", -24, "FPS");
+        this._historyFrameGraphNode = this.ensureHistoryGraphNode("HistoryFrameGraph", -74, "帧耗时");
+        this._historyMemoryGraphNode = this.ensureHistoryGraphNode("HistoryMemoryGraph", -124, "内存MB");
         this.setHistoryGraphsVisible(false);
     }
 
@@ -452,12 +456,16 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         this.hideLegacyPrefabLabels();
         this.ensureLabel("TitleLabel", -236, 180, 272, 34, 24, 30, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, true);
         this.ensureLabel("SubtitleLabel", 54, 180, 432, 30, 12, 15, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_CENTER, false);
-        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, 20, DETAIL_TEXT_WIDTH, 22, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
+        this.ensureLabel("SummaryLabel", DETAIL_CENTER_X, SUMMARY_LABEL_Y, DETAIL_TEXT_WIDTH, 16, 10, 12, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("DetailLabel", DETAIL_CENTER_X, -48, DETAIL_TEXT_WIDTH, 158, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.ensureLabel("IssueLabel", DETAIL_CENTER_X, -216, DETAIL_TEXT_WIDTH, 28, 11, 14, HORIZONTAL_ALIGN_LEFT, VERTICAL_ALIGN_TOP, false);
         this.updateLabel("TitleLabel", "运行诊断面板", new Color(244, 247, 252, 255));
         this.updateLabel("SubtitleLabel", "性能采集 / 诊断规则 / 资源归因 / 日志 / 操作", new Color(158, 181, 211, 255));
         this._summaryLabel = this.findLabel("SummaryLabel");
+        if (this._summaryLabel) {
+            this._summaryLabel.enableWrapText = false;
+            this._summaryLabel.overflow = Label.Overflow.CLAMP;
+        }
         this._detailLabel = this.findLabel("DetailLabel");
         this._issueLabel = this.findLabel("IssueLabel");
     }
@@ -474,7 +482,7 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const startX = DETAIL_CENTER_X - totalWidth / 2 + cardWidth / 2;
         KPI_CARD_IDS.forEach((cardId, index) => {
             const cardNode = this.ensureNode(this._contentNode!, `Kpi_${cardId}`);
-            cardNode.setPosition(startX + index * (cardWidth + gap), 58, 0);
+            cardNode.setPosition(startX + index * (cardWidth + gap), KPI_CARD_Y, 0);
             const transform = cardNode.getComponent(UITransform) ?? cardNode.addComponent(UITransform);
             transform.setContentSize(cardWidth, cardHeight);
             this._kpiCardNodes.set(cardId, cardNode);
@@ -3390,25 +3398,25 @@ export class TemplateDebugUICtrl extends CocosUICtrl {
         const labelNode = this._detailLabel.node;
         const transform = labelNode.getComponent(UITransform) ?? labelNode.addComponent(UITransform);
         if (this._selectedTopicId === HISTORY_TOPIC_ID) {
-            labelNode.setPosition(DETAIL_CENTER_X, 17, 0);
-            transform.setContentSize(DETAIL_TEXT_WIDTH, 18);
-            this._detailLabel.fontSize = 11;
-            this._detailLabel.lineHeight = 14;
+            labelNode.setPosition(DETAIL_CENTER_X, 5, 0);
+            transform.setContentSize(DETAIL_TEXT_WIDTH, 16);
+            this._detailLabel.fontSize = 10;
+            this._detailLabel.lineHeight = 12;
             this._detailLabel.enableWrapText = false;
             return;
         }
 
         if (this.selectedTopicUsesVisualArea()) {
-            labelNode.setPosition(DETAIL_CENTER_X, 8, 0);
-            transform.setContentSize(DETAIL_TEXT_WIDTH, 42);
+            labelNode.setPosition(DETAIL_CENTER_X, VISUAL_DETAIL_LABEL_Y, 0);
+            transform.setContentSize(DETAIL_TEXT_WIDTH, VISUAL_DETAIL_LABEL_HEIGHT);
             this._detailLabel.fontSize = 11;
             this._detailLabel.lineHeight = 13;
             this._detailLabel.enableWrapText = false;
             return;
         }
 
-        labelNode.setPosition(DETAIL_CENTER_X, -64, 0);
-        transform.setContentSize(DETAIL_TEXT_WIDTH, 188);
+        labelNode.setPosition(DETAIL_CENTER_X, -72, 0);
+        transform.setContentSize(DETAIL_TEXT_WIDTH, 166);
         this._detailLabel.fontSize = 11;
         this._detailLabel.lineHeight = 14;
         this._detailLabel.enableWrapText = false;
