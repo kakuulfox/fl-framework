@@ -1,4 +1,4 @@
-import type { EntityPrefabRegistry, UIShowConfigRegistry } from "fl-framework";
+import { UIKind, UILayerName, type EntityPrefabRegistry, type UIShowConfigRegistry } from "fl-framework";
 
 /**
  * Page 分组名称。
@@ -176,178 +176,65 @@ export const TEMPLATE_UI_CONFIGS: UIShowConfigRegistry = {
     [TEMPLATE_SPLASH_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-splash",
-        uiKind: "page",
-        layer: "Page",
-        runtimeFeatures: {
-            allowStack: false,
-            keepAliveWhenCovered: false,
-            consumeInput: true
-        },
-        closePolicy: {
-            allowManualClose: false,
-            closeOnMaskTap: false,
-            closeOnBackKey: false,
-            closeOnEscapeKey: false
-        },
+        uiKind: UIKind.Page,
         component: "TemplateSplashUICtrl"
     },
     [TEMPLATE_HOME_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-home",
-        uiKind: "page",
-        layer: "Page",
-        runtimeFeatures: {
-            allowStack: false,
-            keepAliveWhenCovered: true
-        },
+        uiKind: UIKind.Page,
         component: "TemplateHomeUICtrl"
     },
     [TEMPLATE_PROFILER_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-profiler",
-        uiKind: "toast",
-        layer: "Toast",
-        runtimeFeatures: {
-            allowStack: false,
-            keepAliveWhenCovered: true,
-            consumeInput: false
-        },
-        closePolicy: {
-            allowManualClose: false,
-            closeOnMaskTap: false,
-            closeOnBackKey: false,
-            closeOnEscapeKey: false
-        },
+        uiKind: UIKind.Toast,
         component: "TemplateProfilerUICtrl"
     },
     [TEMPLATE_LOGIN_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-login",
-        uiKind: "page",
-        layer: "Page",
-        runtimeFeatures: {
-            allowStack: false,
-            keepAliveWhenCovered: false,
-            consumeInput: true
-        },
-        closePolicy: {
-            allowManualClose: false,
-            closeOnMaskTap: false,
-            closeOnBackKey: false,
-            closeOnEscapeKey: false
-        },
+        uiKind: UIKind.Page,
         component: "TemplateLoginUICtrl"
     },
     [TEMPLATE_LOBBY_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-lobby",
-        uiKind: "page",
-        layer: "Page",
-        runtimeFeatures: {
-            allowStack: false,
-            keepAliveWhenCovered: true,
-            consumeInput: true
-        },
-        closePolicy: {
-            allowManualClose: false,
-            closeOnMaskTap: false,
-            closeOnBackKey: false,
-            closeOnEscapeKey: false
-        },
+        uiKind: UIKind.Page,
         component: "TemplateLobbyUICtrl"
     },
     [TEMPLATE_POPUP_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-popup",
-        uiKind: "popup",
-        layer: "Popup",
-        defaultPauseCoveredUIForm: true,
-        maskPolicy: {
-            enabled: true,
-            color: "#08111D",
-            opacity: 196,
-            blockInput: true
-        },
-        modalPolicy: {
-            enabled: true,
-            affectLayers: ["Page", "HUD"],
-            pauseBelow: true,
-            suspendHeavyEffectsBelow: true,
-            freezeBelow: true
-        },
-        closePolicy: {
-            allowManualClose: true,
-            closeOnMaskTap: true,
-            closeOnBackKey: true,
-            closeOnEscapeKey: true
-        },
+        uiKind: UIKind.Popup,
         component: "TemplatePopupUICtrl"
     },
     [TEMPLATE_OVERLAY_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-overlay",
-        uiKind: "overlay",
-        layer: "Overlay",
-        maskPolicy: {
-            enabled: true,
-            color: "#040B16",
-            opacity: 212,
-            blockInput: true
-        },
-        modalPolicy: {
-            enabled: true,
-            affectLayers: ["Page", "HUD", "Popup"],
-            pauseBelow: true,
-            suspendHeavyEffectsBelow: false,
-            freezeBelow: true
-        },
-        closePolicy: {
-            allowManualClose: true,
-            closeOnMaskTap: true,
-            closeOnBackKey: true,
-            closeOnEscapeKey: true
-        },
+        uiKind: UIKind.Overlay,
         runtimeFeatures: {
-            allowStack: false,
-            consumeInput: true
+            allowStack: false
         },
         component: "TemplateOverlayUICtrl"
     },
     [TEMPLATE_GUIDE_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-guide",
-        uiKind: "overlay",
-        layer: "Overlay",
-        maskPolicy: {
-            enabled: true,
-            color: "#040B16",
-            opacity: 228,
-            blockInput: true
-        },
+        uiKind: UIKind.Overlay,
         modalPolicy: {
-            enabled: true,
-            affectLayers: ["Page", "HUD", "Popup"],
-            pauseBelow: true,
-            suspendHeavyEffectsBelow: false,
             freezeBelow: false
         },
-        closePolicy: {
-            allowManualClose: true,
-            closeOnMaskTap: true,
-            closeOnBackKey: true,
-            closeOnEscapeKey: true
-        },
         runtimeFeatures: {
-            allowStack: false,
-            consumeInput: true
+            allowStack: false
         },
         component: "TemplateGuideUICtrl"
     },
     [TEMPLATE_DEBUG_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-debug",
-        uiKind: "overlay",
-        layer: "Toast",
+        uiKind: UIKind.Overlay,
+        layer: UILayerName.Toast,
         maskPolicy: {
             enabled: true,
             color: "#030913",
@@ -356,39 +243,20 @@ export const TEMPLATE_UI_CONFIGS: UIShowConfigRegistry = {
         },
         modalPolicy: {
             enabled: true,
-            affectLayers: ["Page", "HUD", "Popup", "Overlay"],
+            affectLayers: [UILayerName.Page, UILayerName.HUD, UILayerName.Popup, UILayerName.Overlay],
             pauseBelow: false,
             suspendHeavyEffectsBelow: false,
             freezeBelow: false
         },
-        closePolicy: {
-            allowManualClose: true,
-            closeOnMaskTap: true,
-            closeOnBackKey: true,
-            closeOnEscapeKey: true
-        },
         runtimeFeatures: {
-            allowStack: false,
-            consumeInput: true
+            allowStack: false
         },
         component: "TemplateDebugUICtrl"
     },
     [TEMPLATE_TOAST_UI_ID]: {
         bundleName: "resources",
         prefabPath: "ui/template-toast",
-        uiKind: "toast",
-        layer: "Toast",
-        runtimeFeatures: {
-            allowStack: false,
-            keepAliveWhenCovered: true,
-            consumeInput: false
-        },
-        closePolicy: {
-            allowManualClose: true,
-            closeOnMaskTap: false,
-            closeOnBackKey: false,
-            closeOnEscapeKey: false
-        },
+        uiKind: UIKind.Toast,
         component: "TemplateToastUICtrl"
     }
 };

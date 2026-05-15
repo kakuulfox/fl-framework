@@ -61,6 +61,7 @@
         "build-script:release": "node scripts/build-release-profiles.js",
         "check:jsdoc": "node scripts/check-interface-jsdoc.js",
         "check:adapter": "node scripts/check-adapter-exports.js",
+        "check:no-eval": "node scripts/check-no-eval-in-artifacts.js",
         "check:cocos-template": "node scripts/check-cocos-start-template-integration.js",
         "build:godot-template-js": "npm --prefix examples/godot/godot-start-template run build:godotjs",
         "create:godot-project": "node scripts/create-godot-commercial-project.cjs",

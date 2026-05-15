@@ -6,6 +6,7 @@ import {
     UILayerName,
     UIMaskPolicy,
     UIModalPolicy,
+    UINavigationPolicy,
     UIRuntimeFeatures,
     UIShowConfig
 } from "./ui-show-config";
@@ -27,6 +28,12 @@ export interface IUICtrlCreateContext {
      * UI 运行时编号。
      */
     UIID: number;
+
+    /**
+     * 创建该运行时实例的 UI 配置编号。
+     * 当同一配置以多实例堆叠方式打开时，该值与运行时 `UIID` 不同。
+     */
+    sourceUIID?: number;
 
     /**
      * UI 运行时资源缓存键。
@@ -72,6 +79,11 @@ export interface IUICtrlCreateContext {
      * 运行时特性开关。
      */
     runtimeFeatures?: UIRuntimeFeatures;
+
+    /**
+     * 运行时导航策略。
+     */
+    navigationPolicy?: UINavigationPolicy;
 }
 
 /**

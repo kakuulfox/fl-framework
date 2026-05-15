@@ -8,6 +8,7 @@ import {
     net,
     objectPool,
     RuntimeProfilerModule,
+    ui,
     type GodotAssetAddressResolver,
     type GodotAssetBridge,
     type GodotAssetReleaseBackendOptions,
@@ -146,22 +147,22 @@ export function createSampleGodotUIConfigs(): GodotUIShowConfigRegistry {
         1001: {
             bundleName: "ui",
             prefabPath: "main/splash",
-            uiKind: "page"
+            uiKind: ui.UIKind.Page
         },
         1002: {
             bundleName: "ui",
             prefabPath: "main/home",
-            uiKind: "page"
+            uiKind: ui.UIKind.Page
         },
         1003: {
             bundleName: "ui",
             prefabPath: "main/profiler-hud",
-            uiKind: "hud"
+            uiKind: ui.UIKind.HUD
         },
         1004: {
             bundleName: "ui",
             prefabPath: "main/guide-overlay",
-            uiKind: "overlay"
+            uiKind: ui.UIKind.Overlay
         }
     };
 }

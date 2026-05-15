@@ -107,8 +107,8 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
     clear() {
         let current = this._linkedList.first;
         while (current) {
-            this.releaseNode(current);
             const next = current.next;
+            this.releaseNode(current);
             current = next;
         }
         this._linkedList.clear();
@@ -175,16 +175,18 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
         if (this._cachedNodes.size > 0) {
             const cachedNode = this._cachedNodes.dequeue();
             cachedNode.value = value;
+            cachedNode.list = null;
+            cachedNode.next = null;
+            cachedNode.prev = null;
             return cachedNode;
         }
         return new LinkedListNode<T>(value);
     }
 
     releaseNode(node: LinkedListNode<T>) {
-        if (node instanceof LinkedListNode) {
-            this._cachedNodes.enqueue(node);
-            return;
-        }
+        node.list = null;
+        node.next = null;
+        node.prev = null;
         this._cachedNodes.enqueue(node);
     }
 

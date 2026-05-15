@@ -1811,6 +1811,44 @@ declare module "src/diagnostics/runtime-profiler-types" {
     }
     /** Runtime Profiler 诊断归因类型。 */
     export type RuntimeProfilerIncidentKind = "performance" | "memory" | "resources" | "logs" | "framework" | "ui" | "entity" | "procedure" | "network" | "objectPool" | "diagnostics" | "unknown";
+    export type RuntimeProfilerIncidentStatus = "new" | "acknowledged" | "muted" | "resolved" | "exported";
+    /**
+     * Runtime Profiler 诊断事件生命周期状态。
+     */
+    export interface RuntimeProfilerIncidentLifecycleState {
+        /**
+         * 诊断事件稳定编号。
+         */
+        readonly id: string;
+        /**
+         * 当前生命周期状态。
+         */
+        readonly status: RuntimeProfilerIncidentStatus;
+        /**
+         * 首次出现时间戳，单位毫秒。
+         */
+        readonly firstSeenAt: number;
+        /**
+         * 最近一次出现时间戳，单位毫秒。
+         */
+        readonly lastSeenAt: number;
+        /**
+         * 最近一次状态更新时间戳，单位毫秒。
+         */
+        readonly updatedAt: number;
+        /**
+         * 人工确认、静默或解决时记录的备注。
+         */
+        readonly note?: string;
+        /**
+         * 最近一次导出时间戳，单位毫秒。
+         */
+        readonly exportedAt?: number;
+        /**
+         * 已包含该事件的诊断包编号列表。
+         */
+        readonly exportedBundleIds?: readonly string[];
+    }
     /** Runtime Profiler 诊断归因。 */
     export interface RuntimeProfilerIncident {
         /** 归因稳定编号。 */
@@ -1833,6 +1871,20 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly panelIds: readonly string[];
         /** 归因生成时间戳，单位毫秒。 */
         readonly timestamp: number;
+        /** 当前生命周期状态。 */
+        readonly status: RuntimeProfilerIncidentStatus;
+        /** 首次出现时间戳，单位毫秒。 */
+        readonly firstSeenAt: number;
+        /** 最近一次出现时间戳，单位毫秒。 */
+        readonly lastSeenAt: number;
+        /** 最近一次状态更新时间戳，单位毫秒。 */
+        readonly updatedAt: number;
+        /** 人工处理备注。 */
+        readonly note?: string;
+        /** 最近一次导出时间戳，单位毫秒。 */
+        readonly exportedAt?: number;
+        /** 已包含该事件的诊断包编号列表。 */
+        readonly exportedBundleIds?: readonly string[];
     }
     /** Runtime Profiler Inspector 可视化类型。 */
     export type RuntimeProfilerInspectorVisualKind = "sparkline" | "barChart" | "resourceGraph" | "logList" | "table";
@@ -4828,6 +4880,7 @@ declare module "adapter/cocos/ui/cocos-ui-ctrl" {
          * @param depthInGroup 组内深度。
          */
         onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
+        private applyInputConsumePolicy;
     }
 }
 declare module "adapter/cocos/ui/cocos-ui-ctrl-helper" {
@@ -4843,9 +4896,9 @@ declare module "adapter/cocos/ui/cocos-ui-ctrl-helper" {
          */
         [uiid: number]: ui.UIShowConfig & {
             /**
-             * 可选控制器组件类型，或已注册的 ccclass 名称。
+             * 控制器组件类型，或已注册的 ccclass 名称。
              */
-            component?: typeof CocosUICtrl | string;
+            component: typeof CocosUICtrl | string;
             /**
              * 可选自定义控制器创建工厂。
              */
@@ -5609,7 +5662,121 @@ declare module "src/asset/interface/i-bundle-record-info" {
         readonly isUnloadable: boolean;
     }
 }
+declare module "src/asset/interface/i-asset-budget" {
+    export type AssetBudgetSeverity = "ok" | "warning" | "critical";
+    export type AssetLowMemoryLevel = "warning" | "critical";
+    export type AssetBudgetMetric = "activeAssetCount" | "retainedAssetCount" | "idleAssetCount" | "backendRetainedIdleAssetCount" | "bundleCount" | "loadedBundleCount" | "scopeCount";
+    /**
+     * 资源预算档位配置。
+     */
+    export interface IAssetBudgetProfile {
+        /**
+         * 预算档位名称。
+         */
+        readonly name: string;
+        /**
+         * 最大活跃资源记录数量。
+         */
+        readonly maxActiveAssetCount?: number;
+        /**
+         * 最大逻辑持有资源数量。
+         */
+        readonly maxRetainedAssetCount?: number;
+        /**
+         * 最大空闲资源记录数量。
+         */
+        readonly maxIdleAssetCount?: number;
+        /**
+         * 最大底层仍保留的空闲资源数量。
+         */
+        readonly maxBackendRetainedIdleAssetCount?: number;
+        /**
+         * 最大 bundle 记录数量。
+         */
+        readonly maxBundleCount?: number;
+        /**
+         * 最大已加载 bundle 数量。
+         */
+        readonly maxLoadedBundleCount?: number;
+        /**
+         * 最大资源作用域数量。
+         */
+        readonly maxScopeCount?: number;
+    }
+    /**
+     * 单项资源预算超限信息。
+     */
+    export interface IAssetBudgetExceededItem {
+        /**
+         * 超限指标名称。
+         */
+        readonly metric: AssetBudgetMetric;
+        /**
+         * 当前指标值。
+         */
+        readonly value: number;
+        /**
+         * 当前预算上限。
+         */
+        readonly limit: number;
+        /**
+         * 超限严重级别。
+         */
+        readonly severity: AssetBudgetSeverity;
+        /**
+         * 面向诊断展示的超限说明。
+         */
+        readonly message: string;
+    }
+    /**
+     * 资源预算评估状态。
+     */
+    export interface IAssetBudgetStatus {
+        /**
+         * 状态采集时间戳，单位毫秒。
+         */
+        readonly capturedAt: number;
+        /**
+         * 当前使用的预算档位。
+         */
+        readonly profile: IAssetBudgetProfile | null;
+        /**
+         * 当前整体预算严重级别。
+         */
+        readonly severity: AssetBudgetSeverity;
+        /**
+         * 当前全部超限项。
+         */
+        readonly exceeded: IAssetBudgetExceededItem[];
+    }
+    /**
+     * 低内存清理执行结果。
+     */
+    export interface IAssetLowMemoryCleanupResult {
+        /**
+         * 本次低内存清理级别。
+         */
+        readonly level: AssetLowMemoryLevel;
+        /**
+         * 本次释放的资源记录 key 列表。
+         */
+        readonly releasedAssetKeys: string[];
+        /**
+         * 本次卸载的 bundle 名称列表。
+         */
+        readonly releasedBundleNames: string[];
+        /**
+         * 清理前的预算状态。
+         */
+        readonly before: IAssetBudgetStatus;
+        /**
+         * 清理后的预算状态。
+         */
+        readonly after: IAssetBudgetStatus;
+    }
+}
 declare module "src/asset/interface/i-asset-diagnostics-summary" {
+    import { AssetBudgetSeverity } from "src/asset/interface/i-asset-budget";
     /**
      * 资源诊断摘要信息。
      * 用于快速观察当前资源系统的大盘状态。
@@ -5664,6 +5831,10 @@ declare module "src/asset/interface/i-asset-diagnostics-summary" {
          * 当前存活的资源作用域数量。
          */
         readonly scopeCount: number;
+        /**
+         * 当前资源预算状态。
+         */
+        readonly budgetSeverity: AssetBudgetSeverity;
     }
 }
 declare module "src/asset/interface/i-asset-diagnostics-history-summary" {
@@ -5718,6 +5889,7 @@ declare module "src/asset/interface/i-asset-diagnostics-snapshot" {
     import { IAssetDiagnosticsSummary } from "src/asset/interface/i-asset-diagnostics-summary";
     import { IAssetDiagnosticsHistorySummary } from "src/asset/interface/i-asset-diagnostics-history-summary";
     import { IAssetDiagnosticsRetentionConfig } from "src/asset/interface/i-asset-diagnostics-retention-config";
+    import { IAssetBudgetStatus } from "src/asset/interface/i-asset-budget";
     /**
      * 资源诊断快照。
      * 用于一次性导出资产、bundle、scope 与摘要统计，便于项目侧排查泄漏与卸载阻塞。
@@ -5742,6 +5914,10 @@ declare module "src/asset/interface/i-asset-diagnostics-snapshot" {
          * 当前诊断摘要统计。
          */
         readonly summary: IAssetDiagnosticsSummary;
+        /**
+         * 当前资源预算评估结果。
+         */
+        readonly budgetStatus: IAssetBudgetStatus;
         /**
          * 当前 released history 的聚合摘要。
          * 当调用方显式关闭该输出时返回 `null`。
@@ -6086,6 +6262,7 @@ declare module "src/asset/i-fl-asset-module" {
     import { IAssetScopeInfo } from "src/asset/interface/i-asset-scope-info";
     import { IBundleRecordInfo } from "src/asset/interface/i-bundle-record-info";
     import { IRuntimeAssetRegistrationOptions } from "src/asset/interface/i-runtime-asset-registration-options";
+    import { AssetLowMemoryLevel, IAssetBudgetProfile, IAssetBudgetStatus, IAssetLowMemoryCleanupResult } from "src/asset/interface/i-asset-budget";
     import { IFLLoadAssetAgentHelper } from "src/asset/i-fl-load-asset-agent-helper";
     /**
      * 资源模块接口。
@@ -6120,6 +6297,28 @@ declare module "src/asset/i-fl-asset-module" {
          * @param include 是否默认包含 released history。
          */
         setDiagnosticsDefaultIncludeReleasedHistory(include: boolean): void;
+        /**
+         * 设置当前资源预算档位。
+         * 传入 `null` 表示关闭预算评估。
+         * @param profile 预算档位。
+         */
+        setAssetBudgetProfile(profile: IAssetBudgetProfile | null): void;
+        /**
+         * 获取当前资源预算档位。
+         * @returns 当前预算档位快照。
+         */
+        getAssetBudgetProfile(): IAssetBudgetProfile | null;
+        /**
+         * 获取当前资源预算状态。
+         * @returns 预算评估结果。
+         */
+        getAssetBudgetStatus(): IAssetBudgetStatus;
+        /**
+         * 运行一次低内存清理。
+         * @param level 清理级别，默认 `warning`。
+         * @returns 清理前后预算状态和释放结果。
+         */
+        runLowMemoryCleanup(level?: AssetLowMemoryLevel): IAssetLowMemoryCleanupResult;
         /**
          * 设置资源释放后端。
          * @param backend 资源释放后端，为 `null` 时恢复为空实现。
@@ -6453,6 +6652,7 @@ declare module "src/asset/fl-asset-module" {
     import { IAssetLease } from "src/asset/interface/i-asset-lease";
     import { IAssetDiagnosticsSnapshot } from "src/asset/interface/i-asset-diagnostics-snapshot";
     import { IAssetDiagnosticsSnapshotOptions } from "src/asset/interface/i-asset-diagnostics-snapshot-options";
+    import { AssetLowMemoryLevel, IAssetBudgetProfile, IAssetBudgetStatus, IAssetLowMemoryCleanupResult } from "src/asset/interface/i-asset-budget";
     import { IAssetDiagnosticsRetentionConfig } from "src/asset/interface/i-asset-diagnostics-retention-config";
     import { IAssetRecordInfo } from "src/asset/interface/i-asset-record-info";
     import { IAssetReleaseBackend } from "src/asset/interface/i-asset-release-backend";
@@ -6483,6 +6683,7 @@ declare module "src/asset/fl-asset-module" {
         private readonly _bundleReleasePolicyMap;
         private readonly _bundleActiveAssetKeyMap;
         private _diagnosticsRetentionConfig;
+        private _assetBudgetProfile;
         private _assetIdleReleaseSeconds;
         private _bundleIdleReleaseSeconds;
         private _assetIdleSweepIntervalSeconds;
@@ -6524,6 +6725,10 @@ declare module "src/asset/fl-asset-module" {
          * @param include 是否默认包含 released history。
          */
         setDiagnosticsDefaultIncludeReleasedHistory(include: boolean): void;
+        setAssetBudgetProfile(profile: IAssetBudgetProfile | null): void;
+        getAssetBudgetProfile(): IAssetBudgetProfile | null;
+        getAssetBudgetStatus(): IAssetBudgetStatus;
+        runLowMemoryCleanup(level?: AssetLowMemoryLevel): IAssetLowMemoryCleanupResult;
         addLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
         setReleaseBackend(backend: IAssetReleaseBackend | null): void;
         /**
@@ -6627,6 +6832,7 @@ declare module "src/asset/fl-asset-module" {
         private runAssetReleaseCallbacks;
         private flushDestroyReleases;
         private sweepIdleAssets;
+        private releaseIdleAssetRecord;
         private sweepIdleBundles;
         private tryReleaseBundleRecord;
         private performBundleRelease;
@@ -6644,6 +6850,10 @@ declare module "src/asset/fl-asset-module" {
         private resolveDiagnosticsSnapshotOptions;
         private buildSnapshotAssetGraph;
         private buildSnapshotBundleGraph;
+        private buildDiagnosticsSummary;
+        private buildAssetBudgetStatus;
+        private collectBudgetExceeded;
+        private resolveBudgetSeverity;
         private buildDiagnosticsHistorySummary;
         private static createDefaultDiagnosticsRetentionConfig;
         private createScopedAssetCacheKeyByTypeName;
@@ -6684,6 +6894,7 @@ declare module "src/asset/index" {
     export * from "src/asset/interface/i-asset-diagnostics-snapshot";
     export * from "src/asset/interface/i-asset-diagnostics-snapshot-options";
     export * from "src/asset/interface/i-asset-diagnostics-retention-config";
+    export * from "src/asset/interface/i-asset-budget";
     export * from "src/asset/interface/i-asset-record-info";
     export * from "src/asset/interface/i-bundle-record-info";
     export * from "src/asset/interface/i-runtime-asset-registration-options";
@@ -7728,11 +7939,43 @@ declare module "src/ui/ui-show-config" {
     /**
      * 商业 UI 运行时使用的语义化 UI 类型。
      */
-    export type UIKind = "page" | "hud" | "popup" | "overlay" | "toast";
+    export enum UIKind {
+        Page = 1,
+        HUD = 2,
+        Popup = 3,
+        Overlay = 4,
+        Toast = 5
+    }
     /**
      * 标准化商业 UI 层级名称。
      */
-    export type UILayerName = "Page" | "HUD" | "Popup" | "Overlay" | "Toast";
+    export enum UILayerName {
+        Page = 1,
+        HUD = 2,
+        Popup = 3,
+        Overlay = 4,
+        Toast = 5
+    }
+    /**
+     * UI 打开意图。
+     */
+    export enum UINavigationIntent {
+        Auto = 1,
+        Push = 2,
+        Replace = 3,
+        Popup = 4,
+        Overlay = 5,
+        Toast = 6
+    }
+    /**
+     * 重复打开同一个 UIID 时的处理策略。
+     */
+    export enum UIDuplicateOpenPolicy {
+        Reject = 1,
+        FocusExisting = 2,
+        ReplaceExisting = 3,
+        StackNew = 4
+    }
     /**
      * 从底到顶的 UI 层级顺序。
      */
@@ -7780,7 +8023,7 @@ declare module "src/ui/ui-show-config" {
          */
         pauseBelow?: boolean;
         /**
-         * 预留给未来的隐藏下层能力。
+         * 预留给未来隐藏下层界面的能力。
          */
         hideBelow?: boolean;
         /**
@@ -7798,9 +8041,9 @@ declare module "src/ui/ui-show-config" {
      */
     export interface UIClosePolicy {
         /**
-         * 是否允许业务代码主动关闭。
+         * 是否允许遮罩、返回键、关闭按钮等用户入口关闭。
          */
-        allowManualClose?: boolean;
+        allowUserClose?: boolean;
         /**
          * 点击遮罩时是否关闭。
          */
@@ -7840,6 +8083,49 @@ declare module "src/ui/ui-show-config" {
         consumeInput?: boolean;
     }
     /**
+     * UI 导航策略。
+     */
+    export interface UINavigationPolicy {
+        /**
+         * 业务路由键，用于诊断、返回栈和未来路由恢复。
+         */
+        routeKey?: string;
+        /**
+         * 本次 UI 在导航系统中的打开意图。
+         */
+        intent?: UINavigationIntent;
+        /**
+         * 重复打开同一个 UIID 时的处理策略。
+         */
+        duplicatePolicy?: UIDuplicateOpenPolicy;
+        /**
+         * 弹窗优先级，数值越大越靠前。
+         */
+        popupPriority?: number;
+        /**
+         * 弹窗合并键，相同合并键可用于未来队列聚合。
+         */
+        popupMergeKey?: string;
+        /**
+         * 弹窗互斥组，相同互斥组可用于未来队列互斥。
+         */
+        popupMutexGroup?: string;
+        /**
+         * 弹窗请求是否进入运行时弹窗调度器。
+         * Popup 类型默认开启。
+         */
+        popupQueue?: boolean;
+        /**
+         * 弹窗排队过期时间，单位毫秒。
+         * `0` 或未配置表示排队期间不过期。
+         */
+        popupExpireMs?: number;
+        /**
+         * 是否允许关闭同互斥组内当前可见的低优先级弹窗。
+         */
+        popupInterruptLowerPriority?: boolean;
+    }
+    /**
      * UI 显示配置协议。
      */
     export interface UIShowConfig {
@@ -7854,7 +8140,7 @@ declare module "src/ui/ui-show-config" {
         /**
          * 语义化 UI 类型。
          */
-        uiKind?: UIKind;
+        uiKind: UIKind;
         /**
          * 运行时目标层级。
          */
@@ -7876,9 +8162,13 @@ declare module "src/ui/ui-show-config" {
          */
         runtimeFeatures?: UIRuntimeFeatures;
         /**
-         * 兼容旧同组覆盖暂停标记。
+         * UI 导航策略配置。
          */
-        defaultPauseCoveredUIForm?: boolean;
+        navigationPolicy?: UINavigationPolicy;
+        /**
+         * 是否暂停被覆盖界面。
+         */
+        pauseCovered?: boolean;
     }
     /**
      * 根据显式层级或语义类型解析 UI 层级名称。
@@ -7894,6 +8184,18 @@ declare module "src/ui/ui-show-config" {
      * @returns 解析后的语义化 UI 类型。
      */
     export function resolveUIKind(uiKind?: UIKind, layer?: UILayerName): UIKind | undefined;
+    /**
+     * 获取层级对应的标准 UI 组名。
+     * @param layer UI 层级。
+     * @returns 对应 UI 组名；未知层级返回 `undefined`。
+     */
+    export function getUILayerGroupName(layer?: UILayerName | null): string | undefined;
+    /**
+     * 从 UI 组名解析标准层级。
+     * @param name UI 组名。
+     * @returns 对应 UI 层级；非标准组名返回 `undefined`。
+     */
+    export function parseUILayerName(name?: string | null): UILayerName | undefined;
     /**
      * 克隆遮罩策略。
      * @param policy 源策略。
@@ -7918,6 +8220,12 @@ declare module "src/ui/ui-show-config" {
      * @returns 克隆后的特性配置；没有输入时返回 `undefined`。
      */
     export function cloneUIRuntimeFeatures(features?: UIRuntimeFeatures): UIRuntimeFeatures | undefined;
+    /**
+     * 克隆导航策略。
+     * @param policy 源策略。
+     * @returns 克隆后的策略；没有输入时返回 `undefined`。
+     */
+    export function cloneUINavigationPolicy(policy?: UINavigationPolicy): UINavigationPolicy | undefined;
     /**
      * 根据语义类型或层级获取默认遮罩策略。
      * @param uiKind 语义化 UI 类型。
@@ -7947,11 +8255,18 @@ declare module "src/ui/ui-show-config" {
      */
     export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName): UIRuntimeFeatures | undefined;
     /**
+     * 根据语义类型或层级获取默认导航策略。
+     * @param uiKind 语义化 UI 类型。
+     * @param layer 目标层级。
+     * @returns 默认导航策略。
+     */
+    export function getDefaultUINavigationPolicy(uiKind?: UIKind, layer?: UILayerName): UINavigationPolicy | undefined;
+    /**
      * 解析兼容旧同组覆盖逻辑的默认暂停标记。
      * @param showConfig 运行时 UI 配置。
      * @returns 解析后的暂停标记。
      */
-    export function resolveDefaultPauseCoveredUIForm(showConfig: Pick<UIShowConfig, "defaultPauseCoveredUIForm" | "modalPolicy">): boolean;
+    export function resolvePauseCoveredUICtrl(showConfig: Pick<UIShowConfig, "pauseCovered" | "modalPolicy">): boolean;
     /**
      * 将 UI 显示配置标准化为运行时可直接使用的配置。
      * @param showConfig 基础显示配置。
@@ -7964,13 +8279,14 @@ declare module "src/ui/ui-show-config" {
         modalPolicy?: Partial<UIModalPolicy>;
         closePolicy?: Partial<UIClosePolicy>;
         runtimeFeatures?: Partial<UIRuntimeFeatures>;
-        defaultPauseCoveredUIForm?: boolean;
+        navigationPolicy?: Partial<UINavigationPolicy>;
+        pauseCovered?: boolean;
     }): UIShowConfig;
 }
 declare module "src/ui/i-ui-ctrl-helper" {
     import { IUICtrl } from "src/ui/i-ui-ctrl";
     import { IUIGroup } from "src/ui/i-ui-group";
-    import { UIClosePolicy, UIKind, UILayerName, UIMaskPolicy, UIModalPolicy, UIRuntimeFeatures, UIShowConfig } from "src/ui/ui-show-config";
+    import { UIClosePolicy, UIKind, UILayerName, UIMaskPolicy, UIModalPolicy, UINavigationPolicy, UIRuntimeFeatures, UIShowConfig } from "src/ui/ui-show-config";
     /**
      * UI 控制器创建上下文。
      */
@@ -7979,6 +8295,11 @@ declare module "src/ui/i-ui-ctrl-helper" {
          * UI 运行时编号。
          */
         UIID: number;
+        /**
+         * 创建该运行时实例的 UI 配置编号。
+         * 当同一配置以多实例堆叠方式打开时，该值与运行时 `UIID` 不同。
+         */
+        sourceUIID?: number;
         /**
          * UI 运行时资源缓存键。
          */
@@ -8015,6 +8336,10 @@ declare module "src/ui/i-ui-ctrl-helper" {
          * 运行时特性开关。
          */
         runtimeFeatures?: UIRuntimeFeatures;
+        /**
+         * 运行时导航策略。
+         */
+        navigationPolicy?: UINavigationPolicy;
     }
     /**
      * UI 控制器辅助器接口。
@@ -8050,6 +8375,7 @@ declare module "src/ui/i-ui-ctrl-helper" {
     }
 }
 declare module "src/ui/i-ui-diagnostics-snapshot" {
+    import { UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent } from "src/ui/ui-show-config";
     /**
      * UI 分组诊断信息。
      */
@@ -8088,6 +8414,10 @@ declare module "src/ui/i-ui-diagnostics-snapshot" {
          */
         readonly uiId: number;
         /**
+         * 创建该运行时实例的 UI 配置编号。
+         */
+        readonly sourceUIId: number;
+        /**
          * UI 资源名。
          */
         readonly assetName: string;
@@ -8121,6 +8451,95 @@ declare module "src/ui/i-ui-diagnostics-snapshot" {
         readonly heavyEffectsSuspended: boolean;
     }
     /**
+     * UI 导航诊断条目。
+     */
+    export interface IUIDiagnosticsNavigationEntry {
+        /**
+         * UI 运行时编号。
+         */
+        readonly uiId: number;
+        /**
+         * 创建该运行时实例的 UI 配置编号。
+         */
+        readonly sourceUIId: number;
+        /**
+         * UI 资源名。
+         */
+        readonly assetName: string;
+        /**
+         * 所属分组名称。
+         */
+        readonly groupName: string;
+        /**
+         * 所属分组深度。
+         */
+        readonly groupDepth: number;
+        /**
+         * 运行时层级。
+         */
+        readonly layer: UILayerName | null;
+        /**
+         * 语义化 UI 类型。
+         */
+        readonly uiKind: UIKind | null;
+        /**
+         * 业务路由键。
+         */
+        readonly routeKey: string | null;
+        /**
+         * 打开意图。
+         */
+        readonly intent: UINavigationIntent | null;
+        /**
+         * 重复打开策略。
+         */
+        readonly duplicatePolicy: UIDuplicateOpenPolicy | null;
+        /**
+         * 弹窗优先级。
+         */
+        readonly popupPriority: number | null;
+        /**
+         * 弹窗合并键。
+         */
+        readonly popupMergeKey: string | null;
+        /**
+         * 弹窗互斥组。
+         */
+        readonly popupMutexGroup: string | null;
+        /**
+         * 当前弹窗是否由弹窗调度器管理。
+         */
+        readonly popupQueued: boolean;
+        /**
+         * 弹窗调度队列请求编号。
+         */
+        readonly popupQueueId: number | null;
+        /**
+         * 弹窗进入队列的时间戳。
+         */
+        readonly popupEnqueuedAt: number | null;
+        /**
+         * 弹窗队列请求过期时间戳。
+         */
+        readonly popupExpiresAt: number | null;
+        /**
+         * 是否允许中断同互斥组内优先级更低的弹窗。
+         */
+        readonly popupInterruptLowerPriority: boolean;
+        /**
+         * 组内深度。
+         */
+        readonly depthInGroup: number;
+        /**
+         * 打开顺序，数值越大越新。
+         */
+        readonly openOrder: number;
+        /**
+         * 是否为所在分组栈顶。
+         */
+        readonly topInGroup: boolean;
+    }
+    /**
      * UI 模块诊断快照。
      */
     export interface IUIDiagnosticsSnapshot {
@@ -8152,6 +8571,34 @@ declare module "src/ui/i-ui-diagnostics-snapshot" {
          * 已加载 UI 诊断列表。
          */
         readonly loadedUICtrls: IUIDiagnosticsCtrlInfo[];
+        /**
+         * 按视觉层级和打开顺序排序的导航栈。
+         */
+        readonly navigationStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 页面栈，栈顶排在前面。
+         */
+        readonly pageStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * HUD 栈，栈顶排在前面。
+         */
+        readonly hudStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 弹窗栈，栈顶排在前面。
+         */
+        readonly popupStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 覆盖层栈，栈顶排在前面。
+         */
+        readonly overlayStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * Toast 栈，栈顶排在前面。
+         */
+        readonly toastStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 当前等待调度的弹窗请求列表。
+         */
+        readonly popupQueue: IUIDiagnosticsNavigationEntry[];
         /**
          * 正在加载的 UI 编号列表。
          */
@@ -8364,13 +8811,13 @@ declare module "src/ui/event-args/open-ui-ctrl-failure-event-args" {
          * @param serialId 界面序列ID。
          * @param uiCtrlAssetName 界面资源名称。
          * @param uiGroupName 界面组名称。
-         * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+         * @param pauseCoveredUICtrl 是否暂停被覆盖的界面。
          * @param errorMsg 错误信息。
          * @param userData 用户自定义数据。
          * @returns 返回事件。
          *
         **/
-        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUIForm: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs;
+        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs;
     }
 }
 declare module "src/ui/event-args/open-ui-ctrl-success-event-args" {
@@ -8481,7 +8928,11 @@ declare module "src/ui/i-ui-module" {
     import { IUIGroup } from "src/ui/i-ui-group";
     import { IUIGroupHelper } from "src/ui/i-ui-group-helper";
     import { OpenUICtrlDependencyAssetEventArgs } from "src/ui/index";
-    import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy } from "src/ui/ui-show-config";
+    import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy, UINavigationPolicy } from "src/ui/ui-show-config";
+    /**
+     * 用户关闭入口来源。
+     */
+    export type UIUserCloseTrigger = "mask" | "back" | "escape" | "button";
     /**
      * 基于 layer 驱动的 UI 打开选项。
      */
@@ -8498,7 +8949,7 @@ declare module "src/ui/i-ui-module" {
         /**
          * 覆盖默认的 pause-covered 策略。
          */
-        pauseCoveredUIForm?: boolean;
+        pauseCoveredUICtrl?: boolean;
         /**
          * 用于推导分组的显式目标层级。
          */
@@ -8515,6 +8966,10 @@ declare module "src/ui/i-ui-module" {
          * 本次打开的关闭策略覆盖项。
          */
         closePolicyOverride?: Partial<UIClosePolicy>;
+        /**
+         * 本次打开的导航策略覆盖项。
+         */
+        navigationPolicyOverride?: Partial<UINavigationPolicy>;
     }
     /**
      * 界面模块接口。
@@ -8688,6 +9143,82 @@ declare module "src/ui/i-ui-module" {
          */
         dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
         /**
+         * 查找当前最上层且响应指定用户关闭入口的 UI。
+         * @param trigger 用户关闭入口。
+         * @returns 命中的 UI；没有命中时返回 `null`。
+         */
+        findTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger): IUICtrl | null;
+        /**
+         * 关闭当前最上层且响应指定用户关闭入口的 UI。
+         * @param trigger 用户关闭入口。
+         * @param userData 关闭时透传数据。
+         * @returns 是否成功关闭。
+         */
+        closeTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger, userData?: Object): boolean;
+        /**
+         * 以页面入栈语义打开 UI。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Push 导航意图。
+         * @returns 界面编号。
+         */
+        pushPage(UIID: number, options?: OpenUICtrlOptions): number;
+        /**
+         * 以页面入栈语义异步打开 UI。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Push 导航意图。
+         * @returns 打开的界面实例。
+         */
+        pushPageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        /**
+         * 替换当前栈顶页面。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 界面编号。
+         */
+        replacePage(UIID: number, options?: OpenUICtrlOptions): number;
+        /**
+         * 异步替换当前栈顶页面。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 打开的界面实例。
+         */
+        replacePageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        /**
+         * 关闭当前页面栈顶。
+         * 根页面不会被此方法关闭。
+         * @param userData 关闭时透传数据。
+         * @returns 是否关闭了页面。
+         */
+        popPage(userData?: Object): boolean;
+        /**
+         * 回退到指定页面编号，关闭其上方所有页面。
+         * @param UIID 目标页面编号。
+         * @param userData 关闭时透传数据。
+         * @returns 是否找到目标页面。
+         */
+        popToPage(UIID: number, userData?: Object): boolean;
+        /**
+         * 回退到指定路由，关闭其上方所有页面。
+         * @param routeKey 目标页面路由键。
+         * @param userData 关闭时透传数据。
+         * @returns 是否找到目标路由。
+         */
+        popToRoute(routeKey: string, userData?: Object): boolean;
+        /**
+         * 重置页面栈，并打开新的根页面。
+         * @param UIID 新根页面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 界面编号。
+         */
+        resetPageStack(UIID: number, options?: OpenUICtrlOptions): number;
+        /**
+         * 异步重置页面栈，并打开新的根页面。
+         * @param UIID 新根页面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 打开的界面实例。
+         */
+        resetPageStackAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        /**
          * 按资源名检查界面是否正在加载。
          * @param uiCtrlAssetName 界面资源名称。
          * @returns 是否正在加载。
@@ -8723,10 +9254,10 @@ declare module "src/ui/i-ui-module" {
          * @param UIID 界面编号。
          * @param uiGroupName 界面组名称。
          * @param userData 透传业务数据。
-         * @param pauseCoveredUIForm 是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 是否暂停被覆盖界面。
          * @returns 界面编号。
          */
-        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): number;
         /**
          * 异步打开界面。
          * @param UIID 界面编号。
@@ -8739,10 +9270,10 @@ declare module "src/ui/i-ui-module" {
          * @param UIID 界面编号。
          * @param uiGroupName 界面组名称。
          * @param userData 透传业务数据。
-         * @param pauseCoveredUIForm 是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 是否暂停被覆盖界面。
          * @returns 界面实例。
          */
-        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl>;
+        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): Promise<IUICtrl>;
         /**
          * 关闭指定界面。
          * @param uiCtrl 界面实例。
@@ -9008,17 +9539,19 @@ declare module "src/ui/open-ui-ctrl-info" {
     import { UIGroup } from "src/ui/ui-group";
     export class OpenUICtrlInfo implements IReference {
         private _uiid;
+        private _sourceUIID;
         private _uiGroup;
         private _pauseCoveredUICtrl;
         private _userData;
         private _showConfig;
         constructor();
         get UIID(): number;
+        get sourceUIID(): number;
         get uiGroup(): UIGroup;
         get pauseCoveredUICtrl(): boolean;
         get userData(): Object;
         get showConfig(): UIShowConfig | null;
-        static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData: Object, showConfig?: UIShowConfig | null): OpenUICtrlInfo;
+        static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData: Object, showConfig?: UIShowConfig | null, sourceUIID?: number): OpenUICtrlInfo;
         clear(): void;
     }
 }
@@ -9112,7 +9645,7 @@ declare module "src/ui/ui-module" {
     import { IUIFreezeBackend } from "src/ui/i-ui-freeze-backend";
     import { IUIGroup } from "src/ui/i-ui-group";
     import { IUIGroupHelper } from "src/ui/i-ui-group-helper";
-    import { IUIModule, OpenUICtrlOptions } from "src/ui/i-ui-module";
+    import { IUIModule, OpenUICtrlOptions, UIUserCloseTrigger } from "src/ui/i-ui-module";
     import { UIGroup } from "src/ui/ui-group";
     import { UIShowConfig } from "src/ui/ui-show-config";
     export class UIModule extends FLFrameworkModule implements IUIModule {
@@ -9121,8 +9654,13 @@ declare module "src/ui/ui-module" {
         private readonly _uiCtrlToReleaseOnLoadSet;
         private readonly _uiCtrlSessionScopeMap;
         private readonly _uiCtrlRuntimeConfigMap;
+        private readonly _uiCtrlSourceUIIDMap;
+        private readonly _uiCtrlLoadingSourceMap;
+        private readonly _uiCtrlPendingPopupQueueMap;
         private readonly _uiCtrlAppliedModalStateMap;
+        private readonly _uiNavigationEntryMap;
         private readonly _modalPauseBaselineMap;
+        private readonly _popupQueue;
         private readonly _recycleQueue;
         private readonly _freezeCoordinator;
         private readonly _modalCoordinator;
@@ -9132,6 +9670,10 @@ declare module "src/ui/ui-module" {
         private _instancePool;
         private _uiCtrlHelper;
         private _isShutdown;
+        private _nextNavigationOpenOrder;
+        private _nextStackedRuntimeUIID;
+        private _nextPopupQueueId;
+        private _isProcessingPopupQueue;
         private _openUICtrlSuccessEventHandler;
         private _openUICtrlFailureEventHandler;
         private _openUICtrlUpdateEventHandler;
@@ -9257,6 +9799,17 @@ declare module "src/ui/ui-module" {
         */
         getAllLoadingUICtrlUIIDs(outList?: number[]): number[];
         dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
+        findTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger): IUICtrl | null;
+        closeTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger, userData?: Object): boolean;
+        pushPage(UIID: number, options?: OpenUICtrlOptions): number;
+        pushPageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        replacePage(UIID: number, options?: OpenUICtrlOptions): number;
+        replacePageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        popPage(userData?: Object): boolean;
+        popToPage(UIID: number, userData?: Object): boolean;
+        popToRoute(routeKey: string, userData?: Object): boolean;
+        resetPageStack(UIID: number, options?: OpenUICtrlOptions): number;
+        resetPageStackAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
         /**
          * 检查界面是否正在加载。
          * 支持通过界面资源名或界面序列号查询。
@@ -9282,10 +9835,10 @@ declare module "src/ui/ui-module" {
          * @param UIID 界面唯一编号。
          * @param uiGroupName 界面组名称。
          * @param userData 旧签名下透传给界面控制器的用户数据。
-         * @param pauseCoveredUIForm 旧签名下是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 旧签名下是否暂停被覆盖界面。
          * @returns 打开的界面控制器序列号。
         */
-        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): number;
         /**
          * 异步打开指定的界面控制器。
          * @param UIID 界面唯一编号。
@@ -9298,10 +9851,10 @@ declare module "src/ui/ui-module" {
          * @param UIID 界面唯一编号。
          * @param uiGroupName 界面组名称。
          * @param userData 旧签名下透传给界面控制器的用户数据。
-         * @param pauseCoveredUIForm 旧签名下是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 旧签名下是否暂停被覆盖界面。
          * @returns 打开的界面控制器实例。
          */
-        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl>;
+        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): Promise<IUICtrl>;
         /**
          * 关闭指定的界面控制器。
          * @param userData 关闭时透传的用户数据。
@@ -9349,7 +9902,9 @@ declare module "src/ui/ui-module" {
         loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): IUICtrl | null;
         loadAssetUpdateCallback(assetName: string, progress: number, userData: Object): void;
         loadAssetDependencyAssetCallback(assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object): void;
-        internalOpenUICtrl(UIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUIForm: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl;
+        internalOpenUICtrl(UIID: number, sourceUIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUICtrl: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl;
+        private startOpenUICtrl;
+        private startOpenUICtrlAsync;
         private resolveOpenUICtrlOptions;
         private inferUIGroupNameByLayer;
         private getRequiredUIGroup;
@@ -9362,6 +9917,37 @@ declare module "src/ui/ui-module" {
         private applyModalPauseToGroup;
         private restoreModalPausedGroups;
         private tryParseLayerName;
+        private prepareDuplicateOpen;
+        private createRuntimeUIIDForOpen;
+        private allocateStackedRuntimeUIID;
+        private resolveSourceUIID;
+        private isSourceUIIDLoading;
+        private getLoadedUICtrlsBySourceUIID;
+        private markPendingPopupQueue;
+        private trySchedulePopupOpen;
+        private shouldSchedulePopupOpen;
+        private comparePopupQueueEntries;
+        private findLoadedPopupByMergeKey;
+        private findQueuedPopupByMergeKey;
+        private dropExpiredPopupQueueEntries;
+        private processPopupQueue;
+        private rejectAndClearPopupQueue;
+        private rejectPopupQueueEntry;
+        private createDiagnosticsPopupQueueEntries;
+        private createDiagnosticsPopupQueueEntry;
+        private createRuntimeNavigationEntry;
+        private createDiagnosticsNavigationEntry;
+        private compareDiagnosticsNavigationEntries;
+        private compareTopmostUICtrl;
+        private getUICtrlSortInfo;
+        private getUICtrlLayer;
+        private getLayerSortOrder;
+        private isUserCloseAllowed;
+        private createPageNavigationOpenOptions;
+        private getLayerUICtrlsTopFirst;
+        private getTopmostLayerUICtrl;
+        private popToPageByPredicate;
+        private closeLoadedUICtrls;
         private ensureUICtrlCanOpen;
         private rollbackFailedUICtrlOpen;
         /**
@@ -13772,7 +14358,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
     import { RuntimeProfilerInspectorViewCaptureOptions, RuntimeProfilerInspectorViewSnapshot } from "src/diagnostics/runtime-profiler-inspector-view";
-    import { IRuntimeProfilerHostAdapter, RuntimeProfilerActionExecutionRequest, RuntimeProfilerActionExecutionResult, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerControlSnapshot, RuntimeProfilerControlValue, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorSnapshot, RuntimeProfilerCounter, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchOptions, RuntimeProfilerDiagnosticBundleDispatchSummary, RuntimeProfilerDiagnosticBundleOptions, RuntimeProfilerEnvironmentInfo, IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerLogQueryOptions, RuntimeProfilerMonitorOptions, RuntimeProfilerMonitorSettings, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSettings, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
+    import { IRuntimeProfilerHostAdapter, RuntimeProfilerActionExecutionRequest, RuntimeProfilerActionExecutionResult, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerControlSnapshot, RuntimeProfilerControlValue, RuntimeProfilerIncidentLifecycleState, RuntimeProfilerIncidentStatus, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorSnapshot, RuntimeProfilerCounter, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchOptions, RuntimeProfilerDiagnosticBundleDispatchSummary, RuntimeProfilerDiagnosticBundleOptions, RuntimeProfilerEnvironmentInfo, IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerLogQueryOptions, RuntimeProfilerMonitorOptions, RuntimeProfilerMonitorSettings, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSettings, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
     /**
      * 运行时 Profiler 模块。
      * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
@@ -13789,6 +14375,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private readonly _resourceAttributions;
         private readonly _diagnosticBundleSinks;
         private readonly _ruleTrendValues;
+        private readonly _incidentLifecycleMap;
         private _sequence;
         private _timelineSequence;
         private _lastUpdateSampleAt;
@@ -13817,6 +14404,11 @@ declare module "src/diagnostics/runtime-profiler-module" {
         init(): void;
         destroy(): void;
         update(elapseSeconds: number, realElapseSec: number): void;
+        setIncidentStatus(id: string, status: RuntimeProfilerIncidentStatus, note?: string): RuntimeProfilerIncidentLifecycleState;
+        acknowledgeIncident(id: string, note?: string): RuntimeProfilerIncidentLifecycleState;
+        muteIncident(id: string, note?: string): RuntimeProfilerIncidentLifecycleState;
+        resolveIncident(id: string, note?: string): RuntimeProfilerIncidentLifecycleState;
+        getIncidentLifecycleStates(): RuntimeProfilerIncidentLifecycleState[];
         /**
          * 更新 Profiler 配置。
          * @param options 配置项。
@@ -14059,6 +14651,12 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private createEmptyResourceSummary;
         private evaluateRuleResults;
         private buildRuntimeProfilerIncidents;
+        private applyIncidentLifecycle;
+        private markInspectorIncidentsExported;
+        private markIncidentExported;
+        private cloneIncidentLifecycleState;
+        private isIncidentStatus;
+        private traceIncidentLifecycle;
         private buildRuleIncidentEvidence;
         private resolveIncidentKindFromRule;
         private resolveIncidentKindFromSource;
@@ -16629,6 +17227,7 @@ declare module "src/fl-framework-core" {
     export { RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, createRuntimeProfilerDefaultDiagnosticBundleSinks, registerRuntimeProfilerDefaultDiagnosticBundleSinks } from "src/diagnostics/runtime-profiler-default-sinks";
     export { createRuntimeProfilerInspectorView, findRuntimeProfilerInspectorPanel } from "src/diagnostics/runtime-profiler-inspector-view";
     export { VirtualListController, calculateVirtualListRange } from "src/ui/virtual-list";
+    export { UIKind, UILayerName, UINavigationIntent, UIDuplicateOpenPolicy, getUILayerGroupName, parseUILayerName } from "src/ui/ui-show-config";
     export type { VirtualListDataSource, VirtualListItemKey, VirtualListItemView, VirtualListRange, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
 }
 /**

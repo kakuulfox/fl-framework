@@ -368,9 +368,10 @@ function checkScripts() {
         "TitleLabel",
         "BodyLabel",
         "MetaLabel",
-        "uiKind: \"page\"",
-        "uiKind: \"hud\"",
-        "uiKind: \"overlay\"",
+        "UIKind",
+        "uiKind: UIKind.Page",
+        "uiKind: UIKind.HUD",
+        "uiKind: UIKind.Overlay",
         "ctrlFactory"
     ]);
 

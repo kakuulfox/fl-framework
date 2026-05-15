@@ -56,6 +56,14 @@ export {
     VirtualListController,
     calculateVirtualListRange
 } from "./ui/virtual-list";
+export {
+    UIKind,
+    UILayerName,
+    UINavigationIntent,
+    UIDuplicateOpenPolicy,
+    getUILayerGroupName,
+    parseUILayerName
+} from "./ui/ui-show-config";
 export type {
     VirtualListDataSource,
     VirtualListItemKey,

@@ -1,4 +1,4 @@
-﻿import { _decorator, Component, Node } from "cc";
+﻿import { _decorator, BlockInputEvents, Component, Node } from "cc";
 import { ui } from "../../../src/fl-framework-core";
 
 const { ccclass } = _decorator;
@@ -84,6 +84,7 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
         this._group = uiGroup;
         this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
         this.node.active = true;
+        this.applyInputConsumePolicy();
     }
 
     /**
@@ -93,6 +94,7 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
     onShow(userData?: Object): void {
         void userData;
         this.node.active = true;
+        this.applyInputConsumePolicy();
     }
 
     /**
@@ -187,5 +189,11 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
     onDepthChanged(uiGroupDepth: number, depthInGroup: number): void {
         this._depthInGroup = depthInGroup;
         this.node.setSiblingIndex(uiGroupDepth + depthInGroup);
+    }
+
+    private applyInputConsumePolicy(): void {
+        if (this._createContext?.runtimeFeatures?.consumeInput) {
+            this.node.getComponent(BlockInputEvents) ?? this.node.addComponent(BlockInputEvents);
+        }
     }
 }

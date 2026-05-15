@@ -968,6 +968,46 @@ export type RuntimeProfilerIncidentKind =
     | "diagnostics"
     | "unknown";
 
+export type RuntimeProfilerIncidentStatus = "new" | "acknowledged" | "muted" | "resolved" | "exported";
+
+/**
+ * Runtime Profiler 诊断事件生命周期状态。
+ */
+export interface RuntimeProfilerIncidentLifecycleState {
+    /**
+     * 诊断事件稳定编号。
+     */
+    readonly id: string;
+    /**
+     * 当前生命周期状态。
+     */
+    readonly status: RuntimeProfilerIncidentStatus;
+    /**
+     * 首次出现时间戳，单位毫秒。
+     */
+    readonly firstSeenAt: number;
+    /**
+     * 最近一次出现时间戳，单位毫秒。
+     */
+    readonly lastSeenAt: number;
+    /**
+     * 最近一次状态更新时间戳，单位毫秒。
+     */
+    readonly updatedAt: number;
+    /**
+     * 人工确认、静默或解决时记录的备注。
+     */
+    readonly note?: string;
+    /**
+     * 最近一次导出时间戳，单位毫秒。
+     */
+    readonly exportedAt?: number;
+    /**
+     * 已包含该事件的诊断包编号列表。
+     */
+    readonly exportedBundleIds?: readonly string[];
+}
+
 /** Runtime Profiler 诊断归因。 */
 export interface RuntimeProfilerIncident {
     /** 归因稳定编号。 */
@@ -990,6 +1030,20 @@ export interface RuntimeProfilerIncident {
     readonly panelIds: readonly string[];
     /** 归因生成时间戳，单位毫秒。 */
     readonly timestamp: number;
+    /** 当前生命周期状态。 */
+    readonly status: RuntimeProfilerIncidentStatus;
+    /** 首次出现时间戳，单位毫秒。 */
+    readonly firstSeenAt: number;
+    /** 最近一次出现时间戳，单位毫秒。 */
+    readonly lastSeenAt: number;
+    /** 最近一次状态更新时间戳，单位毫秒。 */
+    readonly updatedAt: number;
+    /** 人工处理备注。 */
+    readonly note?: string;
+    /** 最近一次导出时间戳，单位毫秒。 */
+    readonly exportedAt?: number;
+    /** 已包含该事件的诊断包编号列表。 */
+    readonly exportedBundleIds?: readonly string[];
 }
 
 /** Runtime Profiler Inspector 可视化类型。 */

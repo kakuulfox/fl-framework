@@ -12,7 +12,12 @@ import { IUIFreezeBackend } from "./i-ui-freeze-backend";
 import { IUIGroup } from "./i-ui-group";
 import { IUIGroupHelper } from "./i-ui-group-helper";
 import { OpenUICtrlDependencyAssetEventArgs } from "./index";
-import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy } from "./ui-show-config";
+import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy, UINavigationPolicy } from "./ui-show-config";
+
+/**
+ * 用户关闭入口来源。
+ */
+export type UIUserCloseTrigger = "mask" | "back" | "escape" | "button";
 
 /**
  * 基于 layer 驱动的 UI 打开选项。
@@ -32,7 +37,7 @@ export interface OpenUICtrlOptions {
     /**
      * 覆盖默认的 pause-covered 策略。
      */
-    pauseCoveredUIForm?: boolean;
+    pauseCoveredUICtrl?: boolean;
 
     /**
      * 用于推导分组的显式目标层级。
@@ -53,6 +58,11 @@ export interface OpenUICtrlOptions {
      * 本次打开的关闭策略覆盖项。
      */
     closePolicyOverride?: Partial<UIClosePolicy>;
+
+    /**
+     * 本次打开的导航策略覆盖项。
+     */
+    navigationPolicyOverride?: Partial<UINavigationPolicy>;
 }
 
 /**
@@ -260,6 +270,93 @@ export interface IUIModule {
     dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
 
     /**
+     * 查找当前最上层且响应指定用户关闭入口的 UI。
+     * @param trigger 用户关闭入口。
+     * @returns 命中的 UI；没有命中时返回 `null`。
+     */
+    findTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger): IUICtrl | null;
+
+    /**
+     * 关闭当前最上层且响应指定用户关闭入口的 UI。
+     * @param trigger 用户关闭入口。
+     * @param userData 关闭时透传数据。
+     * @returns 是否成功关闭。
+     */
+    closeTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger, userData?: Object): boolean;
+
+    /**
+     * 以页面入栈语义打开 UI。
+     * @param UIID 界面编号。
+     * @param options 打开选项；模块会强制使用 Page 层和 Push 导航意图。
+     * @returns 界面编号。
+     */
+    pushPage(UIID: number, options?: OpenUICtrlOptions): number;
+
+    /**
+     * 以页面入栈语义异步打开 UI。
+     * @param UIID 界面编号。
+     * @param options 打开选项；模块会强制使用 Page 层和 Push 导航意图。
+     * @returns 打开的界面实例。
+     */
+    pushPageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+
+    /**
+     * 替换当前栈顶页面。
+     * @param UIID 界面编号。
+     * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+     * @returns 界面编号。
+     */
+    replacePage(UIID: number, options?: OpenUICtrlOptions): number;
+
+    /**
+     * 异步替换当前栈顶页面。
+     * @param UIID 界面编号。
+     * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+     * @returns 打开的界面实例。
+     */
+    replacePageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+
+    /**
+     * 关闭当前页面栈顶。
+     * 根页面不会被此方法关闭。
+     * @param userData 关闭时透传数据。
+     * @returns 是否关闭了页面。
+     */
+    popPage(userData?: Object): boolean;
+
+    /**
+     * 回退到指定页面编号，关闭其上方所有页面。
+     * @param UIID 目标页面编号。
+     * @param userData 关闭时透传数据。
+     * @returns 是否找到目标页面。
+     */
+    popToPage(UIID: number, userData?: Object): boolean;
+
+    /**
+     * 回退到指定路由，关闭其上方所有页面。
+     * @param routeKey 目标页面路由键。
+     * @param userData 关闭时透传数据。
+     * @returns 是否找到目标路由。
+     */
+    popToRoute(routeKey: string, userData?: Object): boolean;
+
+    /**
+     * 重置页面栈，并打开新的根页面。
+     * @param UIID 新根页面编号。
+     * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+     * @returns 界面编号。
+     */
+    resetPageStack(UIID: number, options?: OpenUICtrlOptions): number;
+
+    /**
+     * 异步重置页面栈，并打开新的根页面。
+     * @param UIID 新根页面编号。
+     * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+     * @returns 打开的界面实例。
+     */
+    resetPageStackAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+
+    /**
      * 按资源名检查界面是否正在加载。
      * @param uiCtrlAssetName 界面资源名称。
      * @returns 是否正在加载。
@@ -300,10 +397,10 @@ export interface IUIModule {
      * @param UIID 界面编号。
      * @param uiGroupName 界面组名称。
      * @param userData 透传业务数据。
-     * @param pauseCoveredUIForm 是否暂停被覆盖界面。
+     * @param pauseCoveredUICtrl 是否暂停被覆盖界面。
      * @returns 界面编号。
      */
-    openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+    openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): number;
 
     /**
      * 异步打开界面。
@@ -318,10 +415,10 @@ export interface IUIModule {
      * @param UIID 界面编号。
      * @param uiGroupName 界面组名称。
      * @param userData 透传业务数据。
-     * @param pauseCoveredUIForm 是否暂停被覆盖界面。
+     * @param pauseCoveredUICtrl 是否暂停被覆盖界面。
      * @returns 界面实例。
      */
-    openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl>;
+    openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): Promise<IUICtrl>;
 
     /**
      * 关闭指定界面。

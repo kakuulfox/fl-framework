@@ -182,7 +182,7 @@ export class TemplateOverlayUICtrl extends CocosUICtrl {
     }
 
     private closeSelf(): void {
-        if (this.createContext?.closePolicy?.allowManualClose === false) {
+        if (this.createContext?.closePolicy?.allowUserClose === false) {
             return;
         }
 

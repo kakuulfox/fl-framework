@@ -13,6 +13,23 @@ import {
 } from "./godot-runtime-bridge.js";
 import type { GodotTemplateRuntimeRoots } from "../app/host/godot-template-host.js";
 
+type GodotRuntimeOwnerNode = {
+    name: string | { toString(): string };
+    add_child?(child: GodotRuntimeOwnerNode): void;
+    remove_child?(child: GodotRuntimeOwnerNode): void;
+    get_parent?(): GodotRuntimeOwnerNode | null;
+    get_child_count?(): number;
+    get_child?(index: number): GodotRuntimeOwnerNode;
+    find_child?(pattern: string, recursive?: boolean, owned?: boolean): GodotRuntimeOwnerNode | null;
+    queue_free?(): void;
+};
+
+type GodotProcessNode = GodotRuntimeOwnerNode & {
+    set_process?(enabled: boolean): void;
+    set_process_input?(enabled: boolean): void;
+    set_process_unhandled_input?(enabled: boolean): void;
+};
+
 /**
  * GodotJS 场景脚本入口。
  * 这个节点挂在 main.tscn 里，负责把 Godot 生命周期转成 fl-framework 的 start/update/shutdown。
@@ -24,9 +41,10 @@ export default class FrameworkEntryNode extends Node {
 
     _ready(): void {
         this.startFramework();
-        this.set_process(true);
-        (this as unknown as { set_process_input?(enabled: boolean): void }).set_process_input?.(true);
-        (this as unknown as { set_process_unhandled_input?(enabled: boolean): void }).set_process_unhandled_input?.(true);
+        const processNode = this as unknown as GodotProcessNode;
+        processNode.set_process?.(true);
+        processNode.set_process_input?.(true);
+        processNode.set_process_unhandled_input?.(true);
     }
 
     _process(delta: number): void {
@@ -55,7 +73,7 @@ export default class FrameworkEntryNode extends Node {
         }
 
         this._entry = createGodotStartTemplateEntry();
-        this._roots = createGodotRuntimeRoots(this);
+        this._roots = createGodotRuntimeRoots(this as unknown as GodotRuntimeOwnerNode);
         this._entry.start({
             roots: this._roots,
             assetBridge: new GodotRuntimeAssetBridge(),

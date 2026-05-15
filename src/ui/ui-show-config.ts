@@ -10,17 +10,65 @@
 /**
  * 商业 UI 运行时使用的语义化 UI 类型。
  */
-export type UIKind = "page" | "hud" | "popup" | "overlay" | "toast";
+export enum UIKind {
+    Page = 1,
+    HUD = 2,
+    Popup = 3,
+    Overlay = 4,
+    Toast = 5
+}
 
 /**
  * 标准化商业 UI 层级名称。
  */
-export type UILayerName = "Page" | "HUD" | "Popup" | "Overlay" | "Toast";
+export enum UILayerName {
+    Page = 1,
+    HUD = 2,
+    Popup = 3,
+    Overlay = 4,
+    Toast = 5
+}
+
+/**
+ * UI 打开意图。
+ */
+export enum UINavigationIntent {
+    Auto = 1,
+    Push = 2,
+    Replace = 3,
+    Popup = 4,
+    Overlay = 5,
+    Toast = 6
+}
+
+/**
+ * 重复打开同一个 UIID 时的处理策略。
+ */
+export enum UIDuplicateOpenPolicy {
+    Reject = 1,
+    FocusExisting = 2,
+    ReplaceExisting = 3,
+    StackNew = 4
+}
 
 /**
  * 从底到顶的 UI 层级顺序。
  */
-export const UI_LAYER_ORDER: readonly UILayerName[] = ["Page", "HUD", "Popup", "Overlay", "Toast"];
+export const UI_LAYER_ORDER: readonly UILayerName[] = [
+    UILayerName.Page,
+    UILayerName.HUD,
+    UILayerName.Popup,
+    UILayerName.Overlay,
+    UILayerName.Toast
+];
+
+const UI_LAYER_GROUP_NAME_BY_LAYER: Record<UILayerName, string> = {
+    [UILayerName.Page]: "Page",
+    [UILayerName.HUD]: "HUD",
+    [UILayerName.Popup]: "Popup",
+    [UILayerName.Overlay]: "Overlay",
+    [UILayerName.Toast]: "Toast"
+};
 
 /**
  * Popup 或 Overlay 的遮罩策略。
@@ -73,7 +121,7 @@ export interface UIModalPolicy {
     pauseBelow?: boolean;
 
     /**
-     * 预留给未来的隐藏下层能力。
+     * 预留给未来隐藏下层界面的能力。
      */
     hideBelow?: boolean;
 
@@ -94,9 +142,9 @@ export interface UIModalPolicy {
  */
 export interface UIClosePolicy {
     /**
-     * 是否允许业务代码主动关闭。
+     * 是否允许遮罩、返回键、关闭按钮等用户入口关闭。
      */
-    allowManualClose?: boolean;
+    allowUserClose?: boolean;
 
     /**
      * 点击遮罩时是否关闭。
@@ -145,6 +193,58 @@ export interface UIRuntimeFeatures {
 }
 
 /**
+ * UI 导航策略。
+ */
+export interface UINavigationPolicy {
+    /**
+     * 业务路由键，用于诊断、返回栈和未来路由恢复。
+     */
+    routeKey?: string;
+
+    /**
+     * 本次 UI 在导航系统中的打开意图。
+     */
+    intent?: UINavigationIntent;
+
+    /**
+     * 重复打开同一个 UIID 时的处理策略。
+     */
+    duplicatePolicy?: UIDuplicateOpenPolicy;
+
+    /**
+     * 弹窗优先级，数值越大越靠前。
+     */
+    popupPriority?: number;
+
+    /**
+     * 弹窗合并键，相同合并键可用于未来队列聚合。
+     */
+    popupMergeKey?: string;
+
+    /**
+     * 弹窗互斥组，相同互斥组可用于未来队列互斥。
+     */
+    popupMutexGroup?: string;
+
+    /**
+     * 弹窗请求是否进入运行时弹窗调度器。
+     * Popup 类型默认开启。
+     */
+    popupQueue?: boolean;
+
+    /**
+     * 弹窗排队过期时间，单位毫秒。
+     * `0` 或未配置表示排队期间不过期。
+     */
+    popupExpireMs?: number;
+
+    /**
+     * 是否允许关闭同互斥组内当前可见的低优先级弹窗。
+     */
+    popupInterruptLowerPriority?: boolean;
+}
+
+/**
  * UI 显示配置协议。
  */
 export interface UIShowConfig {
@@ -161,7 +261,7 @@ export interface UIShowConfig {
     /**
      * 语义化 UI 类型。
      */
-    uiKind?: UIKind;
+    uiKind: UIKind;
 
     /**
      * 运行时目标层级。
@@ -189,35 +289,40 @@ export interface UIShowConfig {
     runtimeFeatures?: UIRuntimeFeatures;
 
     /**
-     * 兼容旧同组覆盖暂停标记。
+     * UI 导航策略配置。
      */
-    defaultPauseCoveredUIForm?: boolean;
+    navigationPolicy?: UINavigationPolicy;
+
+    /**
+     * 是否暂停被覆盖界面。
+     */
+    pauseCovered?: boolean;
 }
 
 const UI_LAYER_BY_KIND: Record<UIKind, UILayerName> = {
-    page: "Page",
-    hud: "HUD",
-    popup: "Popup",
-    overlay: "Overlay",
-    toast: "Toast"
+    [UIKind.Page]: UILayerName.Page,
+    [UIKind.HUD]: UILayerName.HUD,
+    [UIKind.Popup]: UILayerName.Popup,
+    [UIKind.Overlay]: UILayerName.Overlay,
+    [UIKind.Toast]: UILayerName.Toast
 };
 
 const UI_KIND_BY_LAYER: Record<UILayerName, UIKind> = {
-    Page: "page",
-    HUD: "hud",
-    Popup: "popup",
-    Overlay: "overlay",
-    Toast: "toast"
+    [UILayerName.Page]: UIKind.Page,
+    [UILayerName.HUD]: UIKind.HUD,
+    [UILayerName.Popup]: UIKind.Popup,
+    [UILayerName.Overlay]: UIKind.Overlay,
+    [UILayerName.Toast]: UIKind.Toast
 };
 
 const DEFAULT_MASK_POLICY_BY_KIND: Partial<Record<UIKind, UIMaskPolicy>> = {
-    popup: {
+    [UIKind.Popup]: {
         enabled: true,
         opacity: 180,
         color: "#000000",
         blockInput: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         enabled: true,
         opacity: 160,
         color: "#000000",
@@ -226,59 +331,61 @@ const DEFAULT_MASK_POLICY_BY_KIND: Partial<Record<UIKind, UIMaskPolicy>> = {
 };
 
 const DEFAULT_MODAL_POLICY_BY_KIND: Partial<Record<UIKind, UIModalPolicy>> = {
-    page: {
+    [UIKind.Page]: {
         enabled: false,
         affectLayers: []
     },
-    hud: {
+    [UIKind.HUD]: {
         enabled: false,
         affectLayers: []
     },
-    popup: {
+    [UIKind.Popup]: {
         enabled: true,
-        affectLayers: ["Page", "HUD"],
+        affectLayers: [UILayerName.Page, UILayerName.HUD],
         pauseBelow: true,
-        suspendHeavyEffectsBelow: true
+        suspendHeavyEffectsBelow: true,
+        freezeBelow: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         enabled: true,
-        affectLayers: ["Page", "HUD", "Popup"],
+        affectLayers: [UILayerName.Page, UILayerName.HUD, UILayerName.Popup],
         pauseBelow: true,
-        suspendHeavyEffectsBelow: false
+        suspendHeavyEffectsBelow: false,
+        freezeBelow: true
     },
-    toast: {
+    [UIKind.Toast]: {
         enabled: false,
         affectLayers: []
     }
 };
 
 const DEFAULT_CLOSE_POLICY_BY_KIND: Partial<Record<UIKind, UIClosePolicy>> = {
-    page: {
-        allowManualClose: true,
+    [UIKind.Page]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     },
-    hud: {
-        allowManualClose: true,
+    [UIKind.HUD]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     },
-    popup: {
-        allowManualClose: true,
+    [UIKind.Popup]: {
+        allowUserClose: true,
         closeOnBackKey: true,
         closeOnEscapeKey: true,
-        closeOnMaskTap: false
+        closeOnMaskTap: true
     },
-    overlay: {
-        allowManualClose: true,
+    [UIKind.Overlay]: {
+        allowUserClose: true,
         closeOnBackKey: true,
         closeOnEscapeKey: true,
-        closeOnMaskTap: false
+        closeOnMaskTap: true
     },
-    toast: {
-        allowManualClose: true,
+    [UIKind.Toast]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
@@ -286,28 +393,54 @@ const DEFAULT_CLOSE_POLICY_BY_KIND: Partial<Record<UIKind, UIClosePolicy>> = {
 };
 
 const DEFAULT_RUNTIME_FEATURES_BY_KIND: Partial<Record<UIKind, UIRuntimeFeatures>> = {
-    page: {
+    [UIKind.Page]: {
         allowStack: false,
-        keepAliveWhenCovered: true
+        keepAliveWhenCovered: false,
+        consumeInput: true
     },
-    hud: {
+    [UIKind.HUD]: {
         persistent: true,
         allowStack: false,
         keepAliveWhenCovered: true,
         consumeInput: false
     },
-    popup: {
+    [UIKind.Popup]: {
         allowStack: true,
         consumeInput: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         allowStack: true,
         consumeInput: true
     },
-    toast: {
+    [UIKind.Toast]: {
         allowStack: true,
         keepAliveWhenCovered: true,
         consumeInput: false
+    }
+};
+
+const DEFAULT_NAVIGATION_POLICY_BY_KIND: Partial<Record<UIKind, UINavigationPolicy>> = {
+    [UIKind.Page]: {
+        intent: UINavigationIntent.Push,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.HUD]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Popup]: {
+        intent: UINavigationIntent.Popup,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject,
+        popupPriority: 0,
+        popupQueue: true
+    },
+    [UIKind.Overlay]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Toast]: {
+        intent: UINavigationIntent.Toast,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
     }
 };
 
@@ -345,6 +478,37 @@ export function resolveUIKind(uiKind?: UIKind, layer?: UILayerName): UIKind | un
     }
 
     return UI_KIND_BY_LAYER[layer];
+}
+
+/**
+ * 获取层级对应的标准 UI 组名。
+ * @param layer UI 层级。
+ * @returns 对应 UI 组名；未知层级返回 `undefined`。
+ */
+export function getUILayerGroupName(layer?: UILayerName | null): string | undefined {
+    return layer ? UI_LAYER_GROUP_NAME_BY_LAYER[layer] : undefined;
+}
+
+/**
+ * 从 UI 组名解析标准层级。
+ * @param name UI 组名。
+ * @returns 对应 UI 层级；非标准组名返回 `undefined`。
+ */
+export function parseUILayerName(name?: string | null): UILayerName | undefined {
+    switch (name) {
+        case "Page":
+            return UILayerName.Page;
+        case "HUD":
+            return UILayerName.HUD;
+        case "Popup":
+            return UILayerName.Popup;
+        case "Overlay":
+            return UILayerName.Overlay;
+        case "Toast":
+            return UILayerName.Toast;
+        default:
+            return undefined;
+    }
 }
 
 /**
@@ -389,6 +553,15 @@ export function cloneUIRuntimeFeatures(features?: UIRuntimeFeatures): UIRuntimeF
 }
 
 /**
+ * 克隆导航策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+export function cloneUINavigationPolicy(policy?: UINavigationPolicy): UINavigationPolicy | undefined {
+    return policy ? { ...policy } : undefined;
+}
+
+/**
  * 根据语义类型或层级获取默认遮罩策略。
  * @param uiKind 语义化 UI 类型。
  * @param layer 目标层级。
@@ -429,13 +602,23 @@ export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName
 }
 
 /**
+ * 根据语义类型或层级获取默认导航策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认导航策略。
+ */
+export function getDefaultUINavigationPolicy(uiKind?: UIKind, layer?: UILayerName): UINavigationPolicy | undefined {
+    return cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+}
+
+/**
  * 解析兼容旧同组覆盖逻辑的默认暂停标记。
  * @param showConfig 运行时 UI 配置。
  * @returns 解析后的暂停标记。
  */
-export function resolveDefaultPauseCoveredUIForm(showConfig: Pick<UIShowConfig, "defaultPauseCoveredUIForm" | "modalPolicy">): boolean {
-    if (showConfig.defaultPauseCoveredUIForm != null) {
-        return showConfig.defaultPauseCoveredUIForm;
+export function resolvePauseCoveredUICtrl(showConfig: Pick<UIShowConfig, "pauseCovered" | "modalPolicy">): boolean {
+    if (showConfig.pauseCovered != null) {
+        return showConfig.pauseCovered;
     }
 
     return showConfig.modalPolicy?.pauseBelow ?? false;
@@ -455,11 +638,15 @@ export function normalizeUIShowConfig(
         modalPolicy?: Partial<UIModalPolicy>;
         closePolicy?: Partial<UIClosePolicy>;
         runtimeFeatures?: Partial<UIRuntimeFeatures>;
-        defaultPauseCoveredUIForm?: boolean;
+        navigationPolicy?: Partial<UINavigationPolicy>;
+        pauseCovered?: boolean;
     }
 ): UIShowConfig {
     const resolvedLayer = resolveUILayerName(overrides?.layer ?? showConfig.layer, showConfig.uiKind);
     const resolvedKind = resolveUIKind(showConfig.uiKind, resolvedLayer);
+    if (!resolvedKind) {
+        throw new Error("UIShowConfig.uiKind is required.");
+    }
     const maskPolicy = mergeMaskPolicy(getDefaultUIMaskPolicy(resolvedKind, resolvedLayer), showConfig.maskPolicy, overrides?.maskPolicy);
     const modalPolicy = mergeModalPolicy(getDefaultUIModalPolicy(resolvedKind, resolvedLayer), showConfig.modalPolicy, overrides?.modalPolicy);
     const closePolicy = mergeClosePolicy(getDefaultUIClosePolicy(resolvedKind, resolvedLayer), showConfig.closePolicy, overrides?.closePolicy);
@@ -467,6 +654,11 @@ export function normalizeUIShowConfig(
         getDefaultUIRuntimeFeatures(resolvedKind, resolvedLayer),
         showConfig.runtimeFeatures,
         overrides?.runtimeFeatures
+    );
+    const navigationPolicy = mergeNavigationPolicy(
+        getDefaultUINavigationPolicy(resolvedKind, resolvedLayer),
+        showConfig.navigationPolicy,
+        overrides?.navigationPolicy
     );
 
     const normalized: UIShowConfig = {
@@ -477,12 +669,13 @@ export function normalizeUIShowConfig(
         maskPolicy,
         modalPolicy,
         closePolicy,
-        runtimeFeatures
+        runtimeFeatures,
+        navigationPolicy
     };
 
-    normalized.defaultPauseCoveredUIForm = overrides?.defaultPauseCoveredUIForm
-        ?? resolveDefaultPauseCoveredUIForm({
-            defaultPauseCoveredUIForm: showConfig.defaultPauseCoveredUIForm,
+    normalized.pauseCovered = overrides?.pauseCovered
+        ?? resolvePauseCoveredUICtrl({
+            pauseCovered: showConfig.pauseCovered,
             modalPolicy
         });
 
@@ -543,6 +736,20 @@ function mergeRuntimeFeatures(
     const merged = {
         ...cloneUIRuntimeFeatures(defaults),
         ...cloneUIRuntimeFeatures(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function mergeNavigationPolicy(
+    defaults?: UINavigationPolicy,
+    config?: UINavigationPolicy,
+    overrides?: Partial<UINavigationPolicy>
+): UINavigationPolicy | undefined {
+    const merged = {
+        ...cloneUINavigationPolicy(defaults),
+        ...cloneUINavigationPolicy(config),
         ...(overrides ? { ...overrides } : undefined)
     };
 

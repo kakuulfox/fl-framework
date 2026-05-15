@@ -1,3 +1,5 @@
+import { ResourceLoader, ColorRect, Control, Color } from 'godot';
+
 class FCEventHandler {
     // 改用 Set 存储处理器
     handlers = new Set();
@@ -823,10 +825,10 @@ class LinkedList {
      */
     addFirst(value) {
         if (value instanceof LinkedListNode) {
-            return this.insertNodeBefore(this._tail, value);
+            return this.insertNodeBefore(this._head, value);
         }
         else {
-            return this._addValueBefore(this._tail, value);
+            return this._addValueBefore(this._head, value);
         }
     }
     /**
@@ -1222,8 +1224,8 @@ class FLFrameworkLinkedList {
     clear() {
         let current = this._linkedList.first;
         while (current) {
-            this.releaseNode(current);
             const next = current.next;
+            this.releaseNode(current);
             current = next;
         }
         this._linkedList.clear();
@@ -1278,15 +1280,17 @@ class FLFrameworkLinkedList {
         if (this._cachedNodes.size > 0) {
             const cachedNode = this._cachedNodes.dequeue();
             cachedNode.value = value;
+            cachedNode.list = null;
+            cachedNode.next = null;
+            cachedNode.prev = null;
             return cachedNode;
         }
         return new LinkedListNode(value);
     }
     releaseNode(node) {
-        if (node instanceof LinkedListNode) {
-            this._cachedNodes.enqueue(node);
-            return;
-        }
+        node.list = null;
+        node.next = null;
+        node.prev = null;
         this._cachedNodes.enqueue(node);
     }
     add(value) {
@@ -2148,12 +2152,17 @@ class FLAsyncTaskQueue {
                     const taskPromise = task.runner(task, progressWrapper);
                     // 设置了超时时，使用 Promise.race 控制。
                     if (task.timeout > 0) {
+                        let timeoutTimer = null;
                         const timeoutPromise = new Promise((_, reject) => {
-                            setTimeout(() => {
+                            timeoutTimer = setTimeout(() => {
                                 reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
                             }, task.timeout * 1000);
                         });
-                        const success = await Promise.race([taskPromise, timeoutPromise]);
+                        const success = await Promise.race([taskPromise, timeoutPromise]).finally(() => {
+                            if (timeoutTimer) {
+                                clearTimeout(timeoutTimer);
+                            }
+                        });
                         if (success)
                             return true;
                     }
@@ -2549,80 +2558,6 @@ class FLAsyncTaskQueue {
     getTotalWeight() {
         return this._totalWeight;
     }
-}
-function testAsyncTask() {
-    // 创建顺序执行队列。
-    const sequenceQueue = FLAsyncTaskQueue.create("SequenceQueue", FLAsyncTaskExecuteMode.SEQUENCE);
-    sequenceQueue.append("Task1", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        progress(1);
-        return true;
-    });
-    sequenceQueue.append("Task2", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        progress(1);
-        return true;
-    });
-    // 创建并行执行队列。
-    const parallelQueue = FLAsyncTaskQueue.create("ParallelQueue", FLAsyncTaskExecuteMode.PARALLEL);
-    parallelQueue.append("TaskA", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        progress(1);
-        return true;
-    });
-    parallelQueue.append("TaskB", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        progress(1);
-        return true;
-    });
-    // 统一使用 run 方法执行，无需区分顺序或并行。
-    sequenceQueue.run((progress) => {
-        FLLogger.info(`Sequence queue progress: ${Math.round(progress * 100)}%`);
-    }).then(success => {
-        FLLogger.info(`Sequence queue execution ${success ? 'succeeded' : 'failed'}`);
-    });
-    parallelQueue.run((progress) => {
-        FLLogger.info(`Parallel queue progress: ${Math.round(progress * 100)}%`);
-    }).then(success => {
-        FLLogger.info(`Parallel queue execution ${success ? 'succeeded' : 'failed'}`);
-    });
-    // 嵌套队列示例。
-    const mainQueue = FLAsyncTaskQueue.create("MainQueue");
-    mainQueue.appendQueue(sequenceQueue);
-    mainQueue.appendQueue(parallelQueue);
-    mainQueue.run((progress) => {
-        FLLogger.info(`Main queue progress: ${Math.round(progress * 100)}%`);
-    });
-    // 创建任务队列并配置最大并发数。
-    const queue = FLAsyncTaskQueue.create("OptimizedQueue", FLAsyncTaskExecuteMode.PARALLEL);
-    queue.maxConcurrentTasks = 5; // 限制最大并发数
-    queue.openLog = true; // 开启日志输出
-    // 创建取消令牌。
-    const token = queue.createCancellationToken();
-    // 添加带优先级、超时和重试的任务。
-    queue.append("HighPriorityTask", async (task, progress) => {
-        // 任务逻辑。
-        return true;
-    }, 1, 0, 100 // 高优先级
-    );
-    // 配置任务超时与重试。
-    const task = FLAsyncTaskData.create("RetryableTask", async (task, progress) => {
-        // 可能失败的任务逻辑。
-        return false;
-    }, 1);
-    task.timeout = 5; // 5 秒超时
-    task.retryCount = 3; // 失败后重试 3 次
-    task.retryDelay = 2; // 重试间隔 2 秒
-    // 执行队列。
-    queue.run((progress) => {
-        FLLogger.info(`Progress: ${Math.round(progress * 100)}%`);
-    }).then(success => {
-        FLLogger.info(`Execution ${success ? 'succeeded' : 'failed'}`);
-    });
-    // 需要时可以取消队列。
-    setTimeout(() => {
-        token.cancel();
-    }, 10000);
 }
 
 /*
@@ -3504,6 +3439,7 @@ class Fsm extends FsmBase {
         catch (error) {
             this._currentState = previousState;
             this._currentStateTime = previousStateTime;
+            previousState.onEnter(this);
             throw error;
         }
     }
@@ -3738,7 +3674,7 @@ class FsmModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$n = /*#__PURE__*/Object.freeze({
+var index$q = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FsmBase: FsmBase,
     FsmModule: FsmModule,
@@ -4296,7 +4232,7 @@ class EventModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$m = /*#__PURE__*/Object.freeze({
+var index$p = /*#__PURE__*/Object.freeze({
     __proto__: null,
     EventModule: EventModule,
     GameEventArgs: GameEventArgs
@@ -4694,9 +4630,18 @@ class FLAssetModule extends FLFrameworkModule {
     _assetDependencyMap = new Map();
     _assetReleaseCallbackMap = new Map();
     _bundleReleasePolicyMap = new Map();
+    _bundleActiveAssetKeyMap = new Map();
     _diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
     _assetIdleReleaseSeconds = 0;
     _bundleIdleReleaseSeconds = 0;
+    _assetIdleSweepIntervalSeconds = 1;
+    _bundleIdleSweepIntervalSeconds = 1;
+    _diagnosticsPruneIntervalSeconds = 1;
+    _assetIdleSweepIterator = null;
+    _assetIdleSweepBatchSize = 128;
+    _nextAssetIdleSweepAt = 0;
+    _nextBundleIdleSweepAt = 0;
+    _nextDiagnosticsPruneAt = 0;
     _defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
     _nextScopeId = 1;
     init() {
@@ -4710,11 +4655,16 @@ class FLAssetModule extends FLFrameworkModule {
         this._assetDependencyMap.clear();
         this._assetReleaseCallbackMap.clear();
         this._bundleReleasePolicyMap.clear();
+        this._bundleActiveAssetKeyMap.clear();
+        this.resetAssetIdleSweepCursor();
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
         this._assetIdleReleaseSeconds = 0;
         this._bundleIdleReleaseSeconds = 0;
+        this._nextAssetIdleSweepAt = 0;
+        this._nextBundleIdleSweepAt = 0;
+        this._nextDiagnosticsPruneAt = 0;
         this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         this._nextScopeId = 1;
     }
@@ -4746,11 +4696,16 @@ class FLAssetModule extends FLFrameworkModule {
             this._assetDependencyMap.clear();
             this._assetReleaseCallbackMap.clear();
             this._bundleReleasePolicyMap.clear();
+            this._bundleActiveAssetKeyMap.clear();
+            this.resetAssetIdleSweepCursor();
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
             this._assetIdleReleaseSeconds = 0;
             this._bundleIdleReleaseSeconds = 0;
+            this._nextAssetIdleSweepAt = 0;
+            this._nextBundleIdleSweepAt = 0;
+            this._nextDiagnosticsPruneAt = 0;
             this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         }
         errorCollector.throwIfAny();
@@ -4782,6 +4737,7 @@ class FLAssetModule extends FLFrameworkModule {
             ...this._diagnosticsRetentionConfig,
             releasedHistoryRetentionSeconds: seconds
         };
+        this._nextDiagnosticsPruneAt = 0;
         this.pruneReleasedHistoryRecords();
     }
     /**
@@ -4797,6 +4753,7 @@ class FLAssetModule extends FLFrameworkModule {
             ...this._diagnosticsRetentionConfig,
             maxReleasedHistoryCount: count
         };
+        this._nextDiagnosticsPruneAt = 0;
         this.pruneReleasedHistoryRecords();
     }
     /**
@@ -4824,6 +4781,8 @@ class FLAssetModule extends FLFrameworkModule {
             throw new FlFrameworkException("Asset idle release seconds is invalid.");
         }
         this._assetIdleReleaseSeconds = seconds;
+        this._nextAssetIdleSweepAt = 0;
+        this.resetAssetIdleSweepCursor();
     }
     /**
      * 设置 bundle 空闲清理窗口。
@@ -4834,6 +4793,7 @@ class FLAssetModule extends FLFrameworkModule {
             throw new FlFrameworkException("Bundle idle release seconds is invalid.");
         }
         this._bundleIdleReleaseSeconds = seconds;
+        this._nextBundleIdleSweepAt = 0;
     }
     /**
      * 设置默认 bundle 释放策略。
@@ -4905,9 +4865,18 @@ class FLAssetModule extends FLFrameworkModule {
     }
     update(_elapseSeconds, _realElapseSec) {
         const now = Date.now();
-        this.sweepIdleAssets(now);
-        this.sweepIdleBundles(now);
-        this.pruneReleasedHistoryRecords(now);
+        if (this.shouldRunTimedSweep(now, this._nextAssetIdleSweepAt, this._assetIdleReleaseSeconds)) {
+            this._nextAssetIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._assetIdleReleaseSeconds, this._assetIdleSweepIntervalSeconds));
+            this.sweepIdleAssets(now);
+        }
+        if (this.shouldRunTimedSweep(now, this._nextBundleIdleSweepAt, this._bundleIdleReleaseSeconds)) {
+            this._nextBundleIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._bundleIdleReleaseSeconds, this._bundleIdleSweepIntervalSeconds));
+            this.sweepIdleBundles(now);
+        }
+        if (this.shouldRunDiagnosticsPrune(now)) {
+            this._nextDiagnosticsPruneAt = this.resolveNextSweepAt(now, this._diagnosticsPruneIntervalSeconds);
+            this.pruneReleasedHistoryRecords(now);
+        }
     }
     createAssetScope(name) {
         if (!name) {
@@ -5116,60 +5085,70 @@ class FLAssetModule extends FLFrameworkModule {
     loadAsset(bundleName, assetName, assetType, loadAssetCallback) {
         this.checkAssetHelperValid();
         this._assetHelper.loadAsset(bundleName, assetName, assetType, (handle) => {
-            this.cacheLoadedAsset("asset", bundleName, assetName, handle?.asset, assetType);
+            this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
             loadAssetCallback?.(handle);
         });
     }
     async loadAssetAsync(bundleName, assetName, assetType) {
         this.checkAssetHelperValid();
         const handle = await this._assetHelper.loadAssetAsync(bundleName, assetName, assetType);
-        this.cacheLoadedAsset("asset", bundleName, assetName, handle?.asset, assetType);
+        this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
         return handle;
     }
     loadRemote(url, loadAssetCallback, ext) {
         this.checkAssetHelperValid();
         this._assetHelper.loadRemote(url, (handle) => {
-            this.cacheLoadedAsset("remote", "", url, handle?.asset);
+            this.cacheLoadedHandleAsset("remote", "", url, handle);
             loadAssetCallback?.(handle);
         }, ext);
     }
     async loadRemoteAsync(url, ext) {
         this.checkAssetHelperValid();
         const asset = await this._assetHelper.loadRemoteAsync(url, ext);
-        this.cacheLoadedAsset("remote", "", url, asset);
+        if (asset != null) {
+            this.cacheLoadedAsset("remote", "", url, asset);
+        }
         return asset;
     }
     loadPrefab(bundleName, assetName, loadAssetCallback) {
         this.checkAssetHelperValid();
         this._assetHelper.loadPrefab(bundleName, assetName, (handle) => {
-            this.cacheLoadedAsset("prefab", bundleName, assetName, handle?.asset);
+            this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
             loadAssetCallback?.(handle);
         });
     }
     loadPrefabAsync(bundleName, assetName) {
         this.checkAssetHelperValid();
         return this._assetHelper.loadPrefabAsync(bundleName, assetName).then((handle) => {
-            this.cacheLoadedAsset("prefab", bundleName, assetName, handle?.asset);
+            this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
             return handle;
         });
     }
     loadBundle(bundleName, loadAssetCallback) {
         this.checkAssetHelperValid();
         this._assetHelper.loadBundle(bundleName, (handle) => {
-            this.cacheLoadedAsset("bundle", "", bundleName, handle?.asset);
+            this.cacheLoadedHandleAsset("bundle", "", bundleName, handle);
             loadAssetCallback?.(handle);
         });
     }
     async loadBundleAsync(bundleName) {
         this.checkAssetHelperValid();
         const bundle = await this._assetHelper.loadBundleAsync(bundleName);
-        this.cacheLoadedAsset("bundle", "", bundleName, bundle);
+        if (bundle != null) {
+            this.cacheLoadedAsset("bundle", "", bundleName, bundle);
+        }
         return bundle;
     }
     checkAssetHelperValid() {
         if (!this._assetHelper) {
             throw new FlFrameworkException("Asset helper is invalid.");
         }
+    }
+    cacheLoadedHandleAsset(kind, bundleName, assetName, handle, assetType) {
+        if (!handle?.isSucceed || handle.asset == null) {
+            return;
+        }
+        this.cacheLoadedAsset(kind, bundleName, assetName, handle.asset, assetType);
     }
     cacheLoadedAsset(kind, bundleName, assetName, asset, assetType) {
         if (!assetName) {
@@ -5190,6 +5169,7 @@ class FLAssetModule extends FLFrameworkModule {
                 if (record.asset) {
                     this.unregisterAssetObjectKey(record.asset, record.assetKey);
                 }
+                this.removeBundleActiveAssetKey(record);
                 record.updateAsset(null);
                 this.removeAssetProfilerAttribution(record.assetKey);
                 this.traceAssetEvent("asset.unloaded", record, "info");
@@ -5222,6 +5202,7 @@ class FLAssetModule extends FLFrameworkModule {
             record.updateAsset(asset);
         }
         this.registerAssetObjectKey(asset, assetKey);
+        this.addBundleActiveAssetKey(record);
         this.ensureBundleRecord(bundleName, kind === "bundle" ? asset : null, assetKey);
     }
     bindRuntimeAssetParent(assetKey, parentAssetOrKey) {
@@ -5491,10 +5472,25 @@ class FLAssetModule extends FLFrameworkModule {
     }
     sweepIdleAssets(now) {
         if (this._assetIdleReleaseSeconds <= 0) {
+            this.resetAssetIdleSweepCursor();
             return;
         }
+        if (!this._assetIdleSweepIterator) {
+            this._assetIdleSweepIterator = this._assetRecordMap.entries();
+        }
         const idleWindowMs = this._assetIdleReleaseSeconds * 1000;
-        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+        let scannedCount = 0;
+        while (scannedCount < this._assetIdleSweepBatchSize) {
+            const nextRecord = this._assetIdleSweepIterator.next();
+            if (nextRecord.done) {
+                this.resetAssetIdleSweepCursor();
+                break;
+            }
+            scannedCount++;
+            const [assetKey, record] = nextRecord.value;
+            if (this._assetRecordMap.get(assetKey) !== record) {
+                continue;
+            }
             if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
                 continue;
             }
@@ -5510,6 +5506,7 @@ class FLAssetModule extends FLFrameworkModule {
             this._assetCache.delete(assetKey);
             this._assetCache.delete(scopedKey);
             this.removeAliasSource(record.assetName, scopedKey);
+            this.removeBundleActiveAssetKey(record);
             record.updateAsset(null);
             this.cleanupReleasedAssetRecord(assetKey, record);
         }
@@ -5739,17 +5736,52 @@ class FLAssetModule extends FLFrameworkModule {
         return `scope:${normalizedBundleName}:${normalizedAssetName}:${typeName || ""}`;
     }
     hasActiveNonBundleAssets(bundleName) {
-        for (const record of this._assetRecordMap.values()) {
-            if (record.bundleName !== bundleName || record.kind === "bundle" || !record.asset) {
-                continue;
-            }
-            return true;
+        return (this._bundleActiveAssetKeyMap.get(bundleName)?.size ?? 0) > 0;
+    }
+    addBundleActiveAssetKey(record) {
+        if (!record.bundleName || record.kind === "bundle" || !record.asset) {
+            return;
         }
-        return false;
+        let activeAssetKeys = this._bundleActiveAssetKeyMap.get(record.bundleName);
+        if (!activeAssetKeys) {
+            activeAssetKeys = new Set();
+            this._bundleActiveAssetKeyMap.set(record.bundleName, activeAssetKeys);
+        }
+        activeAssetKeys.add(record.assetKey);
+    }
+    removeBundleActiveAssetKey(record) {
+        if (!record.bundleName || record.kind === "bundle") {
+            return;
+        }
+        const activeAssetKeys = this._bundleActiveAssetKeyMap.get(record.bundleName);
+        if (!activeAssetKeys) {
+            return;
+        }
+        activeAssetKeys.delete(record.assetKey);
+        if (activeAssetKeys.size === 0) {
+            this._bundleActiveAssetKeyMap.delete(record.bundleName);
+        }
     }
     pruneReleasedHistoryRecords(now = Date.now()) {
         this.pruneReleasedHistoryByRetentionWindow(now);
         this.pruneReleasedHistoryByMaxCount();
+    }
+    resetAssetIdleSweepCursor() {
+        this._assetIdleSweepIterator = null;
+    }
+    shouldRunTimedSweep(now, nextSweepAt, idleReleaseSeconds) {
+        return idleReleaseSeconds > 0 && (nextSweepAt <= 0 || now >= nextSweepAt);
+    }
+    shouldRunDiagnosticsPrune(now) {
+        const retentionConfig = this._diagnosticsRetentionConfig;
+        const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
+        return hasRetentionRule && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
+    }
+    resolveNextSweepAt(now, intervalSeconds) {
+        return now + Math.max(intervalSeconds, 0) * 1000;
+    }
+    resolveIdleSweepIntervalSeconds(idleReleaseSeconds, defaultIntervalSeconds) {
+        return Math.min(idleReleaseSeconds, defaultIntervalSeconds);
     }
     pruneReleasedHistoryByRetentionWindow(now) {
         const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
@@ -6027,7 +6059,7 @@ class LoadAssetAgentHelperUpdateEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-var index$l = /*#__PURE__*/Object.freeze({
+var index$o = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LoadAssetAgentHelperErrorEventArgs: LoadAssetAgentHelperErrorEventArgs,
     LoadAssetAgentHelperLoadCompleteEventArgs: LoadAssetAgentHelperLoadCompleteEventArgs,
@@ -6056,7 +6088,7 @@ var assetType = /*#__PURE__*/Object.freeze({
  * @Description:
 */
 
-var index$k = /*#__PURE__*/Object.freeze({
+var index$n = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FLAssetHandle: FLAssetHandle,
     FLAssetModule: FLAssetModule,
@@ -6064,7 +6096,7 @@ var index$k = /*#__PURE__*/Object.freeze({
     FLBaseHandle: FLBaseHandle,
     get FLBundleReleasePolicy () { return FLBundleReleasePolicy; },
     get FLLoadAssetProgressType () { return FLLoadAssetProgressType; },
-    event: index$l,
+    event: index$o,
     type: assetType
 });
 
@@ -6424,6 +6456,7 @@ class ObjectPool extends ObjectPoolBase {
         this._capacity = capacity;
         this._expiredTime = expireTime;
         this._priority = priority;
+        this._autoReleaseTime = 0;
     }
     /**
      * 对象类型。
@@ -6693,6 +6726,9 @@ class ObjectPool extends ObjectPoolBase {
      * @param realElapseSeconds
      */
     update(elapseSeconds, realElapseSeconds) {
+        if (this._autoReleaseInterval <= 0) {
+            return;
+        }
         this._autoReleaseTime += realElapseSeconds;
         if (this._autoReleaseTime < this._autoReleaseInterval) {
             return;
@@ -6735,24 +6771,29 @@ class ObjectPool extends ObjectPoolBase {
     defaultReleaseObjectFilterCallback(candidateObjects, toReleaseCount, expiredTime) {
         this._cacheToReleaseObjects.length = 0;
         if (expiredTime > 0) {
-            for (let index = candidateObjects.length - 1; index >= 0; index--) {
+            let writeIndex = 0;
+            for (let index = 0; index < candidateObjects.length; index++) {
                 const obj = candidateObjects[index];
                 if (obj.lastUseTime < expiredTime) {
                     this._cacheToReleaseObjects.push(obj);
-                    candidateObjects.splice(index, 1);
+                    continue;
                 }
+                candidateObjects[writeIndex++] = obj;
             }
+            candidateObjects.length = writeIndex;
             toReleaseCount -= this._cacheToReleaseObjects.length;
         }
-        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
-            for (let j = index + 1; j < candidateObjects.length; j++) {
-                if (candidateObjects[index].priority > candidateObjects[j].priority || (candidateObjects[index].priority === candidateObjects[j].priority &&
-                    candidateObjects[index].lastUseTime > candidateObjects[j].lastUseTime)) {
-                    const temp = candidateObjects[index];
-                    candidateObjects[index] = candidateObjects[j];
-                    candidateObjects[j] = temp;
-                }
+        if (toReleaseCount <= 0) {
+            return this._cacheToReleaseObjects;
+        }
+        candidateObjects.sort((left, right) => {
+            const priorityDelta = left.priority - right.priority;
+            if (priorityDelta !== 0) {
+                return priorityDelta;
             }
+            return left.lastUseTime - right.lastUseTime;
+        });
+        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
             this._cacheToReleaseObjects.push(candidateObjects[index]);
             toReleaseCount--;
         }
@@ -7060,7 +7101,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$j = /*#__PURE__*/Object.freeze({
+var index$m = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FLObject: FLObject,
     FLObjectBase: FLObjectBase,
@@ -7079,31 +7120,88 @@ var index$j = /*#__PURE__*/Object.freeze({
  * @Description: UI 显示配置协议。
  */
 /**
+ * 商业 UI 运行时使用的语义化 UI 类型。
+ */
+var UIKind;
+(function (UIKind) {
+    UIKind[UIKind["Page"] = 1] = "Page";
+    UIKind[UIKind["HUD"] = 2] = "HUD";
+    UIKind[UIKind["Popup"] = 3] = "Popup";
+    UIKind[UIKind["Overlay"] = 4] = "Overlay";
+    UIKind[UIKind["Toast"] = 5] = "Toast";
+})(UIKind || (UIKind = {}));
+/**
+ * 标准化商业 UI 层级名称。
+ */
+var UILayerName;
+(function (UILayerName) {
+    UILayerName[UILayerName["Page"] = 1] = "Page";
+    UILayerName[UILayerName["HUD"] = 2] = "HUD";
+    UILayerName[UILayerName["Popup"] = 3] = "Popup";
+    UILayerName[UILayerName["Overlay"] = 4] = "Overlay";
+    UILayerName[UILayerName["Toast"] = 5] = "Toast";
+})(UILayerName || (UILayerName = {}));
+/**
+ * UI 打开意图。
+ */
+var UINavigationIntent;
+(function (UINavigationIntent) {
+    UINavigationIntent[UINavigationIntent["Auto"] = 1] = "Auto";
+    UINavigationIntent[UINavigationIntent["Push"] = 2] = "Push";
+    UINavigationIntent[UINavigationIntent["Replace"] = 3] = "Replace";
+    UINavigationIntent[UINavigationIntent["Popup"] = 4] = "Popup";
+    UINavigationIntent[UINavigationIntent["Overlay"] = 5] = "Overlay";
+    UINavigationIntent[UINavigationIntent["Toast"] = 6] = "Toast";
+})(UINavigationIntent || (UINavigationIntent = {}));
+/**
+ * 重复打开同一个 UIID 时的处理策略。
+ */
+var UIDuplicateOpenPolicy;
+(function (UIDuplicateOpenPolicy) {
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["Reject"] = 1] = "Reject";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["FocusExisting"] = 2] = "FocusExisting";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["ReplaceExisting"] = 3] = "ReplaceExisting";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["StackNew"] = 4] = "StackNew";
+})(UIDuplicateOpenPolicy || (UIDuplicateOpenPolicy = {}));
+/**
  * 从底到顶的 UI 层级顺序。
  */
-const UI_LAYER_ORDER = ["Page", "HUD", "Popup", "Overlay", "Toast"];
+const UI_LAYER_ORDER = [
+    UILayerName.Page,
+    UILayerName.HUD,
+    UILayerName.Popup,
+    UILayerName.Overlay,
+    UILayerName.Toast
+];
+const UI_LAYER_GROUP_NAME_BY_LAYER = {
+    [UILayerName.Page]: "Page",
+    [UILayerName.HUD]: "HUD",
+    [UILayerName.Popup]: "Popup",
+    [UILayerName.Overlay]: "Overlay",
+    [UILayerName.Toast]: "Toast"
+};
 const UI_LAYER_BY_KIND = {
-    page: "Page",
-    hud: "HUD",
-    popup: "Popup",
-    overlay: "Overlay",
-    toast: "Toast"
+    [UIKind.Page]: UILayerName.Page,
+    [UIKind.HUD]: UILayerName.HUD,
+    [UIKind.Popup]: UILayerName.Popup,
+    [UIKind.Overlay]: UILayerName.Overlay,
+    [UIKind.Toast]: UILayerName.Toast
 };
 const UI_KIND_BY_LAYER = {
-    Page: "page",
-    HUD: "hud",
-    Popup: "popup",
-    Overlay: "overlay",
-    Toast: "toast"
+    [UILayerName.Page]: UIKind.Page,
+    [UILayerName.HUD]: UIKind.HUD,
+    [UILayerName.Popup]: UIKind.Popup,
+    [UILayerName.Overlay]: UIKind.Overlay,
+    [UILayerName.Toast]: UIKind.Toast
 };
 const DEFAULT_MASK_POLICY_BY_KIND = {
-    popup: {
+    [UIKind.Popup]: {
         enabled: true,
         opacity: 180,
         color: "#000000",
         blockInput: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         enabled: true,
         opacity: 160,
         color: "#000000",
@@ -7111,86 +7209,112 @@ const DEFAULT_MASK_POLICY_BY_KIND = {
     }
 };
 const DEFAULT_MODAL_POLICY_BY_KIND = {
-    page: {
+    [UIKind.Page]: {
         enabled: false,
         affectLayers: []
     },
-    hud: {
+    [UIKind.HUD]: {
         enabled: false,
         affectLayers: []
     },
-    popup: {
+    [UIKind.Popup]: {
         enabled: true,
-        affectLayers: ["Page", "HUD"],
+        affectLayers: [UILayerName.Page, UILayerName.HUD],
         pauseBelow: true,
-        suspendHeavyEffectsBelow: true
+        suspendHeavyEffectsBelow: true,
+        freezeBelow: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         enabled: true,
-        affectLayers: ["Page", "HUD", "Popup"],
+        affectLayers: [UILayerName.Page, UILayerName.HUD, UILayerName.Popup],
         pauseBelow: true,
-        suspendHeavyEffectsBelow: false
+        suspendHeavyEffectsBelow: false,
+        freezeBelow: true
     },
-    toast: {
+    [UIKind.Toast]: {
         enabled: false,
         affectLayers: []
     }
 };
 const DEFAULT_CLOSE_POLICY_BY_KIND = {
-    page: {
-        allowManualClose: true,
+    [UIKind.Page]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     },
-    hud: {
-        allowManualClose: true,
+    [UIKind.HUD]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     },
-    popup: {
-        allowManualClose: true,
+    [UIKind.Popup]: {
+        allowUserClose: true,
         closeOnBackKey: true,
         closeOnEscapeKey: true,
-        closeOnMaskTap: false
+        closeOnMaskTap: true
     },
-    overlay: {
-        allowManualClose: true,
+    [UIKind.Overlay]: {
+        allowUserClose: true,
         closeOnBackKey: true,
         closeOnEscapeKey: true,
-        closeOnMaskTap: false
+        closeOnMaskTap: true
     },
-    toast: {
-        allowManualClose: true,
+    [UIKind.Toast]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     }
 };
 const DEFAULT_RUNTIME_FEATURES_BY_KIND = {
-    page: {
+    [UIKind.Page]: {
         allowStack: false,
-        keepAliveWhenCovered: true
+        keepAliveWhenCovered: false,
+        consumeInput: true
     },
-    hud: {
+    [UIKind.HUD]: {
         persistent: true,
         allowStack: false,
         keepAliveWhenCovered: true,
         consumeInput: false
     },
-    popup: {
+    [UIKind.Popup]: {
         allowStack: true,
         consumeInput: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         allowStack: true,
         consumeInput: true
     },
-    toast: {
+    [UIKind.Toast]: {
         allowStack: true,
         keepAliveWhenCovered: true,
         consumeInput: false
+    }
+};
+const DEFAULT_NAVIGATION_POLICY_BY_KIND = {
+    [UIKind.Page]: {
+        intent: UINavigationIntent.Push,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.HUD]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Popup]: {
+        intent: UINavigationIntent.Popup,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject,
+        popupPriority: 0
+    },
+    [UIKind.Overlay]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Toast]: {
+        intent: UINavigationIntent.Toast,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
     }
 };
 /**
@@ -7222,6 +7346,35 @@ function resolveUIKind(uiKind, layer) {
         return undefined;
     }
     return UI_KIND_BY_LAYER[layer];
+}
+/**
+ * 获取层级对应的标准 UI 组名。
+ * @param layer UI 层级。
+ * @returns 对应 UI 组名；未知层级返回 `undefined`。
+ */
+function getUILayerGroupName(layer) {
+    return layer ? UI_LAYER_GROUP_NAME_BY_LAYER[layer] : undefined;
+}
+/**
+ * 从 UI 组名解析标准层级。
+ * @param name UI 组名。
+ * @returns 对应 UI 层级；非标准组名返回 `undefined`。
+ */
+function parseUILayerName(name) {
+    switch (name) {
+        case "Page":
+            return UILayerName.Page;
+        case "HUD":
+            return UILayerName.HUD;
+        case "Popup":
+            return UILayerName.Popup;
+        case "Overlay":
+            return UILayerName.Overlay;
+        case "Toast":
+            return UILayerName.Toast;
+        default:
+            return undefined;
+    }
 }
 /**
  * 克隆遮罩策略。
@@ -7261,6 +7414,14 @@ function cloneUIRuntimeFeatures(features) {
     return features ? { ...features } : undefined;
 }
 /**
+ * 克隆导航策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+function cloneUINavigationPolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+/**
  * 根据语义类型或层级获取默认遮罩策略。
  * @param uiKind 语义化 UI 类型。
  * @param layer 目标层级。
@@ -7297,13 +7458,22 @@ function getDefaultUIRuntimeFeatures(uiKind, layer) {
     return cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 /**
+ * 根据语义类型或层级获取默认导航策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认导航策略。
+ */
+function getDefaultUINavigationPolicy(uiKind, layer) {
+    return cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+}
+/**
  * 解析兼容旧同组覆盖逻辑的默认暂停标记。
  * @param showConfig 运行时 UI 配置。
  * @returns 解析后的暂停标记。
  */
-function resolveDefaultPauseCoveredUIForm(showConfig) {
-    if (showConfig.defaultPauseCoveredUIForm != null) {
-        return showConfig.defaultPauseCoveredUIForm;
+function resolvePauseCoveredUICtrl(showConfig) {
+    if (showConfig.pauseCovered != null) {
+        return showConfig.pauseCovered;
     }
     return showConfig.modalPolicy?.pauseBelow ?? false;
 }
@@ -7320,6 +7490,7 @@ function normalizeUIShowConfig(showConfig, overrides) {
     const modalPolicy = mergeModalPolicy(getDefaultUIModalPolicy(resolvedKind, resolvedLayer), showConfig.modalPolicy, overrides?.modalPolicy);
     const closePolicy = mergeClosePolicy(getDefaultUIClosePolicy(resolvedKind, resolvedLayer), showConfig.closePolicy, overrides?.closePolicy);
     const runtimeFeatures = mergeRuntimeFeatures(getDefaultUIRuntimeFeatures(resolvedKind, resolvedLayer), showConfig.runtimeFeatures, overrides?.runtimeFeatures);
+    const navigationPolicy = mergeNavigationPolicy(getDefaultUINavigationPolicy(resolvedKind, resolvedLayer), showConfig.navigationPolicy, overrides?.navigationPolicy);
     const normalized = {
         bundleName: showConfig.bundleName,
         prefabPath: showConfig.prefabPath,
@@ -7328,11 +7499,12 @@ function normalizeUIShowConfig(showConfig, overrides) {
         maskPolicy,
         modalPolicy,
         closePolicy,
-        runtimeFeatures
+        runtimeFeatures,
+        navigationPolicy
     };
-    normalized.defaultPauseCoveredUIForm = overrides?.defaultPauseCoveredUIForm
-        ?? resolveDefaultPauseCoveredUIForm({
-            defaultPauseCoveredUIForm: showConfig.defaultPauseCoveredUIForm,
+    normalized.pauseCovered = overrides?.pauseCovered
+        ?? resolvePauseCoveredUICtrl({
+            pauseCovered: showConfig.pauseCovered,
             modalPolicy
         });
     return normalized;
@@ -7368,6 +7540,14 @@ function mergeRuntimeFeatures(defaults, config, overrides) {
     const merged = {
         ...cloneUIRuntimeFeatures(defaults),
         ...cloneUIRuntimeFeatures(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+function mergeNavigationPolicy(defaults, config, overrides) {
+    const merged = {
+        ...cloneUINavigationPolicy(defaults),
+        ...cloneUINavigationPolicy(config),
         ...(overrides ? { ...overrides } : undefined)
     };
     return Object.keys(merged).length > 0 ? merged : undefined;
@@ -7648,18 +7828,18 @@ class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
      * @param serialId 界面序列ID。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
-     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+     * @param pauseCoveredUICtrl 是否暂停被覆盖的界面。
      * @param errorMsg 错误信息。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
      *
     **/
-    static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUIForm, errorMsg, userData) {
+    static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUICtrl, errorMsg, userData) {
         let eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
-        eventArgs._pauseCoveredUICtrl = pauseCoveredUIForm;
+        eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._errorMsg = errorMsg;
         eventArgs._userData = userData;
         return eventArgs;
@@ -8333,7 +8513,7 @@ class UIFreezeCoordinator {
         }
         const showConfig = resolveShowConfig(uiCtrl);
         const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
-        if (!layer || layer !== "Page") {
+        if (!layer || layer !== UILayerName.Page) {
             return null;
         }
         const layerState = layerStateMap.get(layer);
@@ -8344,8 +8524,12 @@ class UIFreezeCoordinator {
         if (sourceLayers.length <= 0) {
             return null;
         }
+        const targetLayerName = getUILayerGroupName(layer) ?? String(layer);
+        const sourceLayerNames = sourceLayers
+            .map((sourceLayer) => getUILayerGroupName(sourceLayer) ?? String(sourceLayer))
+            .join("|");
         return {
-            sessionKey: `${uiCtrl.UIID}:${layer}:${sourceLayers.join("|")}`,
+            sessionKey: `${uiCtrl.UIID}:${targetLayerName}:${sourceLayerNames}`,
             uiCtrl,
             targetLayer: layer,
             sourceLayers,
@@ -8458,16 +8642,7 @@ class UIFreezeCoordinator {
         return this._operationVersionMap.get(uiCtrl) ?? 0;
     }
     tryParseLayerName(groupName) {
-        switch (groupName) {
-            case "Page":
-            case "HUD":
-            case "Popup":
-            case "Overlay":
-            case "Toast":
-                return groupName;
-            default:
-                return undefined;
-        }
+        return parseUILayerName(groupName);
     }
     isPromiseLike(value) {
         return typeof value?.then === "function";
@@ -8548,7 +8723,7 @@ class UIModalCoordinator {
         return topCtrlsByLayer;
     }
     tryParseLayerName(groupName) {
-        return UI_LAYER_ORDER.find((layerName) => layerName === groupName);
+        return parseUILayerName(groupName);
     }
     getLayerOrder(layer) {
         return UI_LAYER_ORDER.indexOf(layer);
@@ -8570,6 +8745,7 @@ class UIModule extends FLFrameworkModule {
     _uiCtrlSessionScopeMap;
     _uiCtrlRuntimeConfigMap;
     _uiCtrlAppliedModalStateMap;
+    _uiNavigationEntryMap;
     _modalPauseBaselineMap;
     _recycleQueue;
     _freezeCoordinator;
@@ -8580,6 +8756,7 @@ class UIModule extends FLFrameworkModule {
     _instancePool;
     _uiCtrlHelper;
     _isShutdown;
+    _nextNavigationOpenOrder;
     _openUICtrlSuccessEventHandler;
     _openUICtrlFailureEventHandler;
     _openUICtrlUpdateEventHandler;
@@ -8593,6 +8770,7 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlSessionScopeMap = new Map();
         this._uiCtrlRuntimeConfigMap = new Map();
         this._uiCtrlAppliedModalStateMap = new Map();
+        this._uiNavigationEntryMap = new Map();
         this._modalPauseBaselineMap = new Map();
         this._recycleQueue = new Queue();
         this._freezeCoordinator = new UIFreezeCoordinator({
@@ -8610,6 +8788,7 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlHelper = null;
         this._instancePool = null;
         this._isShutdown = false;
+        this._nextNavigationOpenOrder = 1;
         this._openUICtrlSuccessEventHandler = new FCEventHandler();
         this._openUICtrlFailureEventHandler = new FCEventHandler();
         this._openUICtrlUpdateEventHandler = new FCEventHandler();
@@ -8734,9 +8913,11 @@ class UIModule extends FLFrameworkModule {
             this._uiCtrlSessionScopeMap.clear();
             this._uiCtrlRuntimeConfigMap.clear();
             this._uiCtrlAppliedModalStateMap.clear();
+            this._uiNavigationEntryMap.clear();
             this._uiFreezeBackend = null;
             this._modalPauseBaselineMap.clear();
             this._recycleQueue.clear();
+            this._nextNavigationOpenOrder = 1;
         }
         errorCollector.throwIfAny();
     }
@@ -8927,6 +9108,7 @@ class UIModule extends FLFrameworkModule {
     dumpDiagnosticsSnapshot() {
         const groups = [];
         const loadedUICtrls = [];
+        const navigationEntries = [];
         for (const uiGroup of this._uiGroupMap.values()) {
             const currentUICtrl = uiGroup.currentUICtrl;
             groups.push({
@@ -8940,6 +9122,7 @@ class UIModule extends FLFrameworkModule {
             for (const uiCtrl of uiGroup.internalGetAllUICtrls()) {
                 const uiCtrlInfo = uiGroup.getUICtrlInfo(uiCtrl);
                 const modalState = this._uiCtrlAppliedModalStateMap.get(uiCtrl);
+                const navigationEntry = this.createDiagnosticsNavigationEntry(uiCtrl, uiGroup, uiCtrl.depthInGroup);
                 loadedUICtrls.push({
                     assetName: uiCtrl.uiCtrlAssetName,
                     covered: uiCtrlInfo?.covered ?? false,
@@ -8951,21 +9134,97 @@ class UIModule extends FLFrameworkModule {
                     paused: uiCtrlInfo?.paused ?? false,
                     uiId: uiCtrl.UIID
                 });
+                navigationEntries.push(navigationEntry);
             }
         }
         groups.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
         loadedUICtrls.sort((a, b) => a.groupName.localeCompare(b.groupName) || b.depthInGroup - a.depthInGroup || a.uiId - b.uiId);
+        navigationEntries.sort((a, b) => this.compareDiagnosticsNavigationEntries(a, b));
         return {
             freezeBackendReady: this._uiFreezeBackend != null,
             groups,
+            hudStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.HUD || entry.layer === UILayerName.HUD),
             loadedUICtrlCount: loadedUICtrls.length,
             loadedUICtrls,
             loadingUICtrlCount: this._uiCtrlBeingLoadedMap.size,
             loadingUIIds: Array.from(this._uiCtrlBeingLoadedMap.keys()).sort((a, b) => a - b),
+            navigationStack: navigationEntries,
+            overlayStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Overlay || entry.layer === UILayerName.Overlay),
+            pageStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Page || entry.layer === UILayerName.Page),
+            popupStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Popup || entry.layer === UILayerName.Popup),
             releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadSet.size,
             releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadSet.values()).sort((a, b) => a - b),
+            toastStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Toast || entry.layer === UILayerName.Toast),
             uiGroupCount: this._uiGroupMap.size
         };
+    }
+    findTopmostUserClosableUICtrl(trigger) {
+        const candidates = this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.isUserCloseAllowed(uiCtrl, trigger))
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+        return candidates[0] ?? null;
+    }
+    closeTopmostUserClosableUICtrl(trigger, userData) {
+        const uiCtrl = this.findTopmostUserClosableUICtrl(trigger);
+        if (!uiCtrl) {
+            return false;
+        }
+        this.closeUICtrl(uiCtrl, userData);
+        return true;
+    }
+    pushPage(UIID, options) {
+        return this.openUICtrl(UIID, this.createPageNavigationOpenOptions(options, UINavigationIntent.Push));
+    }
+    pushPageAsync(UIID, options) {
+        return this.openUICtrlAsync(UIID, this.createPageNavigationOpenOptions(options, UINavigationIntent.Push));
+    }
+    replacePage(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
+        if (previousTopPage) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+        }
+        return this.openUICtrl(UIID, pageOptions);
+    }
+    async replacePageAsync(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
+        if (previousTopPage?.UIID === UIID) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+            return this.openUICtrlAsync(UIID, pageOptions);
+        }
+        const uiCtrl = await this.openUICtrlAsync(UIID, pageOptions);
+        if (previousTopPage && previousTopPage !== uiCtrl && this.hasUICtrl(previousTopPage.UIID)) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+        }
+        return uiCtrl;
+    }
+    popPage(userData) {
+        const pages = this.getLayerUICtrlsTopFirst(UILayerName.Page);
+        if (pages.length <= 1) {
+            return false;
+        }
+        this.closeUICtrl(pages[0], userData);
+        return true;
+    }
+    popToPage(UIID, userData) {
+        return this.popToPageByPredicate((uiCtrl) => uiCtrl.UIID === UIID, userData);
+    }
+    popToRoute(routeKey, userData) {
+        if (!routeKey) {
+            throw new FlFrameworkException("UI route key is invalid.");
+        }
+        return this.popToPageByPredicate((uiCtrl) => this._uiNavigationEntryMap.get(uiCtrl)?.routeKey === routeKey, userData);
+    }
+    resetPageStack(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        return this.openUICtrl(UIID, pageOptions);
+    }
+    async resetPageStackAsync(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        return this.openUICtrlAsync(UIID, pageOptions);
     }
     isLoadingUICtrl(UIID) {
         if (typeof UIID === "string" && !UIID) {
@@ -8992,7 +9251,7 @@ class UIModule extends FLFrameworkModule {
         }
         return this.hasUICtrl(uiCtrl.UIID);
     }
-    openUICtrl(UIID, uiGroupNameOrOptions, userData, pauseCoveredUIForm) {
+    openUICtrl(UIID, uiGroupNameOrOptions, userData, pauseCoveredUICtrl) {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -9006,8 +9265,11 @@ class UIModule extends FLFrameworkModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
-        this.ensureUICtrlCanOpen(UIID);
-        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUIForm);
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
+        if (duplicateUICtrl) {
+            return duplicateUICtrl.UIID;
+        }
         const uiCtrlAssetName = openOptions.showConfig.prefabPath;
         const bundleName = openOptions.showConfig.bundleName;
         if (!uiCtrlAssetName) {
@@ -9027,23 +9289,34 @@ class UIModule extends FLFrameworkModule {
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
-                const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
-                if (handle.isSucceed) {
-                    //加载回调需要提供一个加载耗时
-                    this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
+            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
+                    loadCallbackInvoked = true;
+                    if (handle?.isSucceed) {
+                        //加载回调需要提供一个加载耗时
+                        this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
+                    }
+                    else {
+                        this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+                    }
+                });
+            }
+            catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
                 }
-                else {
-                    this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
-                }
-            });
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+            }
         }
         else {
-            this.internalOpenUICtrl(UIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUIForm, false, 0, openOptions.userData, openOptions.showConfig);
+            this.internalOpenUICtrl(UIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUICtrl, false, 0, openOptions.userData, openOptions.showConfig);
         }
         return UIID;
     }
-    async openUICtrlAsync(UIID, uiGroupNameOrOptions, userData, pauseCoveredUIForm) {
+    async openUICtrlAsync(UIID, uiGroupNameOrOptions, userData, pauseCoveredUICtrl) {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -9057,8 +9330,11 @@ class UIModule extends FLFrameworkModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
-        this.ensureUICtrlCanOpen(UIID);
-        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUIForm);
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
+        if (duplicateUICtrl) {
+            return duplicateUICtrl;
+        }
         const uiCtrlAssetName = openOptions.showConfig.prefabPath;
         const bundleName = openOptions.showConfig.bundleName;
         if (!uiCtrlAssetName) {
@@ -9078,9 +9354,17 @@ class UIModule extends FLFrameworkModule {
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
             this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            const handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
-            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
-            if (handle.isSucceed) {
+            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig);
+            let handle;
+            try {
+                handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
+            }
+            catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+                throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${5 /* FLLoadAssetStatus.AssetError */}, error message ${errorMessage}.`);
+            }
+            if (handle?.isSucceed) {
                 //加载回调需要提供一个加载耗时
                 const uiCtrl = this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
                 if (uiCtrl) {
@@ -9088,11 +9372,11 @@ class UIModule extends FLFrameworkModule {
                 }
                 throw new FlFrameworkException(`UI ctrl ${UIID} open was cancelled.`);
             }
-            this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
-            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle.status}.`);
+            this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */}.`);
         }
         else {
-            return this.internalOpenUICtrl(UIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUIForm, false, 0, openOptions.userData, openOptions.showConfig);
+            return this.internalOpenUICtrl(UIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUICtrl, false, 0, openOptions.userData, openOptions.showConfig);
         }
     }
     closeUICtrl(UIID, userData) {
@@ -9131,6 +9415,7 @@ class UIModule extends FLFrameworkModule {
             this.disposeUICtrlSessionScope(uiCtrl);
             this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
             this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            this._uiNavigationEntryMap.delete(uiCtrl);
             uiGroup.refresh();
             this.refreshModalState();
             if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
@@ -9325,7 +9610,7 @@ class UIModule extends FLFrameworkModule {
             ReferencePool.release(openUICtrlDependencyAssetEventArgs);
         }
     }
-    internalOpenUICtrl(UIID, uiFormAssetName, uiGroup, uiFormInstance, pauseCoveredUIForm, isNewInstance, duration, userData, showConfig) {
+    internalOpenUICtrl(UIID, uiFormAssetName, uiGroup, uiFormInstance, pauseCoveredUICtrl, isNewInstance, duration, userData, showConfig) {
         let uiCtrl = null;
         let sessionScope = null;
         try {
@@ -9338,13 +9623,15 @@ class UIModule extends FLFrameworkModule {
             if (sessionScope) {
                 this._uiCtrlSessionScopeMap.set(uiCtrl, sessionScope);
             }
-            this._uiCtrlRuntimeConfigMap.set(uiCtrl, {
+            const runtimeShowConfig = {
                 ...normalizeUIShowConfig(showConfig ?? contextToShowConfig(context), {
-                    defaultPauseCoveredUIForm: pauseCoveredUIForm
+                    pauseCovered: pauseCoveredUICtrl
                 }),
-                defaultPauseCoveredUIForm: pauseCoveredUIForm
-            });
-            uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUIForm, isNewInstance, userData);
+                pauseCovered: pauseCoveredUICtrl
+            };
+            this._uiCtrlRuntimeConfigMap.set(uiCtrl, runtimeShowConfig);
+            this._uiNavigationEntryMap.set(uiCtrl, this.createRuntimeNavigationEntry(runtimeShowConfig.navigationPolicy));
+            uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUICtrl, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
             uiCtrl.onShow(userData);
             uiGroup.refresh();
@@ -9359,7 +9646,7 @@ class UIModule extends FLFrameworkModule {
                 durationMs: duration,
                 groupName: uiGroup.name,
                 isNewInstance,
-                pauseCoveredUIForm,
+                pauseCoveredUICtrl,
                 uiId: UIID
             });
             return uiCtrl;
@@ -9369,10 +9656,11 @@ class UIModule extends FLFrameworkModule {
             if (uiCtrl) {
                 this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
                 this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+                this._uiNavigationEntryMap.delete(uiCtrl);
             }
             this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
-                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUIForm, error.toString(), userData);
+                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUICtrl, error.toString(), userData);
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
@@ -9386,17 +9674,17 @@ class UIModule extends FLFrameworkModule {
             throw error;
         }
     }
-    resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, legacyUserData, legacyPauseCoveredUIForm) {
+    resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, legacyUserData, legacyPauseCoveredUICtrl) {
         const normalizedShowConfig = normalizeUIShowConfig(showConfig);
         if (typeof uiGroupNameOrOptions === "string") {
             const resolvedShowConfig = {
                 ...normalizedShowConfig,
-                defaultPauseCoveredUIForm: legacyPauseCoveredUIForm ?? resolveDefaultPauseCoveredUIForm(normalizedShowConfig)
+                pauseCovered: legacyPauseCoveredUICtrl ?? resolvePauseCoveredUICtrl(normalizedShowConfig)
             };
             return {
                 uiGroup: this.getRequiredUIGroup(uiGroupNameOrOptions),
                 userData: legacyUserData,
-                pauseCoveredUIForm: resolvedShowConfig.defaultPauseCoveredUIForm ?? false,
+                pauseCoveredUICtrl: resolvedShowConfig.pauseCovered ?? false,
                 showConfig: resolvedShowConfig
             };
         }
@@ -9406,22 +9694,20 @@ class UIModule extends FLFrameworkModule {
             maskPolicy: options.maskPolicyOverride,
             modalPolicy: options.modalPolicyOverride,
             closePolicy: options.closePolicyOverride,
-            defaultPauseCoveredUIForm: options.pauseCoveredUIForm
+            navigationPolicy: options.navigationPolicyOverride,
+            pauseCovered: options.pauseCoveredUICtrl
         });
         const resolvedLayer = resolvedShowConfig.layer;
         const resolvedGroupName = options.uiGroupName ?? this.inferUIGroupNameByLayer(resolvedLayer);
         return {
             uiGroup: this.getRequiredUIGroup(resolvedGroupName, resolvedLayer),
             userData: options.userData,
-            pauseCoveredUIForm: resolvedShowConfig.defaultPauseCoveredUIForm ?? false,
+            pauseCoveredUICtrl: resolvedShowConfig.pauseCovered ?? false,
             showConfig: resolvedShowConfig
         };
     }
     inferUIGroupNameByLayer(layer) {
-        if (!layer) {
-            return null;
-        }
-        return layer;
+        return getUILayerGroupName(layer) ?? null;
     }
     getRequiredUIGroup(uiGroupName, layer) {
         if (!uiGroupName) {
@@ -9449,7 +9735,8 @@ class UIModule extends FLFrameworkModule {
                 maskPolicy: cloneMaskPolicy(resolvedShowConfig.maskPolicy),
                 modalPolicy: cloneModalPolicy(resolvedShowConfig.modalPolicy),
                 closePolicy: cloneClosePolicy(resolvedShowConfig.closePolicy),
-                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined
+                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig.navigationPolicy)
             };
         }
         try {
@@ -9464,7 +9751,8 @@ class UIModule extends FLFrameworkModule {
                 maskPolicy: cloneMaskPolicy(resolvedShowConfig?.maskPolicy),
                 modalPolicy: cloneModalPolicy(resolvedShowConfig?.modalPolicy),
                 closePolicy: cloneClosePolicy(resolvedShowConfig?.closePolicy),
-                runtimeFeatures: resolvedShowConfig?.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined
+                runtimeFeatures: resolvedShowConfig?.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig?.navigationPolicy)
             };
         }
         catch {
@@ -9605,18 +9893,162 @@ class UIModule extends FLFrameworkModule {
         this._modalPauseBaselineMap.clear();
     }
     tryParseLayerName(name) {
-        if (!name) {
-            return undefined;
+        return parseUILayerName(name);
+    }
+    prepareDuplicateOpen(UIID, openOptions) {
+        if (this.isLoadingUICtrl(UIID)) {
+            throw new FlFrameworkException(`UI ctrl ${UIID} is loading.`);
         }
-        switch (name) {
-            case "Page":
-            case "HUD":
-            case "Popup":
-            case "Overlay":
-            case "Toast":
-                return name;
+        const existingUICtrl = this.getUICtrl(UIID);
+        if (!existingUICtrl) {
+            return null;
+        }
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        switch (duplicatePolicy) {
+            case UIDuplicateOpenPolicy.Reject:
+                throw new FlFrameworkException(`UI ctrl ${UIID} is already exist.`);
+            case UIDuplicateOpenPolicy.FocusExisting:
+                this.activeUICtrl(existingUICtrl, openOptions.userData);
+                this.traceUIEvent("ui.open.duplicate.focus", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    uiId: UIID
+                });
+                return existingUICtrl;
+            case UIDuplicateOpenPolicy.ReplaceExisting:
+                this.closeUICtrl(existingUICtrl, openOptions.userData);
+                this.traceUIEvent("ui.open.duplicate.replace", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    uiId: UIID
+                });
+                return null;
+            case UIDuplicateOpenPolicy.StackNew:
+                throw new FlFrameworkException(`UI ctrl ${UIID} duplicate stack is not supported because UIID is used as runtime identity.`);
             default:
-                return undefined;
+                throw new FlFrameworkException(`UI ctrl ${UIID} duplicate policy ${duplicatePolicy} is invalid.`);
+        }
+    }
+    createRuntimeNavigationEntry(policy) {
+        return {
+            duplicatePolicy: policy?.duplicatePolicy ?? null,
+            intent: policy?.intent ?? null,
+            openOrder: this._nextNavigationOpenOrder++,
+            popupMergeKey: policy?.popupMergeKey ?? null,
+            popupMutexGroup: policy?.popupMutexGroup ?? null,
+            popupPriority: policy?.popupPriority ?? null,
+            routeKey: policy?.routeKey ?? null
+        };
+    }
+    createDiagnosticsNavigationEntry(uiCtrl, uiGroup, depthInGroup) {
+        const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+        const navigationPolicy = showConfig?.navigationPolicy;
+        const runtimeEntry = this._uiNavigationEntryMap.get(uiCtrl);
+        const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup.name) ?? null;
+        return {
+            assetName: uiCtrl.uiCtrlAssetName,
+            depthInGroup,
+            duplicatePolicy: runtimeEntry?.duplicatePolicy ?? navigationPolicy?.duplicatePolicy ?? null,
+            groupDepth: uiGroup.depth,
+            groupName: uiGroup.name,
+            intent: runtimeEntry?.intent ?? navigationPolicy?.intent ?? null,
+            layer,
+            openOrder: runtimeEntry?.openOrder ?? 0,
+            popupMergeKey: runtimeEntry?.popupMergeKey ?? navigationPolicy?.popupMergeKey ?? null,
+            popupMutexGroup: runtimeEntry?.popupMutexGroup ?? navigationPolicy?.popupMutexGroup ?? null,
+            popupPriority: runtimeEntry?.popupPriority ?? navigationPolicy?.popupPriority ?? null,
+            routeKey: runtimeEntry?.routeKey ?? navigationPolicy?.routeKey ?? null,
+            topInGroup: uiGroup.currentUICtrl === uiCtrl,
+            uiId: uiCtrl.UIID,
+            uiKind: showConfig?.uiKind ?? null
+        };
+    }
+    compareDiagnosticsNavigationEntries(a, b) {
+        return this.getLayerSortOrder(b.layer) - this.getLayerSortOrder(a.layer)
+            || b.groupDepth - a.groupDepth
+            || b.depthInGroup - a.depthInGroup
+            || b.openOrder - a.openOrder
+            || a.uiId - b.uiId;
+    }
+    compareTopmostUICtrl(a, b) {
+        const aSort = this.getUICtrlSortInfo(a);
+        const bSort = this.getUICtrlSortInfo(b);
+        return bSort.layerOrder - aSort.layerOrder
+            || bSort.groupDepth - aSort.groupDepth
+            || bSort.depthInGroup - aSort.depthInGroup
+            || bSort.openOrder - aSort.openOrder
+            || a.UIID - b.UIID;
+    }
+    getUICtrlSortInfo(uiCtrl) {
+        const uiGroup = uiCtrl.uiGroup;
+        const layer = this.getUICtrlLayer(uiCtrl);
+        return {
+            depthInGroup: uiCtrl.depthInGroup,
+            groupDepth: uiGroup?.depth ?? 0,
+            layerOrder: this.getLayerSortOrder(layer),
+            openOrder: this._uiNavigationEntryMap.get(uiCtrl)?.openOrder ?? 0
+        };
+    }
+    getUICtrlLayer(uiCtrl) {
+        const uiGroup = uiCtrl.uiGroup;
+        const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+        return resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup?.name);
+    }
+    getLayerSortOrder(layer) {
+        return layer ?? 0;
+    }
+    isUserCloseAllowed(uiCtrl, trigger) {
+        const closePolicy = this.resolveRuntimeShowConfig(uiCtrl)?.closePolicy;
+        if (closePolicy?.allowUserClose === false) {
+            return false;
+        }
+        switch (trigger) {
+            case "mask":
+                return closePolicy?.closeOnMaskTap === true;
+            case "back":
+                return closePolicy?.closeOnBackKey === true;
+            case "escape":
+                return closePolicy?.closeOnEscapeKey === true;
+            case "button":
+                return closePolicy != null;
+            default:
+                return false;
+        }
+    }
+    createPageNavigationOpenOptions(options, intent) {
+        return {
+            ...options,
+            targetLayer: UILayerName.Page,
+            navigationPolicyOverride: {
+                ...options?.navigationPolicyOverride,
+                intent
+            }
+        };
+    }
+    getLayerUICtrlsTopFirst(layer) {
+        return this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.getUICtrlLayer(uiCtrl) === layer)
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+    }
+    getTopmostLayerUICtrl(layer) {
+        return this.getLayerUICtrlsTopFirst(layer)[0] ?? null;
+    }
+    popToPageByPredicate(predicate, userData) {
+        const pages = this.getLayerUICtrlsTopFirst(UILayerName.Page);
+        const targetIndex = pages.findIndex(predicate);
+        if (targetIndex < 0) {
+            return false;
+        }
+        this.closeLoadedUICtrls(pages.slice(0, targetIndex), userData);
+        return true;
+    }
+    closeLoadedUICtrls(uiCtrls, userData) {
+        for (const uiCtrl of uiCtrls) {
+            if (this.hasUICtrl(uiCtrl.UIID)) {
+                this.closeUICtrl(uiCtrl, userData);
+            }
         }
     }
     ensureUICtrlCanOpen(UIID) {
@@ -9737,7 +10169,8 @@ function contextToShowConfig(context) {
         maskPolicy: cloneMaskPolicy(context.maskPolicy),
         modalPolicy: cloneModalPolicy(context.modalPolicy),
         closePolicy: cloneClosePolicy(context.closePolicy),
-        runtimeFeatures: context.runtimeFeatures ? { ...context.runtimeFeatures } : undefined
+        runtimeFeatures: context.runtimeFeatures ? { ...context.runtimeFeatures } : undefined,
+        navigationPolicy: cloneUINavigationPolicy(context.navigationPolicy)
     });
 }
 
@@ -9817,7 +10250,7 @@ class VirtualListController {
  * @Description:
  */
 
-var index$i = /*#__PURE__*/Object.freeze({
+var index$l = /*#__PURE__*/Object.freeze({
     __proto__: null,
     CloseUICtrlCompleteEventArgs: CloseUICtrlCompleteEventArgs,
     OpenUICtrlDependencyAssetEventArgs: OpenUICtrlDependencyAssetEventArgs,
@@ -9825,22 +10258,30 @@ var index$i = /*#__PURE__*/Object.freeze({
     OpenUICtrlSuccessEventArgs: OpenUICtrlSuccessEventArgs,
     OpenUICtrlUpdateEventArgs: OpenUICtrlUpdateEventArgs,
     UICtrlInfo: UICtrlInfo,
+    get UIDuplicateOpenPolicy () { return UIDuplicateOpenPolicy; },
     UIGroup: UIGroup,
+    get UIKind () { return UIKind; },
+    get UILayerName () { return UILayerName; },
     UIModalCoordinator: UIModalCoordinator,
     UIModule: UIModule,
+    get UINavigationIntent () { return UINavigationIntent; },
     UI_LAYER_ORDER: UI_LAYER_ORDER,
     VirtualListController: VirtualListController,
     calculateVirtualListRange: calculateVirtualListRange,
     cloneUIClosePolicy: cloneUIClosePolicy,
     cloneUIMaskPolicy: cloneUIMaskPolicy,
     cloneUIModalPolicy: cloneUIModalPolicy,
+    cloneUINavigationPolicy: cloneUINavigationPolicy,
     cloneUIRuntimeFeatures: cloneUIRuntimeFeatures,
     getDefaultUIClosePolicy: getDefaultUIClosePolicy,
     getDefaultUIMaskPolicy: getDefaultUIMaskPolicy,
     getDefaultUIModalPolicy: getDefaultUIModalPolicy,
+    getDefaultUINavigationPolicy: getDefaultUINavigationPolicy,
     getDefaultUIRuntimeFeatures: getDefaultUIRuntimeFeatures,
+    getUILayerGroupName: getUILayerGroupName,
     normalizeUIShowConfig: normalizeUIShowConfig,
-    resolveDefaultPauseCoveredUIForm: resolveDefaultPauseCoveredUIForm,
+    parseUILayerName: parseUILayerName,
+    resolvePauseCoveredUICtrl: resolvePauseCoveredUICtrl,
     resolveUIKind: resolveUIKind,
     resolveUILayerName: resolveUILayerName
 });
@@ -10621,6 +11062,7 @@ class EntityModule extends FLFrameworkModule {
     _entityBeingLoadedMap;
     _entityToReleaseOnLoadSet;
     _entitySessionScopeMap;
+    _showEntityAsyncPendingMap;
     _recycleQueue;
     _loadAssetCallbacks;
     _objectPoolManager;
@@ -10640,6 +11082,7 @@ class EntityModule extends FLFrameworkModule {
         this._entityBeingLoadedMap = new Map();
         this._entityToReleaseOnLoadSet = new Set();
         this._entitySessionScopeMap = new Map();
+        this._showEntityAsyncPendingMap = new Map();
         this._recycleQueue = new Queue();
         this._loadAssetCallbacks = new FLLoadAssetCallbacks(this.loadAssetSuccessCallback, this.loadAssetFailureCallback, this.loadAssetUpdateCallback, this.loadAssetDependencyAssetCallback);
         this._objectPoolManager = null;
@@ -10735,6 +11178,7 @@ class EntityModule extends FLFrameworkModule {
             this._entityBeingLoadedMap.clear();
             this._entityToReleaseOnLoadSet.clear();
             this._entitySessionScopeMap.clear();
+            this.rejectAllShowEntityAsyncPending(new FlFrameworkException("Entity module destroyed."));
             this._recycleQueue.clear();
         }
         errorCollector.throwIfAny();
@@ -10948,18 +11392,47 @@ class EntityModule extends FLFrameworkModule {
             //池子里没有，走资源加载逻辑
             let serialId = ++this._serialId;
             this._entityBeingLoadedMap.set(entityId, serialId);
-            this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
-                let newUserData = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
-                if (handle.isSucceed) {
-                    this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, newUserData);
+            const showEntityInfo = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
+                    loadCallbackInvoked = true;
+                    if (handle?.isSucceed) {
+                        this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, showEntityInfo);
+                    }
+                    else {
+                        this.loadAssetFailureCallback(entityCacheAssetName, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load entity failure.", showEntityInfo);
+                    }
+                });
+            }
+            catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
                 }
-                else {
-                    this.loadAssetFailureCallback(entityCacheAssetName, handle.status, handle.error?.message ?? "Load entity failure.", newUserData);
-                }
-            });
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(entityCacheAssetName, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showEntityInfo);
+            }
             return;
         }
         this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData, prefabLoadConfig);
+    }
+    showEntityAsync(entityId, entityAssetName, entityGroupName, priority, userData) {
+        return new Promise((resolve, reject) => {
+            if (this._showEntityAsyncPendingMap.has(entityId)) {
+                reject(new FlFrameworkException(`Entity id ${entityId} is already waiting for async show.`));
+                return;
+            }
+            this._showEntityAsyncPendingMap.set(entityId, { reject, resolve });
+            try {
+                this.showEntity(entityId, entityAssetName, entityGroupName, priority, userData);
+            }
+            catch (error) {
+                if (this._showEntityAsyncPendingMap.get(entityId)?.resolve === resolve) {
+                    this._showEntityAsyncPendingMap.delete(entityId);
+                }
+                reject(error);
+            }
+        });
     }
     hideEntity(entity, userData) {
         let entityId = -1;
@@ -10975,6 +11448,7 @@ class EntityModule extends FLFrameworkModule {
                 this._entityToReleaseOnLoadSet.add(serialId);
             }
             this._entityBeingLoadedMap.delete(entityId);
+            this.rejectShowEntityAsyncPending(entityId, new FlFrameworkException(`Entity id ${entityId} show was cancelled.`));
             this.traceEntityEvent("entity.load.cancelled", {
                 entityId,
                 serialId
@@ -10995,8 +11469,9 @@ class EntityModule extends FLFrameworkModule {
         errorCollector.throwIfAny();
     }
     hideAllLoadingEntities() {
-        for (const serialId of this._entityBeingLoadedMap.values()) {
+        for (const [entityId, serialId] of this._entityBeingLoadedMap.entries()) {
             this._entityToReleaseOnLoadSet.add(serialId);
+            this.rejectShowEntityAsyncPending(entityId, new FlFrameworkException(`Entity id ${entityId} show was cancelled.`));
         }
         this._entityBeingLoadedMap.clear();
     }
@@ -11173,6 +11648,7 @@ class EntityModule extends FLFrameworkModule {
                 this._showEntitySuccessEventHandler.fire(this, showEntitySuccessEventArgs);
                 ReferencePool.release(showEntitySuccessEventArgs);
             }
+            this.resolveShowEntityAsyncPending(entityId, entity);
             this.traceEntityEvent("entity.show.success", {
                 durationMs: duration,
                 entityAssetName,
@@ -11190,6 +11666,7 @@ class EntityModule extends FLFrameworkModule {
                 this._showEntityFailureEventHandler.fire(this, showEntityFailureEventArgs);
                 ReferencePool.release(showEntityFailureEventArgs);
             }
+            this.rejectShowEntityAsyncPending(entityId, error);
             this.traceEntityEvent("entity.show.failure", {
                 entityAssetName,
                 entityGroupName: entityGroup.name,
@@ -11283,6 +11760,7 @@ class EntityModule extends FLFrameworkModule {
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
             this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, new FlFrameworkException(`Entity id ${showEntityInfo.entityId} show was cancelled.`));
             this.traceEntityEvent("entity.load.cancelled", {
                 assetName,
                 entityAssetName: showEntityInfo.entityAssetName,
@@ -11335,11 +11813,13 @@ class EntityModule extends FLFrameworkModule {
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
             this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, new FlFrameworkException(`Entity id ${showEntityInfo.entityId} show was cancelled.`));
             ReferencePool.release(showEntityInfo);
             return;
         }
         this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
         const appendErrorMessage = `Load entity failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        const failure = new FlFrameworkException(appendErrorMessage);
         this.traceEntityEvent("entity.load.failure", {
             assetName,
             entityAssetName: showEntityInfo.entityAssetName,
@@ -11354,10 +11834,12 @@ class EntityModule extends FLFrameworkModule {
             this._showEntityFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlFailureEventArgs);
             ReferencePool.release(showEntityInfo);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, failure);
             return;
         }
         ReferencePool.release(showEntityInfo);
-        throw new FlFrameworkException(appendErrorMessage);
+        this.rejectShowEntityAsyncPending(showEntityInfo.entityId, failure);
+        throw failure;
     }
     loadAssetUpdateCallback(assetName, progress, userData) {
         let showEntityInfo = userData;
@@ -11414,6 +11896,27 @@ class EntityModule extends FLFrameworkModule {
     createEntityAssetCacheName(bundleName, prefabPath) {
         return `${bundleName || "resources"}_${prefabPath}`;
     }
+    resolveShowEntityAsyncPending(entityId, entity) {
+        const pending = this._showEntityAsyncPendingMap.get(entityId);
+        if (!pending) {
+            return;
+        }
+        this._showEntityAsyncPendingMap.delete(entityId);
+        pending.resolve(entity);
+    }
+    rejectShowEntityAsyncPending(entityId, reason) {
+        const pending = this._showEntityAsyncPendingMap.get(entityId);
+        if (!pending) {
+            return;
+        }
+        this._showEntityAsyncPendingMap.delete(entityId);
+        pending.reject(reason);
+    }
+    rejectAllShowEntityAsyncPending(reason) {
+        for (const entityId of Array.from(this._showEntityAsyncPendingMap.keys())) {
+            this.rejectShowEntityAsyncPending(entityId, reason);
+        }
+    }
     createAssetScopeSafely(name) {
         const assetManager = this._assetManager;
         if (typeof assetManager?.createAssetScope !== "function") {
@@ -11460,7 +11963,7 @@ class EntityModule extends FLFrameworkModule {
     }
 }
 
-var index$h = /*#__PURE__*/Object.freeze({
+var index$k = /*#__PURE__*/Object.freeze({
     __proto__: null,
     HideEntityCompleteEventArgs: HideEntityCompleteEventArgs,
     ShowEntityDependencyAssetEventArgs: ShowEntityDependencyAssetEventArgs,
@@ -11478,13 +11981,13 @@ var index$h = /*#__PURE__*/Object.freeze({
  * @Description:
 */
 
-var index$g = /*#__PURE__*/Object.freeze({
+var index$j = /*#__PURE__*/Object.freeze({
     __proto__: null,
     EntityGroup: EntityGroup,
     EntityInfo: EntityInfo,
     EntityInstanceObject: EntityInstanceObject,
     EntityModule: EntityModule,
-    event: index$h
+    event: index$k
 });
 
 /*
@@ -11776,7 +12279,7 @@ class ProcedureModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$f = /*#__PURE__*/Object.freeze({
+var index$i = /*#__PURE__*/Object.freeze({
     __proto__: null,
     ProcedureBase: ProcedureBase,
     ProcedureModule: ProcedureModule
@@ -11958,6 +12461,8 @@ class HttpModule extends FLFrameworkModule {
         this._processingCount++;
         this.executeRequest(pending.url, pending.method, pending.responseType, pending.params, pending.headers, pending.timeout).then((response) => {
             pending.resolve(response);
+        }).catch((error) => {
+            pending.resolve(this.createFailureResult(HttpCodeEnum.ResopnseError, error instanceof Error ? error.message : String(error)));
         }).finally(() => {
             this._pendingRequestMap.delete(pending.key);
             this._processingCount = Math.max(0, this._processingCount - 1);
@@ -11968,56 +12473,77 @@ class HttpModule extends FLFrameworkModule {
     }
     executeRequest(url, method, responseType, params, headers, timeout) {
         return new Promise((resolve) => {
-            const xhr = new XMLHttpRequest();
-            this._activeRequestSet.add(xhr);
-            const requestMethod = method || "GET";
-            const requestResponseType = responseType || "json";
-            const requestHeaders = headers || {};
-            const finishRequest = (status) => {
-                const response = this.parseResponse(xhr, requestResponseType);
-                response.status = status;
-                this._activeRequestSet.delete(xhr);
-                resolve(response);
+            let xhr = null;
+            let finished = false;
+            const failRequest = (error) => {
+                if (finished) {
+                    return;
+                }
+                finished = true;
+                if (xhr) {
+                    this._activeRequestSet.delete(xhr);
+                }
+                resolve(this.createFailureResult(HttpCodeEnum.ResopnseError, error instanceof Error ? error.message : String(error)));
             };
-            xhr.open(requestMethod, url, true);
-            xhr.timeout = timeout ?? this.requestTimeout ?? 0;
             try {
-                xhr.responseType = requestResponseType === "document" ? "document"
-                    : requestResponseType === "arraybuffer" ? "arraybuffer"
-                        : requestResponseType === "blob" ? "blob" : "text";
-            }
-            catch {
-                xhr.responseType = "text";
-            }
-            for (const key in requestHeaders) {
-                if (Object.prototype.hasOwnProperty.call(requestHeaders, key)) {
-                    xhr.setRequestHeader(key, requestHeaders[key]);
-                }
-            }
-            xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
-            xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
-            xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
-            xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
-            let args = params;
-            if (requestResponseType === "arraybuffer") {
-                xhr.setRequestHeader("Content-Type", "application/octet-stream");
-            }
-            else if (params != null) {
-                if (typeof params === "object" && !(params instanceof FormData) && !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
-                    if (!Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                        xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
+                xhr = new XMLHttpRequest();
+                this._activeRequestSet.add(xhr);
+                const requestMethod = method || "GET";
+                const requestResponseType = responseType || "json";
+                const requestHeaders = headers || {};
+                const finishRequest = (status) => {
+                    if (finished) {
+                        return;
                     }
-                    args = JSON.stringify(params);
+                    try {
+                        const response = this.parseResponse(xhr, requestResponseType);
+                        response.status = status;
+                        this._activeRequestSet.delete(xhr);
+                        finished = true;
+                        resolve(response);
+                    }
+                    catch (error) {
+                        failRequest(error);
+                    }
+                };
+                xhr.open(requestMethod, url, true);
+                xhr.timeout = timeout ?? this.requestTimeout ?? 0;
+                try {
+                    xhr.responseType = requestResponseType === "document" ? "document"
+                        : requestResponseType === "arraybuffer" ? "arraybuffer"
+                            : requestResponseType === "blob" ? "blob" : "text";
                 }
-                else if (typeof params === "string" && !Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                    xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+                catch {
+                    xhr.responseType = "text";
                 }
-            }
-            try {
+                for (const key in requestHeaders) {
+                    if (Object.prototype.hasOwnProperty.call(requestHeaders, key)) {
+                        xhr.setRequestHeader(key, requestHeaders[key]);
+                    }
+                }
+                xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
+                xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
+                xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
+                xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
+                let args = params;
+                if (requestResponseType === "arraybuffer") {
+                    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+                }
+                else if (params != null) {
+                    if (typeof params === "object" && !(params instanceof FormData) && !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
+                        if (!Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
+                            xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
+                        }
+                        args = JSON.stringify(params);
+                    }
+                    else if (typeof params === "string" && !Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
+                        xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+                    }
+                }
                 xhr.send(args);
             }
-            catch {
-                finishRequest(HttpCodeEnum.ResopnseError);
+            catch (error) {
+                failRequest(error);
             }
         });
     }
@@ -12176,7 +12702,7 @@ class HttpBaseRequest {
  * @Description:
  */
 
-var index$e = /*#__PURE__*/Object.freeze({
+var index$h = /*#__PURE__*/Object.freeze({
     __proto__: null,
     HttpBaseRequest: HttpBaseRequest,
     HttpBaseResult: HttpBaseResult,
@@ -12408,7 +12934,7 @@ class BaseMessageReceiveBodyHandler {
  * @Description:
  */
 
-var index$d = /*#__PURE__*/Object.freeze({
+var index$g = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
     BaseMessageReceiveHeaderHandler: BaseMessageReceiveHeaderHandler,
@@ -12695,7 +13221,7 @@ class NetSendStream {
  * 用于集中暴露网络子系统中偏底层但对适配层确实有价值的类型。
  */
 
-var index$c = /*#__PURE__*/Object.freeze({
+var index$f = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseNetworkChannelHelper: BaseNetworkChannelHelper,
     NetMessageCMDHandler: NetMessageCMDHandler,
@@ -12706,7 +13232,7 @@ var index$c = /*#__PURE__*/Object.freeze({
     StringNetworkChannelHelper: StringNetworkChannelHelper
 });
 
-var index$b = /*#__PURE__*/Object.freeze({
+var index$e = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseNetworkChannelHelper: BaseNetworkChannelHelper,
     StringNetworkChannelHelper: StringNetworkChannelHelper
@@ -13458,29 +13984,17 @@ function requireFloat () {
 	return float;
 }
 
-var inquire_1;
-var hasRequiredInquire;
+var protobufjsInquireNoeval;
+var hasRequiredProtobufjsInquireNoeval;
 
-function requireInquire () {
-	if (hasRequiredInquire) return inquire_1;
-	hasRequiredInquire = 1;
-	inquire_1 = inquire;
+function requireProtobufjsInquireNoeval () {
+	if (hasRequiredProtobufjsInquireNoeval) return protobufjsInquireNoeval;
+	hasRequiredProtobufjsInquireNoeval = 1;
 
-	/**
-	 * Requires a module only if available.
-	 * @memberof util
-	 * @param {string} moduleName Module to require
-	 * @returns {?Object} Required module if available and not empty, otherwise `null`
-	 */
-	function inquire(moduleName) {
-	    try {
-	        var mod = eval("quire".replace(/^/,"re"))(moduleName); // eslint-disable-line no-eval
-	        if (mod && (mod.length || Object.keys(mod).length))
-	            return mod;
-	    } catch (e) {} // eslint-disable-line no-empty
+	protobufjsInquireNoeval = function inquire() {
 	    return null;
-	}
-	return inquire_1;
+	};
+	return protobufjsInquireNoeval;
 }
 
 var utf8 = {};
@@ -13884,7 +14398,7 @@ function requireMinimal () {
 		util.float = requireFloat();
 
 		// requires modules optionally and hides the call from bundlers
-		util.inquire = requireInquire();
+		util.inquire = requireProtobufjsInquireNoeval();
 
 		// converts to / from utf8 encoded strings
 		util.utf8 = requireUtf8();
@@ -15747,7 +16261,7 @@ function requireFetch () {
 	fetch_1 = fetch;
 
 	var asPromise = requireAspromise(),
-	    inquire   = requireInquire();
+	    inquire   = requireProtobufjsInquireNoeval();
 
 	var fs = inquire("fs");
 
@@ -22897,7 +23411,7 @@ class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     }
 }
 
-var index$a = /*#__PURE__*/Object.freeze({
+var index$d = /*#__PURE__*/Object.freeze({
     __proto__: null,
     ProtobufMessageReceiveBodyHandler: ProtobufMessageReceiveBodyHandler,
     ProtobufMessageReceiveHeaderHandler: ProtobufMessageReceiveHeaderHandler,
@@ -23195,7 +23709,7 @@ class NetworkMissHeartBeatEventArgs extends GameEventArgs {
  * @Description:
  */
 
-var index$9 = /*#__PURE__*/Object.freeze({
+var index$c = /*#__PURE__*/Object.freeze({
     __proto__: null,
     NetworkClosedEventArgs: NetworkClosedEventArgs,
     NetworkConnectedEventArgs: NetworkConnectedEventArgs,
@@ -23466,9 +23980,15 @@ class NetChannelBase {
             this.socket.shutDown();
         }
         catch (error) {
+            FLLogger.error("[framework][network] socket shutdown failed", error);
+        }
+        try {
+            this.socket.close();
+        }
+        catch (error) {
+            FLLogger.error("[framework][network] socket close failed", error);
         }
         finally {
-            this.socket.close();
             this.socket = null;
         }
         this._resetChannelRuntimeState();
@@ -23735,8 +24255,21 @@ class NetChannelBase {
             let serializeResult = false;
             try {
                 serializeResult = this._processSendMessage(msg);
+                if (!serializeResult) {
+                    const serializeError = new FlFrameworkException("Serialized message failure.");
+                    this._rejectWaitRequestForSendFailure(msg, serializeError);
+                    if (!this.active) {
+                        return;
+                    }
+                    if (this.onNetChannelError) {
+                        this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
+                        return;
+                    }
+                    throw serializeError;
+                }
             }
             catch (error) {
+                this._rejectWaitRequestForSendFailure(msg, error);
                 this.active = false;
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 if (this.onNetChannelError) {
@@ -23749,16 +24282,6 @@ class NetChannelBase {
                 if (msg) {
                     ReferencePool.release(msg);
                 }
-            }
-            if (!serializeResult) {
-                if (!this.active) {
-                    return;
-                }
-                if (this.onNetChannelError) {
-                    this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
-                    return;
-                }
-                throw new FlFrameworkException("Serialized message failure.");
             }
         }
     }
@@ -24031,6 +24554,21 @@ class NetChannelBase {
         });
         this._waitRequestMap.set(sequence, request);
         return request;
+    }
+    _rejectWaitRequestForSendFailure(request, reason) {
+        if (!request || request.getMessageType() !== NetMessageType.Request) {
+            return;
+        }
+        const sequence = request.getSequence();
+        if (!sequence) {
+            return;
+        }
+        const waitRequest = this._waitRequestMap.get(sequence);
+        if (!waitRequest) {
+            return;
+        }
+        this._waitRequestMap.delete(sequence);
+        waitRequest.reject(reason ?? new FlFrameworkException("Send async message failure."));
     }
     _createRejectedRpcRequest(sequence, reason) {
         const request = new NetRpcRequest(sequence, 0, () => {
@@ -24814,7 +25352,7 @@ var netDecorator = /*#__PURE__*/Object.freeze({
     message: message
 });
 
-var index$8 = /*#__PURE__*/Object.freeze({
+var index$b = /*#__PURE__*/Object.freeze({
     __proto__: null,
     get AddressFamily () { return AddressFamily; },
     BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
@@ -24837,14 +25375,14 @@ var index$8 = /*#__PURE__*/Object.freeze({
     NetworkErrorEventArgs: NetworkErrorEventArgs,
     NetworkMissHeartBeatEventArgs: NetworkMissHeartBeatEventArgs,
     NetworkModule: NetworkModule,
-    adapter: index$c,
+    adapter: index$f,
     cmd: cmd,
-    event: index$9,
-    handler: index$d,
-    helper: index$b,
+    event: index$c,
+    handler: index$g,
+    helper: index$e,
     message: message,
     netDecorator: netDecorator,
-    protobuf: index$a,
+    protobuf: index$d,
     resolveNetMessageSequence: resolveNetMessageSequence,
     resolveNetMessageType: resolveNetMessageType
 });
@@ -25105,7 +25643,7 @@ class LocalizationModule extends FLFrameworkModule {
     }
 }
 
-var index$7 = /*#__PURE__*/Object.freeze({
+var index$a = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs
 });
@@ -25165,7 +25703,7 @@ class RemoteLocalizationSource {
     }
 }
 
-var index$6 = /*#__PURE__*/Object.freeze({
+var index$9 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     JsonLocalizationSource: JsonLocalizationSource,
     RemoteLocalizationSource: RemoteLocalizationSource
@@ -25201,7 +25739,7 @@ class BrowserLocalizationStorage {
     }
 }
 
-var index$5 = /*#__PURE__*/Object.freeze({
+var index$8 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage
 });
@@ -25211,16 +25749,16 @@ var index$5 = /*#__PURE__*/Object.freeze({
  * 包含语言枚举、本地化模块、事件参数以及数据源和存储扩展点。
  */
 
-var index$4 = /*#__PURE__*/Object.freeze({
+var index$7 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage,
     JsonLocalizationSource: JsonLocalizationSource,
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs,
     LocalizationModule: LocalizationModule,
     RemoteLocalizationSource: RemoteLocalizationSource,
-    event: index$7,
-    sources: index$6,
-    storage: index$5
+    event: index$a,
+    sources: index$9,
+    storage: index$8
 });
 
 function createMissingModuleSection(context, id, title, moduleName) {
@@ -26224,11 +26762,21 @@ const DEFAULT_MONITOR_MAX_PANEL_LINES = 64;
 const DEFAULT_MONITOR_MAX_LOG_LINES = 120;
 const DEFAULT_CAPTURE_LOG_PAYLOADS = false;
 const DEFAULT_REDACT_LOG_TEXT = true;
+const DEFAULT_WARN_PROFILER_CAPTURE_MS = 8;
+const DEFAULT_ERROR_PROFILER_CAPTURE_MS = 16;
 const DEFAULT_LOG_REDACTION_PATTERNS = [
     "[\"']?\\b(?:password|passwd|pwd|token|secret|authorization|auth|session|cookie)\\b[\"']?\\s*[:=]\\s*[\"']?[^\"'\\s,;}]+[\"']?",
     "\\bBearer\\s+[A-Za-z0-9._~+/=-]+",
     "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"
 ];
+const DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE = "safe";
+const DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS = [
+    "\\bhttps?:\\/\\/[^\\s\"'<>]+",
+    "\\b[A-Za-z]:\\\\[^\\s\"'<>]+",
+    "(?:\\.{1,2}\\/|\\/)[A-Za-z0-9_.-][^\\s\"'<>]*",
+    "\\b(?:asset|bundle|texture|prefab|audio|scene|resource|resources|ui):[^\\s\"'<>]+"
+];
+const RELEASE_BUILD_TYPES = new Set(["production", "prod", "release", "shipping", "minified"]);
 const DEFAULT_WARN_LOG_COUNT = 20;
 const DEFAULT_ERROR_LOG_COUNT = 1;
 const DEFAULT_WARN_RESOURCE_COUNT = 120;
@@ -26290,6 +26838,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     _ruleTrendValues = new Map();
     _sequence = 0;
     _timelineSequence = 0;
+    _lastUpdateSampleAt = 0;
+    _cachedEnvironmentInfo = null;
+    _snapshotCaptureCount = 0;
+    _snapshotCaptureTotalMs = 0;
+    _snapshotCaptureMaxMs = 0;
+    _snapshotCaptureLastMs = 0;
+    _bundleBuildCount = 0;
+    _bundleBuildTotalMs = 0;
+    _bundleBuildMaxMs = 0;
+    _bundleBuildLastMs = 0;
+    _bundleDispatchCount = 0;
+    _bundleDispatchTotalMs = 0;
+    _bundleDispatchMaxMs = 0;
+    _bundleDispatchLastMs = 0;
+    _frameSamplesRecorded = 0;
+    _frameSamplesSkipped = 0;
+    _frameSamplesThrottled = 0;
+    _logEntriesSkipped = 0;
+    _timelineEventsSkipped = 0;
+    _resourceAttributionsSkipped = 0;
+    _dispatchesBlocked = 0;
+    _lastPolicyReason;
     _startTime = Date.now();
     init() {
         this._settings = RuntimeProfilerModule.createDefaultSettings();
@@ -26302,6 +26872,9 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._ruleTrendValues.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
+        this._lastUpdateSampleAt = 0;
+        this._cachedEnvironmentInfo = null;
+        this.resetSelfMetrics();
         this._startTime = Date.now();
         FLLogger.addLogSink(this);
         addRuntimeProfilerTraceSink(this);
@@ -26319,9 +26892,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._lastUpdateSampleAt = 0;
+        this._cachedEnvironmentInfo = null;
+        this.resetSelfMetrics();
     }
     update(elapseSeconds, realElapseSec) {
-        this.recordFrame(realElapseSec || elapseSeconds);
+        if (!this.isProfilerCollectionEnabled()) {
+            this.recordFramePolicySkip();
+            return;
+        }
+        const timestamp = Date.now();
+        if (!this.shouldSampleUpdate(timestamp)) {
+            return;
+        }
+        this.recordFrameSample(realElapseSec || elapseSeconds, timestamp);
     }
     /**
      * 更新 Profiler 配置。
@@ -26338,6 +26922,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             monitor: this.resolveMonitorSettings(options.monitor, this._settings.monitor),
             slowFrameThresholdMs: this.resolvePositiveNumber(options.slowFrameThresholdMs, this._settings.slowFrameThresholdMs)
         };
+        this._lastUpdateSampleAt = 0;
         this.trimFrameSamples();
         this.trimTrendSamples();
         this.trimLogs();
@@ -26354,6 +26939,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             ...this._settings,
             monitor: this.resolveMonitorSettings(options, this._settings.monitor)
         };
+        this._lastUpdateSampleAt = 0;
         return this.createSettingsSnapshot();
     }
     /**
@@ -26369,6 +26955,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      */
     setHostAdapter(adapter) {
         this._hostAdapter = adapter;
+        this._cachedEnvironmentInfo = null;
     }
     /**
      * 注册诊断包分发 sink。
@@ -26413,11 +27000,19 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const settings = this.createSettingsSnapshot();
         const monitor = settings.monitor;
         const ruleThresholds = { ...monitor.rules };
+        const collectionEnabled = this.isProfilerCollectionEnabled();
+        const buildType = this.resolveCurrentBuildType() ?? "unknown";
+        const self = this.captureSelfMetricsSnapshot();
         const items = [
             this.createControlItem("monitor.enabled", "Monitor Enabled", "monitor", monitor.enabled, "boolean", true, "Enable runtime profiler sampling and rules."),
             this.createControlItem("monitor.allowInRelease", "Allow In Release", "monitor", monitor.allowInRelease, "boolean", DEFAULT_ALLOW_IN_RELEASE, "Allow profiler in release builds when the project explicitly opts in."),
+            this.createControlItem("monitor.buildType", "Build Type", "monitor", buildType, "readonly", null, "Detected build type used by release gating."),
             this.createControlItem("monitor.remoteUploadEnabled", "Remote Upload", "monitor", monitor.remoteUploadEnabled, "boolean", DEFAULT_REMOTE_UPLOAD_ENABLED, "Allow future remote uploader integrations to send profiler reports."),
             this.createControlItem("diagnostic.bundleSinkCount", "Bundle Sinks", "diagnostic", this._diagnosticBundleSinks.size, "readonly", 0, "Registered diagnostic bundle sinks."),
+            this.createControlItem("profiler.self.snapshotCaptureMs", "Snapshot Capture", "profiler", Number(self.lastSnapshotCaptureMs.toFixed(3)), "readonly", 0, "Last profiler snapshot capture cost.", "ms"),
+            this.createControlItem("profiler.self.averageCaptureMs", "Average Capture", "profiler", Number(self.averageSnapshotCaptureMs.toFixed(3)), "readonly", 0, "Average profiler snapshot capture cost.", "ms"),
+            this.createControlItem("profiler.self.throttledFrames", "Throttled Frames", "profiler", self.frameSamplesThrottled, "readonly", 0, "Frame samples skipped by sampling interval."),
+            this.createControlItem("profiler.self.policySkipped", "Policy Skips", "profiler", self.frameSamplesSkipped + self.logEntriesSkipped + self.timelineEventsSkipped + self.resourceAttributionsSkipped, "readonly", 0, "Writes skipped because monitor policy blocked collection."),
             this.createControlItem("monitor.samplingIntervalMs", "Sampling Interval", "sampling", monitor.samplingIntervalMs, "number", DEFAULT_SAMPLING_INTERVAL_MS, "Recommended runtime sampling cadence.", "ms"),
             this.createControlItem("monitor.panelRefreshIntervalMs", "Panel Refresh", "sampling", monitor.panelRefreshIntervalMs, "number", DEFAULT_PANEL_REFRESH_INTERVAL_MS, "Recommended profiler panel refresh cadence.", "ms"),
             this.createControlItem("monitor.minSustainedTrendWindowMs", "Trend Warmup Window", "sampling", monitor.minSustainedTrendWindowMs, "number", DEFAULT_MIN_SUSTAINED_TREND_WINDOW_MS, "Minimum retained trend window before sustained-growth leak rules become active.", "ms"),
@@ -26476,7 +27071,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 },
                 {
                     description: "Dispatch the current runtime diagnostic bundle to registered sinks.",
-                    enabled: monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
+                    enabled: collectionEnabled && monitor.remoteUploadEnabled && this._diagnosticBundleSinks.size > 0,
                     id: "controls.dispatchBundle",
                     kind: "dispatchBundle",
                     label: "Dispatch Bundle"
@@ -26582,6 +27177,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @param deltaSeconds 帧间隔，单位秒。
      */
     recordFrame(deltaSeconds) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this.recordFramePolicySkip();
+            return;
+        }
+        this.recordFrameSample(deltaSeconds, Date.now());
+    }
+    recordFrameSample(deltaSeconds, timestamp) {
         if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
             return;
         }
@@ -26589,8 +27191,9 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._frameSamples.push({
             deltaMs,
             fps: deltaMs > 0 ? 1000 / deltaMs : 0,
-            timestamp: Date.now()
+            timestamp
         });
+        this._frameSamplesRecorded++;
         this.trimFrameSamples();
     }
     /**
@@ -26598,6 +27201,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @param entry 日志条目。
      */
     log(entry) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this._logEntriesSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return;
+        }
         const safeText = this.sanitizeLogText(entry.text);
         const capturePayloads = this._settings.monitor.captureLogPayloads;
         this._logs.push({
@@ -26654,6 +27262,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 已写入的事件；输入无效时返回 null。
      */
     recordTimelineEvent(input) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this._timelineEventsSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return null;
+        }
         const category = input.category?.trim();
         const name = input.name?.trim();
         if (!category || !name) {
@@ -26701,6 +27314,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 已写入的资源归因记录；输入无效时返回 null。
      */
     upsertResourceAttribution(input) {
+        if (!this.isProfilerCollectionEnabled()) {
+            this._resourceAttributionsSkipped++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return null;
+        }
         const id = input.id?.trim();
         const kind = input.kind?.trim();
         const key = input.key?.trim();
@@ -26758,34 +27376,40 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @param options 采集选项。
      */
     captureSnapshot(options) {
+        const captureStartedAt = this.readHighResolutionNowMs();
         const capturedAt = Date.now();
-        const logs = this.getRecentLogs(options?.logOptions);
-        const logSummary = this.buildLogSummary(logs);
-        const frame = this.buildFrameStats();
-        const render = this.captureRenderStats();
-        const memory = this.captureMemoryStats(capturedAt, render);
-        const timeline = this.getTimelineEvents(options?.timelineOptions);
-        const resources = this.getResourceAttributions(options?.resourceOptions);
-        const diagnostics = options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
-        const resourceSummary = this.buildResourceSummary(resources);
-        const timelineSummary = this.buildTimelineSummary(timeline);
-        this.recordTrendSample(capturedAt, memory, render, {
-            activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
-            activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
-            activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
-            diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
-            errorLogCount: logSummary.errorCount,
-            networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
-            resourceCount: resourceSummary.totalCount,
-            resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
-            resourceSizeBytes: resourceSummary.totalSizeBytes,
-            warnLogCount: logSummary.warnCount
-        });
+        const collectionEnabled = this.isProfilerCollectionEnabled();
+        const logs = collectionEnabled ? this.getRecentLogs(options?.logOptions) : [];
+        const logSummary = collectionEnabled ? this.buildLogSummary(logs) : this.createEmptyLogSummary();
+        const frame = collectionEnabled ? this.buildFrameStats() : this.buildFrameStats([]);
+        const render = collectionEnabled ? this.captureRenderStats() : this.createProfilerDisabledRenderStats();
+        const memory = collectionEnabled ? this.captureMemoryStats(capturedAt, render) : this.createProfilerDisabledMemoryStats();
+        const timeline = collectionEnabled ? this.getTimelineEvents(options?.timelineOptions) : [];
+        const resources = collectionEnabled ? this.getResourceAttributions(options?.resourceOptions) : [];
+        const diagnostics = collectionEnabled && options?.includeDiagnostics ? this.captureDiagnosticsSnapshot(options) : null;
+        const resourceSummary = collectionEnabled ? this.buildResourceSummary(resources) : this.createEmptyResourceSummary();
+        const timelineSummary = collectionEnabled ? this.buildTimelineSummary(timeline) : this.createEmptyTimelineSummary();
+        if (collectionEnabled) {
+            this.recordTrendSample(capturedAt, memory, render, {
+                activeEntityCount: this.readDiagnosticsSectionNumber(diagnostics, "entity", ["entityCount", "loadingEntityCount"]),
+                activeObjectPoolCount: this.readDiagnosticsSectionNumber(diagnostics, "objectPool", ["objectCount", "poolCount"]),
+                activeUiCount: this.readDiagnosticsSectionNumber(diagnostics, "ui", ["loadedUICtrlCount", "loadingUICtrlCount", "uiCount"]),
+                diagnosticsIssueCount: diagnostics?.issues.filter((issue) => issue.severity !== "info").length ?? 0,
+                errorLogCount: logSummary.errorCount,
+                networkIssueCount: this.countDiagnosticsSectionIssues(diagnostics, "network"),
+                resourceCount: resourceSummary.totalCount,
+                resourceGpuMemoryBytes: resourceSummary.totalGpuMemoryBytes,
+                resourceSizeBytes: resourceSummary.totalSizeBytes,
+                warnLogCount: logSummary.warnCount
+            });
+        }
+        this.recordSnapshotCaptureOverhead(this.readHighResolutionElapsedMs(captureStartedAt));
+        const self = this.captureSelfMetricsSnapshot(capturedAt);
         return {
             capturedAt,
             diagnostics,
             frame,
-            health: this.buildHealthSummary(frame, render, memory, logSummary),
+            health: this.buildHealthSummary(frame, render, memory, logSummary, self),
             logs,
             logSummary,
             memory,
@@ -26793,10 +27417,11 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             resources,
             resourceSummary,
             sequence: ++this._sequence,
+            self,
             settings: this.createSettingsSnapshot(),
             timeline,
             timelineSummary,
-            trends: this._trendSamples.map((sample) => ({ ...sample })),
+            trends: collectionEnabled ? this._trendSamples.map((sample) => ({ ...sample })) : [],
             uptimeMs: Math.max(0, capturedAt - this._startTime)
         };
     }
@@ -26881,21 +27506,30 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 可进入诊断包的宿主环境快照。
      */
     captureEnvironmentInfo() {
+        if (this._cachedEnvironmentInfo) {
+            return this.cloneEnvironmentInfo(this._cachedEnvironmentInfo);
+        }
         const fallback = this.createDefaultEnvironmentInfo();
         if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
-            return {
+            const environment = {
                 ...fallback,
                 notes: ["No host adapter environment sampler registered."]
             };
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
         try {
-            return this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+            const environment = this.mergeEnvironmentInfo(fallback, this._hostAdapter.captureEnvironmentInfo());
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
         catch (error) {
-            return {
+            const environment = {
                 ...fallback,
                 notes: [`Environment sampler failed: ${error instanceof Error ? error.message : String(error)}`]
             };
+            this._cachedEnvironmentInfo = environment;
+            return this.cloneEnvironmentInfo(environment);
         }
     }
     /**
@@ -26904,6 +27538,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 适合玩家反馈、QA 附件或远程上报的结构化诊断包。
      */
     createDiagnosticBundle(options) {
+        const bundleStartedAt = this.readHighResolutionNowMs();
+        const exportMode = options?.exportMode ?? DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE;
         const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
         const inspector = this.captureInspectorSnapshot({
             ...options,
@@ -26928,23 +27564,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             inspector,
             report
         });
-        return {
+        this.recordBundleBuildOverhead(this.readHighResolutionElapsedMs(bundleStartedAt));
+        const self = this.captureSelfMetricsSnapshot();
+        const bundle = {
             buildId: this.normalizeOptionalText(options?.buildId),
             bundleId,
             controls,
             environment,
+            exportMode,
             generatedAt,
             inspector,
             metadata: this.cloneMetadata(options?.metadata),
             report,
             runtimeId: this.normalizeOptionalText(options?.runtimeId),
             schemaVersion: "fl.profiler.bundle.v1",
+            self,
             sessionId: this.normalizeOptionalText(options?.sessionId),
             summaryLines,
             tags: this.normalizeTags(options?.tags),
             text: [title, `Generated: ${new Date(generatedAt).toISOString()}`, "", ...summaryLines].join("\n"),
             title
         };
+        return exportMode === "safe" ? this.sanitizeDiagnosticBundle(bundle) : bundle;
     }
     /**
      * 导出跨引擎运行诊断包 JSON。
@@ -26960,7 +27601,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
      * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
      */
     dispatchDiagnosticBundle(options) {
+        const dispatchStartedAt = this.readHighResolutionNowMs();
         const bundle = this.createDiagnosticBundle(options);
+        if (!this.isProfilerCollectionEnabled()) {
+            this._dispatchesBlocked++;
+            this._lastPolicyReason = this.createProfilerDisabledReason();
+            return this.createFinalDiagnosticBundleDispatchSummary(bundle, [{
+                    handled: false,
+                    message: this.createProfilerDisabledReason(),
+                    sinkId: "<disabled>",
+                    success: false
+                }], dispatchStartedAt);
+        }
+        if (!this._settings.monitor.remoteUploadEnabled) {
+            this._dispatchesBlocked++;
+            this._lastPolicyReason = "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.";
+            return this.createFinalDiagnosticBundleDispatchSummary(bundle, [{
+                    handled: false,
+                    message: "Diagnostic bundle dispatch is disabled by monitor.remoteUploadEnabled.",
+                    sinkId: "<disabled>",
+                    success: false
+                }], dispatchStartedAt);
+        }
         const requestedSinkIds = this.normalizeDiagnosticBundleSinkIds(options?.sinkIds);
         const results = [];
         if (requestedSinkIds.length > 0) {
@@ -26994,13 +27656,27 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 });
             }
         }
-        return this.createDiagnosticBundleDispatchSummary(bundle, results);
+        return this.createFinalDiagnosticBundleDispatchSummary(bundle, results, dispatchStartedAt);
+    }
+    createFinalDiagnosticBundleDispatchSummary(bundle, results, startedAt) {
+        this.recordBundleDispatchOverhead(this.readHighResolutionElapsedMs(startedAt));
+        return this.createDiagnosticBundleDispatchSummary({
+            ...bundle,
+            self: this.captureSelfMetricsSnapshot()
+        }, results);
     }
     executeBuiltInInspectorAction(request, context) {
         const action = context.action;
         const actionId = request.actionId.trim();
         const kind = action?.kind ?? this.resolveActionKindFromId(actionId);
         const targetKey = request.controlKey?.trim() || action?.targetKey?.trim();
+        if (action?.enabled === false) {
+            return this.createActionExecutionResult(request, action, {
+                handled: true,
+                message: `Profiler action is disabled: ${actionId}`,
+                success: false
+            });
+        }
         switch (kind) {
             case "toggle":
                 if (!targetKey) {
@@ -27218,6 +27894,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 return this.configureMonitor({ enabled: value === true });
             case "monitor.allowInRelease":
                 return this.configureMonitor({ allowInRelease: value === true });
+            case "monitor.buildType":
+                return this.configureMonitor({ buildType: typeof value === "string" ? value : undefined });
             case "monitor.remoteUploadEnabled":
                 return this.configureMonitor({ remoteUploadEnabled: value === true });
             case "monitor.samplingIntervalMs":
@@ -27291,6 +27969,134 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         return undefined;
     }
+    readHighResolutionNowMs() {
+        const globalScope = globalThis;
+        if (typeof globalScope.performance?.now === "function") {
+            return globalScope.performance.now();
+        }
+        return Date.now();
+    }
+    readHighResolutionElapsedMs(startedAt) {
+        return Math.max(0, this.readHighResolutionNowMs() - startedAt);
+    }
+    recordFramePolicySkip() {
+        this._frameSamplesSkipped++;
+        this._lastPolicyReason = this.createProfilerDisabledReason();
+    }
+    resetSelfMetrics() {
+        this._snapshotCaptureCount = 0;
+        this._snapshotCaptureTotalMs = 0;
+        this._snapshotCaptureMaxMs = 0;
+        this._snapshotCaptureLastMs = 0;
+        this._bundleBuildCount = 0;
+        this._bundleBuildTotalMs = 0;
+        this._bundleBuildMaxMs = 0;
+        this._bundleBuildLastMs = 0;
+        this._bundleDispatchCount = 0;
+        this._bundleDispatchTotalMs = 0;
+        this._bundleDispatchMaxMs = 0;
+        this._bundleDispatchLastMs = 0;
+        this._frameSamplesRecorded = 0;
+        this._frameSamplesSkipped = 0;
+        this._frameSamplesThrottled = 0;
+        this._logEntriesSkipped = 0;
+        this._timelineEventsSkipped = 0;
+        this._resourceAttributionsSkipped = 0;
+        this._dispatchesBlocked = 0;
+        this._lastPolicyReason = undefined;
+    }
+    recordSnapshotCaptureOverhead(durationMs) {
+        this._snapshotCaptureCount++;
+        this._snapshotCaptureLastMs = durationMs;
+        this._snapshotCaptureTotalMs += durationMs;
+        this._snapshotCaptureMaxMs = Math.max(this._snapshotCaptureMaxMs, durationMs);
+    }
+    recordBundleBuildOverhead(durationMs) {
+        this._bundleBuildCount++;
+        this._bundleBuildLastMs = durationMs;
+        this._bundleBuildTotalMs += durationMs;
+        this._bundleBuildMaxMs = Math.max(this._bundleBuildMaxMs, durationMs);
+    }
+    recordBundleDispatchOverhead(durationMs) {
+        this._bundleDispatchCount++;
+        this._bundleDispatchLastMs = durationMs;
+        this._bundleDispatchTotalMs += durationMs;
+        this._bundleDispatchMaxMs = Math.max(this._bundleDispatchMaxMs, durationMs);
+    }
+    captureSelfMetricsSnapshot(capturedAt = Date.now()) {
+        return {
+            averageBundleBuildMs: this._bundleBuildCount > 0 ? this._bundleBuildTotalMs / this._bundleBuildCount : 0,
+            averageBundleDispatchMs: this._bundleDispatchCount > 0 ? this._bundleDispatchTotalMs / this._bundleDispatchCount : 0,
+            averageSnapshotCaptureMs: this._snapshotCaptureCount > 0 ? this._snapshotCaptureTotalMs / this._snapshotCaptureCount : 0,
+            bundleBuildCount: this._bundleBuildCount,
+            bundleDispatchCount: this._bundleDispatchCount,
+            capturedAt,
+            dispatchesBlocked: this._dispatchesBlocked,
+            frameSamplesRecorded: this._frameSamplesRecorded,
+            frameSamplesSkipped: this._frameSamplesSkipped,
+            frameSamplesThrottled: this._frameSamplesThrottled,
+            lastBundleBuildMs: this._bundleBuildLastMs,
+            lastBundleDispatchMs: this._bundleDispatchLastMs,
+            lastPolicyReason: this._lastPolicyReason,
+            lastSnapshotCaptureMs: this._snapshotCaptureLastMs,
+            logEntriesSkipped: this._logEntriesSkipped,
+            maxBundleBuildMs: this._bundleBuildMaxMs,
+            maxBundleDispatchMs: this._bundleDispatchMaxMs,
+            maxSnapshotCaptureMs: this._snapshotCaptureMaxMs,
+            resourceAttributionsSkipped: this._resourceAttributionsSkipped,
+            snapshotCaptureCount: this._snapshotCaptureCount,
+            timelineEventsSkipped: this._timelineEventsSkipped
+        };
+    }
+    shouldSampleUpdate(timestamp) {
+        if (this._lastUpdateSampleAt > 0 && timestamp - this._lastUpdateSampleAt < this._settings.monitor.samplingIntervalMs) {
+            this._frameSamplesThrottled++;
+            return false;
+        }
+        this._lastUpdateSampleAt = timestamp;
+        return true;
+    }
+    isProfilerCollectionEnabled() {
+        return this._settings.monitor.enabled && !this.isProfilerBlockedByRelease();
+    }
+    isProfilerBlockedByRelease() {
+        return !this._settings.monitor.allowInRelease && this.isReleaseBuildType(this.resolveCurrentBuildType());
+    }
+    createProfilerDisabledReason() {
+        if (!this._settings.monitor.enabled) {
+            return "Runtime profiler monitor is disabled.";
+        }
+        if (this.isProfilerBlockedByRelease()) {
+            return "Runtime profiler is blocked in release builds.";
+        }
+        return "Runtime profiler collection is disabled by monitor policy.";
+    }
+    resolveCurrentBuildType() {
+        const explicitBuildType = this.normalizeOptionalText(this._settings.monitor.buildType);
+        if (explicitBuildType) {
+            return explicitBuildType;
+        }
+        const cachedBuildType = this.normalizeOptionalText(this._cachedEnvironmentInfo?.buildType);
+        if (cachedBuildType) {
+            return cachedBuildType;
+        }
+        const defaultEnvironment = this.createDefaultEnvironmentInfo();
+        if (typeof this._hostAdapter?.captureEnvironmentInfo !== "function") {
+            return this.normalizeOptionalText(defaultEnvironment.buildType);
+        }
+        try {
+            const environment = this.mergeEnvironmentInfo(defaultEnvironment, this._hostAdapter.captureEnvironmentInfo());
+            this._cachedEnvironmentInfo = environment;
+            return this.normalizeOptionalText(environment.buildType);
+        }
+        catch {
+            return this.normalizeOptionalText(defaultEnvironment.buildType);
+        }
+    }
+    isReleaseBuildType(buildType) {
+        const normalized = buildType?.trim().toLowerCase();
+        return normalized ? RELEASE_BUILD_TYPES.has(normalized) : false;
+    }
     captureDiagnosticsSnapshot(options) {
         const diagnosticsModule = FLFrameworkLaunch.tryGetModule(RuntimeDiagnosticsModule)
             ?? FLFrameworkLaunch.getModule(RuntimeDiagnosticsModule);
@@ -27328,6 +28134,13 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             ...value,
             metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
             notes: notes.length > 0 ? notes : undefined
+        };
+    }
+    cloneEnvironmentInfo(value) {
+        return {
+            ...value,
+            metadata: value.metadata ? { ...value.metadata } : undefined,
+            notes: value.notes ? [...value.notes] : undefined
         };
     }
     captureRenderStats() {
@@ -27372,6 +28185,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 supported: false
             }));
         }
+    }
+    createProfilerDisabledRenderStats() {
+        return {
+            supported: false,
+            source: "runtime-profiler-disabled",
+            notes: [this.createProfilerDisabledReason()]
+        };
+    }
+    createProfilerDisabledMemoryStats() {
+        return {
+            supported: false,
+            source: "runtime-profiler-disabled",
+            notes: [this.createProfilerDisabledReason()]
+        };
     }
     createRenderMemorySnapshot(render) {
         const textureMemoryBytes = render.textureMemoryBytes;
@@ -27455,8 +28282,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             usedMemoryBytes
         };
     }
-    buildFrameStats() {
-        if (this._frameSamples.length === 0) {
+    buildFrameStats(samples = this._frameSamples) {
+        if (samples.length === 0) {
             return {
                 averageFps: 0,
                 averageFrameMs: 0,
@@ -27472,12 +28299,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 slowFrameRatio: 0
             };
         }
-        const latest = this._frameSamples[this._frameSamples.length - 1];
+        const latest = samples[samples.length - 1];
         let totalFrameMs = 0;
         let minFrameMs = Number.POSITIVE_INFINITY;
         let maxFrameMs = 0;
         let slowFrameCount = 0;
-        for (const sample of this._frameSamples) {
+        for (const sample of samples) {
             totalFrameMs += sample.deltaMs;
             minFrameMs = Math.min(minFrameMs, sample.deltaMs);
             maxFrameMs = Math.max(maxFrameMs, sample.deltaMs);
@@ -27485,7 +28312,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 slowFrameCount++;
             }
         }
-        const averageFrameMs = totalFrameMs / this._frameSamples.length;
+        const averageFrameMs = totalFrameMs / samples.length;
         return {
             averageFps: averageFrameMs > 0 ? 1000 / averageFrameMs : 0,
             averageFrameMs,
@@ -27495,10 +28322,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             maxFrameMs,
             minFps: maxFrameMs > 0 ? 1000 / maxFrameMs : 0,
             minFrameMs,
-            sampleCount: this._frameSamples.length,
-            samples: this._frameSamples.map((sample) => ({ ...sample })),
+            sampleCount: samples.length,
+            samples: samples.map((sample) => ({ ...sample })),
             slowFrameCount,
-            slowFrameRatio: slowFrameCount / this._frameSamples.length
+            slowFrameRatio: slowFrameCount / samples.length
         };
     }
     filterLogs(options) {
@@ -27559,6 +28386,74 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         return result;
     }
+    sanitizeDiagnosticBundle(bundle) {
+        return this.sanitizeDiagnosticValue(bundle);
+    }
+    sanitizeDiagnosticValue(value, key, depth = 0) {
+        if (value == null || typeof value === "number" || typeof value === "boolean") {
+            return value;
+        }
+        if (typeof value === "string") {
+            const sanitized = this.sanitizeDiagnosticText(value);
+            return this.shouldRedactDiagnosticField(key) && sanitized.length > 0 ? "[redacted]" : sanitized;
+        }
+        if (Array.isArray(value)) {
+            if (this.shouldRedactDiagnosticField(key)) {
+                return value.length > 0 ? ["[redacted]"] : [];
+            }
+            return value.map((item) => this.sanitizeDiagnosticValue(item, key, depth + 1));
+        }
+        if (typeof value === "object") {
+            if (this.shouldRedactDiagnosticField(key)) {
+                return "[redacted]";
+            }
+            if (depth >= 8) {
+                return "[redacted]";
+            }
+            const result = {};
+            for (const [entryKey, entryValue] of Object.entries(value)) {
+                result[entryKey] = this.sanitizeDiagnosticValue(entryValue, entryKey, depth + 1);
+            }
+            return result;
+        }
+        return undefined;
+    }
+    sanitizeDiagnosticText(text) {
+        let result = this.sanitizeLogText(text);
+        if (!this._settings.monitor.redactLogText || result.length === 0) {
+            return result;
+        }
+        for (const pattern of DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS) {
+            try {
+                result = result.replace(new RegExp(pattern, "gi"), "[redacted]");
+            }
+            catch {
+                continue;
+            }
+        }
+        return result;
+    }
+    shouldRedactDiagnosticField(key) {
+        const normalized = key?.trim().toLowerCase();
+        if (!normalized) {
+            return false;
+        }
+        return normalized === "useragent"
+            || normalized === "url"
+            || normalized === "path"
+            || normalized === "endpoint"
+            || normalized === "authorization"
+            || normalized === "cookie"
+            || normalized === "headers"
+            || normalized === "payload"
+            || normalized === "data"
+            || normalized === "ownername"
+            || normalized.includes("password")
+            || normalized.includes("passwd")
+            || normalized.includes("secret")
+            || normalized.includes("token")
+            || normalized.includes("email");
+    }
     buildLogSummary(visibleLogs) {
         let debugCount = 0;
         let infoCount = 0;
@@ -27597,6 +28492,18 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             totalCount: this._logs.length,
             visibleCount: visibleLogs.length,
             warnCount
+        };
+    }
+    createEmptyLogSummary() {
+        return {
+            debugCount: 0,
+            errorCount: 0,
+            groupCount: 0,
+            groupEndCount: 0,
+            infoCount: 0,
+            totalCount: 0,
+            visibleCount: 0,
+            warnCount: 0
         };
     }
     filterTimelineEvents(options) {
@@ -27655,6 +28562,15 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             warningCount
         };
     }
+    createEmptyTimelineSummary() {
+        return {
+            categories: [],
+            errorCount: 0,
+            totalCount: 0,
+            visibleCount: 0,
+            warningCount: 0
+        };
+    }
     filterResourceAttributions(options) {
         const kindSet = options?.kinds ? new Set(options.kinds) : null;
         const ownerTypeSet = options?.ownerTypes ? new Set(options.ownerTypes) : null;
@@ -27701,6 +28617,17 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             visibleCount: visibleResources.length
         };
     }
+    createEmptyResourceSummary() {
+        return {
+            byKind: [],
+            byOwnerType: [],
+            dependencyCount: 0,
+            totalCount: 0,
+            totalGpuMemoryBytes: 0,
+            totalSizeBytes: 0,
+            visibleCount: 0
+        };
+    }
     evaluateRuleResults(snapshot) {
         const monitor = this._settings.monitor;
         if (!monitor.enabled) {
@@ -27711,6 +28638,20 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                     message: "Runtime profiler monitor is disabled.",
                     scope: "diagnostics",
                     severity: "ok"
+                })
+            ];
+        }
+        if (this.isProfilerBlockedByRelease()) {
+            const buildType = this.resolveCurrentBuildType() ?? "unknown";
+            return [
+                this.createRuleResult({
+                    detail: `buildType=${buildType}, allowInRelease=${String(monitor.allowInRelease)}`,
+                    id: "monitor.release_blocked",
+                    label: "Release Protection",
+                    message: "Runtime profiler collection is blocked in this release build.",
+                    scope: "diagnostics",
+                    severity: "ok",
+                    value: buildType
                 })
             ];
         }
@@ -28264,6 +29205,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             this.buildOverviewInspectorPanel(snapshot, options),
             this.buildIncidentsInspectorPanel(incidents, options),
             this.buildControlInspectorPanel(options),
+            this.buildProfilerSelfInspectorPanel(snapshot, options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
             this.buildMemoryInspectorPanel(snapshot, options),
@@ -28296,7 +29238,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Render DC ${this.formatCount(snapshot.render.drawCalls ?? 0)} / Tri ${this.formatCount(snapshot.render.triangles ?? 0)} / Vtx ${this.formatCount(snapshot.render.vertices ?? 0)}`,
             `Memory Used ${this.formatBytes(snapshot.memory.usedMemoryBytes)} / GPU ${this.formatBytes(snapshot.memory.gpuMemoryBytes)}`,
             `Logs total ${snapshot.logSummary.totalCount} / W${snapshot.logSummary.warnCount} / E${snapshot.logSummary.errorCount}`,
-            `Diagnostics sections ${sectionCount} / issues ${issueCount}`
+            `Diagnostics sections ${sectionCount} / issues ${issueCount}`,
+            `Profiler self snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`
         ];
         if (snapshot.health.alerts.length > 0) {
             lines.push("", "Health Alerts");
@@ -28387,6 +29330,51 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             source: "profiler.controls",
             summary: `Sampling ${controls.settings.monitor.samplingIntervalMs}ms, refresh ${controls.settings.monitor.panelRefreshIntervalMs}ms, rules ${Object.keys(controls.ruleThresholds).length}`,
             title: "Controls"
+        });
+    }
+    buildProfilerSelfInspectorPanel(snapshot, options) {
+        const self = snapshot.self;
+        const skippedWrites = self.frameSamplesSkipped
+            + self.logEntriesSkipped
+            + self.timelineEventsSkipped
+            + self.resourceAttributionsSkipped;
+        const maxOverheadMs = Math.max(self.maxSnapshotCaptureMs, self.maxBundleBuildMs, self.maxBundleDispatchMs);
+        const severity = maxOverheadMs >= DEFAULT_ERROR_PROFILER_CAPTURE_MS
+            ? "error"
+            : maxOverheadMs >= DEFAULT_WARN_PROFILER_CAPTURE_MS
+                ? "warning"
+                : "ok";
+        const entries = [
+            { label: "Snapshots", name: "snapshotCaptureCount", value: self.snapshotCaptureCount },
+            { label: "Last", name: "lastSnapshotCaptureMs", unit: "ms", value: Number(self.lastSnapshotCaptureMs.toFixed(3)) },
+            { label: "Avg", name: "averageSnapshotCaptureMs", unit: "ms", value: Number(self.averageSnapshotCaptureMs.toFixed(3)) },
+            { label: "Max", name: "maxSnapshotCaptureMs", severity, unit: "ms", value: Number(self.maxSnapshotCaptureMs.toFixed(3)) },
+            { label: "Bundles", name: "bundleBuildCount", value: self.bundleBuildCount },
+            { label: "Dispatch", name: "bundleDispatchCount", value: self.bundleDispatchCount },
+            { label: "Recorded", name: "frameSamplesRecorded", value: self.frameSamplesRecorded },
+            { label: "Throttled", name: "frameSamplesThrottled", value: self.frameSamplesThrottled },
+            { label: "Policy Skips", name: "skippedWrites", value: skippedWrites }
+        ];
+        const lines = [
+            `Snapshot capture last ${self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${self.averageSnapshotCaptureMs.toFixed(3)}ms / max ${self.maxSnapshotCaptureMs.toFixed(3)}ms / count ${self.snapshotCaptureCount}`,
+            `Bundle build last ${self.lastBundleBuildMs.toFixed(3)}ms / avg ${self.averageBundleBuildMs.toFixed(3)}ms / max ${self.maxBundleBuildMs.toFixed(3)}ms / count ${self.bundleBuildCount}`,
+            `Bundle dispatch last ${self.lastBundleDispatchMs.toFixed(3)}ms / avg ${self.averageBundleDispatchMs.toFixed(3)}ms / max ${self.maxBundleDispatchMs.toFixed(3)}ms / count ${self.bundleDispatchCount}`,
+            `Frame samples recorded ${self.frameSamplesRecorded} / throttled ${self.frameSamplesThrottled} / policy-skipped ${self.frameSamplesSkipped}`,
+            `Skipped writes logs=${self.logEntriesSkipped}, timeline=${self.timelineEventsSkipped}, resources=${self.resourceAttributionsSkipped}, dispatches=${self.dispatchesBlocked}`,
+            `Last policy reason: ${self.lastPolicyReason ?? "-"}`
+        ];
+        return this.createInspectorPanel({
+            actions: this.createDefaultInspectorActions("profiler"),
+            alertCount: severity === "ok" ? 0 : 1,
+            entries,
+            id: "profiler",
+            issueCount: skippedWrites + self.dispatchesBlocked,
+            lines,
+            options,
+            severity,
+            source: "profiler.self",
+            summary: `Self overhead max ${maxOverheadMs.toFixed(3)}ms, throttled ${self.frameSamplesThrottled}, skipped ${skippedWrites}`,
+            title: "Profiler"
         });
     }
     buildRulesInspectorPanel(ruleResults, options) {
@@ -29362,6 +30350,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Memory: used ${this.formatBytes(memory.usedMemoryBytes)} / total ${this.formatBytes(memory.totalMemoryBytes)} / GPU ${this.formatBytes(memory.gpuMemoryBytes)} / texture ${this.formatBytes(memory.textureMemoryBytes)} / buffer ${this.formatBytes(memory.bufferMemoryBytes)}`,
             `Logs: total ${snapshot.logSummary.totalCount} / warn ${snapshot.logSummary.warnCount} / error ${snapshot.logSummary.errorCount}`,
             `Resources: total ${snapshot.resourceSummary.totalCount} / CPU ${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)} / GPU ${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Profiler Self: snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`,
             `Controls: monitor=${String(input.controls.settings.monitor.enabled)} / remote=${String(input.controls.settings.monitor.remoteUploadEnabled)} / sampling=${input.controls.settings.monitor.samplingIntervalMs}ms`,
             `Report lines: ${input.report.summaryLines.length}`
         ];
@@ -29715,7 +30704,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             `Memory: ${this.formatMemoryReportLine(snapshot.memory)}`,
             `Logs: total=${snapshot.logSummary.totalCount}, warn=${snapshot.logSummary.warnCount}, error=${snapshot.logSummary.errorCount}`,
             `Timeline: total=${snapshot.timelineSummary.totalCount}, warn=${snapshot.timelineSummary.warningCount}, error=${snapshot.timelineSummary.errorCount}`,
-            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`
+            `Resources: total=${snapshot.resourceSummary.totalCount}, CPU=${this.formatBytes(snapshot.resourceSummary.totalSizeBytes)}, GPU=${this.formatBytes(snapshot.resourceSummary.totalGpuMemoryBytes)}`,
+            `Profiler Self: snapshot ${snapshot.self.lastSnapshotCaptureMs.toFixed(3)}ms / avg ${snapshot.self.averageSnapshotCaptureMs.toFixed(3)}ms / max ${snapshot.self.maxSnapshotCaptureMs.toFixed(3)}ms / throttled ${snapshot.self.frameSamplesThrottled}`
         ];
         if (snapshot.health.alerts.length > 0) {
             lines.push("", "Alerts:");
@@ -29827,7 +30817,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         });
         this.trimTrendSamples();
     }
-    buildHealthSummary(frame, render, memory, logSummary) {
+    buildHealthSummary(frame, render, memory, logSummary, self) {
         const thresholds = this._settings.healthThresholds;
         const alerts = [];
         if (frame.averageFps > 0 && frame.averageFps < thresholds.errorAverageFps) {
@@ -29918,6 +30908,21 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                 severity: "warning",
                 source: "Log",
                 message: `${logSummary.warnCount} warning logs captured.`
+            });
+        }
+        const maxProfilerCaptureMs = Math.max(self.maxSnapshotCaptureMs, self.maxBundleBuildMs, self.maxBundleDispatchMs);
+        if (maxProfilerCaptureMs >= DEFAULT_ERROR_PROFILER_CAPTURE_MS) {
+            alerts.push({
+                severity: "error",
+                source: "Profiler",
+                message: `Profiler self overhead ${maxProfilerCaptureMs.toFixed(1)}ms exceeds ${DEFAULT_ERROR_PROFILER_CAPTURE_MS}ms.`
+            });
+        }
+        else if (maxProfilerCaptureMs >= DEFAULT_WARN_PROFILER_CAPTURE_MS) {
+            alerts.push({
+                severity: "warning",
+                source: "Profiler",
+                message: `Profiler self overhead ${maxProfilerCaptureMs.toFixed(1)}ms exceeds ${DEFAULT_WARN_PROFILER_CAPTURE_MS}ms.`
             });
         }
         const errorCount = alerts.filter((alert) => alert.severity === "error").length;
@@ -30074,8 +31079,10 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         };
     }
     resolveMonitorSettings(value, fallback) {
+        const hasBuildType = value ? Object.prototype.hasOwnProperty.call(value, "buildType") : false;
         return {
             allowInRelease: value?.allowInRelease ?? fallback.allowInRelease,
+            buildType: hasBuildType ? this.normalizeOptionalText(value?.buildType) : fallback.buildType,
             captureLogPayloads: value?.captureLogPayloads ?? fallback.captureLogPayloads,
             enabled: value?.enabled ?? fallback.enabled,
             logRedactionPatterns: value?.logRedactionPatterns ? [...value.logRedactionPatterns] : [...fallback.logRedactionPatterns],
@@ -30172,6 +31179,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     static createDefaultMonitorSettings() {
         return {
             allowInRelease: DEFAULT_ALLOW_IN_RELEASE,
+            buildType: undefined,
             captureLogPayloads: DEFAULT_CAPTURE_LOG_PAYLOADS,
             enabled: DEFAULT_MONITOR_ENABLED,
             logRedactionPatterns: [...DEFAULT_LOG_REDACTION_PATTERNS],
@@ -30227,7 +31235,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     }
 }
 
-var index$3 = /*#__PURE__*/Object.freeze({
+var index$6 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     RuntimeDiagnosticsModule: RuntimeDiagnosticsModule,
     RuntimeProfilerFileDiagnosticBundleSink: RuntimeProfilerFileDiagnosticBundleSink,
@@ -30247,6 +31255,2101 @@ var index$3 = /*#__PURE__*/Object.freeze({
     createUIDiagnosticsProvider: createUIDiagnosticsProvider,
     findRuntimeProfilerInspectorPanel: findRuntimeProfilerInspectorPanel,
     registerRuntimeProfilerDefaultDiagnosticBundleSinks: registerRuntimeProfilerDefaultDiagnosticBundleSinks
+});
+
+/**
+ * 存储层级类型。
+ */
+var StorageScopeType;
+(function (StorageScopeType) {
+    /** 全局级，适合设备设置、画质、音量等不绑定账号的数据。 */
+    StorageScopeType["Global"] = "global";
+    /** 账号级，适合登录令牌、账号偏好、服务器列表等数据。 */
+    StorageScopeType["Account"] = "account";
+    /** 角色级，适合角色设置、存档快照、玩法进度等数据。 */
+    StorageScopeType["Character"] = "character";
+    /** 会话级，适合一次运行或一次登录周期内的临时数据。 */
+    StorageScopeType["Session"] = "session";
+    /** 自定义级，适合项目侧扩展分区。 */
+    StorageScopeType["Custom"] = "custom";
+})(StorageScopeType || (StorageScopeType = {}));
+/**
+ * 存储层级便捷工厂。
+ */
+const StorageScopes = Object.freeze({
+    /**
+     * 创建全局级上下文。
+     *
+     * @param options 附加层级参数。
+     * @returns 全局级上下文。
+     */
+    global(options = {}) {
+        return { ...options, scope: StorageScopeType.Global };
+    },
+    /**
+     * 创建账号级上下文。
+     *
+     * @param accountId 账号编号。
+     * @param options 附加层级参数。
+     * @returns 账号级上下文。
+     */
+    account(accountId, options = {}) {
+        return { ...options, scope: StorageScopeType.Account, accountId };
+    },
+    /**
+     * 创建角色级上下文。
+     *
+     * @param accountId 账号编号。
+     * @param characterId 角色编号。
+     * @param options 附加层级参数。
+     * @returns 角色级上下文。
+     */
+    character(accountId, characterId, options = {}) {
+        return { ...options, scope: StorageScopeType.Character, accountId, characterId };
+    },
+    /**
+     * 创建角色级上下文，使用 roleId 命名。
+     *
+     * @param accountId 账号编号。
+     * @param roleId 角色编号。
+     * @param options 附加层级参数。
+     * @returns 角色级上下文。
+     */
+    role(accountId, roleId, options = {}) {
+        return { ...options, scope: StorageScopeType.Character, accountId, roleId };
+    },
+    /**
+     * 创建会话级上下文。
+     *
+     * @param sessionId 会话编号。
+     * @param options 附加层级参数。
+     * @returns 会话级上下文。
+     */
+    session(sessionId, options = {}) {
+        return { ...options, scope: StorageScopeType.Session, sessionId };
+    },
+    /**
+     * 创建自定义层级上下文。
+     *
+     * @param segments 自定义层级分段。
+     * @param options 附加层级参数。
+     * @returns 自定义层级上下文。
+     */
+    custom(segments = [], options = {}) {
+        return { ...options, scope: StorageScopeType.Custom, segments };
+    },
+    /**
+     * 创建命名层级上下文。
+     *
+     * @param scope 自定义层级名称。
+     * @param options 附加层级参数。
+     * @returns 命名层级上下文。
+     */
+    named(scope, options = {}) {
+        return { ...options, scope };
+    }
+});
+
+/**
+ * 内存键值存储后端。
+ */
+class MemoryStorageBackend {
+    _items = new Map();
+    getItem(key) {
+        return this._items.get(key) ?? null;
+    }
+    setItem(key, value) {
+        this._items.set(key, value);
+    }
+    removeItem(key) {
+        this._items.delete(key);
+    }
+    clear() {
+        this._items.clear();
+    }
+    getAllKeys() {
+        return Array.from(this._items.keys());
+    }
+}
+
+/**
+ * 浏览器 localStorage 键值存储后端。
+ */
+class BrowserLocalStorageBackend {
+    _options;
+    _memory = new MemoryStorageBackend();
+    constructor(_options = {}) {
+        this._options = _options;
+    }
+    getItem(key) {
+        const storage = this.resolveStorage();
+        return storage ? storage.getItem(key) : this.resolveMemory()?.getItem(key) ?? null;
+    }
+    setItem(key, value) {
+        const storage = this.resolveStorage();
+        if (storage) {
+            storage.setItem(key, value);
+            return;
+        }
+        this.resolveMemory()?.setItem(key, value);
+    }
+    removeItem(key) {
+        const storage = this.resolveStorage();
+        if (storage) {
+            storage.removeItem(key);
+            return;
+        }
+        this.resolveMemory()?.removeItem(key);
+    }
+    clear() {
+        const storage = this.resolveStorage();
+        if (storage) {
+            storage.clear?.();
+            return;
+        }
+        this.resolveMemory()?.clear();
+    }
+    getAllKeys() {
+        const storage = this.resolveStorage();
+        if (!storage) {
+            return this.resolveMemory()?.getAllKeys() ?? [];
+        }
+        const keys = [];
+        const length = storage.length ?? 0;
+        for (let i = 0; i < length; i++) {
+            const key = storage.key?.(i);
+            if (key != null) {
+                keys.push(key);
+            }
+        }
+        return keys;
+    }
+    resolveStorage() {
+        if (this._options.storage) {
+            return this._options.storage;
+        }
+        try {
+            const storage = globalThis.localStorage;
+            if (storage) {
+                return storage;
+            }
+        }
+        catch {
+            // Some hosts throw when localStorage is probed.
+        }
+        return null;
+    }
+    resolveMemory() {
+        return this._options.fallbackToMemory === false ? null : this._memory;
+    }
+}
+
+/**
+ * 基于宿主 hook 的键值存储后端。
+ */
+class HookStorageBackend {
+    _hooks;
+    _name;
+    constructor(_hooks, options = {}) {
+        this._hooks = _hooks;
+        this._name = options.name ?? "HookStorageBackend";
+    }
+    getItem(key) {
+        this.ensureHook("getItem", this._hooks.getItem);
+        return this._hooks.getItem(key);
+    }
+    setItem(key, value) {
+        this.ensureHook("setItem", this._hooks.setItem);
+        this._hooks.setItem(key, value);
+    }
+    removeItem(key) {
+        this.ensureHook("removeItem", this._hooks.removeItem);
+        this._hooks.removeItem(key);
+    }
+    clear() {
+        this.ensureHook("clear", this._hooks.clear);
+        this._hooks.clear();
+    }
+    getAllKeys() {
+        this.ensureHook("getAllKeys", this._hooks.getAllKeys);
+        return this._hooks.getAllKeys();
+    }
+    ensureHook(name, hook) {
+        if (typeof hook !== "function") {
+            throw new FlFrameworkException(`${this._name} missing ${name} hook.`);
+        }
+    }
+}
+
+/**
+ * 分级键值存储模块。
+ */
+class StorageModule extends FLFrameworkModule {
+    _backend = new MemoryStorageBackend();
+    _namespace = "fl-framework";
+    _defaultScope = { scope: StorageScopeType.Global };
+    /**
+     * 当前默认命名空间。
+     *
+     * @returns 命名空间。
+     */
+    get namespace() {
+        return this._namespace;
+    }
+    /**
+     * 当前存储后端。
+     *
+     * @returns 存储后端。
+     */
+    get backend() {
+        return this._backend;
+    }
+    /**
+     * 更新存储模块。
+     *
+     * @param _elapseSeconds 逻辑帧间隔。
+     * @param _realElapseSec 真实帧间隔。
+     */
+    update(_elapseSeconds, _realElapseSec) {
+    }
+    /**
+     * 销毁模块并恢复默认内存后端。
+     */
+    destroy() {
+        this._backend = new MemoryStorageBackend();
+        this._namespace = "fl-framework";
+        this._defaultScope = { scope: StorageScopeType.Global };
+    }
+    /**
+     * 设置存储后端。
+     * @param backend 存储后端。
+     */
+    setBackend(backend) {
+        if (!backend) {
+            throw new FlFrameworkException("Storage backend is invalid.");
+        }
+        this._backend = backend;
+    }
+    /**
+     * 设置默认命名空间。
+     * @param namespace 命名空间。
+     */
+    setNamespace(namespace) {
+        this._namespace = this.normalizePart(namespace, "Storage namespace is invalid.");
+    }
+    /**
+     * 设置默认层级上下文。
+     * @param context 默认层级上下文。
+     */
+    setDefaultScope(context) {
+        this._defaultScope = { ...this.toScopeContext(context) };
+    }
+    /**
+     * 解析完整后端键。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @returns 完整后端键信息。
+     */
+    resolveKey(key, context) {
+        const sourceKey = this.normalizePart(key, "Storage key is invalid.");
+        const mergedContext = this.mergeContext(context);
+        const namespace = this.normalizePart(mergedContext.namespace ?? this._namespace, "Storage namespace is invalid.");
+        const scopeParts = this.resolveScopeParts(mergedContext);
+        const scopePrefix = `${namespace}:${scopeParts.map((part) => this.encodePart(part)).join(":")}`;
+        return {
+            fullKey: `${scopePrefix}:${this.encodePart(sourceKey)}`,
+            namespace,
+            scopePrefix: `${scopePrefix}:`,
+            sourceKey,
+            scopeParts
+        };
+    }
+    /**
+     * 读取字符串值。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @returns 字符串值；不存在时返回 null。
+     */
+    getString(key, context) {
+        return this._backend.getItem(this.resolveKey(key, context).fullKey);
+    }
+    /**
+     * 写入字符串值。
+     * @param key 业务键。
+     * @param value 字符串值。
+     * @param context 层级上下文。
+     */
+    setString(key, value, context) {
+        this._backend.setItem(this.resolveKey(key, context).fullKey, String(value));
+    }
+    /**
+     * 读取 JSON 值。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @param defaultValue 默认值。
+     * @returns JSON 值或默认值。
+     */
+    getJson(key, context, defaultValue) {
+        const value = this.getString(key, context);
+        if (value == null) {
+            return defaultValue ?? null;
+        }
+        try {
+            return JSON.parse(value);
+        }
+        catch (error) {
+            throw new FlFrameworkException(`Storage JSON parse failed for ${key}: ${error.message}`);
+        }
+    }
+    /**
+     * 写入 JSON 值。
+     * @param key 业务键。
+     * @param value JSON 值。
+     * @param context 层级上下文。
+     */
+    setJson(key, value, context) {
+        this.setString(key, JSON.stringify(value), context);
+    }
+    /**
+     * 判断键是否存在。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @returns 是否存在。
+     */
+    hasItem(key, context) {
+        return this.getString(key, context) != null;
+    }
+    /**
+     * 删除单个键。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     */
+    removeItem(key, context) {
+        this._backend.removeItem(this.resolveKey(key, context).fullKey);
+    }
+    /**
+     * 清空指定层级下的全部键。
+     * @param context 层级上下文。
+     * @returns 删除数量。
+     */
+    clearScope(context) {
+        const prefix = this.resolveScopePrefix(context);
+        return this.removeKeysByPrefix(prefix);
+    }
+    /**
+     * 清空指定命名空间下的全部键。
+     * @param namespace 命名空间；未传时使用默认命名空间。
+     * @returns 删除数量。
+     */
+    clearNamespace(namespace = this._namespace) {
+        const normalizedNamespace = this.normalizePart(namespace, "Storage namespace is invalid.");
+        return this.removeKeysByPrefix(`${normalizedNamespace}:`);
+    }
+    /**
+     * 清空整个后端。
+     */
+    clearAll() {
+        if (!this._backend.clear) {
+            throw new FlFrameworkException("Storage backend does not support clear.");
+        }
+        this._backend.clear();
+    }
+    resolveScopePrefix(context) {
+        const probeKey = "__scope_probe__";
+        return this.resolveKey(probeKey, context).scopePrefix;
+    }
+    removeKeysByPrefix(prefix) {
+        if (!this._backend.getAllKeys) {
+            throw new FlFrameworkException("Storage backend does not support key enumeration.");
+        }
+        const keys = this._backend.getAllKeys();
+        let removed = 0;
+        for (const key of keys) {
+            if (key.startsWith(prefix)) {
+                this._backend.removeItem(key);
+                removed++;
+            }
+        }
+        return removed;
+    }
+    mergeContext(context) {
+        const scopeContext = this.toScopeContext(context);
+        return {
+            ...this._defaultScope,
+            ...scopeContext,
+            segments: scopeContext ? scopeContext.segments : this._defaultScope.segments
+        };
+    }
+    toScopeContext(context) {
+        if (context == null) {
+            return undefined;
+        }
+        if (typeof context === "string") {
+            return { scope: context };
+        }
+        return context;
+    }
+    resolveScopeParts(context) {
+        const scope = context.scope ?? StorageScopeType.Global;
+        const parts = [];
+        switch (scope) {
+            case StorageScopeType.Global:
+                parts.push(StorageScopeType.Global);
+                break;
+            case StorageScopeType.Account:
+                parts.push(StorageScopeType.Account, this.requirePart(context.accountId, "Storage accountId is required for account scope."), "data");
+                break;
+            case StorageScopeType.Character: {
+                const characterId = context.characterId ?? context.roleId;
+                if (context.accountId != null && String(context.accountId).length > 0) {
+                    parts.push(StorageScopeType.Account, this.requirePart(context.accountId, "Storage accountId is invalid for character scope."));
+                }
+                parts.push(StorageScopeType.Character, this.requirePart(characterId, "Storage characterId/roleId is required for character scope."));
+                break;
+            }
+            case StorageScopeType.Session:
+                parts.push(StorageScopeType.Session, this.requirePart(context.sessionId, "Storage sessionId is required for session scope."));
+                break;
+            case StorageScopeType.Custom:
+                parts.push(StorageScopeType.Custom);
+                break;
+            default:
+                parts.push(this.normalizePart(scope, "Storage custom scope is invalid."));
+                break;
+        }
+        for (const segment of context.segments ?? []) {
+            parts.push(this.requirePart(segment, "Storage scope segment is invalid."));
+        }
+        return parts;
+    }
+    requirePart(value, message) {
+        if (value == null) {
+            throw new FlFrameworkException(message);
+        }
+        return this.normalizePart(String(value), message);
+    }
+    normalizePart(value, message) {
+        const text = String(value).trim();
+        if (!text) {
+            throw new FlFrameworkException(message);
+        }
+        return text;
+    }
+    encodePart(value) {
+        return encodeURIComponent(value);
+    }
+}
+
+/**
+ * 分级本地存储模块公共导出。
+ */
+
+var index$5 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    BrowserLocalStorageBackend: BrowserLocalStorageBackend,
+    HookStorageBackend: HookStorageBackend,
+    MemoryStorageBackend: MemoryStorageBackend,
+    StorageModule: StorageModule,
+    get StorageScopeType () { return StorageScopeType; },
+    StorageScopes: StorageScopes
+});
+
+const KEY_FIELDS$1 = new Set(["__redDotKeyBrand", "id", "namespace", "path", "segments"]);
+/**
+ * 创建单个红点 key。
+ *
+ * @param namespace 红点命名空间。
+ * @param path 命名空间内路径。
+ * @returns 红点 key 对象。
+ */
+function defineRedDotKey(namespace, path) {
+    const normalizedNamespace = normalizeRedDotPart(namespace, "RedDot namespace is invalid.");
+    const segments = typeof path === "string"
+        ? normalizeRedDotPath(path)
+        : path.map((segment) => normalizeRedDotPart(segment, "RedDot key segment is invalid."));
+    return createRedDotKey(normalizedNamespace, segments);
+}
+/**
+ * 创建声明式红点树。
+ *
+ * @param namespace 红点命名空间。
+ * @param schema 红点树结构。
+ * @returns 带对象 key 的红点树。
+ */
+function defineRedDotTree(namespace, schema) {
+    const normalizedNamespace = normalizeRedDotPart(namespace, "RedDot namespace is invalid.");
+    return buildTreeNode$1(normalizedNamespace, [], schema);
+}
+/**
+ * 判断值是否为红点 key。
+ *
+ * @param value 待判断值。
+ * @returns 是否为红点 key。
+ */
+function isRedDotKey(value) {
+    const probe = value;
+    return !!probe
+        && typeof probe === "object"
+        && probe.__redDotKeyBrand === "RedDotKey"
+        && typeof probe.id === "string"
+        && typeof probe.namespace === "string"
+        && typeof probe.path === "string"
+        && Array.isArray(probe.segments);
+}
+/**
+ * 遍历红点树中的全部 key。
+ *
+ * @param root 红点树根节点。
+ * @returns 红点 key 列表。
+ */
+function collectRedDotKeys(root) {
+    const result = [];
+    const visited = new Set();
+    collectKeys$1(root, result, visited);
+    return result;
+}
+/**
+ * 获取红点父节点 id。
+ *
+ * @param key 红点 key。
+ * @returns 父节点 id；根节点返回 null。
+ */
+function getRedDotParentId(key) {
+    if (key.segments.length <= 0) {
+        return null;
+    }
+    return buildRedDotId(key.namespace, key.segments.slice(0, key.segments.length - 1));
+}
+/**
+ * 获取红点祖先节点 id 列表。
+ *
+ * @param key 红点 key。
+ * @returns 从父节点到根节点的 id 列表。
+ */
+function getRedDotAncestorIds(key) {
+    const result = [];
+    for (let length = key.segments.length - 1; length >= 0; length--) {
+        result.push(buildRedDotId(key.namespace, key.segments.slice(0, length)));
+    }
+    return result;
+}
+/**
+ * 构建红点 id。
+ *
+ * @param namespace 红点命名空间。
+ * @param segments 路径分段。
+ * @returns 稳定红点 id。
+ */
+function buildRedDotId(namespace, segments) {
+    return segments.length > 0 ? `${namespace}:${segments.join(".")}` : namespace;
+}
+function buildTreeNode$1(namespace, segments, schema) {
+    const node = createRedDotKey(namespace, segments, false);
+    for (const childName of Object.keys(schema)) {
+        validateTreePropertyName$1(childName);
+        const childValue = schema[childName];
+        const childSegments = segments.concat(normalizeRedDotPart(childName, "RedDot tree key is invalid."));
+        Object.defineProperty(node, childName, {
+            enumerable: true,
+            value: childValue && typeof childValue === "object"
+                ? buildTreeNode$1(namespace, childSegments, childValue)
+                : createRedDotKey(namespace, childSegments)
+        });
+    }
+    return Object.freeze(node);
+}
+function createRedDotKey(namespace, segments, freeze = true) {
+    const normalizedSegments = segments.map((segment) => normalizeRedDotPart(segment, "RedDot key segment is invalid."));
+    const path = normalizedSegments.join(".");
+    const key = {
+        __redDotKeyBrand: "RedDotKey",
+        id: buildRedDotId(namespace, normalizedSegments),
+        namespace,
+        path,
+        segments: Object.freeze(normalizedSegments.slice())
+    };
+    return freeze ? Object.freeze(key) : key;
+}
+function collectKeys$1(key, result, visited) {
+    if (visited.has(key.id)) {
+        return;
+    }
+    visited.add(key.id);
+    result.push(key);
+    for (const propertyName of Object.keys(key)) {
+        if (KEY_FIELDS$1.has(propertyName)) {
+            continue;
+        }
+        const child = key[propertyName];
+        if (isRedDotKey(child)) {
+            collectKeys$1(child, result, visited);
+        }
+    }
+}
+function normalizeRedDotPath(path) {
+    const trimmed = path.trim();
+    if (!trimmed) {
+        return [];
+    }
+    return trimmed.split(".").map((part) => normalizeRedDotPart(part, "RedDot key path is invalid."));
+}
+function normalizeRedDotPart(value, message) {
+    const text = String(value).trim();
+    if (!text || text.includes(":") || text.includes(".")) {
+        throw new FlFrameworkException(message);
+    }
+    return text;
+}
+function validateTreePropertyName$1(name) {
+    if (KEY_FIELDS$1.has(name)) {
+        throw new FlFrameworkException(`RedDot tree property ${name} is reserved.`);
+    }
+}
+
+/**
+ * 红点状态运行时模块。
+ */
+class RedDotModule extends FLFrameworkModule {
+    _nodes = new Map();
+    _dirtyNodeIds = new Set();
+    _tagRuleIds = new Map();
+    _loginRuleIds = new Set();
+    _rules = new Map();
+    _schedules = new Map();
+    _version = 0;
+    _autoRuleId = 0;
+    _nowProvider = () => Date.now();
+    /**
+     * 更新红点定时器并刷新脏节点。
+     *
+     * @param elapseSeconds 逻辑帧间隔。
+     * @param realElapseSec 真实帧间隔。
+     */
+    update(elapseSeconds, realElapseSec) {
+        this.updateSchedules(realElapseSec || elapseSeconds);
+        this.flush();
+    }
+    /**
+     * 销毁模块并清空所有红点状态。
+     */
+    destroy() {
+        this._nodes.clear();
+        this._dirtyNodeIds.clear();
+        this._tagRuleIds.clear();
+        this._loginRuleIds.clear();
+        this._rules.clear();
+        this._schedules.clear();
+        this._version = 0;
+        this._autoRuleId = 0;
+        this._nowProvider = () => Date.now();
+    }
+    /**
+     * 设置当前时间提供器。
+     *
+     * @param provider 时间戳提供函数。
+     */
+    setNowProvider(provider) {
+        if (!provider) {
+            throw new FlFrameworkException("RedDot now provider is invalid.");
+        }
+        this._nowProvider = provider;
+        for (const schedule of this._schedules.values()) {
+            if (schedule.dailyAt) {
+                schedule.nextTimestamp = this.resolveNextDailyTimestamp(schedule.dailyAt);
+            }
+        }
+    }
+    /**
+     * 注册一棵红点 key 树。
+     *
+     * @param root 红点树根 key。
+     */
+    registerTree(root) {
+        this.assertRedDotKey(root);
+        for (const key of collectRedDotKeys(root)) {
+            this.registerNode(key);
+        }
+    }
+    /**
+     * 注册单个红点节点。
+     *
+     * @param key 红点 key。
+     * @param options 节点配置。
+     */
+    registerNode(key, options = {}) {
+        const node = this.ensureNode(key, true);
+        node.aggregate = options.aggregate ?? node.aggregate;
+        if (options.initialValue != null) {
+            node.hasManualValue = true;
+            node.manualValue = options.initialValue;
+            this.markDirty(key);
+        }
+    }
+    /**
+     * 注册红点规则。
+     *
+     * @param key 红点 key。
+     * @param rule 红点规则。
+     * @returns 取消注册函数。
+     */
+    registerRule(key, rule) {
+        this.assertRedDotKey(key);
+        if (!rule || typeof rule.evaluate !== "function") {
+            throw new FlFrameworkException("RedDot rule is invalid.");
+        }
+        const node = this.ensureNode(key);
+        const localRuleId = rule.id ? this.normalizeId(rule.id, "RedDot rule id is invalid.") : `auto-${++this._autoRuleId}`;
+        const ruleRecordId = `${node.key.id}#${localRuleId}`;
+        if (node.rules.has(ruleRecordId)) {
+            throw new FlFrameworkException(`RedDot rule ${ruleRecordId} is already registered.`);
+        }
+        const record = { id: ruleRecordId, keyId: node.key.id, rule };
+        node.rules.set(ruleRecordId, record);
+        this._rules.set(ruleRecordId, record);
+        for (const tag of rule.tags ?? []) {
+            const normalizedTag = this.normalizeId(tag, "RedDot rule tag is invalid.");
+            let ruleIds = this._tagRuleIds.get(normalizedTag);
+            if (!ruleIds) {
+                ruleIds = new Set();
+                this._tagRuleIds.set(normalizedTag, ruleIds);
+            }
+            ruleIds.add(ruleRecordId);
+        }
+        if (rule.refreshOnLogin) {
+            this._loginRuleIds.add(ruleRecordId);
+        }
+        this.markDirty(key);
+        return () => this.removeRule(ruleRecordId);
+    }
+    /**
+     * 移除指定规则。
+     *
+     * @param ruleId 规则 id。
+     */
+    removeRule(ruleId) {
+        const record = this._rules.get(ruleId);
+        if (!record) {
+            return;
+        }
+        this._rules.delete(ruleId);
+        this._loginRuleIds.delete(ruleId);
+        for (const ruleIds of this._tagRuleIds.values()) {
+            ruleIds.delete(ruleId);
+        }
+        const node = this._nodes.get(record.keyId);
+        if (node) {
+            node.rules.delete(ruleId);
+            node.ruleValues.delete(ruleId);
+            this.markDirty(node.key);
+        }
+    }
+    /**
+     * 设置红点手动值。
+     *
+     * @param key 红点 key。
+     * @param value 红点值。
+     */
+    setValue(key, value) {
+        const node = this.ensureNode(key);
+        node.hasManualValue = true;
+        node.manualValue = value;
+        this.markDirty(key);
+    }
+    /**
+     * 应用服务端推送的红点状态。
+     *
+     * @param key 红点 key。
+     * @param value 服务端红点值。
+     */
+    applyServerState(key, value) {
+        this.setValue(key, value);
+    }
+    /**
+     * 清除红点手动值。
+     *
+     * @param key 红点 key。
+     */
+    clearValue(key) {
+        const node = this.ensureNode(key);
+        if (!node.hasManualValue) {
+            return;
+        }
+        node.hasManualValue = false;
+        node.manualValue = false;
+        this.markDirty(key);
+    }
+    /**
+     * 标记指定红点节点为脏。
+     *
+     * @param key 红点 key。
+     */
+    markDirty(key) {
+        this._dirtyNodeIds.add(this.ensureNode(key).key.id);
+    }
+    /**
+     * 按数据标签标记相关规则节点为脏。
+     *
+     * @param tag 数据标签。
+     */
+    markDirtyByTag(tag) {
+        const ruleIds = this._tagRuleIds.get(this.normalizeId(tag, "RedDot dirty tag is invalid."));
+        if (!ruleIds) {
+            return;
+        }
+        for (const ruleId of ruleIds) {
+            const record = this._rules.get(ruleId);
+            if (record) {
+                this._dirtyNodeIds.add(record.keyId);
+            }
+        }
+    }
+    /**
+     * 触发登录周期刷新。
+     */
+    notifyLogin() {
+        for (const ruleId of this._loginRuleIds) {
+            const record = this._rules.get(ruleId);
+            if (record) {
+                this._dirtyNodeIds.add(record.keyId);
+            }
+        }
+    }
+    /**
+     * 注册定时刷新规则。
+     *
+     * @param options 定时刷新配置。
+     * @returns 取消定时刷新函数。
+     */
+    registerSchedule(options) {
+        if (!options || !options.id) {
+            throw new FlFrameworkException("RedDot schedule id is invalid.");
+        }
+        if (!options.keys || options.keys.length <= 0) {
+            throw new FlFrameworkException("RedDot schedule keys are invalid.");
+        }
+        const id = this.normalizeId(options.id, "RedDot schedule id is invalid.");
+        if (this._schedules.has(id)) {
+            throw new FlFrameworkException(`RedDot schedule ${id} is already registered.`);
+        }
+        const keys = options.keys.map((key) => {
+            this.ensureNode(key);
+            return key;
+        });
+        const intervalSeconds = options.intervalSeconds ?? 0;
+        if (intervalSeconds < 0) {
+            throw new FlFrameworkException("RedDot schedule interval is invalid.");
+        }
+        const dailyAt = options.dailyAt
+            ? {
+                hour: this.validateTimePart(options.dailyAt.hour, 0, 23, "RedDot daily hour is invalid."),
+                minute: this.validateTimePart(options.dailyAt.minute ?? 0, 0, 59, "RedDot daily minute is invalid."),
+                second: this.validateTimePart(options.dailyAt.second ?? 0, 0, 59, "RedDot daily second is invalid.")
+            }
+            : null;
+        const schedule = {
+            id,
+            keys,
+            intervalSeconds,
+            elapsedSeconds: 0,
+            dailyAt,
+            nextTimestamp: dailyAt ? this.resolveNextDailyTimestamp(dailyAt) : 0
+        };
+        this._schedules.set(id, schedule);
+        return () => {
+            this._schedules.delete(id);
+        };
+    }
+    /**
+     * 注册首次查看红点规则。
+     *
+     * @param key 红点 key。
+     * @param options 首次查看配置。
+     * @returns 首次查看控制句柄。
+     */
+    registerFirstSeen(key, options) {
+        if (!options || typeof options.readSeen !== "function" || typeof options.writeSeen !== "function") {
+            throw new FlFrameworkException("RedDot first seen options are invalid.");
+        }
+        const disposeRule = this.registerRule(key, {
+            id: "first-seen",
+            tags: options.tags,
+            refreshOnLogin: options.refreshOnLogin,
+            evaluate: () => !options.readSeen()
+        });
+        return {
+            markSeen: () => {
+                options.writeSeen(true);
+                this.markDirty(key);
+            },
+            resetSeen: () => {
+                options.writeSeen(false);
+                this.markDirty(key);
+            },
+            dispose: disposeRule
+        };
+    }
+    /**
+     * 订阅红点状态变化。
+     *
+     * @param key 红点 key。
+     * @param listener 状态监听器。
+     * @param emitImmediately 是否立即推送当前状态。
+     * @returns 取消订阅函数。
+     */
+    bind(key, listener, emitImmediately = true) {
+        if (!listener) {
+            throw new FlFrameworkException("RedDot listener is invalid.");
+        }
+        const node = this.ensureNode(key);
+        node.listeners.add(listener);
+        if (emitImmediately) {
+            this.safeNotify(listener, node.state);
+        }
+        return () => {
+            node.listeners.delete(listener);
+        };
+    }
+    /**
+     * 获取红点状态。
+     *
+     * @param key 红点 key。
+     * @returns 红点状态。
+     */
+    getState(key) {
+        return this.ensureNode(key).state;
+    }
+    /**
+     * 根据 id 解析已注册红点 key。
+     *
+     * @param id 红点 id。
+     * @returns 已注册 key；不存在时返回 null。
+     */
+    resolveKey(id) {
+        return this._nodes.get(this.normalizeId(id, "RedDot id is invalid."))?.key ?? null;
+    }
+    /**
+     * 立即刷新所有脏红点节点。
+     */
+    flush() {
+        let guard = 0;
+        while (this._dirtyNodeIds.size > 0) {
+            if (++guard > 10000) {
+                throw new FlFrameworkException("RedDot dirty flush exceeded safety limit.");
+            }
+            const dirtyIds = Array.from(this._dirtyNodeIds);
+            this._dirtyNodeIds.clear();
+            for (const id of dirtyIds) {
+                const node = this._nodes.get(id);
+                if (!node) {
+                    continue;
+                }
+                this.evaluateNodeRules(node);
+                if (this.recomputeNode(node)) {
+                    this.notifyNode(node);
+                    if (node.parentId) {
+                        this._dirtyNodeIds.add(node.parentId);
+                    }
+                }
+            }
+        }
+    }
+    ensureNode(key, registerConcreteKey = false) {
+        this.assertRedDotKey(key);
+        let node = this._nodes.get(key.id);
+        if (node) {
+            if (registerConcreteKey && node.registered && node.key !== key) {
+                throw new FlFrameworkException(`RedDot key ${key.id} is already registered by another key object.`);
+            }
+            if (registerConcreteKey && !node.registered) {
+                node.key = key;
+                node.registered = true;
+                node.state = this.createState(key, false, 0, "init", null);
+            }
+            return node;
+        }
+        const parentId = getRedDotParentId(key);
+        node = {
+            key,
+            registered: registerConcreteKey,
+            aggregate: "sum",
+            parentId,
+            children: new Set(),
+            listeners: new Set(),
+            rules: new Map(),
+            ruleValues: new Map(),
+            hasManualValue: false,
+            manualValue: false,
+            ruleError: null,
+            state: this.createState(key, false, 0, "init", null)
+        };
+        this._nodes.set(key.id, node);
+        if (parentId) {
+            const parentKey = defineRedDotKey(key.namespace, key.segments.slice(0, key.segments.length - 1));
+            const parent = this.ensureNode(parentKey);
+            parent.children.add(key.id);
+        }
+        return node;
+    }
+    evaluateNodeRules(node) {
+        let ruleError = null;
+        for (const record of node.rules.values()) {
+            try {
+                const value = record.rule.evaluate({
+                    key: node.key,
+                    state: node.state,
+                    module: this
+                });
+                node.ruleValues.set(record.id, value);
+            }
+            catch (error) {
+                node.ruleValues.set(record.id, false);
+                ruleError = error;
+            }
+        }
+        node.ruleError = ruleError;
+    }
+    recomputeNode(node) {
+        const sourceCounts = [];
+        if (node.hasManualValue) {
+            sourceCounts.push(this.toCount(node.manualValue));
+        }
+        for (const value of node.ruleValues.values()) {
+            sourceCounts.push(this.toCount(value));
+        }
+        if (node.aggregate !== "self") {
+            for (const childId of node.children) {
+                const child = this._nodes.get(childId);
+                if (child) {
+                    sourceCounts.push(child.state.count);
+                }
+            }
+        }
+        const count = this.aggregateCounts(sourceCounts, node.aggregate);
+        const value = count > 0 ? count : false;
+        const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
+        const semanticChanged = node.state.count !== count
+            || node.state.active !== (count > 0)
+            || node.state.error !== node.ruleError;
+        const stateChanged = semanticChanged
+            || node.state.value !== value
+            || node.state.source !== source;
+        if (stateChanged) {
+            node.state = this.createState(node.key, value, count, source, node.ruleError);
+        }
+        return semanticChanged;
+    }
+    aggregateCounts(counts, mode) {
+        let result = 0;
+        switch (mode) {
+            case "any":
+                for (const count of counts) {
+                    if (count > 0) {
+                        return count;
+                    }
+                }
+                return 0;
+            case "max":
+                for (const count of counts) {
+                    result = Math.max(result, count);
+                }
+                return result;
+            case "self":
+            case "sum":
+            default:
+                for (const count of counts) {
+                    result += count;
+                }
+                return result;
+        }
+    }
+    resolveSource(node, counts) {
+        if (counts.every((count) => count <= 0)) {
+            return "empty";
+        }
+        if (node.hasManualValue) {
+            return "manual";
+        }
+        if (node.ruleValues.size > 0) {
+            return "rule";
+        }
+        return "children";
+    }
+    notifyNode(node) {
+        for (const listener of Array.from(node.listeners)) {
+            this.safeNotify(listener, node.state);
+        }
+    }
+    safeNotify(listener, state) {
+        try {
+            listener(state);
+        }
+        catch {
+            // Listener errors belong to the view layer; keep red-dot state propagation alive.
+        }
+    }
+    updateSchedules(elapseSeconds) {
+        const now = this._nowProvider();
+        for (const schedule of this._schedules.values()) {
+            let triggered = false;
+            if (schedule.intervalSeconds > 0) {
+                schedule.elapsedSeconds += Math.max(0, elapseSeconds);
+                if (schedule.elapsedSeconds >= schedule.intervalSeconds) {
+                    schedule.elapsedSeconds = 0;
+                    triggered = true;
+                }
+            }
+            if (schedule.dailyAt && now >= schedule.nextTimestamp) {
+                schedule.nextTimestamp = this.resolveNextDailyTimestamp(schedule.dailyAt);
+                triggered = true;
+            }
+            if (triggered) {
+                for (const key of schedule.keys) {
+                    this.markDirty(key);
+                }
+            }
+        }
+    }
+    resolveNextDailyTimestamp(dailyAt) {
+        const now = new Date(this._nowProvider());
+        const next = new Date(now.getTime());
+        next.setHours(dailyAt.hour, dailyAt.minute, dailyAt.second, 0);
+        if (next.getTime() <= now.getTime()) {
+            next.setDate(next.getDate() + 1);
+        }
+        return next.getTime();
+    }
+    createState(key, value, count, source, error) {
+        return Object.freeze({
+            key,
+            id: key.id,
+            active: count > 0,
+            count,
+            value,
+            version: ++this._version,
+            updatedAt: this._nowProvider(),
+            source,
+            error
+        });
+    }
+    toCount(value) {
+        if (typeof value === "boolean") {
+            return value ? 1 : 0;
+        }
+        if (!Number.isFinite(value) || value <= 0) {
+            return 0;
+        }
+        return value;
+    }
+    assertRedDotKey(key) {
+        if (!isRedDotKey(key)) {
+            throw new FlFrameworkException("RedDot key is invalid.");
+        }
+    }
+    normalizeId(value, message) {
+        const text = String(value).trim();
+        if (!text) {
+            throw new FlFrameworkException(message);
+        }
+        return text;
+    }
+    validateTimePart(value, min, max, message) {
+        if (!Number.isInteger(value) || value < min || value > max) {
+            throw new FlFrameworkException(message);
+        }
+        return value;
+    }
+}
+
+var index$4 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    RedDotModule: RedDotModule,
+    buildRedDotId: buildRedDotId,
+    collectRedDotKeys: collectRedDotKeys,
+    defineRedDotKey: defineRedDotKey,
+    defineRedDotTree: defineRedDotTree,
+    getRedDotAncestorIds: getRedDotAncestorIds,
+    getRedDotParentId: getRedDotParentId,
+    isRedDotKey: isRedDotKey
+});
+
+const KEY_FIELDS = new Set(["__guideKeyBrand", "id", "namespace", "path", "segments"]);
+/**
+ * 创建单个引导 key。
+ *
+ * @param namespace 引导命名空间。
+ * @param path 命名空间内路径。
+ * @returns 引导 key 对象。
+ */
+function defineGuideKey(namespace, path) {
+    const normalizedNamespace = normalizeGuidePart(namespace, "Guide namespace is invalid.");
+    const segments = typeof path === "string"
+        ? normalizeGuidePath(path)
+        : path.map((segment) => normalizeGuidePart(segment, "Guide key segment is invalid."));
+    return createGuideKey(normalizedNamespace, segments);
+}
+/**
+ * 创建声明式引导树。
+ *
+ * @param namespace 引导命名空间。
+ * @param schema 引导树结构。
+ * @returns 带对象 key 的引导树。
+ */
+function defineGuideTree(namespace, schema) {
+    const normalizedNamespace = normalizeGuidePart(namespace, "Guide namespace is invalid.");
+    return buildTreeNode(normalizedNamespace, [], schema);
+}
+/**
+ * 判断值是否为引导 key。
+ *
+ * @param value 待判断值。
+ * @returns 是否为引导 key。
+ */
+function isGuideKey(value) {
+    const probe = value;
+    return !!probe
+        && typeof probe === "object"
+        && probe.__guideKeyBrand === "GuideKey"
+        && typeof probe.id === "string"
+        && typeof probe.namespace === "string"
+        && typeof probe.path === "string"
+        && Array.isArray(probe.segments);
+}
+/**
+ * 遍历引导树中的全部 key。
+ *
+ * @param root 引导树根节点。
+ * @returns 引导 key 列表。
+ */
+function collectGuideKeys(root) {
+    const result = [];
+    const visited = new Set();
+    collectKeys(root, result, visited);
+    return result;
+}
+/**
+ * 构建引导 id。
+ *
+ * @param namespace 引导命名空间。
+ * @param segments 路径分段。
+ * @returns 稳定引导 id。
+ */
+function buildGuideId(namespace, segments) {
+    return segments.length > 0 ? `${namespace}:${segments.join(".")}` : namespace;
+}
+function buildTreeNode(namespace, segments, schema) {
+    const node = createGuideKey(namespace, segments, false);
+    for (const childName of Object.keys(schema)) {
+        validateTreePropertyName(childName);
+        const childValue = schema[childName];
+        const childSegments = segments.concat(normalizeGuidePart(childName, "Guide tree key is invalid."));
+        Object.defineProperty(node, childName, {
+            enumerable: true,
+            value: childValue && typeof childValue === "object"
+                ? buildTreeNode(namespace, childSegments, childValue)
+                : createGuideKey(namespace, childSegments)
+        });
+    }
+    return Object.freeze(node);
+}
+function createGuideKey(namespace, segments, freeze = true) {
+    const normalizedSegments = segments.map((segment) => normalizeGuidePart(segment, "Guide key segment is invalid."));
+    const path = normalizedSegments.join(".");
+    const key = {
+        __guideKeyBrand: "GuideKey",
+        id: buildGuideId(namespace, normalizedSegments),
+        namespace,
+        path,
+        segments: Object.freeze(normalizedSegments.slice())
+    };
+    return freeze ? Object.freeze(key) : key;
+}
+function collectKeys(key, result, visited) {
+    if (visited.has(key.id)) {
+        return;
+    }
+    visited.add(key.id);
+    result.push(key);
+    for (const propertyName of Object.keys(key)) {
+        if (KEY_FIELDS.has(propertyName)) {
+            continue;
+        }
+        const child = key[propertyName];
+        if (isGuideKey(child)) {
+            collectKeys(child, result, visited);
+        }
+    }
+}
+function normalizeGuidePath(path) {
+    const trimmed = path.trim();
+    if (!trimmed) {
+        return [];
+    }
+    return trimmed.split(".").map((part) => normalizeGuidePart(part, "Guide key path is invalid."));
+}
+function normalizeGuidePart(value, message) {
+    const text = String(value).trim();
+    if (!text || text.includes(":") || text.includes(".")) {
+        throw new FlFrameworkException(message);
+    }
+    return text;
+}
+function validateTreePropertyName(name) {
+    if (KEY_FIELDS.has(name)) {
+        throw new FlFrameworkException(`Guide tree property ${name} is reserved.`);
+    }
+}
+
+/**
+ * 引导运行时模块。
+ */
+class GuideModule extends FLFrameworkModule {
+    _registeredKeys = new Map();
+    _flows = new Map();
+    _listeners = new Set();
+    _hostAdapter = null;
+    _progressAdapter = null;
+    _configConditionResolver = null;
+    _sortedFlowCache = [];
+    _eventFlowCache = new Map();
+    _sortedFlowCacheDirty = true;
+    _currentFlow = null;
+    _currentStep = null;
+    _currentStepIndex = -1;
+    _activeLocks = [];
+    _running = false;
+    _activeFlowToken = null;
+    _activeStepCompletionToken = null;
+    _isFinishing = false;
+    _finishResolver = null;
+    _finishPromise = null;
+    _version = 0;
+    _nowProvider = () => Date.now();
+    _state = this.createState("idle", null, null, -1, [], null);
+    /**
+     * 更新引导模块。
+     *
+     * @param _elapseSeconds 逻辑帧间隔。
+     * @param _realElapseSec 真实帧间隔。
+     */
+    update(_elapseSeconds, _realElapseSec) {
+        // GuideModule is event driven; update is reserved for future time-based guide triggers.
+    }
+    /**
+     * 销毁模块并释放所有引导锁。
+     */
+    destroy() {
+        const finishInProgress = this._isFinishing;
+        this.releaseAllLocks();
+        this._registeredKeys.clear();
+        this._flows.clear();
+        this._listeners.clear();
+        this._hostAdapter = null;
+        this._progressAdapter = null;
+        this._configConditionResolver = null;
+        this._sortedFlowCache.length = 0;
+        this._eventFlowCache.clear();
+        this._sortedFlowCacheDirty = true;
+        this._currentFlow = null;
+        this._currentStep = null;
+        this._currentStepIndex = -1;
+        this._running = false;
+        this._activeFlowToken = null;
+        this._activeStepCompletionToken = null;
+        if (!finishInProgress) {
+            this._isFinishing = false;
+            this._finishPromise = null;
+        }
+        if (!finishInProgress && this._finishResolver && this._state.flowKey) {
+            this._finishResolver({ reason: "cancelled", flowKey: this._state.flowKey });
+        }
+        if (!finishInProgress) {
+            this._finishResolver = null;
+        }
+        this._state = this.createState("idle", null, null, -1, [], null);
+    }
+    /**
+     * 设置当前时间提供器。
+     *
+     * @param provider 时间戳提供函数。
+     */
+    setNowProvider(provider) {
+        if (!provider) {
+            throw new FlFrameworkException("Guide now provider is invalid.");
+        }
+        this._nowProvider = provider;
+        this.emitState(this._state.status, this._currentFlow?.key ?? null, this._currentStep?.key ?? null, this._currentStepIndex, this._state.waitingFor, this._state.error);
+    }
+    /**
+     * 设置宿主表现适配器。
+     *
+     * @param adapter 宿主适配器；传 null 可清除适配器。
+     */
+    setHostAdapter(adapter) {
+        this._hostAdapter = adapter;
+    }
+    /**
+     * 设置引导进度适配器。
+     *
+     * @param adapter 进度适配器；传 null 可清除适配器。
+     */
+    setProgressAdapter(adapter) {
+        this._progressAdapter = adapter;
+    }
+    /**
+     * 设置引导配表条件解析器。
+     *
+     * @param resolver 条件解析器；传 null 可清除解析器。
+     */
+    setConfigConditionResolver(resolver) {
+        this._configConditionResolver = resolver;
+    }
+    /**
+     * 注册一棵引导 key 树。
+     *
+     * @param root 引导树根 key。
+     */
+    registerTree(root) {
+        this.assertGuideKey(root);
+        for (const key of collectGuideKeys(root)) {
+            this.registerKey(key);
+        }
+    }
+    /**
+     * 注册单个引导 key。
+     *
+     * @param key 引导 key。
+     */
+    registerKey(key) {
+        this.assertGuideKey(key);
+        const existing = this._registeredKeys.get(key.id);
+        if (existing && existing !== key) {
+            throw new FlFrameworkException(`Guide key ${key.id} is already registered by another key object.`);
+        }
+        this._registeredKeys.set(key.id, key);
+    }
+    /**
+     * 注册引导流程。
+     *
+     * @param flow 引导流程配置。
+     */
+    registerFlow(flow) {
+        this.validateFlow(flow);
+        if (this._flows.has(flow.key.id)) {
+            throw new FlFrameworkException(`Guide flow ${flow.key.id} is already registered.`);
+        }
+        this._flows.set(flow.key.id, { flow });
+        this.invalidateFlowCache();
+    }
+    /**
+     * 从策划配表注册引导流程。
+     *
+     * @param namespace 引导命名空间。
+     * @param config 引导流程配表。
+     * @returns 注册后的流程 key。
+     */
+    registerFlowConfig(namespace, config) {
+        const flow = this.createFlowFromConfig(namespace, config);
+        this.registerFlow(flow);
+        return flow.key;
+    }
+    /**
+     * 注销引导流程。
+     *
+     * @param key 引导流程 key。
+     */
+    unregisterFlow(key) {
+        this.assertGuideKey(key);
+        if (this._currentFlow?.key.id === key.id) {
+            throw new FlFrameworkException("Cannot unregister running guide flow.");
+        }
+        if (this._flows.delete(key.id)) {
+            this.invalidateFlowCache();
+        }
+    }
+    /**
+     * 根据 id 解析已注册引导 key。
+     *
+     * @param id 引导 id。
+     * @returns 已注册 key；不存在时返回 null。
+     */
+    resolveKey(id) {
+        return this._registeredKeys.get(this.normalizeId(id, "Guide id is invalid.")) ?? null;
+    }
+    /**
+     * 获取当前引导状态。
+     *
+     * @returns 当前状态快照。
+     */
+    getState() {
+        return this._state;
+    }
+    /**
+     * 订阅引导状态变化。
+     *
+     * @param listener 状态监听器。
+     * @param emitImmediately 是否立即推送当前状态。
+     * @returns 取消订阅函数。
+     */
+    bind(listener, emitImmediately = true) {
+        if (!listener) {
+            throw new FlFrameworkException("Guide listener is invalid.");
+        }
+        this._listeners.add(listener);
+        if (emitImmediately) {
+            this.safeNotify(listener, this._state);
+        }
+        return () => {
+            this._listeners.delete(listener);
+        };
+    }
+    /**
+     * 尝试启动指定或当前可用引导流程。
+     *
+     * @param key 可选的引导流程 key。
+     * @param event 可选的触发事件。
+     * @returns 引导结果；没有可启动流程时返回 null。
+     */
+    async tryStart(key, event) {
+        const flow = key ? this.getFlow(key) : this.findEligibleFlow(event);
+        if (!flow) {
+            return null;
+        }
+        return this.start(flow.key, false, event);
+    }
+    /**
+     * 启动指定引导流程。
+     *
+     * @param key 引导流程 key。
+     * @param force 是否忽略进度和进入条件强制启动。
+     * @param event 可选的触发事件。
+     * @returns 引导执行结果。
+     */
+    async start(key, force = false, event) {
+        const flow = this.getFlowOrThrow(key);
+        if (this._running || this._isFinishing || this._finishPromise) {
+            throw new FlFrameworkException("Guide flow is already running.");
+        }
+        if (!force && !flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
+            return { reason: "skipped", flowKey: flow.key };
+        }
+        const initialState = this.createRuntimeContext(flow, null, event);
+        if (!force && flow.when && !flow.when(initialState)) {
+            return { reason: "skipped", flowKey: flow.key };
+        }
+        this._running = true;
+        this._currentFlow = flow;
+        this._currentStep = null;
+        this._currentStepIndex = -1;
+        this._activeFlowToken = {};
+        const flowToken = this._activeFlowToken;
+        this.emitState("preparing", flow.key, null, -1, [], null);
+        const resultPromise = new Promise((resolve) => {
+            this._finishResolver = resolve;
+        });
+        try {
+            await this.safeCallHost((adapter, context) => adapter.onFlowStart?.(context), this.createRuntimeContext(flow, null, event));
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                return resultPromise;
+            }
+            await this.advanceToNextStep(event);
+        }
+        catch (error) {
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                return resultPromise;
+            }
+            await this.failCurrentFlow(error);
+        }
+        return resultPromise;
+    }
+    /**
+     * 通知业务事件并推进等待中的引导。
+     *
+     * @param type 事件类型。
+     * @param payload 事件负载。
+     * @returns 被推进的引导结果；没有完成流程时返回 null。
+     */
+    async notifyEvent(type, payload) {
+        const event = { type: this.normalizeId(type, "Guide event type is invalid."), payload };
+        if (this._isFinishing) {
+            return null;
+        }
+        if (!this._running || !this._currentFlow || !this._currentStep) {
+            return this.tryStart(undefined, event);
+        }
+        if (!this.isStepWaitingForEvent(this._currentStep, event.type)) {
+            return null;
+        }
+        if (this._currentStep.completeWhen && !this._currentStep.completeWhen(this.createRuntimeContext(this._currentFlow, this._currentStep, event))) {
+            return null;
+        }
+        return this.completeCurrentStep(event);
+    }
+    /**
+     * 手动完成当前步骤。
+     *
+     * @param event 可选的完成事件。
+     * @returns 引导结果；流程未结束时返回 null。
+     */
+    async completeCurrentStep(event) {
+        if (this._isFinishing) {
+            return null;
+        }
+        if (!this._running || !this._currentFlow || !this._currentStep) {
+            return null;
+        }
+        if (this._activeStepCompletionToken) {
+            return null;
+        }
+        const token = {};
+        const flow = this._currentFlow;
+        const step = this._currentStep;
+        const stepIndex = this._currentStepIndex;
+        const flowToken = this._activeFlowToken;
+        this._activeStepCompletionToken = token;
+        try {
+            await this.safeCallHost((adapter, context) => adapter.onStepFinish?.(context), this.createRuntimeContext(flow, step, event));
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return null;
+            }
+            this._activeStepCompletionToken = null;
+            this.releaseAllLocks();
+            return this.advanceToNextStep(event);
+        }
+        catch (error) {
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                return null;
+            }
+            return this.failCurrentFlow(error);
+        }
+        finally {
+            if (this._activeStepCompletionToken === token) {
+                this._activeStepCompletionToken = null;
+            }
+        }
+    }
+    /**
+     * 跳过当前引导流程。
+     *
+     * @param markCompleted 是否把流程标记为已完成。
+     * @returns 引导结果；没有运行中流程时返回 null。
+     */
+    async skip(markCompleted = false) {
+        if (this._isFinishing) {
+            return this._finishPromise;
+        }
+        if (!this._running || !this._currentFlow) {
+            return null;
+        }
+        return this.finishCurrentFlow("skipped", markCompleted);
+    }
+    /**
+     * 取消当前引导流程。
+     *
+     * @returns 引导结果；没有运行中流程时返回 null。
+     */
+    async cancel() {
+        if (this._isFinishing) {
+            return this._finishPromise;
+        }
+        if (!this._running || !this._currentFlow) {
+            return null;
+        }
+        return this.finishCurrentFlow("cancelled", false);
+    }
+    /**
+     * 重置指定流程进度。
+     *
+     * @param key 引导流程 key。
+     */
+    resetProgress(key) {
+        this.assertGuideKey(key);
+        this._progressAdapter?.setFlowCompleted(key, false);
+    }
+    async advanceToNextStep(event) {
+        const flow = this._currentFlow;
+        const flowToken = this._activeFlowToken;
+        if (!flow) {
+            return null;
+        }
+        let nextIndex = this._currentStepIndex + 1;
+        while (nextIndex < flow.steps.length) {
+            const step = flow.steps[nextIndex];
+            if (!step.when || step.when(this.createRuntimeContext(flow, step, event))) {
+                this._currentStep = step;
+                this._currentStepIndex = nextIndex;
+                await this.enterStep(flow, step, nextIndex, flowToken, event);
+                return null;
+            }
+            nextIndex++;
+        }
+        if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+            return null;
+        }
+        return this.finishCurrentFlow("completed", true);
+    }
+    async enterStep(flow, step, stepIndex, flowToken, event) {
+        this.releaseAllLocks();
+        this.emitState("running", flow.key, step.key, stepIndex, [], null);
+        try {
+            this.acquireStepLocks(flow, step, event);
+            await this.safeCallHost((adapter, context) => adapter.onStepStart?.(context), this.createRuntimeContext(flow, step, event));
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return;
+            }
+            for (const action of step.actions ?? []) {
+                try {
+                    await this.executeAction(action, flow, step, event);
+                }
+                catch (error) {
+                    if (!action.continueOnError) {
+                        throw error;
+                    }
+                }
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+            }
+            if (this.shouldWait(step, event)) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+                this.emitState("waiting", flow.key, step.key, stepIndex, this.getWaitingEvents(step), null);
+                return;
+            }
+            if (step.completeWhen && !step.completeWhen(this.createRuntimeContext(flow, step, event))) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+                this.emitState("waiting", flow.key, step.key, stepIndex, this.getWaitingEvents(step), null);
+                return;
+            }
+            const autoComplete = step.autoComplete ?? true;
+            if (autoComplete) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+                await this.completeCurrentStep(event);
+            }
+        }
+        catch (error) {
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return;
+            }
+            await this.failCurrentFlow(error);
+        }
+    }
+    acquireStepLocks(flow, step, event) {
+        for (const lock of step.locks ?? []) {
+            const id = lock.id ? this.normalizeId(lock.id, "Guide lock id is invalid.") : this.normalizeId(lock.type, "Guide lock type is invalid.");
+            let handle = null;
+            if (this._hostAdapter?.acquireLock) {
+                const acquired = this._hostAdapter.acquireLock(lock, this.createRuntimeContext(flow, step, event));
+                if (acquired) {
+                    handle = acquired;
+                }
+            }
+            this._activeLocks.push({ id, handle });
+        }
+    }
+    async executeAction(action, flow, step, event) {
+        if (!action || !action.type) {
+            throw new FlFrameworkException("Guide action is invalid.");
+        }
+        if (!this._hostAdapter?.executeAction) {
+            return;
+        }
+        await this._hostAdapter.executeAction(action, this.createRuntimeContext(flow, step, event));
+    }
+    async failCurrentFlow(error) {
+        if (!this._currentFlow) {
+            return null;
+        }
+        this.emitState("failed", this._currentFlow.key, this._currentStep?.key ?? null, this._currentStepIndex, [], error);
+        return this.finishCurrentFlow("failed", false, error);
+    }
+    async finishCurrentFlow(reason, markCompleted, error) {
+        if (this._finishPromise) {
+            return this._finishPromise;
+        }
+        this._isFinishing = true;
+        let resolveFinish = () => undefined;
+        let rejectFinish = () => undefined;
+        const finishPromise = new Promise((resolve, reject) => {
+            resolveFinish = resolve;
+            rejectFinish = reject;
+        });
+        this._finishPromise = finishPromise;
+        this.finishCurrentFlowOnce(reason, markCompleted, error)
+            .then(resolveFinish, rejectFinish)
+            .finally(() => {
+            if (this._finishPromise === finishPromise) {
+                this._finishPromise = null;
+            }
+            this._isFinishing = false;
+        });
+        return finishPromise;
+    }
+    async finishCurrentFlowOnce(reason, markCompleted, error) {
+        const flow = this._currentFlow;
+        if (!flow) {
+            throw new FlFrameworkException("Guide flow is not running.");
+        }
+        const step = this._currentStep;
+        this.releaseAllLocks();
+        this._activeFlowToken = null;
+        this._activeStepCompletionToken = null;
+        if (markCompleted) {
+            this._progressAdapter?.setFlowCompleted(flow.key, true);
+        }
+        const result = error ? { reason, flowKey: flow.key, error } : { reason, flowKey: flow.key };
+        const context = this.createRuntimeContext(flow, step, undefined);
+        try {
+            await this.safeCallHost((adapter, runtimeContext) => adapter.onFlowFinish?.(result, runtimeContext), context);
+        }
+        catch {
+            // Finish callbacks belong to the host presentation layer; cleanup and result delivery must continue.
+        }
+        finally {
+            this._running = false;
+            this._currentFlow = null;
+            this._currentStep = null;
+            this._currentStepIndex = -1;
+            this.emitState(reason === "completed" ? "completed" : reason === "skipped" ? "skipped" : reason === "failed" ? "failed" : "idle", flow.key, null, -1, [], error ?? null);
+            const resolver = this._finishResolver;
+            this._finishResolver = null;
+            resolver?.(result);
+            if (reason !== "failed" && reason !== "skipped") {
+                this.emitState("idle", null, null, -1, [], null);
+            }
+        }
+        return result;
+    }
+    getFlow(key) {
+        this.assertGuideKey(key);
+        return this._flows.get(key.id)?.flow ?? null;
+    }
+    getFlowOrThrow(key) {
+        const flow = this.getFlow(key);
+        if (!flow) {
+            throw new FlFrameworkException(`Guide flow ${key.id} is not registered.`);
+        }
+        return flow;
+    }
+    findEligibleFlow(event) {
+        for (const flow of this.getSortedFlows(event)) {
+            if (!flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
+                continue;
+            }
+            if (!flow.when || flow.when(this.createRuntimeContext(flow, null, event))) {
+                return flow;
+            }
+        }
+        return null;
+    }
+    getSortedFlows(event) {
+        if (this._sortedFlowCacheDirty) {
+            this._sortedFlowCache = Array.from(this._flows.values())
+                .map((record) => record.flow)
+                .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+            this._sortedFlowCacheDirty = false;
+        }
+        if (event) {
+            let eventFlows = this._eventFlowCache.get(event.type);
+            if (!eventFlows) {
+                eventFlows = this._sortedFlowCache.filter((flow) => this.canFlowStartFromEvent(flow, event.type));
+                this._eventFlowCache.set(event.type, eventFlows);
+            }
+            return eventFlows;
+        }
+        return this._sortedFlowCache;
+    }
+    invalidateFlowCache() {
+        this._sortedFlowCacheDirty = true;
+        this._eventFlowCache.clear();
+    }
+    validateFlow(flow) {
+        if (!flow || !isGuideKey(flow.key)) {
+            throw new FlFrameworkException("Guide flow key is invalid.");
+        }
+        this.registerKey(flow.key);
+        if (!flow.steps || flow.steps.length <= 0) {
+            throw new FlFrameworkException("Guide flow steps are invalid.");
+        }
+        const seenSteps = new Set();
+        for (const step of flow.steps) {
+            if (!step || !isGuideKey(step.key)) {
+                throw new FlFrameworkException("Guide step key is invalid.");
+            }
+            this.registerKey(step.key);
+            if (seenSteps.has(step.key.id)) {
+                throw new FlFrameworkException(`Guide step ${step.key.id} is duplicated.`);
+            }
+            seenSteps.add(step.key.id);
+        }
+        this.normalizeTriggerEvents(flow.triggerEvents);
+    }
+    createFlowFromConfig(namespace, config) {
+        const normalizedNamespace = this.normalizeId(namespace, "Guide config namespace is invalid.");
+        if (!config || !config.steps || config.steps.length <= 0) {
+            throw new FlFrameworkException("Guide flow config is invalid.");
+        }
+        return {
+            key: this.resolveConfigKey(normalizedNamespace, config.key),
+            priority: config.priority,
+            repeatable: config.repeatable,
+            triggerEvents: this.normalizeTriggerEvents(config.triggerEvents),
+            steps: config.steps.map((step) => this.createStepFromConfig(normalizedNamespace, step)),
+            when: this.resolveConfigCondition(config.when)
+        };
+    }
+    createStepFromConfig(namespace, config) {
+        if (!config) {
+            throw new FlFrameworkException("Guide step config is invalid.");
+        }
+        return {
+            key: this.resolveConfigKey(namespace, config.key),
+            actions: config.actions?.slice(),
+            autoComplete: config.autoComplete,
+            completeWhen: this.resolveConfigCondition(config.completeWhen),
+            locks: config.locks?.slice(),
+            waitEvent: Array.isArray(config.waitEvent) ? config.waitEvent.slice() : config.waitEvent,
+            when: this.resolveConfigCondition(config.when)
+        };
+    }
+    resolveConfigKey(namespace, key) {
+        if (isGuideKey(key)) {
+            this.registerKey(key);
+            return key;
+        }
+        if (typeof key === "string" || Array.isArray(key)) {
+            const guideKey = defineGuideKey(namespace, key);
+            this.registerKey(guideKey);
+            return guideKey;
+        }
+        throw new FlFrameworkException("Guide config key is invalid.");
+    }
+    resolveConfigCondition(condition) {
+        if (condition == null) {
+            return undefined;
+        }
+        if (typeof condition === "function") {
+            return condition;
+        }
+        return (context) => {
+            if (!this._configConditionResolver) {
+                throw new FlFrameworkException("Guide config condition resolver is invalid.");
+            }
+            return this._configConditionResolver(condition, context);
+        };
+    }
+    canFlowStartFromEvent(flow, eventType) {
+        const triggerEvents = this.normalizeTriggerEvents(flow.triggerEvents);
+        return triggerEvents.length <= 0 || triggerEvents.includes(eventType);
+    }
+    normalizeTriggerEvents(triggerEvents) {
+        if (!triggerEvents) {
+            return [];
+        }
+        return triggerEvents.map((eventType) => this.normalizeId(eventType, "Guide trigger event type is invalid."));
+    }
+    createRuntimeContext(flow, step, event) {
+        return {
+            module: this,
+            flow,
+            step,
+            state: this._state,
+            event
+        };
+    }
+    shouldWait(step, event) {
+        if (step.waitEvent && (!event || !this.isStepWaitingForEvent(step, event.type))) {
+            return true;
+        }
+        return step.autoComplete === false;
+    }
+    getWaitingEvents(step) {
+        if (!step.waitEvent) {
+            return [];
+        }
+        return typeof step.waitEvent === "string" ? [step.waitEvent] : step.waitEvent.slice();
+    }
+    isStepWaitingForEvent(step, type) {
+        const waitingEvents = this.getWaitingEvents(step);
+        return waitingEvents.length <= 0 || waitingEvents.includes(type);
+    }
+    async safeCallHost(callback, context) {
+        if (!this._hostAdapter) {
+            return;
+        }
+        await callback(this._hostAdapter, context);
+    }
+    releaseAllLocks() {
+        const locks = this._activeLocks.splice(0).reverse();
+        for (const lock of locks) {
+            try {
+                lock.handle?.release();
+            }
+            catch {
+                // Lock release belongs to host runtime; keep cleanup progressing.
+            }
+        }
+    }
+    emitState(status, flowKey, stepKey, stepIndex, waitingFor, error) {
+        this._state = this.createState(status, flowKey, stepKey, stepIndex, waitingFor, error);
+        for (const listener of Array.from(this._listeners)) {
+            this.safeNotify(listener, this._state);
+        }
+    }
+    createState(status, flowKey, stepKey, stepIndex, waitingFor, error) {
+        return Object.freeze({
+            status,
+            flowKey,
+            stepKey,
+            stepIndex,
+            version: ++this._version,
+            updatedAt: this._nowProvider(),
+            waitingFor: Object.freeze(waitingFor.slice()),
+            error
+        });
+    }
+    safeNotify(listener, state) {
+        try {
+            listener(state);
+        }
+        catch {
+            // Listener errors belong to the presentation layer; keep guide state propagation alive.
+        }
+    }
+    isCurrentFlowSnapshot(flow, flowToken = this._activeFlowToken) {
+        return this._running && this._currentFlow === flow && this._activeFlowToken === flowToken;
+    }
+    isCurrentStepSnapshot(flow, step, stepIndex, flowToken = this._activeFlowToken) {
+        return this.isCurrentFlowSnapshot(flow, flowToken)
+            && this._currentStep === step
+            && this._currentStepIndex === stepIndex;
+    }
+    assertGuideKey(key) {
+        if (!isGuideKey(key)) {
+            throw new FlFrameworkException("Guide key is invalid.");
+        }
+    }
+    normalizeId(value, message) {
+        const text = String(value).trim();
+        if (!text) {
+            throw new FlFrameworkException(message);
+        }
+        return text;
+    }
+}
+
+var index$3 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    GuideModule: GuideModule,
+    buildGuideId: buildGuideId,
+    collectGuideKeys: collectGuideKeys,
+    defineGuideKey: defineGuideKey,
+    defineGuideTree: defineGuideTree,
+    isGuideKey: isGuideKey
 });
 
 /*
@@ -36825,17 +39928,25 @@ class GodotAssetReleaseBackend {
 }
 
 /**
- * Godot 实体分组帮助器。
- * 用于向框架暴露宿主实体分组根节点。
+ * Exposes Godot host roots to framework entity groups.
  */
 class GodotEntityGroupHelper {
     hostRoot;
-    /**
-     * 创建 Godot 实体分组帮助器。
-     * @param hostRoot 宿主分组根节点。
-     */
-    constructor(hostRoot) {
+    hostRoots;
+    constructor(hostRoot, hostRoots = {}) {
         this.hostRoot = hostRoot;
+        this.hostRoots = hostRoots;
+    }
+    /**
+     * Resolves a host root by logical entity group name.
+     * @param groupName Entity group name.
+     * @returns The group-specific root, or the default root when no mapping exists.
+     */
+    getHostRoot(groupName) {
+        if (!groupName) {
+            return this.hostRoot;
+        }
+        return this.hostRoots[groupName] ?? this.hostRoot;
     }
 }
 
@@ -36940,6 +40051,7 @@ function bindGodotFrameworkAdapters(options) {
     const entityModule = FLFrameworkLaunch.getModule(EntityModule);
     const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
     const localizationModule = FLFrameworkLaunch.getModule(LocalizationModule);
+    const storageModule = FLFrameworkLaunch.getModule(StorageModule);
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
     if (options.assetReleaseBackend !== undefined) {
         assetModule.setReleaseBackend(options.assetReleaseBackend);
@@ -36956,6 +40068,9 @@ function bindGodotFrameworkAdapters(options) {
     if (options.localizationHelper) {
         localizationModule.setLocalizationHelper(options.localizationHelper);
     }
+    if (options.storageBackend) {
+        storageModule.setBackend(options.storageBackend);
+    }
 }
 /**
  * 使用 Godot 适配层一键完成框架启动与模块装配。
@@ -36970,6 +40085,7 @@ function bootstrapGodotFramework(options) {
     const entityModule = FLFrameworkLaunch.getModule(EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
     const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+    const storageModule = FLFrameworkLaunch.getModule(StorageModule);
     const hasBootstrappedState = uiModule.uiGroupCount > 0
         || entityModule.entityGroupCount > 0
         || networkModule.channelCount > 0
@@ -36997,7 +40113,6 @@ function bootstrapGodotFramework(options) {
     const popupGroupName = options.popupGroupName ?? "Popup";
     const overlayGroupName = options.overlayGroupName ?? "Overlay";
     const toastGroupName = options.toastGroupName ?? "Toast";
-    const entityGroupName = options.entityGroupName ?? "Entity";
     const uiGroupDefinitions = [
         {
             name: pageGroupName,
@@ -37039,6 +40154,11 @@ function bootstrapGodotFramework(options) {
     if (uniqueGroupNames.size !== uiGroupDefinitions.length) {
         throw new FlFrameworkException("Godot UI group names must be unique across Page, HUD, Popup, Overlay and Toast layers.");
     }
+    const entityGroupDefinitions = resolveEntityGroupDefinitions(options);
+    const uniqueEntityGroupNames = new Set(entityGroupDefinitions.map((item) => item.name));
+    if (uniqueEntityGroupNames.size !== entityGroupDefinitions.length) {
+        throw new FlFrameworkException("Godot entity group names must be unique.");
+    }
     const networkChannelId = options.networkChannelId ?? 1;
     const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
     if (options.networkChannelHelper && networkModule.hasNetChannel(networkChannelId)) {
@@ -37051,8 +40171,10 @@ function bootstrapGodotFramework(options) {
             throw new FlFrameworkException(`Godot UI group ${group.name} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
         }
     }
-    if (!entityModule.addEntityGroup(entityGroupName, options.entityInstanceAutoReleaseInterval ?? 60, options.entityInstanceCapacity ?? 64, options.entityInstanceExpireTime ?? 120, options.entityInstancePriority ?? 0, options.entityGroupHelper ?? new GodotEntityGroupHelper(options.entityGroupRoot))) {
-        throw new FlFrameworkException(`Godot entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    for (const group of entityGroupDefinitions) {
+        if (!entityModule.addEntityGroup(group.name, group.instanceAutoReleaseInterval ?? options.entityInstanceAutoReleaseInterval ?? 60, group.instanceCapacity ?? options.entityInstanceCapacity ?? 64, group.instanceExpireTime ?? options.entityInstanceExpireTime ?? 120, group.instancePriority ?? options.entityInstancePriority ?? 0, group.helper ?? new GodotEntityGroupHelper(group.root))) {
+            throw new FlFrameworkException(`Godot entity group ${group.name} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+        }
     }
     if (options.networkChannelHelper) {
         networkModule.createNetChannel(networkChannelId, options.networkChannelHelper, networkRpcTimeout);
@@ -37063,7 +40185,8 @@ function bootstrapGodotFramework(options) {
         uiModule,
         entityModule,
         networkModule,
-        profilerModule
+        profilerModule,
+        storageModule
     };
 }
 function validateGodotFrameworkAdapterOptions(options) {
@@ -37076,6 +40199,20 @@ function validateGodotFrameworkAdapterOptions(options) {
     if (!options.entityHelper) {
         throw new FlFrameworkException("Godot entityHelper is invalid.");
     }
+}
+function resolveEntityGroupDefinitions(options) {
+    if (options.entityGroups?.length) {
+        return options.entityGroups;
+    }
+    return [{
+            name: options.entityGroupName ?? "Entity",
+            root: options.entityGroupRoot,
+            helper: options.entityGroupHelper,
+            instanceAutoReleaseInterval: options.entityInstanceAutoReleaseInterval,
+            instanceCapacity: options.entityInstanceCapacity,
+            instanceExpireTime: options.entityInstanceExpireTime,
+            instancePriority: options.entityInstancePriority
+        }];
 }
 function resolveGroupHostRoot(options) {
     if (isGodotUIGroupHelperOptions(options)) {
@@ -37117,12 +40254,32 @@ function createGodotNetworkChannel(channelId, helper, rpcTimeout = 10000) {
  * Godot 默认资源地址解析器。
  */
 class DefaultGodotAssetAddressResolver {
+    _options;
     _logicalAddressResolver = new LogicalAssetAddressResolver();
+    constructor(_options = {}) {
+        this._options = _options;
+    }
     resolve(request) {
-        const resolved = this._logicalAddressResolver.resolve(request);
+        const resolved = this.normalizeResolvedAddress(this._logicalAddressResolver.resolve(request));
         return {
             ...resolved,
             resourceKey: resolved.logicalAddress
+        };
+    }
+    normalizeResolvedAddress(address) {
+        if (this._options.stripPackagePrefixFromAssetPath === false) {
+            return address;
+        }
+        const prefix = `${address.packageName}/`;
+        if (!address.assetPath.startsWith(prefix)) {
+            return address;
+        }
+        const assetPath = address.assetPath.slice(prefix.length);
+        return {
+            ...address,
+            assetPath,
+            logicalAddress: createLogicalAddress(address.packageName, assetPath),
+            cacheKey: createAssetCacheKey(address.packageName, assetPath)
         };
     }
 }
@@ -37349,6 +40506,288 @@ class GodotAssetHelper {
 }
 
 /**
+ * Default Godot asset bridge backed by GodotJS `ResourceLoader`.
+ */
+class GodotResourceLoaderAssetBridge {
+    _options;
+    /**
+     * Creates a ResourceLoader-backed asset bridge.
+     * @param _options Bridge options.
+     */
+    constructor(_options = {}) {
+        this._options = _options;
+    }
+    async loadAsset(address, assetType) {
+        return this.loadResource(address, this.resolveTypeHint(address, assetType));
+    }
+    async loadPrefab(address) {
+        const resource = this.loadResource(address, this._options.prefabTypeHint ?? "PackedScene");
+        if (!isPackedSceneLike(resource)) {
+            throw new FlFrameworkException(`Godot ResourceLoader loaded "${address.resourceKey}", but it is not a PackedScene.`);
+        }
+        return resource;
+    }
+    async loadBundle(address) {
+        if (this._options.bundleResolver) {
+            return this._options.bundleResolver(address);
+        }
+        return this.loadResource(address, this._options.bundleTypeHint);
+    }
+    async loadRemote(url, ext) {
+        if (this._options.remoteLoader) {
+            return this._options.remoteLoader(url, ext);
+        }
+        throw new FlFrameworkException(`GodotResourceLoaderAssetBridge requires remoteLoader to load remote resource "${url}".`);
+    }
+    loadResource(address, typeHint) {
+        if (this._options.validateExists && !ResourceLoader.exists(address.resourceKey, typeHint ?? "")) {
+            throw new FlFrameworkException(`Godot resource does not exist: ${address.resourceKey}.`);
+        }
+        const resource = this.loadWithCacheMode(address.resourceKey, typeHint);
+        if (!resource) {
+            throw new FlFrameworkException(`Godot ResourceLoader failed to load: ${address.resourceKey}.`);
+        }
+        return resource;
+    }
+    loadWithCacheMode(resourceKey, typeHint) {
+        if (this._options.cacheMode === undefined) {
+            return ResourceLoader.load(resourceKey, typeHint ?? "");
+        }
+        return ResourceLoader.load(resourceKey, typeHint ?? "", this._options.cacheMode);
+    }
+    resolveTypeHint(address, assetType) {
+        return this._options.typeHintResolver?.(address, assetType)
+            ?? this._options.defaultTypeHint;
+    }
+}
+function isPackedSceneLike(value) {
+    return typeof value?.instantiate === "function";
+}
+
+const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
+/**
+ * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
+ */
+class GodotNativeNodeHandle {
+    node;
+    _options;
+    [GODOT_NATIVE_NODE_HANDLE_FLAG] = true;
+    /**
+     * Creates a native Godot node handle.
+     * @param node The Godot node controlled by the framework.
+     * @param _options Handle behavior options.
+     */
+    constructor(node, _options = {}) {
+        this.node = node;
+        this._options = _options;
+    }
+    /**
+     * Raw Godot node alias for host code that prefers explicit naming.
+     */
+    get rawNode() {
+        return this.node;
+    }
+    setVisible(visible) {
+        this.node.visible = visible;
+    }
+    reparent(parent) {
+        reparentGodotNode(this.node, resolveGodotNode(parent));
+    }
+    setDepth(depth) {
+        const node = this.node;
+        try {
+            node.z_index = depth;
+        }
+        catch {
+            // Some Godot node types are not CanvasItems; depth is best-effort.
+        }
+    }
+    setPosition(position) {
+        this.node.position = position;
+    }
+    setRotation(rotation) {
+        this.node.rotation = rotation;
+    }
+    setScale(scale) {
+        this.node.scale = scale;
+    }
+    setTransform(transform) {
+        this.node.transform = transform;
+    }
+    setZIndex(zIndex) {
+        this.setDepth(zIndex);
+    }
+    setModulate(modulate) {
+        this.node.modulate = modulate;
+    }
+    playAnimation(animationName, options) {
+        const player = this.resolveAnimationPlayer();
+        const playOptions = options;
+        player?.play?.(animationName, playOptions?.customBlend, playOptions?.customSpeed, playOptions?.fromEnd);
+    }
+    stopAnimation(_animationName) {
+        this.resolveAnimationPlayer()?.stop?.();
+    }
+    playTween(tweenName, state) {
+        const node = this.node;
+        const camel = node.playTween;
+        const snake = node.play_tween;
+        if (typeof camel === "function") {
+            camel.call(this.node, tweenName, state);
+            return;
+        }
+        if (typeof snake === "function") {
+            snake.call(this.node, tweenName, state);
+        }
+    }
+    emitCue(cueName, payload) {
+        const node = this.node;
+        node.emit_signal?.("fl_cue", cueName, payload);
+        const callable = node[cueName];
+        if (typeof callable === "function") {
+            callable.call(node, payload);
+        }
+    }
+    applyState(state) {
+        if (!state || typeof state !== "object") {
+            return;
+        }
+        const source = state;
+        const node = this.node;
+        for (const key of ["visible", "position", "rotation", "scale", "transform", "z_index", "modulate"]) {
+            if (key in source) {
+                node[key] = source[key];
+            }
+        }
+    }
+    dispose() {
+        reparentGodotNode(this.node, null);
+        if (this._options.disposeMode === "detach") {
+            this.setVisible(false);
+            return;
+        }
+        const node = this.node;
+        if (node.is_queued_for_deletion?.()) {
+            return;
+        }
+        node.queue_free?.();
+    }
+    resolveAnimationPlayer() {
+        const node = this.node;
+        if (typeof node.play === "function") {
+            return node;
+        }
+        const animationPlayer = node.get_node_or_null?.("AnimationPlayer");
+        return typeof animationPlayer?.play === "function" ? animationPlayer : null;
+    }
+}
+/**
+ * Checks whether an object is the default native Godot handle.
+ * @param value Object to check.
+ * @returns Whether the object is a `GodotNativeNodeHandle`.
+ */
+function isGodotNativeNodeHandle(value) {
+    return value instanceof GodotNativeNodeHandle
+        || value?.[GODOT_NATIVE_NODE_HANDLE_FLAG] === true;
+}
+/**
+ * Checks whether an object behaves like a Godot Node.
+ * @param value Object to check.
+ * @returns Whether the object exposes the minimal Node API used by the adapter.
+ */
+function isGodotNodeLike(value) {
+    const candidate = value;
+    return typeof candidate?.add_child === "function"
+        && typeof candidate.remove_child === "function";
+}
+/**
+ * Resolves a Godot Node from a raw node, native handle, or custom wrapper.
+ * @param value Value to resolve.
+ * @returns The resolved Godot Node, or `null` when none is available.
+ */
+function resolveGodotNode(value) {
+    if (!value) {
+        return null;
+    }
+    if (isGodotNodeLike(value)) {
+        return value;
+    }
+    const candidate = value;
+    if (isGodotNodeLike(candidate.node)) {
+        return candidate.node;
+    }
+    if (isGodotNodeLike(candidate.rawNode)) {
+        return candidate.rawNode;
+    }
+    return null;
+}
+/**
+ * Reparents a Godot Node using the engine's parent-child API.
+ * @param node Node to move.
+ * @param parent Target parent, or `null` to detach.
+ */
+function reparentGodotNode(node, parent) {
+    const nodeLike = node;
+    const currentParent = nodeLike.get_parent?.() ?? null;
+    if (currentParent === parent) {
+        return;
+    }
+    currentParent?.remove_child?.(node);
+    parent?.add_child?.(node);
+}
+/**
+ * Instantiates a Godot PackedScene or wraps an existing Godot Node.
+ * @param asset PackedScene, Node, or wrapper with a resolvable node.
+ * @returns A framework handle for the instantiated Godot node.
+ */
+function instantiateGodotNativeNode(asset) {
+    return new GodotNativeNodeHandle(createGodotNodeFromAsset(asset));
+}
+/**
+ * Releases either the default Godot handle or a raw Godot Node.
+ * @param value Handle or node to release.
+ * @returns Whether a native Godot node was released.
+ */
+function disposeGodotNativeNodeLike(value) {
+    const disposable = value;
+    if (typeof disposable?.dispose === "function") {
+        disposable.dispose();
+        return true;
+    }
+    const node = resolveGodotNode(value);
+    if (!node) {
+        return false;
+    }
+    reparentGodotNode(node, null);
+    const nodeLike = node;
+    if (!nodeLike.is_queued_for_deletion?.()) {
+        nodeLike.queue_free?.();
+    }
+    return true;
+}
+function createGodotNodeFromAsset(asset) {
+    const resolvedNode = resolveGodotNode(asset);
+    if (resolvedNode) {
+        return resolvedNode;
+    }
+    if (isGodotPackedSceneLike(asset)) {
+        if (asset.can_instantiate && !asset.can_instantiate()) {
+            throw new Error("Godot PackedScene cannot be instantiated.");
+        }
+        const instance = asset.instantiate?.();
+        if (!isGodotNodeLike(instance)) {
+            throw new Error("Godot PackedScene.instantiate() did not return a Node.");
+        }
+        return instance;
+    }
+    throw new Error("Godot asset must be a PackedScene, Node, or wrapper exposing node/rawNode.");
+}
+function isGodotPackedSceneLike(value) {
+    const candidate = value;
+    return typeof candidate?.instantiate === "function";
+}
+
+/**
  * Godot 默认 UI 控制器实现。
  * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
  */
@@ -37435,7 +40874,7 @@ class GodotUICtrlHelper {
      * @param _registry UI 打开配置注册表。
      * @param _instantiate UI 宿主实例化函数。
      */
-    constructor(_registry, _instantiate) {
+    constructor(_registry, _instantiate = instantiateGodotNativeNode) {
         this._registry = _registry;
         this._instantiate = _instantiate;
     }
@@ -37451,8 +40890,12 @@ class GodotUICtrlHelper {
         return ctrl ?? new GodotUICtrl(handle);
     }
     releaseUICtrl(uiCtrlAsset, uiCtrlInstance) {
-        uiCtrlInstance.reparent?.(null);
-        uiCtrlInstance.setVisible?.(false);
+        if (disposeGodotNativeNodeLike(uiCtrlInstance)) {
+            return;
+        }
+        const handle = uiCtrlInstance;
+        handle.reparent?.(null);
+        handle.setVisible?.(false);
     }
     getUICtrlShowConfig(UIID) {
         const config = this._registry[UIID];
@@ -37473,7 +40916,8 @@ class GodotUICtrlHelper {
                 : undefined,
             closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
             runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
-            defaultPauseCoveredUIForm: config.defaultPauseCoveredUIForm
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
         };
     }
     /**
@@ -37499,6 +40943,156 @@ class GodotUICtrlHelper {
             ?? userData?.uiCtrlAssetName
             ?? "";
     }
+}
+
+const MASK_CLOSE_BINDING_KEY = "__flFrameworkGodotMaskCloseBinding";
+/**
+ * Ensures a standard Godot mask node exists below a UI root.
+ * @param root UI root node.
+ * @param nodeName Mask node name.
+ * @returns Existing or newly-created mask node.
+ */
+function ensureGodotMaskNode(root, nodeName = "Mask") {
+    const existing = findGodotChild(root, nodeName);
+    if (existing instanceof ColorRect) {
+        applyFullRectLayout(existing);
+        return existing;
+    }
+    const maskNode = new ColorRect();
+    maskNode.name = nodeName;
+    root.add_child(maskNode);
+    applyFullRectLayout(maskNode);
+    tryMoveChild(root, maskNode, 0);
+    return maskNode;
+}
+/**
+ * Applies standard mask visual and input blocking behavior.
+ * @param maskNode Mask control.
+ * @param maskPolicy Framework mask policy.
+ * @param referenceNode Optional node used for sizing hints.
+ */
+function applyGodotMaskVisual(maskNode, maskPolicy, referenceNode) {
+    const enabled = maskPolicy?.enabled ?? true;
+    maskNode.visible = enabled;
+    applyFullRectLayout(maskNode, referenceNode ?? undefined);
+    if (!enabled) {
+        maskNode.mouse_filter = Control.MouseFilter.MOUSE_FILTER_IGNORE;
+        return;
+    }
+    maskNode.mouse_filter = maskPolicy?.blockInput ?? true
+        ? Control.MouseFilter.MOUSE_FILTER_STOP
+        : Control.MouseFilter.MOUSE_FILTER_IGNORE;
+    if (maskNode instanceof ColorRect) {
+        maskNode.color = parseHexColor(maskPolicy?.color ?? "#000000", maskPolicy?.opacity ?? 180);
+    }
+}
+/**
+ * Binds or clears close-on-mask-tap behavior.
+ * @param maskNode Mask control.
+ * @param handler Close callback.
+ * @param closePolicy Framework close policy.
+ * @param maskPolicy Framework mask policy.
+ */
+function bindGodotMaskClose(maskNode, handler, closePolicy, maskPolicy) {
+    const maskRecord = maskNode;
+    maskRecord[MASK_CLOSE_BINDING_KEY]?.disconnect?.();
+    const closeOnMaskTap = closePolicy?.closeOnMaskTap ?? maskPolicy?.closeOnMaskTap ?? false;
+    if (!handler || !closeOnMaskTap) {
+        maskRecord[MASK_CLOSE_BINDING_KEY] = {
+            callback: null,
+            disconnect: null
+        };
+        return;
+    }
+    const listener = (event) => {
+        if (isReleasedMouseEvent(event)) {
+            handler();
+        }
+    };
+    maskRecord[MASK_CLOSE_BINDING_KEY] = {
+        callback: handler,
+        disconnect: connectGodotSignal(maskNode, "gui_input", listener)
+    };
+}
+function findGodotChild(root, nodeName) {
+    const direct = root.get_node_or_null?.(nodeName);
+    if (direct) {
+        return direct;
+    }
+    const found = root.find_child?.(nodeName, false, false);
+    if (found) {
+        return found;
+    }
+    const childCount = root.get_child_count?.() ?? 0;
+    for (let index = 0; index < childCount; index++) {
+        const child = root.get_child(index);
+        if (child?.name === nodeName) {
+            return child;
+        }
+    }
+    return null;
+}
+function applyFullRectLayout(node, referenceNode) {
+    node.anchor_left = 0;
+    node.anchor_top = 0;
+    node.anchor_right = 1;
+    node.anchor_bottom = 1;
+    node.offset_left = 0;
+    node.offset_top = 0;
+    node.offset_right = 0;
+    node.offset_bottom = 0;
+    node.grow_horizontal = 2;
+    node.grow_vertical = 2;
+    if (referenceNode?.size) {
+        node.size = referenceNode.size;
+    }
+}
+function tryMoveChild(root, child, index) {
+    try {
+        root.move_child?.(child, index);
+    }
+    catch {
+        // Move is only a layering optimization; the mask still works without it.
+    }
+}
+function connectGodotSignal(node, signalName, listener) {
+    const signal = node[signalName];
+    if (typeof signal?.connect === "function") {
+        signal.connect(listener);
+        return () => signal.disconnect?.(listener);
+    }
+    const nodeWithConnect = node;
+    if (typeof nodeWithConnect.connect === "function") {
+        nodeWithConnect.connect(signalName, listener);
+        return () => nodeWithConnect.disconnect?.(signalName, listener);
+    }
+    return null;
+}
+function isReleasedMouseEvent(event) {
+    if (!event) {
+        return true;
+    }
+    const candidate = event;
+    return candidate.pressed === false;
+}
+function parseHexColor(hex, opacity) {
+    const normalized = hex.replace("#", "");
+    if (normalized.length !== 6) {
+        return new Color(0, 0, 0, clampOpacity(opacity) / 255);
+    }
+    const red = parseInt(normalized.slice(0, 2), 16) / 255;
+    const green = parseInt(normalized.slice(2, 4), 16) / 255;
+    const blue = parseInt(normalized.slice(4, 6), 16) / 255;
+    return new Color(red, green, blue, clampOpacity(opacity) / 255);
+}
+function clampOpacity(opacity) {
+    if (opacity < 0) {
+        return 0;
+    }
+    if (opacity > 255) {
+        return 255;
+    }
+    return opacity;
 }
 
 function bindGodotVirtualList(bridge, source) {
@@ -37604,7 +41198,7 @@ class GodotEntityHelper {
      * @param _registry 实体预制体注册表。
      * @param _instantiate 宿主实体实例化函数。
      */
-    constructor(_registry, _instantiate) {
+    constructor(_registry, _instantiate = instantiateGodotNativeNode) {
         this._registry = _registry;
         this._instantiate = _instantiate;
     }
@@ -37618,12 +41212,17 @@ class GodotEntityHelper {
             ?? "";
         const config = this._registry[assetName];
         const entity = config?.entityFactory?.(handle, entityGroup, userData);
-        handle.reparent?.(entityGroup.helper.hostRoot ?? null);
+        const groupHelper = entityGroup.helper;
+        handle.reparent?.(groupHelper.getHostRoot?.(entityGroup.name) ?? groupHelper.hostRoot ?? null);
         return entity ?? new GodotEntity(handle);
     }
     releaseEntity(entityAsset, entityInstance) {
-        entityInstance.reparent?.(null);
-        entityInstance.setVisible?.(false);
+        if (disposeGodotNativeNodeLike(entityInstance)) {
+            return;
+        }
+        const handle = entityInstance;
+        handle.reparent?.(null);
+        handle.setVisible?.(false);
     }
     getConfigByAssetName(assetName) {
         const config = this._registry[assetName];
@@ -37855,6 +41454,15 @@ class GodotMessageSendHandler {
 }
 
 /**
+ * 基于项目侧 Godot hook 的键值存储后端。
+ */
+class GodotStorageBackend extends HookStorageBackend {
+    constructor(hooks, options = {}) {
+        super(hooks, { name: options.name ?? "GodotStorageBackend" });
+    }
+}
+
+/**
  * Godot 适配器函数门面。
  * 这里只保留可直接调用的桥接函数。
  */
@@ -37864,4 +41472,4 @@ const godotAdapter = {
     createGodotNetworkChannel
 };
 
-export { ConfigurableGodotAssetBridge, DefaultGodotAssetAddressResolver, index$g as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, GodotAssetHelper, GodotAssetReleaseBackend, GodotEntity, GodotEntityGroupHelper, GodotEntityHelper, GodotFrameworkDriver, GodotJsonNetworkCodec, GodotNetworkChannelHelper, GodotUICtrl, GodotUICtrlHelper, GodotUIGroupHelper, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, TypeNamePair, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, index$k as asset, bindGodotFrameworkAdapters, bindGodotVirtualList, bootstrapGodotFramework, calculateVirtualListRange, createAssetCacheKey, createGodotNetworkChannel, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$3 as diagnostics, index$m as event, findRuntimeProfilerInspectorPanel, index$n as fsm, godotAdapter, index$2 as helper, index$e as http, index$4 as localization, index$1 as mvvm, index$8 as net, normalizeAssetPath, normalizePackageName, index$j as objectPool, index$f as procedure, recordRuntimeProfilerTimelineEvent, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, index as task, taskInfra, testAsyncTask, index$i as ui, upsertRuntimeProfilerResourceAttribution };
+export { ConfigurableGodotAssetBridge, DefaultGodotAssetAddressResolver, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, GodotAssetHelper, GodotAssetReleaseBackend, GodotEntity, GodotEntityGroupHelper, GodotEntityHelper, GodotFrameworkDriver, GodotJsonNetworkCodec, GodotNativeNodeHandle, GodotNetworkChannelHelper, GodotResourceLoaderAssetBridge, GodotStorageBackend, GodotUICtrl, GodotUICtrlHelper, GodotUIGroupHelper, GuideModule, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, StorageModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyGodotMaskVisual, index$n as asset, bindGodotFrameworkAdapters, bindGodotMaskClose, bindGodotVirtualList, bootstrapGodotFramework, calculateVirtualListRange, createAssetCacheKey, createGodotNetworkChannel, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$6 as diagnostics, disposeGodotNativeNodeLike, ensureGodotMaskNode, index$p as event, findRuntimeProfilerInspectorPanel, index$q as fsm, getUILayerGroupName, godotAdapter, index$3 as guide, index$2 as helper, index$h as http, instantiateGodotNativeNode, isGodotNativeNodeHandle, isGodotNodeLike, index$7 as localization, index$1 as mvvm, index$b as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$4 as redDot, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, reparentGodotNode, resolveGodotNode, index$5 as storage, index as task, taskInfra, index$l as ui, upsertRuntimeProfilerResourceAttribution };

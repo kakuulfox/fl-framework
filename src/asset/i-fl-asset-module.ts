@@ -12,6 +12,7 @@ import { IAssetScope } from "./interface/i-asset-scope";
 import { IAssetScopeInfo } from "./interface/i-asset-scope-info";
 import { IBundleRecordInfo } from "./interface/i-bundle-record-info";
 import { IRuntimeAssetRegistrationOptions } from "./interface/i-runtime-asset-registration-options";
+import { AssetLowMemoryLevel, IAssetBudgetProfile, IAssetBudgetStatus, IAssetLowMemoryCleanupResult } from "./interface/i-asset-budget";
 import { IFLLoadAssetAgentHelper } from "./i-fl-load-asset-agent-helper";
 
 /**
@@ -51,6 +52,32 @@ export interface IFLAssetModule {
      * @param include 是否默认包含 released history。
      */
     setDiagnosticsDefaultIncludeReleasedHistory(include: boolean): void;
+
+    /**
+     * 设置当前资源预算档位。
+     * 传入 `null` 表示关闭预算评估。
+     * @param profile 预算档位。
+     */
+    setAssetBudgetProfile(profile: IAssetBudgetProfile | null): void;
+
+    /**
+     * 获取当前资源预算档位。
+     * @returns 当前预算档位快照。
+     */
+    getAssetBudgetProfile(): IAssetBudgetProfile | null;
+
+    /**
+     * 获取当前资源预算状态。
+     * @returns 预算评估结果。
+     */
+    getAssetBudgetStatus(): IAssetBudgetStatus;
+
+    /**
+     * 运行一次低内存清理。
+     * @param level 清理级别，默认 `warning`。
+     * @returns 清理前后预算状态和释放结果。
+     */
+    runLowMemoryCleanup(level?: AssetLowMemoryLevel): IAssetLowMemoryCleanupResult;
 
     /**
      * 设置资源释放后端。

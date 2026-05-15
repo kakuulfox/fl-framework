@@ -1,4 +1,4 @@
-import { assetManager, resources, _decorator, Component, Prefab, SpriteFrame, Node, Sprite, Texture2D, instantiate, js, director, sys, cclegacy, profiler, Layers, Camera, Canvas, UITransform, view, Graphics, BlockInputEvents, Widget, Color } from 'cc';
+import { assetManager, resources, _decorator, Component, Prefab, SpriteFrame, Node, Sprite, Texture2D, instantiate, js, director, sys, cclegacy, profiler, BlockInputEvents, Layers, Camera, Canvas, UITransform, view, Graphics, Widget, Color } from 'cc';
 
 class FCEventHandler {
     // 改用 Set 存储处理器
@@ -825,10 +825,10 @@ class LinkedList {
      */
     addFirst(value) {
         if (value instanceof LinkedListNode) {
-            return this.insertNodeBefore(this._tail, value);
+            return this.insertNodeBefore(this._head, value);
         }
         else {
-            return this._addValueBefore(this._tail, value);
+            return this._addValueBefore(this._head, value);
         }
     }
     /**
@@ -1224,8 +1224,8 @@ class FLFrameworkLinkedList {
     clear() {
         let current = this._linkedList.first;
         while (current) {
-            this.releaseNode(current);
             const next = current.next;
+            this.releaseNode(current);
             current = next;
         }
         this._linkedList.clear();
@@ -1280,15 +1280,17 @@ class FLFrameworkLinkedList {
         if (this._cachedNodes.size > 0) {
             const cachedNode = this._cachedNodes.dequeue();
             cachedNode.value = value;
+            cachedNode.list = null;
+            cachedNode.next = null;
+            cachedNode.prev = null;
             return cachedNode;
         }
         return new LinkedListNode(value);
     }
     releaseNode(node) {
-        if (node instanceof LinkedListNode) {
-            this._cachedNodes.enqueue(node);
-            return;
-        }
+        node.list = null;
+        node.next = null;
+        node.prev = null;
         this._cachedNodes.enqueue(node);
     }
     add(value) {
@@ -4630,6 +4632,7 @@ class FLAssetModule extends FLFrameworkModule {
     _bundleReleasePolicyMap = new Map();
     _bundleActiveAssetKeyMap = new Map();
     _diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+    _assetBudgetProfile = null;
     _assetIdleReleaseSeconds = 0;
     _bundleIdleReleaseSeconds = 0;
     _assetIdleSweepIntervalSeconds = 1;
@@ -4658,6 +4661,7 @@ class FLAssetModule extends FLFrameworkModule {
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+        this._assetBudgetProfile = null;
         this._assetIdleReleaseSeconds = 0;
         this._bundleIdleReleaseSeconds = 0;
         this._nextAssetIdleSweepAt = 0;
@@ -4699,6 +4703,7 @@ class FLAssetModule extends FLFrameworkModule {
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+            this._assetBudgetProfile = null;
             this._assetIdleReleaseSeconds = 0;
             this._bundleIdleReleaseSeconds = 0;
             this._nextAssetIdleSweepAt = 0;
@@ -4762,6 +4767,55 @@ class FLAssetModule extends FLFrameworkModule {
         this._diagnosticsRetentionConfig = {
             ...this._diagnosticsRetentionConfig,
             defaultIncludeReleasedHistory: !!include
+        };
+    }
+    setAssetBudgetProfile(profile) {
+        this._assetBudgetProfile = profile ? { ...profile } : null;
+    }
+    getAssetBudgetProfile() {
+        return this._assetBudgetProfile ? { ...this._assetBudgetProfile } : null;
+    }
+    getAssetBudgetStatus() {
+        const assetGraph = this.buildSnapshotAssetGraph(this.resolveDiagnosticsSnapshotOptions({ includeReleasedHistory: false }));
+        const bundleGraph = this.buildSnapshotBundleGraph(assetGraph);
+        const summary = this.buildDiagnosticsSummary(assetGraph, bundleGraph, this.dumpScopeInfos());
+        return this.buildAssetBudgetStatus(summary);
+    }
+    runLowMemoryCleanup(level = "warning") {
+        if (level !== "warning" && level !== "critical") {
+            throw new FlFrameworkException("Low memory cleanup level is invalid.");
+        }
+        const before = this.getAssetBudgetStatus();
+        const releasedAssetKeys = [];
+        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+            if (this.releaseIdleAssetRecord(assetKey, record)) {
+                releasedAssetKeys.push(assetKey);
+            }
+        }
+        const releasedBundleNames = this.releaseUnusedBundles(level === "critical");
+        const after = this.getAssetBudgetStatus();
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                afterSeverity: after.severity,
+                beforeSeverity: before.severity,
+                level,
+                releasedAssetCount: releasedAssetKeys.length,
+                releasedBundleCount: releasedBundleNames.length
+            },
+            name: "asset.low_memory.cleanup",
+            ownerId: "asset-budget",
+            ownerType: "asset",
+            severity: after.severity === "critical" ? "error" : after.severity === "warning" ? "warning" : "info",
+            source: "FLAssetModule",
+            tags: ["asset", "budget", "low-memory"]
+        });
+        return {
+            after,
+            before,
+            level,
+            releasedAssetKeys,
+            releasedBundleNames
         };
     }
     addLoadAssetAgentHelper(helper) {
@@ -5029,27 +5083,21 @@ class FLAssetModule extends FLFrameworkModule {
             .filter((item) => !!item.bundle && !item.isUnloadable)
             .map((item) => item.bundleName)
             .sort((a, b) => a.localeCompare(b));
+        const rawSummary = this.buildDiagnosticsSummary(assetGraph, bundleGraph, scopeInfos);
+        const budgetStatus = this.buildAssetBudgetStatus(rawSummary);
+        const summary = {
+            ...rawSummary,
+            budgetSeverity: budgetStatus.severity
+        };
         return {
             assetGraph,
             backendRetainedIdleAssetKeys,
+            budgetStatus,
             bundleGraph,
             historySummary,
             retentionConfig: this.cloneDiagnosticsRetentionConfig(),
             scopeInfos,
-            summary: {
-                currentRecordCount: assetGraph.filter((item) => !item.isHistoryRecord).length,
-                historyRecordCount: assetGraph.filter((item) => item.isHistoryRecord).length,
-                activeAssetCount: assetGraph.filter((item) => !!item.asset).length,
-                assetCount: assetGraph.length,
-                backendRetainedAssetCount: assetGraph.filter((item) => item.isBackendRetained).length,
-                backendRetainedIdleAssetCount: backendRetainedIdleAssetKeys.length,
-                bundleCount: bundleGraph.length,
-                idleAssetCount: assetGraph.filter((item) => item.refCount <= 0).length,
-                loadedBundleCount: bundleGraph.filter((item) => !!item.bundle).length,
-                retainedAssetCount: assetGraph.filter((item) => item.refCount > 0).length,
-                scopeCount: scopeInfos.length,
-                unloadableBundleCount: bundleGraph.filter((item) => item.isUnloadable).length
-            },
+            summary,
             unloadBlockedBundleNames
         };
     }
@@ -5495,19 +5543,31 @@ class FLAssetModule extends FLFrameworkModule {
             if (now - record.lastAccessTime < idleWindowMs) {
                 continue;
             }
-            const scopedKey = this.createScopedAssetCacheKeyByTypeName(record.bundleName, record.assetName, record.typeName);
-            if (record.isBackendRetained && record.asset) {
-                this._releaseBackend.releaseAsset(record.asset);
-                record.setBackendRetained(false);
-            }
-            this.unregisterAssetObjectKey(record.asset, assetKey);
-            this._assetCache.delete(assetKey);
-            this._assetCache.delete(scopedKey);
-            this.removeAliasSource(record.assetName, scopedKey);
-            this.removeBundleActiveAssetKey(record);
-            record.updateAsset(null);
-            this.cleanupReleasedAssetRecord(assetKey, record);
+            this.releaseIdleAssetRecord(assetKey, record);
         }
+    }
+    releaseIdleAssetRecord(assetKey, record) {
+        if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
+            return false;
+        }
+        const asset = record.asset;
+        const scopedKey = this.createScopedAssetCacheKeyByTypeName(record.bundleName, record.assetName, record.typeName);
+        if (record.isBackendRetained) {
+            this._releaseBackend.releaseAsset(asset);
+            record.setBackendRetained(false);
+        }
+        this.unregisterAssetObjectKey(asset, assetKey);
+        this._assetCache.delete(assetKey);
+        this._assetCache.delete(scopedKey);
+        this.removeAliasSource(record.assetName, scopedKey);
+        this.removeBundleActiveAssetKey(record);
+        record.updateAsset(null);
+        this.removeAssetProfilerAttribution(assetKey);
+        this.traceAssetEvent("asset.unloaded", record, "info", {
+            reason: "idle-or-low-memory"
+        });
+        this.cleanupReleasedAssetRecord(assetKey, record);
+        return true;
     }
     sweepIdleBundles(now) {
         if (this._bundleIdleReleaseSeconds <= 0) {
@@ -5705,6 +5765,77 @@ class FLAssetModule extends FLFrameworkModule {
         return Array.from(this._bundleRecordMap.values())
             .map((record) => this.buildBundleRecordInfo(record, visibleAssetKeyMap))
             .sort((a, b) => a.bundleName.localeCompare(b.bundleName));
+    }
+    buildDiagnosticsSummary(assetGraph, bundleGraph, scopeInfos) {
+        const backendRetainedIdleAssetCount = assetGraph.filter((item) => item.isBackendRetained && item.refCount <= 0).length;
+        return {
+            activeAssetCount: assetGraph.filter((item) => !!item.asset).length,
+            assetCount: assetGraph.length,
+            backendRetainedAssetCount: assetGraph.filter((item) => item.isBackendRetained).length,
+            backendRetainedIdleAssetCount,
+            budgetSeverity: "ok",
+            bundleCount: bundleGraph.length,
+            currentRecordCount: assetGraph.filter((item) => !item.isHistoryRecord).length,
+            historyRecordCount: assetGraph.filter((item) => item.isHistoryRecord).length,
+            idleAssetCount: assetGraph.filter((item) => item.refCount <= 0).length,
+            loadedBundleCount: bundleGraph.filter((item) => !!item.bundle).length,
+            retainedAssetCount: assetGraph.filter((item) => item.refCount > 0).length,
+            scopeCount: scopeInfos.length,
+            unloadableBundleCount: bundleGraph.filter((item) => item.isUnloadable).length
+        };
+    }
+    buildAssetBudgetStatus(summary) {
+        const profile = this.getAssetBudgetProfile();
+        if (!profile) {
+            return {
+                capturedAt: Date.now(),
+                exceeded: [],
+                profile: null,
+                severity: "ok"
+            };
+        }
+        const exceeded = [];
+        this.collectBudgetExceeded(exceeded, "activeAssetCount", summary.activeAssetCount, profile.maxActiveAssetCount);
+        this.collectBudgetExceeded(exceeded, "retainedAssetCount", summary.retainedAssetCount, profile.maxRetainedAssetCount);
+        this.collectBudgetExceeded(exceeded, "idleAssetCount", summary.idleAssetCount, profile.maxIdleAssetCount);
+        this.collectBudgetExceeded(exceeded, "backendRetainedIdleAssetCount", summary.backendRetainedIdleAssetCount, profile.maxBackendRetainedIdleAssetCount);
+        this.collectBudgetExceeded(exceeded, "bundleCount", summary.bundleCount, profile.maxBundleCount);
+        this.collectBudgetExceeded(exceeded, "loadedBundleCount", summary.loadedBundleCount, profile.maxLoadedBundleCount);
+        this.collectBudgetExceeded(exceeded, "scopeCount", summary.scopeCount, profile.maxScopeCount);
+        return {
+            capturedAt: Date.now(),
+            exceeded,
+            profile,
+            severity: this.resolveBudgetSeverity(exceeded)
+        };
+    }
+    collectBudgetExceeded(outList, metric, value, limit) {
+        if (limit == null) {
+            return;
+        }
+        if (!Number.isFinite(limit) || limit < 0) {
+            throw new FlFrameworkException(`Asset budget limit for ${metric} is invalid.`);
+        }
+        if (value <= limit) {
+            return;
+        }
+        const severity = limit > 0 && value >= limit * 1.25 ? "critical" : "warning";
+        outList.push({
+            limit,
+            message: `${metric} ${value} exceeds budget ${limit}.`,
+            metric,
+            severity,
+            value
+        });
+    }
+    resolveBudgetSeverity(exceeded) {
+        if (exceeded.some((item) => item.severity === "critical")) {
+            return "critical";
+        }
+        if (exceeded.some((item) => item.severity === "warning")) {
+            return "warning";
+        }
+        return "ok";
     }
     buildDiagnosticsHistorySummary() {
         const historyRecords = this.getReleasedHistoryRecords();
@@ -7118,31 +7249,88 @@ var index$m = /*#__PURE__*/Object.freeze({
  * @Description: UI 显示配置协议。
  */
 /**
+ * 商业 UI 运行时使用的语义化 UI 类型。
+ */
+var UIKind;
+(function (UIKind) {
+    UIKind[UIKind["Page"] = 1] = "Page";
+    UIKind[UIKind["HUD"] = 2] = "HUD";
+    UIKind[UIKind["Popup"] = 3] = "Popup";
+    UIKind[UIKind["Overlay"] = 4] = "Overlay";
+    UIKind[UIKind["Toast"] = 5] = "Toast";
+})(UIKind || (UIKind = {}));
+/**
+ * 标准化商业 UI 层级名称。
+ */
+var UILayerName;
+(function (UILayerName) {
+    UILayerName[UILayerName["Page"] = 1] = "Page";
+    UILayerName[UILayerName["HUD"] = 2] = "HUD";
+    UILayerName[UILayerName["Popup"] = 3] = "Popup";
+    UILayerName[UILayerName["Overlay"] = 4] = "Overlay";
+    UILayerName[UILayerName["Toast"] = 5] = "Toast";
+})(UILayerName || (UILayerName = {}));
+/**
+ * UI 打开意图。
+ */
+var UINavigationIntent;
+(function (UINavigationIntent) {
+    UINavigationIntent[UINavigationIntent["Auto"] = 1] = "Auto";
+    UINavigationIntent[UINavigationIntent["Push"] = 2] = "Push";
+    UINavigationIntent[UINavigationIntent["Replace"] = 3] = "Replace";
+    UINavigationIntent[UINavigationIntent["Popup"] = 4] = "Popup";
+    UINavigationIntent[UINavigationIntent["Overlay"] = 5] = "Overlay";
+    UINavigationIntent[UINavigationIntent["Toast"] = 6] = "Toast";
+})(UINavigationIntent || (UINavigationIntent = {}));
+/**
+ * 重复打开同一个 UIID 时的处理策略。
+ */
+var UIDuplicateOpenPolicy;
+(function (UIDuplicateOpenPolicy) {
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["Reject"] = 1] = "Reject";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["FocusExisting"] = 2] = "FocusExisting";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["ReplaceExisting"] = 3] = "ReplaceExisting";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["StackNew"] = 4] = "StackNew";
+})(UIDuplicateOpenPolicy || (UIDuplicateOpenPolicy = {}));
+/**
  * 从底到顶的 UI 层级顺序。
  */
-const UI_LAYER_ORDER = ["Page", "HUD", "Popup", "Overlay", "Toast"];
+const UI_LAYER_ORDER = [
+    UILayerName.Page,
+    UILayerName.HUD,
+    UILayerName.Popup,
+    UILayerName.Overlay,
+    UILayerName.Toast
+];
+const UI_LAYER_GROUP_NAME_BY_LAYER = {
+    [UILayerName.Page]: "Page",
+    [UILayerName.HUD]: "HUD",
+    [UILayerName.Popup]: "Popup",
+    [UILayerName.Overlay]: "Overlay",
+    [UILayerName.Toast]: "Toast"
+};
 const UI_LAYER_BY_KIND = {
-    page: "Page",
-    hud: "HUD",
-    popup: "Popup",
-    overlay: "Overlay",
-    toast: "Toast"
+    [UIKind.Page]: UILayerName.Page,
+    [UIKind.HUD]: UILayerName.HUD,
+    [UIKind.Popup]: UILayerName.Popup,
+    [UIKind.Overlay]: UILayerName.Overlay,
+    [UIKind.Toast]: UILayerName.Toast
 };
 const UI_KIND_BY_LAYER = {
-    Page: "page",
-    HUD: "hud",
-    Popup: "popup",
-    Overlay: "overlay",
-    Toast: "toast"
+    [UILayerName.Page]: UIKind.Page,
+    [UILayerName.HUD]: UIKind.HUD,
+    [UILayerName.Popup]: UIKind.Popup,
+    [UILayerName.Overlay]: UIKind.Overlay,
+    [UILayerName.Toast]: UIKind.Toast
 };
 const DEFAULT_MASK_POLICY_BY_KIND = {
-    popup: {
+    [UIKind.Popup]: {
         enabled: true,
         opacity: 180,
         color: "#000000",
         blockInput: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         enabled: true,
         opacity: 160,
         color: "#000000",
@@ -7150,86 +7338,113 @@ const DEFAULT_MASK_POLICY_BY_KIND = {
     }
 };
 const DEFAULT_MODAL_POLICY_BY_KIND = {
-    page: {
+    [UIKind.Page]: {
         enabled: false,
         affectLayers: []
     },
-    hud: {
+    [UIKind.HUD]: {
         enabled: false,
         affectLayers: []
     },
-    popup: {
+    [UIKind.Popup]: {
         enabled: true,
-        affectLayers: ["Page", "HUD"],
+        affectLayers: [UILayerName.Page, UILayerName.HUD],
         pauseBelow: true,
-        suspendHeavyEffectsBelow: true
+        suspendHeavyEffectsBelow: true,
+        freezeBelow: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         enabled: true,
-        affectLayers: ["Page", "HUD", "Popup"],
+        affectLayers: [UILayerName.Page, UILayerName.HUD, UILayerName.Popup],
         pauseBelow: true,
-        suspendHeavyEffectsBelow: false
+        suspendHeavyEffectsBelow: false,
+        freezeBelow: true
     },
-    toast: {
+    [UIKind.Toast]: {
         enabled: false,
         affectLayers: []
     }
 };
 const DEFAULT_CLOSE_POLICY_BY_KIND = {
-    page: {
-        allowManualClose: true,
+    [UIKind.Page]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     },
-    hud: {
-        allowManualClose: true,
+    [UIKind.HUD]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     },
-    popup: {
-        allowManualClose: true,
+    [UIKind.Popup]: {
+        allowUserClose: true,
         closeOnBackKey: true,
         closeOnEscapeKey: true,
-        closeOnMaskTap: false
+        closeOnMaskTap: true
     },
-    overlay: {
-        allowManualClose: true,
+    [UIKind.Overlay]: {
+        allowUserClose: true,
         closeOnBackKey: true,
         closeOnEscapeKey: true,
-        closeOnMaskTap: false
+        closeOnMaskTap: true
     },
-    toast: {
-        allowManualClose: true,
+    [UIKind.Toast]: {
+        allowUserClose: false,
         closeOnBackKey: false,
         closeOnEscapeKey: false,
         closeOnMaskTap: false
     }
 };
 const DEFAULT_RUNTIME_FEATURES_BY_KIND = {
-    page: {
+    [UIKind.Page]: {
         allowStack: false,
-        keepAliveWhenCovered: true
+        keepAliveWhenCovered: false,
+        consumeInput: true
     },
-    hud: {
+    [UIKind.HUD]: {
         persistent: true,
         allowStack: false,
         keepAliveWhenCovered: true,
         consumeInput: false
     },
-    popup: {
+    [UIKind.Popup]: {
         allowStack: true,
         consumeInput: true
     },
-    overlay: {
+    [UIKind.Overlay]: {
         allowStack: true,
         consumeInput: true
     },
-    toast: {
+    [UIKind.Toast]: {
         allowStack: true,
         keepAliveWhenCovered: true,
         consumeInput: false
+    }
+};
+const DEFAULT_NAVIGATION_POLICY_BY_KIND = {
+    [UIKind.Page]: {
+        intent: UINavigationIntent.Push,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.HUD]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Popup]: {
+        intent: UINavigationIntent.Popup,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject,
+        popupPriority: 0,
+        popupQueue: true
+    },
+    [UIKind.Overlay]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Toast]: {
+        intent: UINavigationIntent.Toast,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
     }
 };
 /**
@@ -7261,6 +7476,35 @@ function resolveUIKind(uiKind, layer) {
         return undefined;
     }
     return UI_KIND_BY_LAYER[layer];
+}
+/**
+ * 获取层级对应的标准 UI 组名。
+ * @param layer UI 层级。
+ * @returns 对应 UI 组名；未知层级返回 `undefined`。
+ */
+function getUILayerGroupName(layer) {
+    return layer ? UI_LAYER_GROUP_NAME_BY_LAYER[layer] : undefined;
+}
+/**
+ * 从 UI 组名解析标准层级。
+ * @param name UI 组名。
+ * @returns 对应 UI 层级；非标准组名返回 `undefined`。
+ */
+function parseUILayerName(name) {
+    switch (name) {
+        case "Page":
+            return UILayerName.Page;
+        case "HUD":
+            return UILayerName.HUD;
+        case "Popup":
+            return UILayerName.Popup;
+        case "Overlay":
+            return UILayerName.Overlay;
+        case "Toast":
+            return UILayerName.Toast;
+        default:
+            return undefined;
+    }
 }
 /**
  * 克隆遮罩策略。
@@ -7300,6 +7544,14 @@ function cloneUIRuntimeFeatures(features) {
     return features ? { ...features } : undefined;
 }
 /**
+ * 克隆导航策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+function cloneUINavigationPolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+/**
  * 根据语义类型或层级获取默认遮罩策略。
  * @param uiKind 语义化 UI 类型。
  * @param layer 目标层级。
@@ -7336,13 +7588,22 @@ function getDefaultUIRuntimeFeatures(uiKind, layer) {
     return cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolveUIKind(uiKind, layer)]);
 }
 /**
+ * 根据语义类型或层级获取默认导航策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认导航策略。
+ */
+function getDefaultUINavigationPolicy(uiKind, layer) {
+    return cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+}
+/**
  * 解析兼容旧同组覆盖逻辑的默认暂停标记。
  * @param showConfig 运行时 UI 配置。
  * @returns 解析后的暂停标记。
  */
-function resolveDefaultPauseCoveredUIForm(showConfig) {
-    if (showConfig.defaultPauseCoveredUIForm != null) {
-        return showConfig.defaultPauseCoveredUIForm;
+function resolvePauseCoveredUICtrl(showConfig) {
+    if (showConfig.pauseCovered != null) {
+        return showConfig.pauseCovered;
     }
     return showConfig.modalPolicy?.pauseBelow ?? false;
 }
@@ -7355,10 +7616,14 @@ function resolveDefaultPauseCoveredUIForm(showConfig) {
 function normalizeUIShowConfig(showConfig, overrides) {
     const resolvedLayer = resolveUILayerName(overrides?.layer ?? showConfig.layer, showConfig.uiKind);
     const resolvedKind = resolveUIKind(showConfig.uiKind, resolvedLayer);
+    if (!resolvedKind) {
+        throw new Error("UIShowConfig.uiKind is required.");
+    }
     const maskPolicy = mergeMaskPolicy(getDefaultUIMaskPolicy(resolvedKind, resolvedLayer), showConfig.maskPolicy, overrides?.maskPolicy);
     const modalPolicy = mergeModalPolicy(getDefaultUIModalPolicy(resolvedKind, resolvedLayer), showConfig.modalPolicy, overrides?.modalPolicy);
     const closePolicy = mergeClosePolicy(getDefaultUIClosePolicy(resolvedKind, resolvedLayer), showConfig.closePolicy, overrides?.closePolicy);
     const runtimeFeatures = mergeRuntimeFeatures(getDefaultUIRuntimeFeatures(resolvedKind, resolvedLayer), showConfig.runtimeFeatures, overrides?.runtimeFeatures);
+    const navigationPolicy = mergeNavigationPolicy(getDefaultUINavigationPolicy(resolvedKind, resolvedLayer), showConfig.navigationPolicy, overrides?.navigationPolicy);
     const normalized = {
         bundleName: showConfig.bundleName,
         prefabPath: showConfig.prefabPath,
@@ -7367,11 +7632,12 @@ function normalizeUIShowConfig(showConfig, overrides) {
         maskPolicy,
         modalPolicy,
         closePolicy,
-        runtimeFeatures
+        runtimeFeatures,
+        navigationPolicy
     };
-    normalized.defaultPauseCoveredUIForm = overrides?.defaultPauseCoveredUIForm
-        ?? resolveDefaultPauseCoveredUIForm({
-            defaultPauseCoveredUIForm: showConfig.defaultPauseCoveredUIForm,
+    normalized.pauseCovered = overrides?.pauseCovered
+        ?? resolvePauseCoveredUICtrl({
+            pauseCovered: showConfig.pauseCovered,
             modalPolicy
         });
     return normalized;
@@ -7407,6 +7673,14 @@ function mergeRuntimeFeatures(defaults, config, overrides) {
     const merged = {
         ...cloneUIRuntimeFeatures(defaults),
         ...cloneUIRuntimeFeatures(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+function mergeNavigationPolicy(defaults, config, overrides) {
+    const merged = {
+        ...cloneUINavigationPolicy(defaults),
+        ...cloneUINavigationPolicy(config),
         ...(overrides ? { ...overrides } : undefined)
     };
     return Object.keys(merged).length > 0 ? merged : undefined;
@@ -7687,18 +7961,18 @@ class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
      * @param serialId 界面序列ID。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
-     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+     * @param pauseCoveredUICtrl 是否暂停被覆盖的界面。
      * @param errorMsg 错误信息。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
      *
     **/
-    static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUIForm, errorMsg, userData) {
+    static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUICtrl, errorMsg, userData) {
         let eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
-        eventArgs._pauseCoveredUICtrl = pauseCoveredUIForm;
+        eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._errorMsg = errorMsg;
         eventArgs._userData = userData;
         return eventArgs;
@@ -7869,6 +8143,7 @@ class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
  */
 class OpenUICtrlInfo {
     _uiid;
+    _sourceUIID;
     _uiGroup;
     _pauseCoveredUICtrl;
     _userData;
@@ -7878,6 +8153,9 @@ class OpenUICtrlInfo {
     }
     get UIID() {
         return this._uiid;
+    }
+    get sourceUIID() {
+        return this._sourceUIID || this._uiid;
     }
     get uiGroup() {
         return this._uiGroup;
@@ -7891,9 +8169,10 @@ class OpenUICtrlInfo {
     get showConfig() {
         return this._showConfig;
     }
-    static create(serialId, uiGroup, pauseCoveredUICtrl, userData, showConfig) {
+    static create(serialId, uiGroup, pauseCoveredUICtrl, userData, showConfig, sourceUIID) {
         let openUICtrlInfo = ReferencePool.acquire(OpenUICtrlInfo);
         openUICtrlInfo._uiid = serialId;
+        openUICtrlInfo._sourceUIID = sourceUIID ?? serialId;
         openUICtrlInfo._uiGroup = uiGroup;
         openUICtrlInfo._pauseCoveredUICtrl = pauseCoveredUICtrl;
         openUICtrlInfo._userData = userData;
@@ -7902,6 +8181,7 @@ class OpenUICtrlInfo {
     }
     clear() {
         this._uiid = 0;
+        this._sourceUIID = 0;
         this._uiGroup = null;
         this._pauseCoveredUICtrl = false;
         this._userData = null;
@@ -8372,7 +8652,7 @@ class UIFreezeCoordinator {
         }
         const showConfig = resolveShowConfig(uiCtrl);
         const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
-        if (!layer || layer !== "Page") {
+        if (!layer || layer !== UILayerName.Page) {
             return null;
         }
         const layerState = layerStateMap.get(layer);
@@ -8383,8 +8663,12 @@ class UIFreezeCoordinator {
         if (sourceLayers.length <= 0) {
             return null;
         }
+        const targetLayerName = getUILayerGroupName(layer) ?? String(layer);
+        const sourceLayerNames = sourceLayers
+            .map((sourceLayer) => getUILayerGroupName(sourceLayer) ?? String(sourceLayer))
+            .join("|");
         return {
-            sessionKey: `${uiCtrl.UIID}:${layer}:${sourceLayers.join("|")}`,
+            sessionKey: `${uiCtrl.UIID}:${targetLayerName}:${sourceLayerNames}`,
             uiCtrl,
             targetLayer: layer,
             sourceLayers,
@@ -8497,16 +8781,7 @@ class UIFreezeCoordinator {
         return this._operationVersionMap.get(uiCtrl) ?? 0;
     }
     tryParseLayerName(groupName) {
-        switch (groupName) {
-            case "Page":
-            case "HUD":
-            case "Popup":
-            case "Overlay":
-            case "Toast":
-                return groupName;
-            default:
-                return undefined;
-        }
+        return parseUILayerName(groupName);
     }
     isPromiseLike(value) {
         return typeof value?.then === "function";
@@ -8587,7 +8862,7 @@ class UIModalCoordinator {
         return topCtrlsByLayer;
     }
     tryParseLayerName(groupName) {
-        return UI_LAYER_ORDER.find((layerName) => layerName === groupName);
+        return parseUILayerName(groupName);
     }
     getLayerOrder(layer) {
         return UI_LAYER_ORDER.indexOf(layer);
@@ -8608,8 +8883,13 @@ class UIModule extends FLFrameworkModule {
     _uiCtrlToReleaseOnLoadSet;
     _uiCtrlSessionScopeMap;
     _uiCtrlRuntimeConfigMap;
+    _uiCtrlSourceUIIDMap;
+    _uiCtrlLoadingSourceMap;
+    _uiCtrlPendingPopupQueueMap;
     _uiCtrlAppliedModalStateMap;
+    _uiNavigationEntryMap;
     _modalPauseBaselineMap;
+    _popupQueue;
     _recycleQueue;
     _freezeCoordinator;
     _modalCoordinator;
@@ -8619,6 +8899,10 @@ class UIModule extends FLFrameworkModule {
     _instancePool;
     _uiCtrlHelper;
     _isShutdown;
+    _nextNavigationOpenOrder;
+    _nextStackedRuntimeUIID;
+    _nextPopupQueueId;
+    _isProcessingPopupQueue;
     _openUICtrlSuccessEventHandler;
     _openUICtrlFailureEventHandler;
     _openUICtrlUpdateEventHandler;
@@ -8631,8 +8915,13 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlToReleaseOnLoadSet = new Set();
         this._uiCtrlSessionScopeMap = new Map();
         this._uiCtrlRuntimeConfigMap = new Map();
+        this._uiCtrlSourceUIIDMap = new Map();
+        this._uiCtrlLoadingSourceMap = new Map();
+        this._uiCtrlPendingPopupQueueMap = new Map();
         this._uiCtrlAppliedModalStateMap = new Map();
+        this._uiNavigationEntryMap = new Map();
         this._modalPauseBaselineMap = new Map();
+        this._popupQueue = [];
         this._recycleQueue = new Queue();
         this._freezeCoordinator = new UIFreezeCoordinator({
             onSessionActivated: (uiCtrl, session) => {
@@ -8649,6 +8938,10 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlHelper = null;
         this._instancePool = null;
         this._isShutdown = false;
+        this._nextNavigationOpenOrder = 1;
+        this._nextStackedRuntimeUIID = -1;
+        this._nextPopupQueueId = 1;
+        this._isProcessingPopupQueue = false;
         this._openUICtrlSuccessEventHandler = new FCEventHandler();
         this._openUICtrlFailureEventHandler = new FCEventHandler();
         this._openUICtrlUpdateEventHandler = new FCEventHandler();
@@ -8744,6 +9037,8 @@ class UIModule extends FLFrameworkModule {
     */
     update(elapseSeconds, realElapseSec) {
         this.drainRecycleQueue();
+        this.dropExpiredPopupQueueEntries();
+        this.processPopupQueue();
         this._uiGroupMap.forEach((uiGroup) => {
             uiGroup.update(elapseSeconds, realElapseSec);
         });
@@ -8772,10 +9067,19 @@ class UIModule extends FLFrameworkModule {
             this._uiCtrlToReleaseOnLoadSet.clear();
             this._uiCtrlSessionScopeMap.clear();
             this._uiCtrlRuntimeConfigMap.clear();
+            this._uiCtrlSourceUIIDMap.clear();
+            this._uiCtrlLoadingSourceMap.clear();
+            this._uiCtrlPendingPopupQueueMap.clear();
             this._uiCtrlAppliedModalStateMap.clear();
+            this._uiNavigationEntryMap.clear();
             this._uiFreezeBackend = null;
             this._modalPauseBaselineMap.clear();
+            this.rejectAndClearPopupQueue("ui.module.destroy");
             this._recycleQueue.clear();
+            this._nextNavigationOpenOrder = 1;
+            this._nextStackedRuntimeUIID = -1;
+            this._nextPopupQueueId = 1;
+            this._isProcessingPopupQueue = false;
         }
         errorCollector.throwIfAny();
     }
@@ -8966,6 +9270,8 @@ class UIModule extends FLFrameworkModule {
     dumpDiagnosticsSnapshot() {
         const groups = [];
         const loadedUICtrls = [];
+        const navigationEntries = [];
+        const popupQueueEntries = this.createDiagnosticsPopupQueueEntries();
         for (const uiGroup of this._uiGroupMap.values()) {
             const currentUICtrl = uiGroup.currentUICtrl;
             groups.push({
@@ -8979,6 +9285,7 @@ class UIModule extends FLFrameworkModule {
             for (const uiCtrl of uiGroup.internalGetAllUICtrls()) {
                 const uiCtrlInfo = uiGroup.getUICtrlInfo(uiCtrl);
                 const modalState = this._uiCtrlAppliedModalStateMap.get(uiCtrl);
+                const navigationEntry = this.createDiagnosticsNavigationEntry(uiCtrl, uiGroup, uiCtrl.depthInGroup);
                 loadedUICtrls.push({
                     assetName: uiCtrl.uiCtrlAssetName,
                     covered: uiCtrlInfo?.covered ?? false,
@@ -8988,23 +9295,101 @@ class UIModule extends FLFrameworkModule {
                     heavyEffectsSuspended: modalState?.heavyEffectsSuspended ?? false,
                     pauseCoveredUICtrl: uiCtrl.pauseCoverdUICtrl,
                     paused: uiCtrlInfo?.paused ?? false,
+                    sourceUIId: this.resolveSourceUIID(uiCtrl),
                     uiId: uiCtrl.UIID
                 });
+                navigationEntries.push(navigationEntry);
             }
         }
         groups.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
         loadedUICtrls.sort((a, b) => a.groupName.localeCompare(b.groupName) || b.depthInGroup - a.depthInGroup || a.uiId - b.uiId);
+        navigationEntries.sort((a, b) => this.compareDiagnosticsNavigationEntries(a, b));
         return {
             freezeBackendReady: this._uiFreezeBackend != null,
             groups,
+            hudStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.HUD || entry.layer === UILayerName.HUD),
             loadedUICtrlCount: loadedUICtrls.length,
             loadedUICtrls,
             loadingUICtrlCount: this._uiCtrlBeingLoadedMap.size,
             loadingUIIds: Array.from(this._uiCtrlBeingLoadedMap.keys()).sort((a, b) => a - b),
+            navigationStack: navigationEntries,
+            overlayStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Overlay || entry.layer === UILayerName.Overlay),
+            pageStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Page || entry.layer === UILayerName.Page),
+            popupQueue: popupQueueEntries,
+            popupStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Popup || entry.layer === UILayerName.Popup),
             releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadSet.size,
             releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadSet.values()).sort((a, b) => a - b),
+            toastStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Toast || entry.layer === UILayerName.Toast),
             uiGroupCount: this._uiGroupMap.size
         };
+    }
+    findTopmostUserClosableUICtrl(trigger) {
+        const candidates = this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.isUserCloseAllowed(uiCtrl, trigger))
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+        return candidates[0] ?? null;
+    }
+    closeTopmostUserClosableUICtrl(trigger, userData) {
+        const uiCtrl = this.findTopmostUserClosableUICtrl(trigger);
+        if (!uiCtrl) {
+            return false;
+        }
+        this.closeUICtrl(uiCtrl, userData);
+        return true;
+    }
+    pushPage(UIID, options) {
+        return this.openUICtrl(UIID, this.createPageNavigationOpenOptions(options, UINavigationIntent.Push));
+    }
+    pushPageAsync(UIID, options) {
+        return this.openUICtrlAsync(UIID, this.createPageNavigationOpenOptions(options, UINavigationIntent.Push));
+    }
+    replacePage(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
+        if (previousTopPage) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+        }
+        return this.openUICtrl(UIID, pageOptions);
+    }
+    async replacePageAsync(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
+        if (previousTopPage?.UIID === UIID) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+            return this.openUICtrlAsync(UIID, pageOptions);
+        }
+        const uiCtrl = await this.openUICtrlAsync(UIID, pageOptions);
+        if (previousTopPage && previousTopPage !== uiCtrl && this.hasUICtrl(previousTopPage.UIID)) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+        }
+        return uiCtrl;
+    }
+    popPage(userData) {
+        const pages = this.getLayerUICtrlsTopFirst(UILayerName.Page);
+        if (pages.length <= 1) {
+            return false;
+        }
+        this.closeUICtrl(pages[0], userData);
+        return true;
+    }
+    popToPage(UIID, userData) {
+        return this.popToPageByPredicate((uiCtrl) => uiCtrl.UIID === UIID, userData);
+    }
+    popToRoute(routeKey, userData) {
+        if (!routeKey) {
+            throw new FlFrameworkException("UI route key is invalid.");
+        }
+        return this.popToPageByPredicate((uiCtrl) => this._uiNavigationEntryMap.get(uiCtrl)?.routeKey === routeKey, userData);
+    }
+    resetPageStack(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        return this.openUICtrl(UIID, pageOptions);
+    }
+    async resetPageStackAsync(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        return this.openUICtrlAsync(UIID, pageOptions);
     }
     isLoadingUICtrl(UIID) {
         if (typeof UIID === "string" && !UIID) {
@@ -9031,7 +9416,7 @@ class UIModule extends FLFrameworkModule {
         }
         return this.hasUICtrl(uiCtrl.UIID);
     }
-    openUICtrl(UIID, uiGroupNameOrOptions, userData, pauseCoveredUIForm) {
+    openUICtrl(UIID, uiGroupNameOrOptions, userData, pauseCoveredUICtrl) {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -9045,55 +9430,20 @@ class UIModule extends FLFrameworkModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
-        this.ensureUICtrlCanOpen(UIID);
-        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUIForm);
-        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
-        const bundleName = openOptions.showConfig.bundleName;
-        if (!uiCtrlAssetName) {
-            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
+        if (duplicateUICtrl) {
+            return duplicateUICtrl.UIID;
         }
-        // bundleName = bundleName || "resources";
-        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
-        this.traceUIEvent("ui.open.request", {
-            assetName: uiCtrlAssetName,
-            assetPath,
-            bundleName: bundleName || "resources",
-            groupName: openOptions.uiGroup.name,
-            layer: openOptions.showConfig.layer,
-            uiId: UIID,
-            uiKind: openOptions.showConfig.uiKind
-        });
-        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
-        if (!uiCtrlInstanceObject) {
-            this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
-            let loadCallbackInvoked = false;
-            try {
-                this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
-                    loadCallbackInvoked = true;
-                    if (handle?.isSucceed) {
-                        //加载回调需要提供一个加载耗时
-                        this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
-                    }
-                    else {
-                        this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
-                    }
-                });
-            }
-            catch (error) {
-                if (loadCallbackInvoked) {
-                    throw error;
-                }
-                const errorMessage = error instanceof Error ? error.message : String(error);
-                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
-            }
+        const runtimeUIID = this.createRuntimeUIIDForOpen(UIID, openOptions);
+        const scheduledResult = this.trySchedulePopupOpen(UIID, runtimeUIID, openOptions);
+        if (scheduledResult.scheduled) {
+            return scheduledResult.uiCtrl?.UIID ?? scheduledResult.entry?.runtimeUIID ?? runtimeUIID;
         }
-        else {
-            this.internalOpenUICtrl(UIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUIForm, false, 0, openOptions.userData, openOptions.showConfig);
-        }
-        return UIID;
+        this.startOpenUICtrl(runtimeUIID, UIID, openOptions);
+        return runtimeUIID;
     }
-    async openUICtrlAsync(UIID, uiGroupNameOrOptions, userData, pauseCoveredUIForm) {
+    async openUICtrlAsync(UIID, uiGroupNameOrOptions, userData, pauseCoveredUICtrl) {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -9107,51 +9457,22 @@ class UIModule extends FLFrameworkModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
-        this.ensureUICtrlCanOpen(UIID);
-        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUIForm);
-        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
-        const bundleName = openOptions.showConfig.bundleName;
-        if (!uiCtrlAssetName) {
-            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
+        if (duplicateUICtrl) {
+            return duplicateUICtrl;
         }
-        // bundleName = bundleName || "resources";
-        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
-        this.traceUIEvent("ui.open.request", {
-            assetName: uiCtrlAssetName,
-            assetPath,
-            bundleName: bundleName || "resources",
-            groupName: openOptions.uiGroup.name,
-            layer: openOptions.showConfig.layer,
-            uiId: UIID,
-            uiKind: openOptions.showConfig.uiKind
-        });
-        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
-        if (!uiCtrlInstanceObject) {
-            this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            const showData = OpenUICtrlInfo.create(UIID, openOptions.uiGroup, openOptions.pauseCoveredUIForm, openOptions.userData, openOptions.showConfig);
-            let handle;
-            try {
-                handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
-            }
-            catch (error) {
-                const errorMessage = error instanceof Error ? error.message : String(error);
-                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
-                throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${5 /* FLLoadAssetStatus.AssetError */}, error message ${errorMessage}.`);
-            }
-            if (handle?.isSucceed) {
-                //加载回调需要提供一个加载耗时
-                const uiCtrl = this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
-                if (uiCtrl) {
-                    return uiCtrl;
-                }
-                throw new FlFrameworkException(`UI ctrl ${UIID} open was cancelled.`);
-            }
-            this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
-            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */}.`);
+        const runtimeUIID = this.createRuntimeUIIDForOpen(UIID, openOptions);
+        const scheduledResult = this.trySchedulePopupOpen(UIID, runtimeUIID, openOptions);
+        if (scheduledResult.uiCtrl) {
+            return scheduledResult.uiCtrl;
         }
-        else {
-            return this.internalOpenUICtrl(UIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUIForm, false, 0, openOptions.userData, openOptions.showConfig);
+        if (scheduledResult.scheduled) {
+            return new Promise((resolve, reject) => {
+                scheduledResult.entry?.listeners.push({ reject, resolve });
+            });
         }
+        return this.startOpenUICtrlAsync(runtimeUIID, UIID, openOptions);
     }
     closeUICtrl(UIID, userData) {
         let uiCtrl;
@@ -9159,6 +9480,8 @@ class UIModule extends FLFrameworkModule {
             if (this.isLoadingUICtrl(UIID)) {
                 this._uiCtrlToReleaseOnLoadSet.add(UIID);
                 this._uiCtrlBeingLoadedMap.delete(UIID);
+                this._uiCtrlLoadingSourceMap.delete(UIID);
+                this._uiCtrlPendingPopupQueueMap.delete(UIID);
                 return;
             }
             uiCtrl = this.getUICtrl(UIID);
@@ -9188,7 +9511,10 @@ class UIModule extends FLFrameworkModule {
         finally {
             this.disposeUICtrlSessionScope(uiCtrl);
             this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
+            this._uiCtrlSourceUIIDMap.delete(uiCtrl);
+            this._uiCtrlPendingPopupQueueMap.delete(uiCtrl.UIID);
             this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            this._uiNavigationEntryMap.delete(uiCtrl);
             uiGroup.refresh();
             this.refreshModalState();
             if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
@@ -9203,6 +9529,7 @@ class UIModule extends FLFrameworkModule {
                 uiId: uiCtrl.UIID
             });
             this._recycleQueue.enqueue(uiCtrl);
+            this.processPopupQueue();
         }
         if (closeError != null) {
             throw closeError;
@@ -9213,6 +9540,7 @@ class UIModule extends FLFrameworkModule {
      * @param userData 可选的用户数据，将传递给每个界面控制器的关闭事件。
     */
     closeAllLoadedUICtrls(userData) {
+        this.rejectAndClearPopupQueue("ui.close_all_loaded");
         const uiCtrlList = this.getAllLoadedUICtrls();
         const errorCollector = new FLErrorCollector();
         for (const uiCtrl of uiCtrlList) {
@@ -9231,6 +9559,8 @@ class UIModule extends FLFrameworkModule {
             this._uiCtrlToReleaseOnLoadSet.add(value[0]);
         }
         this._uiCtrlBeingLoadedMap.clear();
+        this._uiCtrlLoadingSourceMap.clear();
+        this._uiCtrlPendingPopupQueueMap.clear();
     }
     /**
      * 激活指定的界面控制器。
@@ -9290,6 +9620,8 @@ class UIModule extends FLFrameworkModule {
         if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
             this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
             this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+            this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
+            this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
             this.traceUIEvent("ui.load.cancelled", {
                 assetName,
                 groupName: openUICtrlInfo.uiGroup.name,
@@ -9300,6 +9632,7 @@ class UIModule extends FLFrameworkModule {
             return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
         this.traceUIEvent("ui.load.success", {
             assetName,
             durationMs: duration,
@@ -9324,7 +9657,7 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
         }
         try {
-            return this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
+            return this.internalOpenUICtrl(UIID, openUICtrlInfo.sourceUIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
         }
         finally {
             ReferencePool.release(openUICtrlInfo);
@@ -9338,10 +9671,14 @@ class UIModule extends FLFrameworkModule {
         if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
             this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
             this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+            this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
+            this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
             ReferencePool.release(openUICtrlInfo);
             return null;
         }
         this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
+        this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
         const appendErrorMessage = `Load UI form failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
         this.traceUIEvent("ui.load.failure", {
             assetName,
@@ -9383,11 +9720,11 @@ class UIModule extends FLFrameworkModule {
             ReferencePool.release(openUICtrlDependencyAssetEventArgs);
         }
     }
-    internalOpenUICtrl(UIID, uiFormAssetName, uiGroup, uiFormInstance, pauseCoveredUIForm, isNewInstance, duration, userData, showConfig) {
+    internalOpenUICtrl(UIID, sourceUIID, uiFormAssetName, uiGroup, uiFormInstance, pauseCoveredUICtrl, isNewInstance, duration, userData, showConfig) {
         let uiCtrl = null;
         let sessionScope = null;
         try {
-            const context = this.buildUICtrlCreateContext(UIID, uiFormAssetName, showConfig);
+            const context = this.buildUICtrlCreateContext(UIID, sourceUIID, uiFormAssetName, showConfig);
             uiCtrl = this._uiCtrlHelper.createUICtrl(uiFormInstance, uiGroup, userData, context);
             if (!uiCtrl) {
                 throw new FlFrameworkException(`Create ui ctrl ${uiFormAssetName} failed.`);
@@ -9396,13 +9733,18 @@ class UIModule extends FLFrameworkModule {
             if (sessionScope) {
                 this._uiCtrlSessionScopeMap.set(uiCtrl, sessionScope);
             }
-            this._uiCtrlRuntimeConfigMap.set(uiCtrl, {
+            const runtimeShowConfig = {
                 ...normalizeUIShowConfig(showConfig ?? contextToShowConfig(context), {
-                    defaultPauseCoveredUIForm: pauseCoveredUIForm
+                    pauseCovered: pauseCoveredUICtrl
                 }),
-                defaultPauseCoveredUIForm: pauseCoveredUIForm
-            });
-            uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUIForm, isNewInstance, userData);
+                pauseCovered: pauseCoveredUICtrl
+            };
+            this._uiCtrlRuntimeConfigMap.set(uiCtrl, runtimeShowConfig);
+            this._uiCtrlSourceUIIDMap.set(uiCtrl, sourceUIID);
+            const queueMeta = this._uiCtrlPendingPopupQueueMap.get(UIID) ?? null;
+            this._uiCtrlPendingPopupQueueMap.delete(UIID);
+            this._uiNavigationEntryMap.set(uiCtrl, this.createRuntimeNavigationEntry(sourceUIID, runtimeShowConfig.navigationPolicy, queueMeta));
+            uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUICtrl, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
             uiCtrl.onShow(userData);
             uiGroup.refresh();
@@ -9417,20 +9759,23 @@ class UIModule extends FLFrameworkModule {
                 durationMs: duration,
                 groupName: uiGroup.name,
                 isNewInstance,
-                pauseCoveredUIForm,
+                pauseCoveredUICtrl,
                 uiId: UIID
             });
             return uiCtrl;
         }
         catch (error) {
+            this._uiCtrlPendingPopupQueueMap.delete(UIID);
             this.disposeUICtrlSessionScope(uiCtrl, sessionScope);
             if (uiCtrl) {
                 this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
+                this._uiCtrlSourceUIIDMap.delete(uiCtrl);
                 this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+                this._uiNavigationEntryMap.delete(uiCtrl);
             }
             this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
-                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUIForm, error.toString(), userData);
+                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUICtrl, error.toString(), userData);
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
@@ -9444,17 +9789,107 @@ class UIModule extends FLFrameworkModule {
             throw error;
         }
     }
-    resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, legacyUserData, legacyPauseCoveredUIForm) {
+    startOpenUICtrl(runtimeUIID, sourceUIID, openOptions, queueEntry) {
+        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
+        const bundleName = openOptions.showConfig.bundleName;
+        if (!uiCtrlAssetName) {
+            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        }
+        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.markPendingPopupQueue(runtimeUIID, queueEntry);
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            sourceUIId: sourceUIID,
+            uiId: runtimeUIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
+        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
+        if (!uiCtrlInstanceObject) {
+            this._uiCtrlBeingLoadedMap.set(runtimeUIID, assetPath);
+            this._uiCtrlLoadingSourceMap.set(runtimeUIID, sourceUIID);
+            const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
+                    loadCallbackInvoked = true;
+                    if (handle?.isSucceed) {
+                        this.loadAssetSuccessCallback(runtimeUIID, assetPath, handle.asset, handle.duration, showData);
+                    }
+                    else {
+                        this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+                    }
+                });
+            }
+            catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
+                }
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+            }
+            return null;
+        }
+        return this.internalOpenUICtrl(runtimeUIID, sourceUIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUICtrl, false, 0, openOptions.userData, openOptions.showConfig);
+    }
+    async startOpenUICtrlAsync(runtimeUIID, sourceUIID, openOptions, queueEntry) {
+        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
+        const bundleName = openOptions.showConfig.bundleName;
+        if (!uiCtrlAssetName) {
+            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        }
+        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.markPendingPopupQueue(runtimeUIID, queueEntry);
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            sourceUIId: sourceUIID,
+            uiId: runtimeUIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
+        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
+        if (uiCtrlInstanceObject) {
+            return this.internalOpenUICtrl(runtimeUIID, sourceUIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUICtrl, false, 0, openOptions.userData, openOptions.showConfig);
+        }
+        this._uiCtrlBeingLoadedMap.set(runtimeUIID, assetPath);
+        this._uiCtrlLoadingSourceMap.set(runtimeUIID, sourceUIID);
+        const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID);
+        let handle;
+        try {
+            handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
+        }
+        catch (error) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${5 /* FLLoadAssetStatus.AssetError */}, error message ${errorMessage}.`);
+        }
+        if (handle?.isSucceed) {
+            const uiCtrl = this.loadAssetSuccessCallback(runtimeUIID, assetPath, handle.asset, handle.duration, showData);
+            if (uiCtrl) {
+                return uiCtrl;
+            }
+            throw new FlFrameworkException(`UI ctrl ${runtimeUIID} open was cancelled.`);
+        }
+        this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+        throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */}.`);
+    }
+    resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, legacyUserData, legacyPauseCoveredUICtrl) {
         const normalizedShowConfig = normalizeUIShowConfig(showConfig);
         if (typeof uiGroupNameOrOptions === "string") {
             const resolvedShowConfig = {
                 ...normalizedShowConfig,
-                defaultPauseCoveredUIForm: legacyPauseCoveredUIForm ?? resolveDefaultPauseCoveredUIForm(normalizedShowConfig)
+                pauseCovered: legacyPauseCoveredUICtrl ?? resolvePauseCoveredUICtrl(normalizedShowConfig)
             };
             return {
                 uiGroup: this.getRequiredUIGroup(uiGroupNameOrOptions),
                 userData: legacyUserData,
-                pauseCoveredUIForm: resolvedShowConfig.defaultPauseCoveredUIForm ?? false,
+                pauseCoveredUICtrl: resolvedShowConfig.pauseCovered ?? false,
                 showConfig: resolvedShowConfig
             };
         }
@@ -9464,22 +9899,20 @@ class UIModule extends FLFrameworkModule {
             maskPolicy: options.maskPolicyOverride,
             modalPolicy: options.modalPolicyOverride,
             closePolicy: options.closePolicyOverride,
-            defaultPauseCoveredUIForm: options.pauseCoveredUIForm
+            navigationPolicy: options.navigationPolicyOverride,
+            pauseCovered: options.pauseCoveredUICtrl
         });
         const resolvedLayer = resolvedShowConfig.layer;
         const resolvedGroupName = options.uiGroupName ?? this.inferUIGroupNameByLayer(resolvedLayer);
         return {
             uiGroup: this.getRequiredUIGroup(resolvedGroupName, resolvedLayer),
             userData: options.userData,
-            pauseCoveredUIForm: resolvedShowConfig.defaultPauseCoveredUIForm ?? false,
+            pauseCoveredUICtrl: resolvedShowConfig.pauseCovered ?? false,
             showConfig: resolvedShowConfig
         };
     }
     inferUIGroupNameByLayer(layer) {
-        if (!layer) {
-            return null;
-        }
-        return layer;
+        return getUILayerGroupName(layer) ?? null;
     }
     getRequiredUIGroup(uiGroupName, layer) {
         if (!uiGroupName) {
@@ -9494,11 +9927,12 @@ class UIModule extends FLFrameworkModule {
         }
         return uiGroup;
     }
-    buildUICtrlCreateContext(UIID, uiFormAssetName, showConfig) {
+    buildUICtrlCreateContext(UIID, sourceUIID, uiFormAssetName, showConfig) {
         if (showConfig) {
             const resolvedShowConfig = normalizeUIShowConfig(showConfig);
             return {
                 UIID,
+                sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
                 bundleName: resolvedShowConfig.bundleName || "resources",
                 prefabPath: resolvedShowConfig.prefabPath || uiFormAssetName,
@@ -9507,13 +9941,15 @@ class UIModule extends FLFrameworkModule {
                 maskPolicy: cloneMaskPolicy(resolvedShowConfig.maskPolicy),
                 modalPolicy: cloneModalPolicy(resolvedShowConfig.modalPolicy),
                 closePolicy: cloneClosePolicy(resolvedShowConfig.closePolicy),
-                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined
+                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig.navigationPolicy)
             };
         }
         try {
             const resolvedShowConfig = normalizeUIShowConfig(this._uiCtrlHelper.getUICtrlShowConfig(UIID));
             return {
                 UIID,
+                sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
                 bundleName: resolvedShowConfig?.bundleName || "resources",
                 prefabPath: resolvedShowConfig?.prefabPath || uiFormAssetName,
@@ -9522,15 +9958,19 @@ class UIModule extends FLFrameworkModule {
                 maskPolicy: cloneMaskPolicy(resolvedShowConfig?.maskPolicy),
                 modalPolicy: cloneModalPolicy(resolvedShowConfig?.modalPolicy),
                 closePolicy: cloneClosePolicy(resolvedShowConfig?.closePolicy),
-                runtimeFeatures: resolvedShowConfig?.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined
+                runtimeFeatures: resolvedShowConfig?.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig?.navigationPolicy)
             };
         }
         catch {
             return {
                 UIID,
+                sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
                 bundleName: "resources",
-                prefabPath: uiFormAssetName
+                prefabPath: uiFormAssetName,
+                uiKind: UIKind.Page,
+                layer: UILayerName.Page
             };
         }
     }
@@ -9663,18 +10103,426 @@ class UIModule extends FLFrameworkModule {
         this._modalPauseBaselineMap.clear();
     }
     tryParseLayerName(name) {
-        if (!name) {
-            return undefined;
+        return parseUILayerName(name);
+    }
+    prepareDuplicateOpen(sourceUIID, openOptions) {
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        if (this.isSourceUIIDLoading(sourceUIID) && duplicatePolicy !== UIDuplicateOpenPolicy.StackNew) {
+            throw new FlFrameworkException(`UI ctrl ${sourceUIID} is loading.`);
         }
-        switch (name) {
-            case "Page":
-            case "HUD":
-            case "Popup":
-            case "Overlay":
-            case "Toast":
-                return name;
+        const existingUICtrl = this.getLoadedUICtrlsBySourceUIID(sourceUIID)[0] ?? null;
+        if (!existingUICtrl) {
+            return null;
+        }
+        switch (duplicatePolicy) {
+            case UIDuplicateOpenPolicy.Reject:
+                throw new FlFrameworkException(`UI ctrl ${sourceUIID} is already exist.`);
+            case UIDuplicateOpenPolicy.FocusExisting:
+                this.activeUICtrl(existingUICtrl, openOptions.userData);
+                this.traceUIEvent("ui.open.duplicate.focus", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    sourceUIId: sourceUIID,
+                    uiId: existingUICtrl.UIID
+                });
+                return existingUICtrl;
+            case UIDuplicateOpenPolicy.ReplaceExisting:
+                this.closeUICtrl(existingUICtrl, openOptions.userData);
+                this.traceUIEvent("ui.open.duplicate.replace", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    sourceUIId: sourceUIID,
+                    uiId: existingUICtrl.UIID
+                });
+                return null;
+            case UIDuplicateOpenPolicy.StackNew:
+                this.traceUIEvent("ui.open.duplicate.stack_new", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    sourceUIId: sourceUIID,
+                    uiId: existingUICtrl.UIID
+                });
+                return null;
             default:
-                return undefined;
+                throw new FlFrameworkException(`UI ctrl ${sourceUIID} duplicate policy ${duplicatePolicy} is invalid.`);
+        }
+    }
+    createRuntimeUIIDForOpen(sourceUIID, openOptions) {
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        if (duplicatePolicy !== UIDuplicateOpenPolicy.StackNew
+            || (!this.hasUICtrl(sourceUIID) && !this.isSourceUIIDLoading(sourceUIID))) {
+            return sourceUIID;
+        }
+        return this.allocateStackedRuntimeUIID();
+    }
+    allocateStackedRuntimeUIID() {
+        while (this.hasUICtrl(this._nextStackedRuntimeUIID) || this.isLoadingUICtrl(this._nextStackedRuntimeUIID)) {
+            this._nextStackedRuntimeUIID -= 1;
+        }
+        return this._nextStackedRuntimeUIID--;
+    }
+    resolveSourceUIID(uiCtrl) {
+        if (!uiCtrl) {
+            return 0;
+        }
+        return this._uiCtrlSourceUIIDMap.get(uiCtrl) ?? uiCtrl.UIID;
+    }
+    isSourceUIIDLoading(sourceUIID) {
+        for (const loadingSourceUIID of this._uiCtrlLoadingSourceMap.values()) {
+            if (loadingSourceUIID === sourceUIID) {
+                return true;
+            }
+        }
+        return false;
+    }
+    getLoadedUICtrlsBySourceUIID(sourceUIID) {
+        return this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.resolveSourceUIID(uiCtrl) === sourceUIID)
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+    }
+    markPendingPopupQueue(runtimeUIID, queueEntry) {
+        if (!queueEntry) {
+            this._uiCtrlPendingPopupQueueMap.delete(runtimeUIID);
+            return;
+        }
+        this._uiCtrlPendingPopupQueueMap.set(runtimeUIID, {
+            enqueuedAt: queueEntry.enqueuedAt,
+            expiresAt: queueEntry.expiresAt,
+            queueId: queueEntry.queueId
+        });
+    }
+    trySchedulePopupOpen(sourceUIID, runtimeUIID, openOptions) {
+        if (!this.shouldSchedulePopupOpen(openOptions.showConfig)) {
+            return { scheduled: false };
+        }
+        this.dropExpiredPopupQueueEntries();
+        const navigationPolicy = openOptions.showConfig.navigationPolicy;
+        const popupMergeKey = navigationPolicy?.popupMergeKey;
+        if (popupMergeKey) {
+            const loadedMergedPopup = this.findLoadedPopupByMergeKey(popupMergeKey);
+            if (loadedMergedPopup) {
+                this.activeUICtrl(loadedMergedPopup, openOptions.userData);
+                this.traceUIEvent("ui.popup.merge.loaded", {
+                    mergeKey: popupMergeKey,
+                    sourceUIId: sourceUIID,
+                    uiId: loadedMergedPopup.UIID
+                });
+                return { scheduled: true, uiCtrl: loadedMergedPopup };
+            }
+            const queuedMergedPopup = this.findQueuedPopupByMergeKey(popupMergeKey);
+            if (queuedMergedPopup) {
+                this.traceUIEvent("ui.popup.merge.queued", {
+                    mergeKey: popupMergeKey,
+                    queueId: queuedMergedPopup.queueId,
+                    sourceUIId: sourceUIID,
+                    uiId: queuedMergedPopup.runtimeUIID
+                });
+                return { scheduled: true, entry: queuedMergedPopup };
+            }
+        }
+        const topPopup = this.getTopmostLayerUICtrl(UILayerName.Popup);
+        if (!topPopup && !this._isProcessingPopupQueue) {
+            return { scheduled: false };
+        }
+        if (topPopup) {
+            const topPolicy = this.resolveRuntimeShowConfig(topPopup)?.navigationPolicy;
+            const sameMutexGroup = navigationPolicy?.popupMutexGroup
+                && topPolicy?.popupMutexGroup
+                && navigationPolicy.popupMutexGroup === topPolicy.popupMutexGroup;
+            const newPriority = navigationPolicy?.popupPriority ?? 0;
+            const topPriority = topPolicy?.popupPriority ?? 0;
+            if (sameMutexGroup && navigationPolicy?.popupInterruptLowerPriority === true && newPriority > topPriority) {
+                this.traceUIEvent("ui.popup.interrupt", {
+                    mutexGroup: navigationPolicy.popupMutexGroup,
+                    sourceUIId: sourceUIID,
+                    targetUIId: topPopup.UIID,
+                    targetPriority: topPriority,
+                    uiId: runtimeUIID,
+                    uiPriority: newPriority
+                });
+                this.closeUICtrl(topPopup, {
+                    by: runtimeUIID,
+                    reason: "popup-interrupt"
+                });
+                return { scheduled: false };
+            }
+        }
+        const now = Date.now();
+        const expireMs = navigationPolicy?.popupExpireMs ?? 0;
+        const entry = {
+            enqueuedAt: now,
+            expiresAt: expireMs > 0 ? now + expireMs : null,
+            listeners: [],
+            openOptions,
+            queueId: this._nextPopupQueueId++,
+            runtimeUIID,
+            sourceUIID
+        };
+        this._popupQueue.push(entry);
+        this._popupQueue.sort((a, b) => this.comparePopupQueueEntries(a, b));
+        this.traceUIEvent("ui.popup.queued", {
+            expiresAt: entry.expiresAt,
+            mutexGroup: navigationPolicy?.popupMutexGroup ?? null,
+            priority: navigationPolicy?.popupPriority ?? 0,
+            queueId: entry.queueId,
+            sourceUIId: sourceUIID,
+            uiId: runtimeUIID
+        });
+        return { scheduled: true, entry };
+    }
+    shouldSchedulePopupOpen(showConfig) {
+        if (showConfig.navigationPolicy?.popupQueue === false) {
+            return false;
+        }
+        return showConfig.uiKind === UIKind.Popup
+            || showConfig.layer === UILayerName.Popup
+            || showConfig.navigationPolicy?.intent === UINavigationIntent.Popup;
+    }
+    comparePopupQueueEntries(a, b) {
+        const aPolicy = a.openOptions.showConfig.navigationPolicy;
+        const bPolicy = b.openOptions.showConfig.navigationPolicy;
+        return (bPolicy?.popupPriority ?? 0) - (aPolicy?.popupPriority ?? 0)
+            || a.enqueuedAt - b.enqueuedAt
+            || a.queueId - b.queueId;
+    }
+    findLoadedPopupByMergeKey(popupMergeKey) {
+        return this.getLayerUICtrlsTopFirst(UILayerName.Popup)
+            .find((uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl)?.navigationPolicy?.popupMergeKey === popupMergeKey) ?? null;
+    }
+    findQueuedPopupByMergeKey(popupMergeKey) {
+        return this._popupQueue.find((entry) => entry.openOptions.showConfig.navigationPolicy?.popupMergeKey === popupMergeKey) ?? null;
+    }
+    dropExpiredPopupQueueEntries() {
+        if (this._popupQueue.length <= 0) {
+            return;
+        }
+        const now = Date.now();
+        const aliveEntries = [];
+        for (const entry of this._popupQueue) {
+            if (entry.expiresAt != null && entry.expiresAt <= now) {
+                this.rejectPopupQueueEntry(entry, new FlFrameworkException(`Queued popup ${entry.runtimeUIID} expired.`), "ui.popup.expired");
+            }
+            else {
+                aliveEntries.push(entry);
+            }
+        }
+        this._popupQueue.length = 0;
+        this._popupQueue.push(...aliveEntries);
+    }
+    processPopupQueue() {
+        if (this._isShutdown || this._isProcessingPopupQueue || this.getTopmostLayerUICtrl(UILayerName.Popup)) {
+            return;
+        }
+        this.dropExpiredPopupQueueEntries();
+        const entry = this._popupQueue.shift();
+        if (!entry) {
+            return;
+        }
+        this._isProcessingPopupQueue = true;
+        this.startOpenUICtrlAsync(entry.runtimeUIID, entry.sourceUIID, entry.openOptions, entry)
+            .then((uiCtrl) => {
+            for (const listener of entry.listeners) {
+                listener.resolve(uiCtrl);
+            }
+        })
+            .catch((error) => {
+            for (const listener of entry.listeners) {
+                listener.reject(error);
+            }
+        })
+            .finally(() => {
+            this._isProcessingPopupQueue = false;
+            this.processPopupQueue();
+        });
+    }
+    rejectAndClearPopupQueue(reason) {
+        if (this._popupQueue.length <= 0) {
+            return;
+        }
+        const error = new FlFrameworkException(`Popup queue cleared: ${reason}.`);
+        for (const entry of this._popupQueue.splice(0)) {
+            this.rejectPopupQueueEntry(entry, error, "ui.popup.queue_cleared");
+        }
+    }
+    rejectPopupQueueEntry(entry, error, eventName) {
+        this.traceUIEvent(eventName, {
+            queueId: entry.queueId,
+            reason: error instanceof Error ? error.message : String(error),
+            sourceUIId: entry.sourceUIID,
+            uiId: entry.runtimeUIID
+        }, "warning");
+        for (const listener of entry.listeners) {
+            listener.reject(error);
+        }
+    }
+    createDiagnosticsPopupQueueEntries() {
+        this.dropExpiredPopupQueueEntries();
+        return this._popupQueue
+            .map((entry, index) => this.createDiagnosticsPopupQueueEntry(entry, index))
+            .sort((a, b) => this.compareDiagnosticsNavigationEntries(a, b));
+    }
+    createDiagnosticsPopupQueueEntry(entry, index) {
+        const showConfig = entry.openOptions.showConfig;
+        const navigationPolicy = showConfig.navigationPolicy;
+        const layer = resolveUILayerName(showConfig.layer, showConfig.uiKind) ?? null;
+        const assetName = `${showConfig.bundleName || "resources"}_${showConfig.prefabPath}`;
+        return {
+            assetName,
+            depthInGroup: -index - 1,
+            duplicatePolicy: navigationPolicy?.duplicatePolicy ?? null,
+            groupDepth: entry.openOptions.uiGroup.depth,
+            groupName: entry.openOptions.uiGroup.name,
+            intent: navigationPolicy?.intent ?? null,
+            layer,
+            openOrder: 0,
+            popupEnqueuedAt: entry.enqueuedAt,
+            popupExpiresAt: entry.expiresAt,
+            popupInterruptLowerPriority: navigationPolicy?.popupInterruptLowerPriority === true,
+            popupMergeKey: navigationPolicy?.popupMergeKey ?? null,
+            popupMutexGroup: navigationPolicy?.popupMutexGroup ?? null,
+            popupPriority: navigationPolicy?.popupPriority ?? null,
+            popupQueueId: entry.queueId,
+            popupQueued: true,
+            routeKey: navigationPolicy?.routeKey ?? null,
+            sourceUIId: entry.sourceUIID,
+            topInGroup: false,
+            uiId: entry.runtimeUIID,
+            uiKind: showConfig.uiKind
+        };
+    }
+    createRuntimeNavigationEntry(sourceUIID, policy, queueEntry) {
+        return {
+            duplicatePolicy: policy?.duplicatePolicy ?? null,
+            intent: policy?.intent ?? null,
+            openOrder: this._nextNavigationOpenOrder++,
+            popupEnqueuedAt: queueEntry?.enqueuedAt ?? null,
+            popupExpiresAt: queueEntry?.expiresAt ?? null,
+            popupInterruptLowerPriority: policy?.popupInterruptLowerPriority === true,
+            popupMergeKey: policy?.popupMergeKey ?? null,
+            popupMutexGroup: policy?.popupMutexGroup ?? null,
+            popupPriority: policy?.popupPriority ?? null,
+            popupQueueId: queueEntry?.queueId ?? null,
+            popupQueued: queueEntry != null,
+            sourceUIID,
+            routeKey: policy?.routeKey ?? null
+        };
+    }
+    createDiagnosticsNavigationEntry(uiCtrl, uiGroup, depthInGroup) {
+        const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+        const navigationPolicy = showConfig?.navigationPolicy;
+        const runtimeEntry = this._uiNavigationEntryMap.get(uiCtrl);
+        const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup.name) ?? null;
+        return {
+            assetName: uiCtrl.uiCtrlAssetName,
+            depthInGroup,
+            duplicatePolicy: runtimeEntry?.duplicatePolicy ?? navigationPolicy?.duplicatePolicy ?? null,
+            groupDepth: uiGroup.depth,
+            groupName: uiGroup.name,
+            intent: runtimeEntry?.intent ?? navigationPolicy?.intent ?? null,
+            layer,
+            openOrder: runtimeEntry?.openOrder ?? 0,
+            popupEnqueuedAt: runtimeEntry?.popupEnqueuedAt ?? null,
+            popupExpiresAt: runtimeEntry?.popupExpiresAt ?? null,
+            popupInterruptLowerPriority: runtimeEntry?.popupInterruptLowerPriority ?? (navigationPolicy?.popupInterruptLowerPriority === true),
+            popupMergeKey: runtimeEntry?.popupMergeKey ?? navigationPolicy?.popupMergeKey ?? null,
+            popupMutexGroup: runtimeEntry?.popupMutexGroup ?? navigationPolicy?.popupMutexGroup ?? null,
+            popupPriority: runtimeEntry?.popupPriority ?? navigationPolicy?.popupPriority ?? null,
+            popupQueueId: runtimeEntry?.popupQueueId ?? null,
+            popupQueued: runtimeEntry?.popupQueued ?? false,
+            routeKey: runtimeEntry?.routeKey ?? navigationPolicy?.routeKey ?? null,
+            sourceUIId: runtimeEntry?.sourceUIID ?? this.resolveSourceUIID(uiCtrl),
+            topInGroup: uiGroup.currentUICtrl === uiCtrl,
+            uiId: uiCtrl.UIID,
+            uiKind: showConfig?.uiKind ?? null
+        };
+    }
+    compareDiagnosticsNavigationEntries(a, b) {
+        return this.getLayerSortOrder(b.layer) - this.getLayerSortOrder(a.layer)
+            || b.groupDepth - a.groupDepth
+            || b.depthInGroup - a.depthInGroup
+            || b.openOrder - a.openOrder
+            || a.uiId - b.uiId;
+    }
+    compareTopmostUICtrl(a, b) {
+        const aSort = this.getUICtrlSortInfo(a);
+        const bSort = this.getUICtrlSortInfo(b);
+        return bSort.layerOrder - aSort.layerOrder
+            || bSort.groupDepth - aSort.groupDepth
+            || bSort.depthInGroup - aSort.depthInGroup
+            || bSort.openOrder - aSort.openOrder
+            || a.UIID - b.UIID;
+    }
+    getUICtrlSortInfo(uiCtrl) {
+        const uiGroup = uiCtrl.uiGroup;
+        const layer = this.getUICtrlLayer(uiCtrl);
+        return {
+            depthInGroup: uiCtrl.depthInGroup,
+            groupDepth: uiGroup?.depth ?? 0,
+            layerOrder: this.getLayerSortOrder(layer),
+            openOrder: this._uiNavigationEntryMap.get(uiCtrl)?.openOrder ?? 0
+        };
+    }
+    getUICtrlLayer(uiCtrl) {
+        const uiGroup = uiCtrl.uiGroup;
+        const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+        return resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup?.name);
+    }
+    getLayerSortOrder(layer) {
+        return layer ?? 0;
+    }
+    isUserCloseAllowed(uiCtrl, trigger) {
+        const closePolicy = this.resolveRuntimeShowConfig(uiCtrl)?.closePolicy;
+        if (closePolicy?.allowUserClose === false) {
+            return false;
+        }
+        switch (trigger) {
+            case "mask":
+                return closePolicy?.closeOnMaskTap === true;
+            case "back":
+                return closePolicy?.closeOnBackKey === true;
+            case "escape":
+                return closePolicy?.closeOnEscapeKey === true;
+            case "button":
+                return closePolicy != null;
+            default:
+                return false;
+        }
+    }
+    createPageNavigationOpenOptions(options, intent) {
+        return {
+            ...options,
+            targetLayer: UILayerName.Page,
+            navigationPolicyOverride: {
+                ...options?.navigationPolicyOverride,
+                intent
+            }
+        };
+    }
+    getLayerUICtrlsTopFirst(layer) {
+        return this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.getUICtrlLayer(uiCtrl) === layer)
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+    }
+    getTopmostLayerUICtrl(layer) {
+        return this.getLayerUICtrlsTopFirst(layer)[0] ?? null;
+    }
+    popToPageByPredicate(predicate, userData) {
+        const pages = this.getLayerUICtrlsTopFirst(UILayerName.Page);
+        const targetIndex = pages.findIndex(predicate);
+        if (targetIndex < 0) {
+            return false;
+        }
+        this.closeLoadedUICtrls(pages.slice(0, targetIndex), userData);
+        return true;
+    }
+    closeLoadedUICtrls(uiCtrls, userData) {
+        for (const uiCtrl of uiCtrls) {
+            if (this.hasUICtrl(uiCtrl.UIID)) {
+                this.closeUICtrl(uiCtrl, userData);
+            }
         }
     }
     ensureUICtrlCanOpen(UIID) {
@@ -9790,12 +10638,13 @@ function contextToShowConfig(context) {
     return normalizeUIShowConfig({
         bundleName: context.bundleName || "resources",
         prefabPath: context.prefabPath || context.uiCtrlAssetName,
-        uiKind: context.uiKind,
+        uiKind: context.uiKind ?? UIKind.Page,
         layer: context.layer,
         maskPolicy: cloneMaskPolicy(context.maskPolicy),
         modalPolicy: cloneModalPolicy(context.modalPolicy),
         closePolicy: cloneClosePolicy(context.closePolicy),
-        runtimeFeatures: context.runtimeFeatures ? { ...context.runtimeFeatures } : undefined
+        runtimeFeatures: context.runtimeFeatures ? { ...context.runtimeFeatures } : undefined,
+        navigationPolicy: cloneUINavigationPolicy(context.navigationPolicy)
     });
 }
 
@@ -9883,22 +10732,30 @@ var index$l = /*#__PURE__*/Object.freeze({
     OpenUICtrlSuccessEventArgs: OpenUICtrlSuccessEventArgs,
     OpenUICtrlUpdateEventArgs: OpenUICtrlUpdateEventArgs,
     UICtrlInfo: UICtrlInfo,
+    get UIDuplicateOpenPolicy () { return UIDuplicateOpenPolicy; },
     UIGroup: UIGroup,
+    get UIKind () { return UIKind; },
+    get UILayerName () { return UILayerName; },
     UIModalCoordinator: UIModalCoordinator,
     UIModule: UIModule,
+    get UINavigationIntent () { return UINavigationIntent; },
     UI_LAYER_ORDER: UI_LAYER_ORDER,
     VirtualListController: VirtualListController,
     calculateVirtualListRange: calculateVirtualListRange,
     cloneUIClosePolicy: cloneUIClosePolicy,
     cloneUIMaskPolicy: cloneUIMaskPolicy,
     cloneUIModalPolicy: cloneUIModalPolicy,
+    cloneUINavigationPolicy: cloneUINavigationPolicy,
     cloneUIRuntimeFeatures: cloneUIRuntimeFeatures,
     getDefaultUIClosePolicy: getDefaultUIClosePolicy,
     getDefaultUIMaskPolicy: getDefaultUIMaskPolicy,
     getDefaultUIModalPolicy: getDefaultUIModalPolicy,
+    getDefaultUINavigationPolicy: getDefaultUINavigationPolicy,
     getDefaultUIRuntimeFeatures: getDefaultUIRuntimeFeatures,
+    getUILayerGroupName: getUILayerGroupName,
     normalizeUIShowConfig: normalizeUIShowConfig,
-    resolveDefaultPauseCoveredUIForm: resolveDefaultPauseCoveredUIForm,
+    parseUILayerName: parseUILayerName,
+    resolvePauseCoveredUICtrl: resolvePauseCoveredUICtrl,
     resolveUIKind: resolveUIKind,
     resolveUILayerName: resolveUILayerName
 });
@@ -13601,29 +14458,17 @@ function requireFloat () {
 	return float;
 }
 
-var inquire_1;
-var hasRequiredInquire;
+var protobufjsInquireNoeval;
+var hasRequiredProtobufjsInquireNoeval;
 
-function requireInquire () {
-	if (hasRequiredInquire) return inquire_1;
-	hasRequiredInquire = 1;
-	inquire_1 = inquire;
+function requireProtobufjsInquireNoeval () {
+	if (hasRequiredProtobufjsInquireNoeval) return protobufjsInquireNoeval;
+	hasRequiredProtobufjsInquireNoeval = 1;
 
-	/**
-	 * Requires a module only if available.
-	 * @memberof util
-	 * @param {string} moduleName Module to require
-	 * @returns {?Object} Required module if available and not empty, otherwise `null`
-	 */
-	function inquire(moduleName) {
-	    try {
-	        var mod = eval("quire".replace(/^/,"re"))(moduleName); // eslint-disable-line no-eval
-	        if (mod && (mod.length || Object.keys(mod).length))
-	            return mod;
-	    } catch (e) {} // eslint-disable-line no-empty
+	protobufjsInquireNoeval = function inquire() {
 	    return null;
-	}
-	return inquire_1;
+	};
+	return protobufjsInquireNoeval;
 }
 
 var utf8 = {};
@@ -14027,7 +14872,7 @@ function requireMinimal () {
 		util.float = requireFloat();
 
 		// requires modules optionally and hides the call from bundlers
-		util.inquire = requireInquire();
+		util.inquire = requireProtobufjsInquireNoeval();
 
 		// converts to / from utf8 encoded strings
 		util.utf8 = requireUtf8();
@@ -15890,7 +16735,7 @@ function requireFetch () {
 	fetch_1 = fetch;
 
 	var asPromise = requireAspromise(),
-	    inquire   = requireInquire();
+	    inquire   = requireProtobufjsInquireNoeval();
 
 	var fs = inquire("fs");
 
@@ -26465,6 +27310,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     _resourceAttributions = new Map();
     _diagnosticBundleSinks = new Map();
     _ruleTrendValues = new Map();
+    _incidentLifecycleMap = new Map();
     _sequence = 0;
     _timelineSequence = 0;
     _lastUpdateSampleAt = 0;
@@ -26499,6 +27345,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._incidentLifecycleMap.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
         this._lastUpdateSampleAt = 0;
@@ -26521,6 +27368,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._incidentLifecycleMap.clear();
         this._lastUpdateSampleAt = 0;
         this._cachedEnvironmentInfo = null;
         this.resetSelfMetrics();
@@ -26535,6 +27383,44 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             return;
         }
         this.recordFrameSample(realElapseSec || elapseSeconds, timestamp);
+    }
+    setIncidentStatus(id, status, note) {
+        const incidentId = id?.trim();
+        if (!incidentId) {
+            throw new Error("Incident id is invalid.");
+        }
+        if (!this.isIncidentStatus(status)) {
+            throw new Error(`Incident status ${status} is invalid.`);
+        }
+        const now = Date.now();
+        const previous = this._incidentLifecycleMap.get(incidentId);
+        const nextState = {
+            exportedAt: previous?.exportedAt,
+            exportedBundleIds: previous?.exportedBundleIds ? [...previous.exportedBundleIds] : undefined,
+            firstSeenAt: previous?.firstSeenAt ?? now,
+            id: incidentId,
+            lastSeenAt: previous?.lastSeenAt ?? now,
+            note: note ?? previous?.note,
+            status,
+            updatedAt: now
+        };
+        this._incidentLifecycleMap.set(incidentId, nextState);
+        this.traceIncidentLifecycle(nextState, "profiler.incident.status");
+        return this.cloneIncidentLifecycleState(nextState);
+    }
+    acknowledgeIncident(id, note) {
+        return this.setIncidentStatus(id, "acknowledged", note);
+    }
+    muteIncident(id, note) {
+        return this.setIncidentStatus(id, "muted", note);
+    }
+    resolveIncident(id, note) {
+        return this.setIncidentStatus(id, "resolved", note);
+    }
+    getIncidentLifecycleStates() {
+        return Array.from(this._incidentLifecycleMap.values())
+            .map((state) => this.cloneIncidentLifecycleState(state))
+            .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     }
     /**
      * 更新 Profiler 配置。
@@ -27170,7 +28056,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const bundleStartedAt = this.readHighResolutionNowMs();
         const exportMode = options?.exportMode ?? DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE;
         const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
-        const inspector = this.captureInspectorSnapshot({
+        let inspector = this.captureInspectorSnapshot({
             ...options,
             title
         });
@@ -27178,6 +28064,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         const environment = this.captureEnvironmentInfo();
         const generatedAt = inspector.capturedAt;
         const bundleId = options?.bundleId?.trim() || `fl-profiler-${inspector.sequence}-${generatedAt}`;
+        inspector = this.markInspectorIncidentsExported(inspector, bundleId, generatedAt);
         const reportSummaryLines = this.buildReportSummaryLines(inspector.snapshot, options);
         const report = {
             generatedAt,
@@ -28589,7 +29476,8 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     }
     buildRuntimeProfilerIncidents(snapshot, ruleResults) {
         const incidents = new Map();
-        const addIncident = (incident) => {
+        const addIncident = (incidentDraft) => {
+            const incident = this.applyIncidentLifecycle(incidentDraft, snapshot.capturedAt);
             const existing = incidents.get(incident.id);
             if (!existing || this.compareSeverityRank(incident.severity, existing.severity) > 0) {
                 incidents.set(incident.id, incident);
@@ -28657,6 +29545,91 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             return kindDelta !== 0 ? kindDelta : left.id.localeCompare(right.id);
         })
             .slice(0, 32);
+    }
+    applyIncidentLifecycle(incident, observedAt) {
+        const previous = this._incidentLifecycleMap.get(incident.id);
+        const reappearedAfterResolve = previous?.status === "resolved";
+        const status = reappearedAfterResolve ? "new" : (previous?.status ?? "new");
+        const nextState = {
+            exportedAt: reappearedAfterResolve ? undefined : previous?.exportedAt,
+            exportedBundleIds: reappearedAfterResolve || !previous?.exportedBundleIds ? undefined : [...previous.exportedBundleIds],
+            firstSeenAt: reappearedAfterResolve ? observedAt : (previous?.firstSeenAt ?? observedAt),
+            id: incident.id,
+            lastSeenAt: observedAt,
+            note: reappearedAfterResolve ? undefined : previous?.note,
+            status,
+            updatedAt: reappearedAfterResolve ? observedAt : (previous?.updatedAt ?? observedAt)
+        };
+        this._incidentLifecycleMap.set(incident.id, nextState);
+        return {
+            ...incident,
+            ...this.cloneIncidentLifecycleState(nextState)
+        };
+    }
+    markInspectorIncidentsExported(inspector, bundleId, exportedAt) {
+        if (inspector.incidents.length <= 0) {
+            return inspector;
+        }
+        return {
+            ...inspector,
+            incidents: inspector.incidents.map((incident) => this.markIncidentExported(incident, bundleId, exportedAt))
+        };
+    }
+    markIncidentExported(incident, bundleId, exportedAt) {
+        const previous = this._incidentLifecycleMap.get(incident.id);
+        const exportedBundleIds = new Set(previous?.exportedBundleIds ?? incident.exportedBundleIds ?? []);
+        exportedBundleIds.add(bundleId);
+        const nextState = {
+            firstSeenAt: previous?.firstSeenAt ?? incident.firstSeenAt,
+            id: incident.id,
+            lastSeenAt: previous?.lastSeenAt ?? incident.lastSeenAt,
+            note: previous?.note ?? incident.note,
+            status: "exported",
+            updatedAt: exportedAt,
+            exportedAt,
+            exportedBundleIds: [...exportedBundleIds]
+        };
+        this._incidentLifecycleMap.set(incident.id, nextState);
+        return {
+            ...incident,
+            ...this.cloneIncidentLifecycleState(nextState)
+        };
+    }
+    cloneIncidentLifecycleState(state) {
+        return {
+            exportedAt: state.exportedAt,
+            exportedBundleIds: state.exportedBundleIds ? [...state.exportedBundleIds] : undefined,
+            firstSeenAt: state.firstSeenAt,
+            id: state.id,
+            lastSeenAt: state.lastSeenAt,
+            note: state.note,
+            status: state.status,
+            updatedAt: state.updatedAt
+        };
+    }
+    isIncidentStatus(status) {
+        return status === "new"
+            || status === "acknowledged"
+            || status === "muted"
+            || status === "resolved"
+            || status === "exported";
+    }
+    traceIncidentLifecycle(state, eventName) {
+        this.recordTimelineEvent({
+            category: "diagnostics",
+            data: {
+                exportedAt: state.exportedAt ?? null,
+                firstSeenAt: state.firstSeenAt,
+                lastSeenAt: state.lastSeenAt,
+                status: state.status
+            },
+            name: eventName,
+            ownerId: state.id,
+            ownerType: "incident",
+            severity: state.status === "resolved" || state.status === "acknowledged" ? "info" : "warning",
+            source: "RuntimeProfilerModule",
+            tags: ["profiler", "incident", state.status]
+        });
     }
     buildRuleIncidentEvidence(result) {
         const evidence = [`rule=${result.scope}/${result.id}`];
@@ -28891,17 +29864,22 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     buildIncidentsInspectorPanel(incidents, options) {
         const warningCount = incidents.filter((incident) => incident.severity === "warning").length;
         const errorCount = incidents.filter((incident) => incident.severity === "error").length;
+        const mutedCount = incidents.filter((incident) => incident.status === "muted").length;
+        const acknowledgedCount = incidents.filter((incident) => incident.status === "acknowledged").length;
         const severity = errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok";
         const entries = [
             { label: "Incidents", name: "incidentCount", severity, value: incidents.length },
             { label: "Error", name: "errorCount", severity: errorCount > 0 ? "error" : "ok", value: errorCount },
-            { label: "Warn", name: "warningCount", severity: warningCount > 0 ? "warning" : "ok", value: warningCount }
+            { label: "Warn", name: "warningCount", severity: warningCount > 0 ? "warning" : "ok", value: warningCount },
+            { label: "Ack", name: "acknowledgedCount", severity: "ok", value: acknowledgedCount },
+            { label: "Muted", name: "mutedCount", severity: mutedCount > 0 ? "warning" : "ok", value: mutedCount }
         ];
         const lines = incidents.length > 0
             ? incidents.flatMap((incident, index) => [
-                `#${index + 1} [${incident.severity}] ${incident.kind}/${incident.id}`,
+                `#${index + 1} [${incident.severity}/${incident.status}] ${incident.kind}/${incident.id}`,
                 `Title: ${incident.title}`,
                 `Summary: ${incident.summary}`,
+                `Lifecycle: first=${new Date(incident.firstSeenAt).toISOString()} last=${new Date(incident.lastSeenAt).toISOString()} updated=${new Date(incident.updatedAt).toISOString()}${incident.note ? ` note=${incident.note}` : ""}`,
                 `Evidence: ${incident.evidence.length > 0 ? incident.evidence.join(" / ") : "-"}`,
                 `Actions: ${incident.recommendedActions.length > 0 ? incident.recommendedActions.join("；") : "-"}`,
                 `Panels: ${incident.panelIds.join(", ")}`,
@@ -41217,7 +42195,7 @@ class CocosUIFreezeBackend {
         return this._freezeRoot;
     }
     getCapability(request) {
-        if (!request || request.targetLayer !== "Page") {
+        if (!request || request.targetLayer !== UILayerName.Page) {
             return {
                 supported: false,
                 mode: "none",
@@ -41399,6 +42377,7 @@ let CocosUICtrl = class CocosUICtrl extends Component {
         this._group = uiGroup;
         this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
         this.node.active = true;
+        this.applyInputConsumePolicy();
     }
     /**
      * 显示 UI。
@@ -41406,6 +42385,7 @@ let CocosUICtrl = class CocosUICtrl extends Component {
      */
     onShow(userData) {
         this.node.active = true;
+        this.applyInputConsumePolicy();
     }
     /**
      * 回收 UI。
@@ -41477,6 +42457,11 @@ let CocosUICtrl = class CocosUICtrl extends Component {
     onDepthChanged(uiGroupDepth, depthInGroup) {
         this._depthInGroup = depthInGroup;
         this.node.setSiblingIndex(uiGroupDepth + depthInGroup);
+    }
+    applyInputConsumePolicy() {
+        if (this._createContext?.runtimeFeatures?.consumeInput) {
+            this.node.getComponent(BlockInputEvents) ?? this.node.addComponent(BlockInputEvents);
+        }
     }
 };
 CocosUICtrl = __decorate([
@@ -41557,7 +42542,8 @@ class CocosUICtrlHelper {
                 : undefined,
             closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
             runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
-            defaultPauseCoveredUIForm: config.defaultPauseCoveredUIForm
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
         };
     }
     /**
@@ -41569,7 +42555,7 @@ class CocosUICtrlHelper {
         if (!context) {
             return null;
         }
-        return this._registry[context.UIID] ?? null;
+        return this._registry[context.sourceUIID ?? context.UIID] ?? null;
     }
     /**
      * 将配置中的组件声明解析为组件构造器。
@@ -41909,6 +42895,9 @@ function findTopmostResponsiveCocosUI(options) {
             continue;
         }
         const closePolicy = resolveCocosUIClosePolicy(uiCtrl, options.uiConfigRegistry);
+        if (closePolicy?.allowUserClose === false) {
+            continue;
+        }
         const shouldClose = options.trigger === "back"
             ? closePolicy?.closeOnBackKey
             : closePolicy?.closeOnEscapeKey;
@@ -41997,7 +42986,8 @@ function bindMaskClose(maskNode, handler, closePolicy, maskPolicy) {
     if (binding?.callback) {
         maskNode.off(Node.EventType.TOUCH_END, binding.listener);
     }
-    const closeOnMaskTap = closePolicy?.closeOnMaskTap ?? maskPolicy?.closeOnMaskTap ?? false;
+    const allowUserClose = closePolicy?.allowUserClose ?? true;
+    const closeOnMaskTap = allowUserClose && (closePolicy?.closeOnMaskTap ?? maskPolicy?.closeOnMaskTap ?? false);
     if (!handler || !closeOnMaskTap) {
         maskNode[MASK_CLOSE_BINDING_KEY] = {
             callback: null,
@@ -42096,4 +43086,4 @@ const cocosAdapter = {
     bindMaskClose
 };
 
-export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosLocalStorageBackend, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, GuideModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, StorageModule, TypeNamePair, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyMaskVisual, index$n as asset, bindCocosVirtualList, bindMaskClose, bootstrapCocosFramework, calculateVirtualListRange, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$6 as diagnostics, ensureMaskNode, index$p as event, findRuntimeProfilerInspectorPanel, findTopmostResponsiveCocosUI, index$q as fsm, getCocosFrameworkUICamera, index$3 as guide, index$2 as helper, index$h as http, index$7 as localization, index$1 as mvvm, index$b as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$4 as redDot, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index$5 as storage, index as task, taskInfra, index$l as ui, upsertRuntimeProfilerResourceAttribution };
+export { CocosAssetHelper, CocosAssetReleaseBackend, CocosAssetScopeComponent, CocosEntity, CocosEntityGroupHelper, CocosEntityHelper, CocosFrameworkDriver, CocosLocalStorageBackend, CocosNetworkChannelHelper, CocosRuntimeProfilerRenderSampler, CocosUICtrl, CocosUICtrlHelper, CocosUIFreezeBackend, CocosUIGroupHelper, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FsmModule, GuideModule, IVariable, Identifiable, JsonNetworkCodec, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, Stack, StorageModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyMaskVisual, index$n as asset, bindCocosVirtualList, bindMaskClose, bootstrapCocosFramework, calculateVirtualListRange, closeTopmostResponsiveCocosUI, cocosAdapter, createAssetCacheKey, createLogicalAddress, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, index$6 as diagnostics, ensureMaskNode, index$p as event, findRuntimeProfilerInspectorPanel, findTopmostResponsiveCocosUI, index$q as fsm, getCocosFrameworkUICamera, getUILayerGroupName, index$3 as guide, index$2 as helper, index$h as http, index$7 as localization, index$1 as mvvm, index$b as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$4 as redDot, registerRuntimeProfilerDefaultDiagnosticBundleSinks, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resolveCocosUIClosePolicy, index$5 as storage, index as task, taskInfra, index$l as ui, upsertRuntimeProfilerResourceAttribution };

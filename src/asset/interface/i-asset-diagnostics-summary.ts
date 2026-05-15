@@ -1,3 +1,5 @@
+import { AssetBudgetSeverity } from "./i-asset-budget";
+
 /**
  * 资源诊断摘要信息。
  * 用于快速观察当前资源系统的大盘状态。
@@ -63,4 +65,9 @@ export interface IAssetDiagnosticsSummary {
      * 当前存活的资源作用域数量。
      */
     readonly scopeCount: number;
+
+    /**
+     * 当前资源预算状态。
+     */
+    readonly budgetSeverity: AssetBudgetSeverity;
 }

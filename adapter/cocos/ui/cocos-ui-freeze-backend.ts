@@ -105,7 +105,7 @@ export class CocosUIFreezeBackend implements ui.IUIFreezeBackend {
     }
 
     getCapability(request: Readonly<ui.UIFreezeRequest>): ui.UIFreezeCapability {
-        if (!request || request.targetLayer !== "Page") {
+        if (!request || request.targetLayer !== ui.UILayerName.Page) {
             return {
                 supported: false,
                 mode: "none",

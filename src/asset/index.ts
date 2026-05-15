@@ -27,6 +27,7 @@ export * from "./interface/i-asset-diagnostics-history-summary";
 export * from "./interface/i-asset-diagnostics-snapshot";
 export * from "./interface/i-asset-diagnostics-snapshot-options";
 export * from "./interface/i-asset-diagnostics-retention-config";
+export * from "./interface/i-asset-budget";
 export * from "./interface/i-asset-record-info";
 export * from "./interface/i-bundle-record-info";
 export * from "./interface/i-runtime-asset-registration-options";

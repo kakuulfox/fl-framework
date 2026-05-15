@@ -66,7 +66,8 @@ export class UnityUICtrlHelper implements fl.ui.IUICtrlHelper {
                 : undefined,
             closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
             runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
-            defaultPauseCoveredUIForm: config.defaultPauseCoveredUIForm
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
         };
     }
 

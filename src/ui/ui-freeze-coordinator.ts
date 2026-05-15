@@ -1,7 +1,7 @@
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUIFreezeBackend, UIFreezeRequest, UIFreezeSession } from "./i-ui-freeze-backend";
 import { UIModalLayerState } from "./ui-modal-coordinator";
-import { resolveUILayerName, UILayerName, UIShowConfig } from "./ui-show-config";
+import { getUILayerGroupName, parseUILayerName, resolveUILayerName, UILayerName, UIShowConfig } from "./ui-show-config";
 
 type ActiveFreezeSessionRecord = {
     uiCtrl: IUICtrl;
@@ -127,7 +127,7 @@ export class UIFreezeCoordinator {
 
         const showConfig = resolveShowConfig(uiCtrl);
         const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
-        if (!layer || layer !== "Page") {
+        if (!layer || layer !== UILayerName.Page) {
             return null;
         }
 
@@ -141,8 +141,13 @@ export class UIFreezeCoordinator {
             return null;
         }
 
+        const targetLayerName = getUILayerGroupName(layer) ?? String(layer);
+        const sourceLayerNames = sourceLayers
+            .map((sourceLayer) => getUILayerGroupName(sourceLayer) ?? String(sourceLayer))
+            .join("|");
+
         return {
-            sessionKey: `${uiCtrl.UIID}:${layer}:${sourceLayers.join("|")}`,
+            sessionKey: `${uiCtrl.UIID}:${targetLayerName}:${sourceLayerNames}`,
             uiCtrl,
             targetLayer: layer,
             sourceLayers,
@@ -273,16 +278,7 @@ export class UIFreezeCoordinator {
     }
 
     private tryParseLayerName(groupName?: string | null): UILayerName | undefined {
-        switch (groupName) {
-            case "Page":
-            case "HUD":
-            case "Popup":
-            case "Overlay":
-            case "Toast":
-                return groupName;
-            default:
-                return undefined;
-        }
+        return parseUILayerName(groupName);
     }
 
     private isPromiseLike<T>(value: unknown): value is PromiseLike<T> {

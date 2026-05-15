@@ -4,6 +4,7 @@ import { IBundleRecordInfo } from "./i-bundle-record-info";
 import { IAssetDiagnosticsSummary } from "./i-asset-diagnostics-summary";
 import { IAssetDiagnosticsHistorySummary } from "./i-asset-diagnostics-history-summary";
 import { IAssetDiagnosticsRetentionConfig } from "./i-asset-diagnostics-retention-config";
+import { IAssetBudgetStatus } from "./i-asset-budget";
 
 /**
  * 资源诊断快照。
@@ -32,6 +33,11 @@ export interface IAssetDiagnosticsSnapshot {
      * 当前诊断摘要统计。
      */
     readonly summary: IAssetDiagnosticsSummary;
+
+    /**
+     * 当前资源预算评估结果。
+     */
+    readonly budgetStatus: IAssetBudgetStatus;
 
     /**
      * 当前 released history 的聚合摘要。

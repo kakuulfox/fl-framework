@@ -12,9 +12,9 @@ export interface UIShowConfigRegistry {
      */
     [uiid: number]: ui.UIShowConfig & {
         /**
-         * 可选控制器组件类型，或已注册的 ccclass 名称。
+         * 控制器组件类型，或已注册的 ccclass 名称。
          */
-        component?: typeof CocosUICtrl | string;
+        component: typeof CocosUICtrl | string;
 
         /**
          * 可选自定义控制器创建工厂。
@@ -103,7 +103,8 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
                 : undefined,
             closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
             runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
-            defaultPauseCoveredUIForm: config.defaultPauseCoveredUIForm
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
         };
     }
 
@@ -117,7 +118,7 @@ export class CocosUICtrlHelper implements ui.IUICtrlHelper {
             return null;
         }
 
-        return this._registry[context.UIID] ?? null;
+        return this._registry[context.sourceUIID ?? context.UIID] ?? null;
     }
 
     /**

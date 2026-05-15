@@ -70,6 +70,10 @@ export function findTopmostResponsiveCocosUI(options: {
         }
 
         const closePolicy = resolveCocosUIClosePolicy(uiCtrl, options.uiConfigRegistry);
+        if (closePolicy?.allowUserClose === false) {
+            continue;
+        }
+
         const shouldClose = options.trigger === "back"
             ? closePolicy?.closeOnBackKey
             : closePolicy?.closeOnEscapeKey;

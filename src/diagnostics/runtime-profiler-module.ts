@@ -39,6 +39,8 @@ import {
     RuntimeProfilerHealthThresholds,
     RuntimeProfilerIncident,
     RuntimeProfilerIncidentKind,
+    RuntimeProfilerIncidentLifecycleState,
+    RuntimeProfilerIncidentStatus,
     RuntimeProfilerInspectorAction,
     RuntimeProfilerInspectorChartPoint,
     RuntimeProfilerInspectorChartSeries,
@@ -175,6 +177,11 @@ const LOG_LEVEL_WEIGHT: Record<FLLogLevel, number> = {
     error: 3
 };
 
+type RuntimeProfilerIncidentDraft = Omit<
+    RuntimeProfilerIncident,
+    "status" | "firstSeenAt" | "lastSeenAt" | "updatedAt" | "note" | "exportedAt" | "exportedBundleIds"
+>;
+
 /**
  * 运行时 Profiler 模块。
  * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
@@ -191,6 +198,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private readonly _resourceAttributions = new Map<string, RuntimeProfilerResourceAttribution>();
     private readonly _diagnosticBundleSinks = new Map<string, IRuntimeProfilerDiagnosticBundleSink>();
     private readonly _ruleTrendValues = new Map<string, number>();
+    private readonly _incidentLifecycleMap = new Map<string, RuntimeProfilerIncidentLifecycleState>();
     private _sequence = 0;
     private _timelineSequence = 0;
     private _lastUpdateSampleAt = 0;
@@ -226,6 +234,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._incidentLifecycleMap.clear();
         this._sequence = 0;
         this._timelineSequence = 0;
         this._lastUpdateSampleAt = 0;
@@ -249,6 +258,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
         this._ruleTrendValues.clear();
+        this._incidentLifecycleMap.clear();
         this._lastUpdateSampleAt = 0;
         this._cachedEnvironmentInfo = null;
         this.resetSelfMetrics();
@@ -266,6 +276,50 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         }
 
         this.recordFrameSample(realElapseSec || elapseSeconds, timestamp);
+    }
+
+    public setIncidentStatus(id: string, status: RuntimeProfilerIncidentStatus, note?: string): RuntimeProfilerIncidentLifecycleState {
+        const incidentId = id?.trim();
+        if (!incidentId) {
+            throw new Error("Incident id is invalid.");
+        }
+        if (!this.isIncidentStatus(status)) {
+            throw new Error(`Incident status ${status} is invalid.`);
+        }
+
+        const now = Date.now();
+        const previous = this._incidentLifecycleMap.get(incidentId);
+        const nextState: RuntimeProfilerIncidentLifecycleState = {
+            exportedAt: previous?.exportedAt,
+            exportedBundleIds: previous?.exportedBundleIds ? [...previous.exportedBundleIds] : undefined,
+            firstSeenAt: previous?.firstSeenAt ?? now,
+            id: incidentId,
+            lastSeenAt: previous?.lastSeenAt ?? now,
+            note: note ?? previous?.note,
+            status,
+            updatedAt: now
+        };
+        this._incidentLifecycleMap.set(incidentId, nextState);
+        this.traceIncidentLifecycle(nextState, "profiler.incident.status");
+        return this.cloneIncidentLifecycleState(nextState);
+    }
+
+    public acknowledgeIncident(id: string, note?: string): RuntimeProfilerIncidentLifecycleState {
+        return this.setIncidentStatus(id, "acknowledged", note);
+    }
+
+    public muteIncident(id: string, note?: string): RuntimeProfilerIncidentLifecycleState {
+        return this.setIncidentStatus(id, "muted", note);
+    }
+
+    public resolveIncident(id: string, note?: string): RuntimeProfilerIncidentLifecycleState {
+        return this.setIncidentStatus(id, "resolved", note);
+    }
+
+    public getIncidentLifecycleStates(): RuntimeProfilerIncidentLifecycleState[] {
+        return Array.from(this._incidentLifecycleMap.values())
+            .map((state) => this.cloneIncidentLifecycleState(state))
+            .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     }
 
     /**
@@ -948,7 +1002,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const bundleStartedAt = this.readHighResolutionNowMs();
         const exportMode = options?.exportMode ?? DEFAULT_DIAGNOSTIC_BUNDLE_EXPORT_MODE;
         const title = options?.title?.trim() || "Runtime Profiler Diagnostic Bundle";
-        const inspector = this.captureInspectorSnapshot({
+        let inspector = this.captureInspectorSnapshot({
             ...options,
             title
         });
@@ -956,6 +1010,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         const environment = this.captureEnvironmentInfo();
         const generatedAt = inspector.capturedAt;
         const bundleId = options?.bundleId?.trim() || `fl-profiler-${inspector.sequence}-${generatedAt}`;
+        inspector = this.markInspectorIncidentsExported(inspector, bundleId, generatedAt);
         const reportSummaryLines = this.buildReportSummaryLines(inspector.snapshot, options);
         const report: RuntimeProfilerReport = {
             generatedAt,
@@ -2522,7 +2577,8 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         ruleResults: readonly RuntimeProfilerRuleResult[]
     ): RuntimeProfilerIncident[] {
         const incidents = new Map<string, RuntimeProfilerIncident>();
-        const addIncident = (incident: RuntimeProfilerIncident): void => {
+        const addIncident = (incidentDraft: RuntimeProfilerIncidentDraft): void => {
+            const incident = this.applyIncidentLifecycle(incidentDraft, snapshot.capturedAt);
             const existing = incidents.get(incident.id);
             if (!existing || this.compareSeverityRank(incident.severity, existing.severity) > 0) {
                 incidents.set(incident.id, incident);
@@ -2596,6 +2652,106 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                 return kindDelta !== 0 ? kindDelta : left.id.localeCompare(right.id);
             })
             .slice(0, 32);
+    }
+
+    private applyIncidentLifecycle(incident: RuntimeProfilerIncidentDraft, observedAt: number): RuntimeProfilerIncident {
+        const previous = this._incidentLifecycleMap.get(incident.id);
+        const reappearedAfterResolve = previous?.status === "resolved";
+        const status: RuntimeProfilerIncidentStatus = reappearedAfterResolve ? "new" : (previous?.status ?? "new");
+        const nextState: RuntimeProfilerIncidentLifecycleState = {
+            exportedAt: reappearedAfterResolve ? undefined : previous?.exportedAt,
+            exportedBundleIds: reappearedAfterResolve || !previous?.exportedBundleIds ? undefined : [...previous.exportedBundleIds],
+            firstSeenAt: reappearedAfterResolve ? observedAt : (previous?.firstSeenAt ?? observedAt),
+            id: incident.id,
+            lastSeenAt: observedAt,
+            note: reappearedAfterResolve ? undefined : previous?.note,
+            status,
+            updatedAt: reappearedAfterResolve ? observedAt : (previous?.updatedAt ?? observedAt)
+        };
+        this._incidentLifecycleMap.set(incident.id, nextState);
+        return {
+            ...incident,
+            ...this.cloneIncidentLifecycleState(nextState)
+        };
+    }
+
+    private markInspectorIncidentsExported(
+        inspector: RuntimeProfilerInspectorSnapshot,
+        bundleId: string,
+        exportedAt: number
+    ): RuntimeProfilerInspectorSnapshot {
+        if (inspector.incidents.length <= 0) {
+            return inspector;
+        }
+
+        return {
+            ...inspector,
+            incidents: inspector.incidents.map((incident) => this.markIncidentExported(incident, bundleId, exportedAt))
+        };
+    }
+
+    private markIncidentExported(
+        incident: RuntimeProfilerIncident,
+        bundleId: string,
+        exportedAt: number
+    ): RuntimeProfilerIncident {
+        const previous = this._incidentLifecycleMap.get(incident.id);
+        const exportedBundleIds = new Set<string>(previous?.exportedBundleIds ?? incident.exportedBundleIds ?? []);
+        exportedBundleIds.add(bundleId);
+        const nextState: RuntimeProfilerIncidentLifecycleState = {
+            firstSeenAt: previous?.firstSeenAt ?? incident.firstSeenAt,
+            id: incident.id,
+            lastSeenAt: previous?.lastSeenAt ?? incident.lastSeenAt,
+            note: previous?.note ?? incident.note,
+            status: "exported",
+            updatedAt: exportedAt,
+            exportedAt,
+            exportedBundleIds: [...exportedBundleIds]
+        };
+        this._incidentLifecycleMap.set(incident.id, nextState);
+        return {
+            ...incident,
+            ...this.cloneIncidentLifecycleState(nextState)
+        };
+    }
+
+    private cloneIncidentLifecycleState(state: RuntimeProfilerIncidentLifecycleState): RuntimeProfilerIncidentLifecycleState {
+        return {
+            exportedAt: state.exportedAt,
+            exportedBundleIds: state.exportedBundleIds ? [...state.exportedBundleIds] : undefined,
+            firstSeenAt: state.firstSeenAt,
+            id: state.id,
+            lastSeenAt: state.lastSeenAt,
+            note: state.note,
+            status: state.status,
+            updatedAt: state.updatedAt
+        };
+    }
+
+    private isIncidentStatus(status: string): status is RuntimeProfilerIncidentStatus {
+        return status === "new"
+            || status === "acknowledged"
+            || status === "muted"
+            || status === "resolved"
+            || status === "exported";
+    }
+
+    private traceIncidentLifecycle(state: RuntimeProfilerIncidentLifecycleState, eventName: string): void {
+        this.recordTimelineEvent({
+            category: "diagnostics",
+            data: {
+                exportedAt: state.exportedAt ?? null,
+                firstSeenAt: state.firstSeenAt,
+                lastSeenAt: state.lastSeenAt,
+                status: state.status
+            },
+            name: eventName,
+            ownerId: state.id,
+            ownerType: "incident",
+            severity: state.status === "resolved" || state.status === "acknowledged" ? "info" : "warning",
+            source: "RuntimeProfilerModule",
+            tags: ["profiler", "incident", state.status]
+        });
     }
 
     private buildRuleIncidentEvidence(result: RuntimeProfilerRuleResult): string[] {
@@ -2850,17 +3006,22 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private buildIncidentsInspectorPanel(incidents: readonly RuntimeProfilerIncident[], options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
         const warningCount = incidents.filter((incident) => incident.severity === "warning").length;
         const errorCount = incidents.filter((incident) => incident.severity === "error").length;
+        const mutedCount = incidents.filter((incident) => incident.status === "muted").length;
+        const acknowledgedCount = incidents.filter((incident) => incident.status === "acknowledged").length;
         const severity: RuntimeProfilerHealthSeverity = errorCount > 0 ? "error" : warningCount > 0 ? "warning" : "ok";
         const entries: RuntimeProfilerInspectorEntry[] = [
             { label: "Incidents", name: "incidentCount", severity, value: incidents.length },
             { label: "Error", name: "errorCount", severity: errorCount > 0 ? "error" : "ok", value: errorCount },
-            { label: "Warn", name: "warningCount", severity: warningCount > 0 ? "warning" : "ok", value: warningCount }
+            { label: "Warn", name: "warningCount", severity: warningCount > 0 ? "warning" : "ok", value: warningCount },
+            { label: "Ack", name: "acknowledgedCount", severity: "ok", value: acknowledgedCount },
+            { label: "Muted", name: "mutedCount", severity: mutedCount > 0 ? "warning" : "ok", value: mutedCount }
         ];
         const lines: string[] = incidents.length > 0
             ? incidents.flatMap((incident, index) => [
-                `#${index + 1} [${incident.severity}] ${incident.kind}/${incident.id}`,
+                `#${index + 1} [${incident.severity}/${incident.status}] ${incident.kind}/${incident.id}`,
                 `Title: ${incident.title}`,
                 `Summary: ${incident.summary}`,
+                `Lifecycle: first=${new Date(incident.firstSeenAt).toISOString()} last=${new Date(incident.lastSeenAt).toISOString()} updated=${new Date(incident.updatedAt).toISOString()}${incident.note ? ` note=${incident.note}` : ""}`,
                 `Evidence: ${incident.evidence.length > 0 ? incident.evidence.join(" / ") : "-"}`,
                 `Actions: ${incident.recommendedActions.length > 0 ? incident.recommendedActions.join("；") : "-"}`,
                 `Panels: ${incident.panelIds.join(", ")}`,

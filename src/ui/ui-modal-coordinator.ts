@@ -1,6 +1,6 @@
 import { IUICtrl } from "./i-ui-ctrl";
 import { IUIGroup } from "./i-ui-group";
-import { resolveUILayerName, UI_LAYER_ORDER, UILayerName, UIShowConfig } from "./ui-show-config";
+import { parseUILayerName, resolveUILayerName, UI_LAYER_ORDER, UILayerName, UIShowConfig } from "./ui-show-config";
 
 /**
  * 目标层的 modal 计算结果。
@@ -137,7 +137,7 @@ export class UIModalCoordinator {
     }
 
     private tryParseLayerName(groupName: string): UILayerName | undefined {
-        return UI_LAYER_ORDER.find((layerName) => layerName === groupName);
+        return parseUILayerName(groupName);
     }
 
     private getLayerOrder(layer: UILayerName): number {

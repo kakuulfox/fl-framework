@@ -28,6 +28,7 @@ const ENTRY_FILE_MAP = {
     godot: "src/entries/fl-framework.godot.ts",
     all: "src/entries/fl-framework.all.ts"
 };
+const PROTOBUF_INQUIRE_SHIM_PATH = path.join(process.cwd(), "scripts", "rollup-shims", "protobufjs-inquire-noeval.js");
 const ALL_PROFILE_NAMES = Object.keys(ENTRY_FILE_MAP);
 const BASE_TSCONFIG_PATH = path.join(process.cwd(), "tsconfig.json");
 const BASE_TSCONFIG = JSON.parse(fs.readFileSync(BASE_TSCONFIG_PATH, "utf8"));
@@ -265,6 +266,19 @@ function copyDirectoryRecursive(sourceDir, targetDir) {
 
         fs.copyFileSync(sourcePath, targetPath);
     }
+}
+
+function protobufjsNoEvalInquirePlugin() {
+    return {
+        name: "protobufjs-no-eval-inquire",
+        resolveId(source) {
+            if (source === "@protobufjs/inquire") {
+                return PROTOBUF_INQUIRE_SHIM_PATH;
+            }
+
+            return null;
+        }
+    };
 }
 
 function copyDirectoryRecursiveAll(sourceDir, targetDir) {
@@ -533,6 +547,7 @@ gulp.task("rollup", async function () {
         input: resolveBuildJsEntry(),
         external: ['cc', 'cc/env', 'godot', 'godot-jsb'],
         plugins: [
+            protobufjsNoEvalInquirePlugin(),
             nodeResolve({
                 preferBuiltins: false
             }),
@@ -569,6 +584,28 @@ gulp.task("uglify", function () {
         } catch (error) {
             reject(error);
         }
+    });
+});
+
+gulp.task("checkNoEvalArtifacts", function () {
+    return new Promise((resolve, reject) => {
+        const checker = path.join(process.cwd(), "scripts", "check-no-eval-in-artifacts.js");
+        const child = spawn(process.execPath, [checker, resolveProfileDistDir()], {
+            stdio: "inherit",
+            cwd: process.cwd(),
+            shell: false
+        });
+
+        child.on("exit", code => {
+            if (code === 0) {
+                resolve();
+                return;
+            }
+
+            reject(new Error(`check-no-eval-in-artifacts exited with code ${code}`));
+        });
+
+        child.on("error", reject);
     });
 });
 
@@ -716,6 +753,7 @@ gulp.task('build', gulp.series(
     'cleanLegacyArtifacts',
     'rollup',
     'uglify',
+    'checkNoEvalArtifacts',
     'buildDts',
     'docsApi',
     // "copy-cc",

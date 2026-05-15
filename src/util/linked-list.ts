@@ -47,9 +47,9 @@ export class LinkedList<T> implements Iterable<T> {
      */
     addFirst(value: LinkedListNode<T> | T): LinkedListNode<T> {
         if (value instanceof LinkedListNode) {
-            return this.insertNodeBefore(this._tail, value);
+            return this.insertNodeBefore(this._head, value);
         } else {
-            return this._addValueBefore(this._tail, value);
+            return this._addValueBefore(this._head, value);
         }
     }
 

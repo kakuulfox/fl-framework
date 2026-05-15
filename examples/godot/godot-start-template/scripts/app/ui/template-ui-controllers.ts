@@ -1,6 +1,7 @@
 import {
     FLFrameworkLaunch,
     GodotUICtrl,
+    UIKind,
     type GodotUIHandle,
     type GodotUIShowConfigRegistry,
     ui
@@ -106,7 +107,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_SPLASH_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-splash",
-            uiKind: "page",
+            uiKind: UIKind.Page,
             runtimeFeatures: {
                 singleton: true,
                 allowStack: false
@@ -120,7 +121,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_HOME_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-home",
-            uiKind: "page",
+            uiKind: UIKind.Page,
             runtimeFeatures: {
                 singleton: true,
                 allowStack: false,
@@ -135,7 +136,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_PROFILER_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-profiler-hud",
-            uiKind: "hud",
+            uiKind: UIKind.HUD,
             runtimeFeatures: {
                 persistent: true,
                 singleton: true,
@@ -146,7 +147,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_PROFILER_PANEL_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-profiler-panel",
-            uiKind: "overlay",
+            uiKind: UIKind.Overlay,
             maskPolicy: {
                 enabled: true,
                 opacity: 180,
@@ -154,7 +155,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
                 blockInput: true
             },
             closePolicy: {
-                allowManualClose: true,
+                allowUserClose: true,
                 closeOnBackKey: true,
                 closeOnEscapeKey: true,
                 closeOnMaskTap: true
@@ -168,7 +169,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_GUIDE_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-guide-overlay",
-            uiKind: "overlay",
+            uiKind: UIKind.Overlay,
             maskPolicy: {
                 enabled: true,
                 opacity: 160,
@@ -176,7 +177,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
                 blockInput: true
             },
             closePolicy: {
-                allowManualClose: true,
+                allowUserClose: true,
                 closeOnBackKey: true,
                 closeOnEscapeKey: true,
                 closeOnMaskTap: true
@@ -190,7 +191,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_LOGIN_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-login",
-            uiKind: "page",
+            uiKind: UIKind.Page,
             ctrlFactory: (handle) => new GodotTemplateUICtrl(
                 handle,
                 "Login UI",
@@ -200,7 +201,7 @@ export function createGodotTemplateUIConfigs(): GodotUIShowConfigRegistry {
         [GODOT_LOBBY_UI_ID]: {
             bundleName: "ui",
             prefabPath: "template-lobby",
-            uiKind: "page",
+            uiKind: UIKind.Page,
             ctrlFactory: (handle) => new GodotTemplateUICtrl(
                 handle,
                 "Lobby UI",

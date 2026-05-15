@@ -44,7 +44,7 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
 
     createUICtrl(uiCtrlInstance: Object, uiGroup: fl.ui.IUIGroup, userData: Object, context?: fl.ui.IUICtrlCreateContext): fl.ui.IUICtrl {
         const handle = uiCtrlInstance as GodotUIHandle;
-        const resolvedUIID = context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
+        const resolvedUIID = context?.sourceUIID || context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
         const config = resolvedUIID ? this._registry[resolvedUIID] : undefined;
         const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData);
         handle.reparent?.((uiGroup.groupHelper as { hostRoot?: Object }).hostRoot ?? null);
@@ -81,7 +81,8 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
                 : undefined,
             closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
             runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
-            defaultPauseCoveredUIForm: config.defaultPauseCoveredUIForm
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
         };
     }
 

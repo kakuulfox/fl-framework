@@ -147,7 +147,7 @@ export class TemplatePopupUICtrl extends CocosUICtrl {
         label.verticalAlign = 1;
         label.color = new Color(239, 245, 253, 255);
 
-        closeButtonNode.active = this.createContext?.closePolicy?.allowManualClose !== false;
+        closeButtonNode.active = this.createContext?.closePolicy?.allowUserClose !== false;
         this._closeButtonNode = closeButtonNode;
     }
 
@@ -220,7 +220,7 @@ export class TemplatePopupUICtrl extends CocosUICtrl {
     }
 
     private closeSelf(closeReason: "button" | "mask"): void {
-        if (this.createContext?.closePolicy?.allowManualClose === false) {
+        if (this.createContext?.closePolicy?.allowUserClose === false) {
             return;
         }
 

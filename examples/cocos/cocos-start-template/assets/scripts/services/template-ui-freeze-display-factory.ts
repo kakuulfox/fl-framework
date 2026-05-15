@@ -1,19 +1,8 @@
 ﻿import { Color, Graphics, Label, Layers, Node, UITransform, Vec3, view } from "cc";
+import { getUILayerGroupName, type CocosUIFreezeDisplay, type ui } from "fl-framework";
 
-type FreezeRequest = {
-    sessionKey: string;
-    targetLayer: string;
-    sourceLayers: ReadonlyArray<string>;
-    uiCtrl: {
-        UIID: number;
-        uiHandler: Object;
-    };
-};
-
-type FreezeDisplay = {
-    displayNode: Node;
-    release?: () => void;
-};
+type FreezeRequest = ui.UIFreezeRequest;
+type FreezeDisplay = CocosUIFreezeDisplay;
 
 type FreezeSnapshot = {
     title: string;
@@ -102,11 +91,15 @@ function resolveFreezeSnapshot(request: Readonly<FreezeRequest>): FreezeSnapshot
         subtitle: `会话：${request.sessionKey}`,
         body: [
             "目标页面已进入冻结会话。",
-            `目标层级：${request.targetLayer}`,
-            `来源层级：${request.sourceLayers.join(" / ")}`
+            `目标层级：${formatUILayerName(request.targetLayer)}`,
+            `来源层级：${request.sourceLayers.map(formatUILayerName).join(" / ")}`
         ].join("\n"),
         hint: "关闭顶部模态界面后，真实页面会恢复显示。"
     };
+}
+
+function formatUILayerName(layer: ui.UILayerName): string {
+    return getUILayerGroupName(layer) ?? String(layer);
 }
 
 function resolveDisplaySize(targetNode: Node): { width: number; height: number } {

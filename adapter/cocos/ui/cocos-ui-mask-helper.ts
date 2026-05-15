@@ -79,7 +79,8 @@ export function bindMaskClose(
         maskNode.off(Node.EventType.TOUCH_END, binding.listener);
     }
 
-    const closeOnMaskTap = closePolicy?.closeOnMaskTap ?? maskPolicy?.closeOnMaskTap ?? false;
+    const allowUserClose = closePolicy?.allowUserClose ?? true;
+    const closeOnMaskTap = allowUserClose && (closePolicy?.closeOnMaskTap ?? maskPolicy?.closeOnMaskTap ?? false);
     if (!handler || !closeOnMaskTap) {
         (maskNode as Node & { [MASK_CLOSE_BINDING_KEY]?: MaskCloseBinding })[MASK_CLOSE_BINDING_KEY] = {
             callback: null,

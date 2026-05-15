@@ -196,6 +196,14 @@ function main() {
     checkFiles(args.project);
     run("npm", ["run", "check"], args.project);
     run("npm", ["run", "build:godotjs"], args.project);
+    run("npm", [
+        "run",
+        "check:no-eval",
+        "--",
+        "dist",
+        path.join("examples", "godot", "godot-start-template", "libs", "fl-framework"),
+        path.join("examples", "godot", "godot-start-template", ".godot", "GodotJS", "scripts")
+    ], repoRoot);
     checkGodotJsCache(args.project);
 
     if (args.godotBin) {

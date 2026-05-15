@@ -13,6 +13,16 @@ import { FLAssetRecordState } from "./enum/fl-asset-record-state";
 import { IAssetLease } from "./interface/i-asset-lease";
 import { IAssetDiagnosticsSnapshot } from "./interface/i-asset-diagnostics-snapshot";
 import { IAssetDiagnosticsSnapshotOptions } from "./interface/i-asset-diagnostics-snapshot-options";
+import {
+    AssetBudgetMetric,
+    AssetBudgetSeverity,
+    AssetLowMemoryLevel,
+    IAssetBudgetExceededItem,
+    IAssetBudgetProfile,
+    IAssetBudgetStatus,
+    IAssetLowMemoryCleanupResult
+} from "./interface/i-asset-budget";
+import { IAssetDiagnosticsSummary } from "./interface/i-asset-diagnostics-summary";
 import { IAssetDiagnosticsRetentionConfig } from "./interface/i-asset-diagnostics-retention-config";
 import { IAssetRecordInfo } from "./interface/i-asset-record-info";
 import { IAssetReleaseBackend } from "./interface/i-asset-release-backend";
@@ -63,6 +73,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private readonly _bundleReleasePolicyMap: Map<string, FLBundleReleasePolicy> = new Map();
     private readonly _bundleActiveAssetKeyMap: Map<string, Set<string>> = new Map();
     private _diagnosticsRetentionConfig: IAssetDiagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+    private _assetBudgetProfile: IAssetBudgetProfile | null = null;
     private _assetIdleReleaseSeconds = 0;
     private _bundleIdleReleaseSeconds = 0;
     private _assetIdleSweepIntervalSeconds = 1;
@@ -92,6 +103,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+        this._assetBudgetProfile = null;
         this._assetIdleReleaseSeconds = 0;
         this._bundleIdleReleaseSeconds = 0;
         this._nextAssetIdleSweepAt = 0;
@@ -136,6 +148,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+            this._assetBudgetProfile = null;
             this._assetIdleReleaseSeconds = 0;
             this._bundleIdleReleaseSeconds = 0;
             this._nextAssetIdleSweepAt = 0;
@@ -207,6 +220,62 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._diagnosticsRetentionConfig = {
             ...this._diagnosticsRetentionConfig,
             defaultIncludeReleasedHistory: !!include
+        };
+    }
+
+    setAssetBudgetProfile(profile: IAssetBudgetProfile | null): void {
+        this._assetBudgetProfile = profile ? { ...profile } : null;
+    }
+
+    getAssetBudgetProfile(): IAssetBudgetProfile | null {
+        return this._assetBudgetProfile ? { ...this._assetBudgetProfile } : null;
+    }
+
+    getAssetBudgetStatus(): IAssetBudgetStatus {
+        const assetGraph = this.buildSnapshotAssetGraph(this.resolveDiagnosticsSnapshotOptions({ includeReleasedHistory: false }));
+        const bundleGraph = this.buildSnapshotBundleGraph(assetGraph);
+        const summary = this.buildDiagnosticsSummary(assetGraph, bundleGraph, this.dumpScopeInfos());
+        return this.buildAssetBudgetStatus(summary);
+    }
+
+    runLowMemoryCleanup(level: AssetLowMemoryLevel = "warning"): IAssetLowMemoryCleanupResult {
+        if (level !== "warning" && level !== "critical") {
+            throw new FlFrameworkException("Low memory cleanup level is invalid.");
+        }
+
+        const before = this.getAssetBudgetStatus();
+        const releasedAssetKeys: string[] = [];
+        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+            if (this.releaseIdleAssetRecord(assetKey, record)) {
+                releasedAssetKeys.push(assetKey);
+            }
+        }
+
+        const releasedBundleNames = this.releaseUnusedBundles(level === "critical");
+        const after = this.getAssetBudgetStatus();
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                afterSeverity: after.severity,
+                beforeSeverity: before.severity,
+                level,
+                releasedAssetCount: releasedAssetKeys.length,
+                releasedBundleCount: releasedBundleNames.length
+            },
+            name: "asset.low_memory.cleanup",
+            ownerId: "asset-budget",
+            ownerType: "asset",
+            severity: after.severity === "critical" ? "error" : after.severity === "warning" ? "warning" : "info",
+            source: "FLAssetModule",
+            tags: ["asset", "budget", "low-memory"]
+        });
+
+        return {
+            after,
+            before,
+            level,
+            releasedAssetKeys,
+            releasedBundleNames
         };
     }
 
@@ -529,28 +598,22 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             .filter((item) => !!item.bundle && !item.isUnloadable)
             .map((item) => item.bundleName)
             .sort((a, b) => a.localeCompare(b));
+        const rawSummary = this.buildDiagnosticsSummary(assetGraph, bundleGraph, scopeInfos);
+        const budgetStatus = this.buildAssetBudgetStatus(rawSummary);
+        const summary: IAssetDiagnosticsSummary = {
+            ...rawSummary,
+            budgetSeverity: budgetStatus.severity
+        };
 
         return {
             assetGraph,
             backendRetainedIdleAssetKeys,
+            budgetStatus,
             bundleGraph,
             historySummary,
             retentionConfig: this.cloneDiagnosticsRetentionConfig(),
             scopeInfos,
-            summary: {
-                currentRecordCount: assetGraph.filter((item) => !item.isHistoryRecord).length,
-                historyRecordCount: assetGraph.filter((item) => item.isHistoryRecord).length,
-                activeAssetCount: assetGraph.filter((item) => !!item.asset).length,
-                assetCount: assetGraph.length,
-                backendRetainedAssetCount: assetGraph.filter((item) => item.isBackendRetained).length,
-                backendRetainedIdleAssetCount: backendRetainedIdleAssetKeys.length,
-                bundleCount: bundleGraph.length,
-                idleAssetCount: assetGraph.filter((item) => item.refCount <= 0).length,
-                loadedBundleCount: bundleGraph.filter((item) => !!item.bundle).length,
-                retainedAssetCount: assetGraph.filter((item) => item.refCount > 0).length,
-                scopeCount: scopeInfos.length,
-                unloadableBundleCount: bundleGraph.filter((item) => item.isUnloadable).length
-            },
+            summary,
             unloadBlockedBundleNames
         };
     }
@@ -1084,19 +1147,33 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                 continue;
             }
 
-            const scopedKey = this.createScopedAssetCacheKeyByTypeName(record.bundleName, record.assetName, record.typeName);
-            if (record.isBackendRetained && record.asset) {
-                this._releaseBackend.releaseAsset(record.asset);
-                record.setBackendRetained(false);
-            }
-            this.unregisterAssetObjectKey(record.asset, assetKey);
-            this._assetCache.delete(assetKey);
-            this._assetCache.delete(scopedKey);
-            this.removeAliasSource(record.assetName, scopedKey);
-            this.removeBundleActiveAssetKey(record);
-            record.updateAsset(null);
-            this.cleanupReleasedAssetRecord(assetKey, record);
+            this.releaseIdleAssetRecord(assetKey, record);
         }
+    }
+
+    private releaseIdleAssetRecord(assetKey: string, record: FLAssetRecord): boolean {
+        if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
+            return false;
+        }
+
+        const asset = record.asset;
+        const scopedKey = this.createScopedAssetCacheKeyByTypeName(record.bundleName, record.assetName, record.typeName);
+        if (record.isBackendRetained) {
+            this._releaseBackend.releaseAsset(asset);
+            record.setBackendRetained(false);
+        }
+        this.unregisterAssetObjectKey(asset, assetKey);
+        this._assetCache.delete(assetKey);
+        this._assetCache.delete(scopedKey);
+        this.removeAliasSource(record.assetName, scopedKey);
+        this.removeBundleActiveAssetKey(record);
+        record.updateAsset(null);
+        this.removeAssetProfilerAttribution(assetKey);
+        this.traceAssetEvent("asset.unloaded", record, "info", {
+            reason: "idle-or-low-memory"
+        });
+        this.cleanupReleasedAssetRecord(assetKey, record);
+        return true;
     }
 
     private sweepIdleBundles(now: number): void {
@@ -1340,6 +1417,97 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         return Array.from(this._bundleRecordMap.values())
             .map((record) => this.buildBundleRecordInfo(record, visibleAssetKeyMap))
             .sort((a, b) => a.bundleName.localeCompare(b.bundleName));
+    }
+
+    private buildDiagnosticsSummary(
+        assetGraph: IAssetRecordInfo[],
+        bundleGraph: IBundleRecordInfo[],
+        scopeInfos: IAssetScopeInfo[]
+    ): IAssetDiagnosticsSummary {
+        const backendRetainedIdleAssetCount = assetGraph.filter((item) => item.isBackendRetained && item.refCount <= 0).length;
+        return {
+            activeAssetCount: assetGraph.filter((item) => !!item.asset).length,
+            assetCount: assetGraph.length,
+            backendRetainedAssetCount: assetGraph.filter((item) => item.isBackendRetained).length,
+            backendRetainedIdleAssetCount,
+            budgetSeverity: "ok",
+            bundleCount: bundleGraph.length,
+            currentRecordCount: assetGraph.filter((item) => !item.isHistoryRecord).length,
+            historyRecordCount: assetGraph.filter((item) => item.isHistoryRecord).length,
+            idleAssetCount: assetGraph.filter((item) => item.refCount <= 0).length,
+            loadedBundleCount: bundleGraph.filter((item) => !!item.bundle).length,
+            retainedAssetCount: assetGraph.filter((item) => item.refCount > 0).length,
+            scopeCount: scopeInfos.length,
+            unloadableBundleCount: bundleGraph.filter((item) => item.isUnloadable).length
+        };
+    }
+
+    private buildAssetBudgetStatus(summary: IAssetDiagnosticsSummary): IAssetBudgetStatus {
+        const profile = this.getAssetBudgetProfile();
+        if (!profile) {
+            return {
+                capturedAt: Date.now(),
+                exceeded: [],
+                profile: null,
+                severity: "ok"
+            };
+        }
+
+        const exceeded: IAssetBudgetExceededItem[] = [];
+        this.collectBudgetExceeded(exceeded, "activeAssetCount", summary.activeAssetCount, profile.maxActiveAssetCount);
+        this.collectBudgetExceeded(exceeded, "retainedAssetCount", summary.retainedAssetCount, profile.maxRetainedAssetCount);
+        this.collectBudgetExceeded(exceeded, "idleAssetCount", summary.idleAssetCount, profile.maxIdleAssetCount);
+        this.collectBudgetExceeded(exceeded, "backendRetainedIdleAssetCount", summary.backendRetainedIdleAssetCount, profile.maxBackendRetainedIdleAssetCount);
+        this.collectBudgetExceeded(exceeded, "bundleCount", summary.bundleCount, profile.maxBundleCount);
+        this.collectBudgetExceeded(exceeded, "loadedBundleCount", summary.loadedBundleCount, profile.maxLoadedBundleCount);
+        this.collectBudgetExceeded(exceeded, "scopeCount", summary.scopeCount, profile.maxScopeCount);
+
+        return {
+            capturedAt: Date.now(),
+            exceeded,
+            profile,
+            severity: this.resolveBudgetSeverity(exceeded)
+        };
+    }
+
+    private collectBudgetExceeded(
+        outList: IAssetBudgetExceededItem[],
+        metric: AssetBudgetMetric,
+        value: number,
+        limit?: number
+    ): void {
+        if (limit == null) {
+            return;
+        }
+
+        if (!Number.isFinite(limit) || limit < 0) {
+            throw new FlFrameworkException(`Asset budget limit for ${metric} is invalid.`);
+        }
+
+        if (value <= limit) {
+            return;
+        }
+
+        const severity: AssetBudgetSeverity = limit > 0 && value >= limit * 1.25 ? "critical" : "warning";
+        outList.push({
+            limit,
+            message: `${metric} ${value} exceeds budget ${limit}.`,
+            metric,
+            severity,
+            value
+        });
+    }
+
+    private resolveBudgetSeverity(exceeded: IAssetBudgetExceededItem[]): AssetBudgetSeverity {
+        if (exceeded.some((item) => item.severity === "critical")) {
+            return "critical";
+        }
+
+        if (exceeded.some((item) => item.severity === "warning")) {
+            return "warning";
+        }
+
+        return "ok";
     }
 
     private buildDiagnosticsHistorySummary(): { newestReleasedAt: number | null; oldestReleasedAt: number | null; recordCount: number } {

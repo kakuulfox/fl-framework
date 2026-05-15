@@ -1681,6 +1681,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly enabled?: boolean;
         /** release 构建是否允许 profiler。 */
         readonly allowInRelease?: boolean;
+        /** 当前构建类型；传入 `release`/`production` 时会触发 release 保护。 */
+        readonly buildType?: string;
         /** 建议采样间隔，单位毫秒。 */
         readonly samplingIntervalMs?: number;
         /** 建议面板刷新间隔，单位毫秒。 */
@@ -1708,6 +1710,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly enabled: boolean;
         /** release 构建是否允许 profiler。 */
         readonly allowInRelease: boolean;
+        /** 当前构建类型；未显式配置时由宿主环境采样。 */
+        readonly buildType?: string;
         /** 建议采样间隔，单位毫秒。 */
         readonly samplingIntervalMs: number;
         /** 建议面板刷新间隔，单位毫秒。 */
@@ -2121,11 +2125,60 @@ declare module "src/diagnostics/runtime-profiler-types" {
         /** 可复制或上传的纯文本 Inspector 报告。*/
         readonly text: string;
     }
+    /** Runtime Profiler 自身开销与采样策略统计。 */
+    export interface RuntimeProfilerSelfMetrics {
+        /** 统计采集时间戳，单位毫秒。 */
+        readonly capturedAt: number;
+        /** 已生成 profiler 快照次数。 */
+        readonly snapshotCaptureCount: number;
+        /** 上一次快照采集耗时，单位毫秒。 */
+        readonly lastSnapshotCaptureMs: number;
+        /** 平均快照采集耗时，单位毫秒。 */
+        readonly averageSnapshotCaptureMs: number;
+        /** 最大快照采集耗时，单位毫秒。 */
+        readonly maxSnapshotCaptureMs: number;
+        /** 已生成诊断包次数。 */
+        readonly bundleBuildCount: number;
+        /** 上一次诊断包生成耗时，单位毫秒。 */
+        readonly lastBundleBuildMs: number;
+        /** 平均诊断包生成耗时，单位毫秒。 */
+        readonly averageBundleBuildMs: number;
+        /** 最大诊断包生成耗时，单位毫秒。 */
+        readonly maxBundleBuildMs: number;
+        /** 已触发诊断包分发次数。 */
+        readonly bundleDispatchCount: number;
+        /** 上一次诊断包分发耗时，单位毫秒。 */
+        readonly lastBundleDispatchMs: number;
+        /** 平均诊断包分发耗时，单位毫秒。 */
+        readonly averageBundleDispatchMs: number;
+        /** 最大诊断包分发耗时，单位毫秒。 */
+        readonly maxBundleDispatchMs: number;
+        /** 实际写入的帧采样数。 */
+        readonly frameSamplesRecorded: number;
+        /** 被监控策略阻断的帧采样数。 */
+        readonly frameSamplesSkipped: number;
+        /** 被采样间隔节流的帧采样数。 */
+        readonly frameSamplesThrottled: number;
+        /** 被监控策略阻断的日志条目数。 */
+        readonly logEntriesSkipped: number;
+        /** 被监控策略阻断的 timeline 事件数。 */
+        readonly timelineEventsSkipped: number;
+        /** 被监控策略阻断的资源归因记录数。 */
+        readonly resourceAttributionsSkipped: number;
+        /** 被策略阻断的诊断包分发次数。 */
+        readonly dispatchesBlocked: number;
+        /** 最近一次策略阻断原因。 */
+        readonly lastPolicyReason?: string;
+    }
+    /** Runtime Profiler 诊断包导出模式。 */
+    export type RuntimeProfilerDiagnosticBundleExportMode = "safe" | "full";
     /**
      * Runtime Profiler 诊断包导出选项。
      * 诊断包用于玩家反馈、QA 附件、远程上报和自动化压测留档。
      */
     export interface RuntimeProfilerDiagnosticBundleOptions extends RuntimeProfilerInspectorOptions {
+        /** 导出模式；`safe` 会脱敏路径、URL、账号、token、资源 key 等高风险字段，默认 `safe`。 */
+        readonly exportMode?: RuntimeProfilerDiagnosticBundleExportMode;
         /** 诊断包稳定 id；未传入时由核心生成。 */
         readonly bundleId?: string;
         /** 会话 id，例如一次启动或一次压测 run。 */
@@ -2143,6 +2196,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
     export interface RuntimeProfilerDiagnosticBundle {
         /** 诊断包协议版本。 */
         readonly schemaVersion: "fl.profiler.bundle.v1";
+        /** 诊断包导出模式。 */
+        readonly exportMode: RuntimeProfilerDiagnosticBundleExportMode;
         /** 诊断包稳定 id。 */
         readonly bundleId: string;
         /** 诊断包标题。 */
@@ -2165,6 +2220,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly controls: RuntimeProfilerControlSnapshot;
         /** Inspector 快照。 */
         readonly inspector: RuntimeProfilerInspectorSnapshot;
+        /** Profiler 自身开销与采样策略统计。 */
+        readonly self: RuntimeProfilerSelfMetrics;
         /** 文本报告和结构化报告。 */
         readonly report: RuntimeProfilerReport;
         /** 诊断包摘要行。 */
@@ -2271,6 +2328,8 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly trends: readonly RuntimeProfilerTrendSample[];
         /** 健康摘要。 */
         readonly health: RuntimeProfilerHealthSummary;
+        /** Profiler 自身开销与采样策略统计。 */
+        readonly self: RuntimeProfilerSelfMetrics;
     }
 }
 declare module "src/base/fl-runtime-profiler-trace" {
@@ -2757,7 +2816,6 @@ declare module "src/base/fl-async-task-queue/fl-async-task-queue" {
          */
         getTotalWeight(): number;
     }
-    export function testAsyncTask(): void;
 }
 declare module "src/base/fl-async-task-queue/fl-async-task" {
     import { IReference } from "src/base/reference-pool/i-reference";
@@ -4345,6 +4403,8 @@ declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
         private readFiniteNumber;
         private sumOptionalNumbers;
         private readText;
+        private resolveBuildType;
+        private readBoolean;
         private countSceneNodes;
         private resolveCounterLabel;
         private resolveCounterUnit;
@@ -4492,6 +4552,97 @@ declare module "adapter/cocos/network/cocos-network-channel-helper" {
         decode(data: net.NetDataType): EncodedPacket;
         parseBody(packet: EncodedPacket): net.IResponseMessage;
         packetToArrayBuffer(packet: EncodedPacket): ArrayBuffer;
+    }
+}
+declare module "src/storage/i-storage-backend" {
+    /**
+     * 键值存储后端接口。
+     */
+    export interface IStorageBackend {
+        /**
+         * 读取字符串值。
+         * @param key 完整后端键。
+         * @returns 字符串值；不存在时返回 null。
+         */
+        getItem(key: string): string | null;
+        /**
+         * 写入字符串值。
+         * @param key 完整后端键。
+         * @param value 字符串值。
+         */
+        setItem(key: string, value: string): void;
+        /**
+         * 删除字符串值。
+         * @param key 完整后端键。
+         */
+        removeItem(key: string): void;
+        /**
+         * 清空后端。仅在调用方明确需要清空整个后端时使用。
+         */
+        clear?(): void;
+        /**
+         * 枚举全部后端键。用于按命名空间或层级批量清理。
+         * @returns 完整后端键列表。
+         */
+        getAllKeys?(): string[];
+    }
+    /**
+     * 类 localStorage 存储对象。
+     */
+    export interface StorageLike {
+        /** 存储项数量。 */
+        readonly length?: number;
+        /**
+         * 按索引读取键。
+         * @param index 键索引。
+         * @returns 键名；不存在时返回 null。
+         */
+        key?(index: number): string | null;
+        /**
+         * 读取字符串值。
+         * @param key 完整后端键。
+         * @returns 字符串值；不存在时返回 null。
+         */
+        getItem(key: string): string | null;
+        /**
+         * 写入字符串值。
+         * @param key 完整后端键。
+         * @param value 字符串值。
+         */
+        setItem(key: string, value: string): void;
+        /**
+         * 删除字符串值。
+         * @param key 完整后端键。
+         */
+        removeItem(key: string): void;
+        /**
+         * 清空全部存储项。
+         */
+        clear?(): void;
+    }
+}
+declare module "adapter/cocos/storage/cocos-local-storage-backend" {
+    import * as fl from "src/fl-framework-core";
+    import { StorageLike } from "src/storage/i-storage-backend";
+    /**
+     * Cocos 本地存储后端参数。
+     */
+    export interface CocosLocalStorageBackendOptions {
+        /** 显式传入的 sys.localStorage 兼容对象。 */
+        storage?: StorageLike | null;
+    }
+    /**
+     * 基于 Cocos `sys.localStorage` 的键值存储后端。
+     */
+    export class CocosLocalStorageBackend implements fl.storage.IStorageBackend {
+        private readonly _options;
+        constructor(_options?: CocosLocalStorageBackendOptions);
+        getItem(key: string): string | null;
+        setItem(key: string, value: string): void;
+        removeItem(key: string): void;
+        clear(): void;
+        getAllKeys(): string[];
+        private resolveStorage;
     }
 }
 declare module "adapter/cocos/ui/cocos-ui-freeze-backend" {
@@ -4677,6 +4828,7 @@ declare module "adapter/cocos/ui/cocos-ui-ctrl" {
          * @param depthInGroup 组内深度。
          */
         onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
+        private applyInputConsumePolicy;
     }
 }
 declare module "adapter/cocos/ui/cocos-ui-ctrl-helper" {
@@ -4692,9 +4844,9 @@ declare module "adapter/cocos/ui/cocos-ui-ctrl-helper" {
          */
         [uiid: number]: ui.UIShowConfig & {
             /**
-             * 可选控制器组件类型，或已注册的 ccclass 名称。
+             * 控制器组件类型，或已注册的 ccclass 名称。
              */
-            component?: typeof CocosUICtrl | string;
+            component: typeof CocosUICtrl | string;
             /**
              * 可选自定义控制器创建工厂。
              */
@@ -4785,7 +4937,7 @@ declare module "adapter/cocos/ui/cocos-ui-group-helper" {
 }
 declare module "adapter/cocos/bootstrap/cocos-framework-bootstrap" {
     import { Camera, Component, Node } from "cc";
-    import { asset, Entity, net, objectPool, RuntimeProfilerModule, ui } from "src/fl-framework-core";
+    import { asset, Entity, net, objectPool, RuntimeProfilerModule, storage, ui } from "src/fl-framework-core";
     import { CocosAssetReleaseBackendOptions } from "adapter/cocos/asset/cocos-asset-release-backend";
     import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from "adapter/cocos/asset/cocos-asset-helper";
     import { EntityPrefabRegistry } from "adapter/cocos/entity/cocos-entity-helper";
@@ -4857,6 +5009,8 @@ declare module "adapter/cocos/bootstrap/cocos-framework-bootstrap" {
         uiFreezeBackend?: ui.IUIFreezeBackend | null;
         /** 默认 Cocos UI freeze 后端配置。 */
         uiFreezeBackendOptions?: CocosUIFreezeBackendOptions;
+        /** 自定义本地存储后端。未传时使用 Cocos sys.localStorage；传入 null 表示保留模块默认后端。 */
+        storageBackend?: storage.IStorageBackend | null;
         /** 业务侧显式提供的 UI 相机。传入 `null` 表示禁用框架自动接管。 */
         uiCamera?: Camera | null;
         /** 是否在检测到 Canvas 时自动创建并绑定 UI 相机。默认开启。 */
@@ -4898,6 +5052,8 @@ declare module "adapter/cocos/bootstrap/cocos-framework-bootstrap" {
         networkModule: net.NetworkModule;
         /** 运行时 Profiler 模块实例，用于 FPS、慢帧、内存和移动端日志快照。 */
         profilerModule: RuntimeProfilerModule;
+        /** 分级本地存储模块实例。 */
+        storageModule: storage.StorageModule;
     }
     /**
      * 从 Cocos 框架上下文中读取 UI 相机。
@@ -5141,13 +5297,14 @@ declare module "adapter/cocos/ui/cocos-virtual-list-adapter" {
     export function bindCocosVirtualList<T>(bridge: CocosVirtualScrollViewBridge<T>, source: VirtualListDataSource<T>): CocosVirtualListBinding<T>;
 }
 declare module "adapter/cocos/index" {
-    import { asset, Entity, net, objectPool, ui } from "src/fl-framework-core";
+    import { asset, Entity, net, objectPool, storage, ui } from "src/fl-framework-core";
     import { LogicalAssetAddressResolver } from "adapter/common/asset-address-resolver";
     import { CocosAssetReleaseBackendOptions, CocosBundleReleaseMode } from "adapter/cocos/asset/cocos-asset-release-backend";
     import { CocosAssetAddressResolver, CocosBundleResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions } from "adapter/cocos/asset/cocos-asset-helper";
     import { bootstrapCocosFramework, getCocosFrameworkUICamera, CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext } from "adapter/cocos/bootstrap/cocos-framework-bootstrap";
     import { EntityPrefabConfig, EntityPrefabRegistry } from "adapter/cocos/entity/cocos-entity-helper";
     import { EncodedPacket, NetworkCodec } from "adapter/cocos/network/cocos-network-channel-helper";
+    import { CocosLocalStorageBackendOptions } from "adapter/cocos/storage/cocos-local-storage-backend";
     import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "adapter/cocos/ui/cocos-ui-close-helper";
     import { CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory } from "adapter/cocos/ui/cocos-ui-freeze-backend";
     import { UIShowConfigRegistry } from "adapter/cocos/ui/cocos-ui-ctrl-helper";
@@ -5167,8 +5324,8 @@ declare module "adapter/cocos/index" {
         bindMaskClose: typeof bindMaskClose;
     };
     export { LogicalAssetAddressResolver };
-    export type { CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext, CocosBundleResolver, CocosAssetAddressResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions, CocosAssetReleaseBackendOptions, CocosBundleReleaseMode, UIShowConfigRegistry, EntityPrefabConfig, EntityPrefabRegistry, NetworkCodec, EncodedPacket, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory };
-    export { asset, objectPool, ui, Entity, net };
+    export type { CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext, CocosBundleResolver, CocosAssetAddressResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions, CocosAssetReleaseBackendOptions, CocosBundleReleaseMode, UIShowConfigRegistry, EntityPrefabConfig, EntityPrefabRegistry, NetworkCodec, EncodedPacket, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory, CocosLocalStorageBackendOptions };
+    export { asset, objectPool, ui, Entity, net, storage };
     export * from "adapter/cocos/bootstrap/cocos-framework-bootstrap";
     export * from "adapter/cocos/asset/cocos-asset-release-backend";
     export * from "adapter/cocos/asset/cocos-asset-scope-component";
@@ -5185,6 +5342,7 @@ declare module "adapter/cocos/index" {
     export * from "adapter/cocos/entity/cocos-entity-helper";
     export * from "adapter/cocos/entity/cocos-entity-group-helper";
     export * from "adapter/cocos/network/cocos-network-channel-helper";
+    export * from "adapter/cocos/storage/cocos-local-storage-backend";
     export * from "adapter/common/asset-address-resolver";
 }
 declare module "src/entries/fl-framework.cocos" {
@@ -6324,9 +6482,18 @@ declare module "src/asset/fl-asset-module" {
         private readonly _assetDependencyMap;
         private readonly _assetReleaseCallbackMap;
         private readonly _bundleReleasePolicyMap;
+        private readonly _bundleActiveAssetKeyMap;
         private _diagnosticsRetentionConfig;
         private _assetIdleReleaseSeconds;
         private _bundleIdleReleaseSeconds;
+        private _assetIdleSweepIntervalSeconds;
+        private _bundleIdleSweepIntervalSeconds;
+        private _diagnosticsPruneIntervalSeconds;
+        private _assetIdleSweepIterator;
+        private _assetIdleSweepBatchSize;
+        private _nextAssetIdleSweepAt;
+        private _nextBundleIdleSweepAt;
+        private _nextDiagnosticsPruneAt;
         private _defaultBundleReleasePolicy;
         private _nextScopeId;
         init(): void;
@@ -6433,6 +6600,7 @@ declare module "src/asset/fl-asset-module" {
         loadBundle(bundleName: string, loadAssetCallback: FLLoadCompleteCallback): void;
         loadBundleAsync<T>(bundleName: string): Promise<T>;
         private checkAssetHelperValid;
+        private cacheLoadedHandleAsset;
         private cacheLoadedAsset;
         private bindAssetRecord;
         private bindRuntimeAssetParent;
@@ -6481,7 +6649,14 @@ declare module "src/asset/fl-asset-module" {
         private static createDefaultDiagnosticsRetentionConfig;
         private createScopedAssetCacheKeyByTypeName;
         private hasActiveNonBundleAssets;
+        private addBundleActiveAssetKey;
+        private removeBundleActiveAssetKey;
         private pruneReleasedHistoryRecords;
+        private resetAssetIdleSweepCursor;
+        private shouldRunTimedSweep;
+        private shouldRunDiagnosticsPrune;
+        private resolveNextSweepAt;
+        private resolveIdleSweepIntervalSeconds;
         private pruneReleasedHistoryByRetentionWindow;
         private pruneReleasedHistoryByMaxCount;
         private getReleasedHistoryRecords;
@@ -7554,11 +7729,43 @@ declare module "src/ui/ui-show-config" {
     /**
      * 商业 UI 运行时使用的语义化 UI 类型。
      */
-    export type UIKind = "page" | "hud" | "popup" | "overlay" | "toast";
+    export enum UIKind {
+        Page = 1,
+        HUD = 2,
+        Popup = 3,
+        Overlay = 4,
+        Toast = 5
+    }
     /**
      * 标准化商业 UI 层级名称。
      */
-    export type UILayerName = "Page" | "HUD" | "Popup" | "Overlay" | "Toast";
+    export enum UILayerName {
+        Page = 1,
+        HUD = 2,
+        Popup = 3,
+        Overlay = 4,
+        Toast = 5
+    }
+    /**
+     * UI 打开意图。
+     */
+    export enum UINavigationIntent {
+        Auto = 1,
+        Push = 2,
+        Replace = 3,
+        Popup = 4,
+        Overlay = 5,
+        Toast = 6
+    }
+    /**
+     * 重复打开同一个 UIID 时的处理策略。
+     */
+    export enum UIDuplicateOpenPolicy {
+        Reject = 1,
+        FocusExisting = 2,
+        ReplaceExisting = 3,
+        StackNew = 4
+    }
     /**
      * 从底到顶的 UI 层级顺序。
      */
@@ -7606,7 +7813,7 @@ declare module "src/ui/ui-show-config" {
          */
         pauseBelow?: boolean;
         /**
-         * 预留给未来的隐藏下层能力。
+         * 预留给未来隐藏下层界面的能力。
          */
         hideBelow?: boolean;
         /**
@@ -7624,9 +7831,9 @@ declare module "src/ui/ui-show-config" {
      */
     export interface UIClosePolicy {
         /**
-         * 是否允许业务代码主动关闭。
+         * 是否允许遮罩、返回键、关闭按钮等用户入口关闭。
          */
-        allowManualClose?: boolean;
+        allowUserClose?: boolean;
         /**
          * 点击遮罩时是否关闭。
          */
@@ -7666,6 +7873,35 @@ declare module "src/ui/ui-show-config" {
         consumeInput?: boolean;
     }
     /**
+     * UI 导航策略。
+     */
+    export interface UINavigationPolicy {
+        /**
+         * 业务路由键，用于诊断、返回栈和未来路由恢复。
+         */
+        routeKey?: string;
+        /**
+         * 本次 UI 在导航系统中的打开意图。
+         */
+        intent?: UINavigationIntent;
+        /**
+         * 重复打开同一个 UIID 时的处理策略。
+         */
+        duplicatePolicy?: UIDuplicateOpenPolicy;
+        /**
+         * 弹窗优先级，数值越大越靠前。
+         */
+        popupPriority?: number;
+        /**
+         * 弹窗合并键，相同合并键可用于未来队列聚合。
+         */
+        popupMergeKey?: string;
+        /**
+         * 弹窗互斥组，相同互斥组可用于未来队列互斥。
+         */
+        popupMutexGroup?: string;
+    }
+    /**
      * UI 显示配置协议。
      */
     export interface UIShowConfig {
@@ -7702,9 +7938,13 @@ declare module "src/ui/ui-show-config" {
          */
         runtimeFeatures?: UIRuntimeFeatures;
         /**
-         * 兼容旧同组覆盖暂停标记。
+         * UI 导航策略配置。
          */
-        defaultPauseCoveredUIForm?: boolean;
+        navigationPolicy?: UINavigationPolicy;
+        /**
+         * 是否暂停被覆盖界面。
+         */
+        pauseCovered?: boolean;
     }
     /**
      * 根据显式层级或语义类型解析 UI 层级名称。
@@ -7720,6 +7960,18 @@ declare module "src/ui/ui-show-config" {
      * @returns 解析后的语义化 UI 类型。
      */
     export function resolveUIKind(uiKind?: UIKind, layer?: UILayerName): UIKind | undefined;
+    /**
+     * 获取层级对应的标准 UI 组名。
+     * @param layer UI 层级。
+     * @returns 对应 UI 组名；未知层级返回 `undefined`。
+     */
+    export function getUILayerGroupName(layer?: UILayerName | null): string | undefined;
+    /**
+     * 从 UI 组名解析标准层级。
+     * @param name UI 组名。
+     * @returns 对应 UI 层级；非标准组名返回 `undefined`。
+     */
+    export function parseUILayerName(name?: string | null): UILayerName | undefined;
     /**
      * 克隆遮罩策略。
      * @param policy 源策略。
@@ -7744,6 +7996,12 @@ declare module "src/ui/ui-show-config" {
      * @returns 克隆后的特性配置；没有输入时返回 `undefined`。
      */
     export function cloneUIRuntimeFeatures(features?: UIRuntimeFeatures): UIRuntimeFeatures | undefined;
+    /**
+     * 克隆导航策略。
+     * @param policy 源策略。
+     * @returns 克隆后的策略；没有输入时返回 `undefined`。
+     */
+    export function cloneUINavigationPolicy(policy?: UINavigationPolicy): UINavigationPolicy | undefined;
     /**
      * 根据语义类型或层级获取默认遮罩策略。
      * @param uiKind 语义化 UI 类型。
@@ -7773,11 +8031,18 @@ declare module "src/ui/ui-show-config" {
      */
     export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName): UIRuntimeFeatures | undefined;
     /**
+     * 根据语义类型或层级获取默认导航策略。
+     * @param uiKind 语义化 UI 类型。
+     * @param layer 目标层级。
+     * @returns 默认导航策略。
+     */
+    export function getDefaultUINavigationPolicy(uiKind?: UIKind, layer?: UILayerName): UINavigationPolicy | undefined;
+    /**
      * 解析兼容旧同组覆盖逻辑的默认暂停标记。
      * @param showConfig 运行时 UI 配置。
      * @returns 解析后的暂停标记。
      */
-    export function resolveDefaultPauseCoveredUIForm(showConfig: Pick<UIShowConfig, "defaultPauseCoveredUIForm" | "modalPolicy">): boolean;
+    export function resolvePauseCoveredUICtrl(showConfig: Pick<UIShowConfig, "pauseCovered" | "modalPolicy">): boolean;
     /**
      * 将 UI 显示配置标准化为运行时可直接使用的配置。
      * @param showConfig 基础显示配置。
@@ -7790,13 +8055,14 @@ declare module "src/ui/ui-show-config" {
         modalPolicy?: Partial<UIModalPolicy>;
         closePolicy?: Partial<UIClosePolicy>;
         runtimeFeatures?: Partial<UIRuntimeFeatures>;
-        defaultPauseCoveredUIForm?: boolean;
+        navigationPolicy?: Partial<UINavigationPolicy>;
+        pauseCovered?: boolean;
     }): UIShowConfig;
 }
 declare module "src/ui/i-ui-ctrl-helper" {
     import { IUICtrl } from "src/ui/i-ui-ctrl";
     import { IUIGroup } from "src/ui/i-ui-group";
-    import { UIClosePolicy, UIKind, UILayerName, UIMaskPolicy, UIModalPolicy, UIRuntimeFeatures, UIShowConfig } from "src/ui/ui-show-config";
+    import { UIClosePolicy, UIKind, UILayerName, UIMaskPolicy, UIModalPolicy, UINavigationPolicy, UIRuntimeFeatures, UIShowConfig } from "src/ui/ui-show-config";
     /**
      * UI 控制器创建上下文。
      */
@@ -7841,6 +8107,10 @@ declare module "src/ui/i-ui-ctrl-helper" {
          * 运行时特性开关。
          */
         runtimeFeatures?: UIRuntimeFeatures;
+        /**
+         * 运行时导航策略。
+         */
+        navigationPolicy?: UINavigationPolicy;
     }
     /**
      * UI 控制器辅助器接口。
@@ -7876,6 +8146,7 @@ declare module "src/ui/i-ui-ctrl-helper" {
     }
 }
 declare module "src/ui/i-ui-diagnostics-snapshot" {
+    import { UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent } from "src/ui/ui-show-config";
     /**
      * UI 分组诊断信息。
      */
@@ -7947,6 +8218,71 @@ declare module "src/ui/i-ui-diagnostics-snapshot" {
         readonly heavyEffectsSuspended: boolean;
     }
     /**
+     * UI 导航诊断条目。
+     */
+    export interface IUIDiagnosticsNavigationEntry {
+        /**
+         * UI 运行时编号。
+         */
+        readonly uiId: number;
+        /**
+         * UI 资源名。
+         */
+        readonly assetName: string;
+        /**
+         * 所属分组名称。
+         */
+        readonly groupName: string;
+        /**
+         * 所属分组深度。
+         */
+        readonly groupDepth: number;
+        /**
+         * 运行时层级。
+         */
+        readonly layer: UILayerName | null;
+        /**
+         * 语义化 UI 类型。
+         */
+        readonly uiKind: UIKind | null;
+        /**
+         * 业务路由键。
+         */
+        readonly routeKey: string | null;
+        /**
+         * 打开意图。
+         */
+        readonly intent: UINavigationIntent | null;
+        /**
+         * 重复打开策略。
+         */
+        readonly duplicatePolicy: UIDuplicateOpenPolicy | null;
+        /**
+         * 弹窗优先级。
+         */
+        readonly popupPriority: number | null;
+        /**
+         * 弹窗合并键。
+         */
+        readonly popupMergeKey: string | null;
+        /**
+         * 弹窗互斥组。
+         */
+        readonly popupMutexGroup: string | null;
+        /**
+         * 组内深度。
+         */
+        readonly depthInGroup: number;
+        /**
+         * 打开顺序，数值越大越新。
+         */
+        readonly openOrder: number;
+        /**
+         * 是否为所在分组栈顶。
+         */
+        readonly topInGroup: boolean;
+    }
+    /**
      * UI 模块诊断快照。
      */
     export interface IUIDiagnosticsSnapshot {
@@ -7978,6 +8314,30 @@ declare module "src/ui/i-ui-diagnostics-snapshot" {
          * 已加载 UI 诊断列表。
          */
         readonly loadedUICtrls: IUIDiagnosticsCtrlInfo[];
+        /**
+         * 按视觉层级和打开顺序排序的导航栈。
+         */
+        readonly navigationStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 页面栈，栈顶排在前面。
+         */
+        readonly pageStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * HUD 栈，栈顶排在前面。
+         */
+        readonly hudStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 弹窗栈，栈顶排在前面。
+         */
+        readonly popupStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * 覆盖层栈，栈顶排在前面。
+         */
+        readonly overlayStack: IUIDiagnosticsNavigationEntry[];
+        /**
+         * Toast 栈，栈顶排在前面。
+         */
+        readonly toastStack: IUIDiagnosticsNavigationEntry[];
         /**
          * 正在加载的 UI 编号列表。
          */
@@ -8190,13 +8550,13 @@ declare module "src/ui/event-args/open-ui-ctrl-failure-event-args" {
          * @param serialId 界面序列ID。
          * @param uiCtrlAssetName 界面资源名称。
          * @param uiGroupName 界面组名称。
-         * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+         * @param pauseCoveredUICtrl 是否暂停被覆盖的界面。
          * @param errorMsg 错误信息。
          * @param userData 用户自定义数据。
          * @returns 返回事件。
          *
         **/
-        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUIForm: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs;
+        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs;
     }
 }
 declare module "src/ui/event-args/open-ui-ctrl-success-event-args" {
@@ -8307,7 +8667,11 @@ declare module "src/ui/i-ui-module" {
     import { IUIGroup } from "src/ui/i-ui-group";
     import { IUIGroupHelper } from "src/ui/i-ui-group-helper";
     import { OpenUICtrlDependencyAssetEventArgs } from "src/ui/index";
-    import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy } from "src/ui/ui-show-config";
+    import { UIClosePolicy, UILayerName, UIMaskPolicy, UIModalPolicy, UINavigationPolicy } from "src/ui/ui-show-config";
+    /**
+     * 用户关闭入口来源。
+     */
+    export type UIUserCloseTrigger = "mask" | "back" | "escape" | "button";
     /**
      * 基于 layer 驱动的 UI 打开选项。
      */
@@ -8324,7 +8688,7 @@ declare module "src/ui/i-ui-module" {
         /**
          * 覆盖默认的 pause-covered 策略。
          */
-        pauseCoveredUIForm?: boolean;
+        pauseCoveredUICtrl?: boolean;
         /**
          * 用于推导分组的显式目标层级。
          */
@@ -8341,6 +8705,10 @@ declare module "src/ui/i-ui-module" {
          * 本次打开的关闭策略覆盖项。
          */
         closePolicyOverride?: Partial<UIClosePolicy>;
+        /**
+         * 本次打开的导航策略覆盖项。
+         */
+        navigationPolicyOverride?: Partial<UINavigationPolicy>;
     }
     /**
      * 界面模块接口。
@@ -8514,6 +8882,82 @@ declare module "src/ui/i-ui-module" {
          */
         dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
         /**
+         * 查找当前最上层且响应指定用户关闭入口的 UI。
+         * @param trigger 用户关闭入口。
+         * @returns 命中的 UI；没有命中时返回 `null`。
+         */
+        findTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger): IUICtrl | null;
+        /**
+         * 关闭当前最上层且响应指定用户关闭入口的 UI。
+         * @param trigger 用户关闭入口。
+         * @param userData 关闭时透传数据。
+         * @returns 是否成功关闭。
+         */
+        closeTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger, userData?: Object): boolean;
+        /**
+         * 以页面入栈语义打开 UI。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Push 导航意图。
+         * @returns 界面编号。
+         */
+        pushPage(UIID: number, options?: OpenUICtrlOptions): number;
+        /**
+         * 以页面入栈语义异步打开 UI。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Push 导航意图。
+         * @returns 打开的界面实例。
+         */
+        pushPageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        /**
+         * 替换当前栈顶页面。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 界面编号。
+         */
+        replacePage(UIID: number, options?: OpenUICtrlOptions): number;
+        /**
+         * 异步替换当前栈顶页面。
+         * @param UIID 界面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 打开的界面实例。
+         */
+        replacePageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        /**
+         * 关闭当前页面栈顶。
+         * 根页面不会被此方法关闭。
+         * @param userData 关闭时透传数据。
+         * @returns 是否关闭了页面。
+         */
+        popPage(userData?: Object): boolean;
+        /**
+         * 回退到指定页面编号，关闭其上方所有页面。
+         * @param UIID 目标页面编号。
+         * @param userData 关闭时透传数据。
+         * @returns 是否找到目标页面。
+         */
+        popToPage(UIID: number, userData?: Object): boolean;
+        /**
+         * 回退到指定路由，关闭其上方所有页面。
+         * @param routeKey 目标页面路由键。
+         * @param userData 关闭时透传数据。
+         * @returns 是否找到目标路由。
+         */
+        popToRoute(routeKey: string, userData?: Object): boolean;
+        /**
+         * 重置页面栈，并打开新的根页面。
+         * @param UIID 新根页面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 界面编号。
+         */
+        resetPageStack(UIID: number, options?: OpenUICtrlOptions): number;
+        /**
+         * 异步重置页面栈，并打开新的根页面。
+         * @param UIID 新根页面编号。
+         * @param options 打开选项；模块会强制使用 Page 层和 Replace 导航意图。
+         * @returns 打开的界面实例。
+         */
+        resetPageStackAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        /**
          * 按资源名检查界面是否正在加载。
          * @param uiCtrlAssetName 界面资源名称。
          * @returns 是否正在加载。
@@ -8549,10 +8993,10 @@ declare module "src/ui/i-ui-module" {
          * @param UIID 界面编号。
          * @param uiGroupName 界面组名称。
          * @param userData 透传业务数据。
-         * @param pauseCoveredUIForm 是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 是否暂停被覆盖界面。
          * @returns 界面编号。
          */
-        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): number;
         /**
          * 异步打开界面。
          * @param UIID 界面编号。
@@ -8565,10 +9009,10 @@ declare module "src/ui/i-ui-module" {
          * @param UIID 界面编号。
          * @param uiGroupName 界面组名称。
          * @param userData 透传业务数据。
-         * @param pauseCoveredUIForm 是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 是否暂停被覆盖界面。
          * @returns 界面实例。
          */
-        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl>;
+        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): Promise<IUICtrl>;
         /**
          * 关闭指定界面。
          * @param uiCtrl 界面实例。
@@ -8938,7 +9382,7 @@ declare module "src/ui/ui-module" {
     import { IUIFreezeBackend } from "src/ui/i-ui-freeze-backend";
     import { IUIGroup } from "src/ui/i-ui-group";
     import { IUIGroupHelper } from "src/ui/i-ui-group-helper";
-    import { IUIModule, OpenUICtrlOptions } from "src/ui/i-ui-module";
+    import { IUIModule, OpenUICtrlOptions, UIUserCloseTrigger } from "src/ui/i-ui-module";
     import { UIGroup } from "src/ui/ui-group";
     import { UIShowConfig } from "src/ui/ui-show-config";
     export class UIModule extends FLFrameworkModule implements IUIModule {
@@ -8948,6 +9392,7 @@ declare module "src/ui/ui-module" {
         private readonly _uiCtrlSessionScopeMap;
         private readonly _uiCtrlRuntimeConfigMap;
         private readonly _uiCtrlAppliedModalStateMap;
+        private readonly _uiNavigationEntryMap;
         private readonly _modalPauseBaselineMap;
         private readonly _recycleQueue;
         private readonly _freezeCoordinator;
@@ -8958,6 +9403,7 @@ declare module "src/ui/ui-module" {
         private _instancePool;
         private _uiCtrlHelper;
         private _isShutdown;
+        private _nextNavigationOpenOrder;
         private _openUICtrlSuccessEventHandler;
         private _openUICtrlFailureEventHandler;
         private _openUICtrlUpdateEventHandler;
@@ -9083,6 +9529,17 @@ declare module "src/ui/ui-module" {
         */
         getAllLoadingUICtrlUIIDs(outList?: number[]): number[];
         dumpDiagnosticsSnapshot(): IUIDiagnosticsSnapshot;
+        findTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger): IUICtrl | null;
+        closeTopmostUserClosableUICtrl(trigger: UIUserCloseTrigger, userData?: Object): boolean;
+        pushPage(UIID: number, options?: OpenUICtrlOptions): number;
+        pushPageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        replacePage(UIID: number, options?: OpenUICtrlOptions): number;
+        replacePageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
+        popPage(userData?: Object): boolean;
+        popToPage(UIID: number, userData?: Object): boolean;
+        popToRoute(routeKey: string, userData?: Object): boolean;
+        resetPageStack(UIID: number, options?: OpenUICtrlOptions): number;
+        resetPageStackAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl>;
         /**
          * 检查界面是否正在加载。
          * 支持通过界面资源名或界面序列号查询。
@@ -9108,10 +9565,10 @@ declare module "src/ui/ui-module" {
          * @param UIID 界面唯一编号。
          * @param uiGroupName 界面组名称。
          * @param userData 旧签名下透传给界面控制器的用户数据。
-         * @param pauseCoveredUIForm 旧签名下是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 旧签名下是否暂停被覆盖界面。
          * @returns 打开的界面控制器序列号。
         */
-        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): number;
+        openUICtrl(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): number;
         /**
          * 异步打开指定的界面控制器。
          * @param UIID 界面唯一编号。
@@ -9124,10 +9581,10 @@ declare module "src/ui/ui-module" {
          * @param UIID 界面唯一编号。
          * @param uiGroupName 界面组名称。
          * @param userData 旧签名下透传给界面控制器的用户数据。
-         * @param pauseCoveredUIForm 旧签名下是否暂停被覆盖界面。
+         * @param pauseCoveredUICtrl 旧签名下是否暂停被覆盖界面。
          * @returns 打开的界面控制器实例。
          */
-        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUIForm?: boolean): Promise<IUICtrl>;
+        openUICtrlAsync(UIID: number, uiGroupName: string, userData?: Object, pauseCoveredUICtrl?: boolean): Promise<IUICtrl>;
         /**
          * 关闭指定的界面控制器。
          * @param userData 关闭时透传的用户数据。
@@ -9175,7 +9632,7 @@ declare module "src/ui/ui-module" {
         loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): IUICtrl | null;
         loadAssetUpdateCallback(assetName: string, progress: number, userData: Object): void;
         loadAssetDependencyAssetCallback(assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object): void;
-        internalOpenUICtrl(UIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUIForm: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl;
+        internalOpenUICtrl(UIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUICtrl: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl;
         private resolveOpenUICtrlOptions;
         private inferUIGroupNameByLayer;
         private getRequiredUIGroup;
@@ -9188,6 +9645,20 @@ declare module "src/ui/ui-module" {
         private applyModalPauseToGroup;
         private restoreModalPausedGroups;
         private tryParseLayerName;
+        private prepareDuplicateOpen;
+        private createRuntimeNavigationEntry;
+        private createDiagnosticsNavigationEntry;
+        private compareDiagnosticsNavigationEntries;
+        private compareTopmostUICtrl;
+        private getUICtrlSortInfo;
+        private getUICtrlLayer;
+        private getLayerSortOrder;
+        private isUserCloseAllowed;
+        private createPageNavigationOpenOptions;
+        private getLayerUICtrlsTopFirst;
+        private getTopmostLayerUICtrl;
+        private popToPageByPredicate;
+        private closeLoadedUICtrls;
         private ensureUICtrlCanOpen;
         private rollbackFailedUICtrlOpen;
         /**
@@ -9930,6 +10401,16 @@ declare module "src/entity/interface/i-entity-module" {
          */
         showEntity(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): void;
         /**
+         * 异步显示实体。
+         * @param entityId 实体编号。
+         * @param entityAssetName 实体资源名称。
+         * @param entityGroupName 实体组名称。
+         * @param priority 优先级。
+         * @param userData 透传业务数据。
+         * @returns 实体显示成功后的实体实例。
+         */
+        showEntityAsync(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): Promise<IEntity>;
+        /**
          * 按编号隐藏实体。
          * @param entityId 实体编号。
          * @param userData 透传业务数据。
@@ -10212,6 +10693,7 @@ declare module "src/entity/entity-module" {
         private readonly _entityBeingLoadedMap;
         private readonly _entityToReleaseOnLoadSet;
         private readonly _entitySessionScopeMap;
+        private readonly _showEntityAsyncPendingMap;
         private readonly _recycleQueue;
         private readonly _loadAssetCallbacks;
         private _objectPoolManager;
@@ -10264,6 +10746,7 @@ declare module "src/entity/entity-module" {
         isLoadingEntity(entityId: number): boolean;
         isValidEntity(entity: IEntity): boolean;
         showEntity(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): void;
+        showEntityAsync(entityId: number, entityAssetName: string, entityGroupName: string, priority?: number, userData?: Object): Promise<IEntity>;
         hideEntity(entityId: number, userData?: Object): void;
         hideEntity(entity: IEntity, userData?: Object): void;
         hideAllLoadedEntities(userData?: Object): void;
@@ -10297,6 +10780,9 @@ declare module "src/entity/entity-module" {
         private drainRecycleQueue;
         private buildEntityCreateContext;
         private createEntityAssetCacheName;
+        private resolveShowEntityAsyncPending;
+        private rejectShowEntityAsyncPending;
+        private rejectAllShowEntityAsyncPending;
         private createAssetScopeSafely;
         private retainLoadedAssetSafely;
         private disposeAssetScopeSafely;
@@ -12521,6 +13007,7 @@ declare module "src/network/impl/net-channel-base" {
         private _createRpcResponseError;
         private _tryGetResponseMessage;
         private _startWaitRequest;
+        private _rejectWaitRequestForSendFailure;
         private _createRejectedRpcRequest;
     }
 }
@@ -13601,6 +14088,28 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private readonly _ruleTrendValues;
         private _sequence;
         private _timelineSequence;
+        private _lastUpdateSampleAt;
+        private _cachedEnvironmentInfo;
+        private _snapshotCaptureCount;
+        private _snapshotCaptureTotalMs;
+        private _snapshotCaptureMaxMs;
+        private _snapshotCaptureLastMs;
+        private _bundleBuildCount;
+        private _bundleBuildTotalMs;
+        private _bundleBuildMaxMs;
+        private _bundleBuildLastMs;
+        private _bundleDispatchCount;
+        private _bundleDispatchTotalMs;
+        private _bundleDispatchMaxMs;
+        private _bundleDispatchLastMs;
+        private _frameSamplesRecorded;
+        private _frameSamplesSkipped;
+        private _frameSamplesThrottled;
+        private _logEntriesSkipped;
+        private _timelineEventsSkipped;
+        private _resourceAttributionsSkipped;
+        private _dispatchesBlocked;
+        private _lastPolicyReason;
         private _startTime;
         init(): void;
         destroy(): void;
@@ -13685,6 +14194,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @param deltaSeconds 帧间隔，单位秒。
          */
         recordFrame(deltaSeconds: number): void;
+        private recordFrameSample;
         /**
          * 接收 `FLLogger` 旁路日志。
          * @param entry 日志条目。
@@ -13792,6 +14302,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @returns 分发摘要，可用于 UI、日志、远程调试或测试断言。
          */
         dispatchDiagnosticBundle(options?: RuntimeProfilerDiagnosticBundleDispatchOptions): RuntimeProfilerDiagnosticBundleDispatchSummary;
+        private createFinalDiagnosticBundleDispatchSummary;
         private executeBuiltInInspectorAction;
         private dispatchDiagnosticBundleToSink;
         private createDiagnosticBundleDispatchSummary;
@@ -13802,11 +14313,28 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private createActionExecutionResult;
         private findInspectorAction;
         private resolveActionKindFromId;
+        private readHighResolutionNowMs;
+        private readHighResolutionElapsedMs;
+        private recordFramePolicySkip;
+        private resetSelfMetrics;
+        private recordSnapshotCaptureOverhead;
+        private recordBundleBuildOverhead;
+        private recordBundleDispatchOverhead;
+        private captureSelfMetricsSnapshot;
+        private shouldSampleUpdate;
+        private isProfilerCollectionEnabled;
+        private isProfilerBlockedByRelease;
+        private createProfilerDisabledReason;
+        private resolveCurrentBuildType;
+        private isReleaseBuildType;
         private captureDiagnosticsSnapshot;
         private createDefaultEnvironmentInfo;
         private mergeEnvironmentInfo;
+        private cloneEnvironmentInfo;
         private captureRenderStats;
         private captureMemoryStats;
+        private createProfilerDisabledRenderStats;
+        private createProfilerDisabledMemoryStats;
         private createRenderMemorySnapshot;
         private mergeMemorySnapshots;
         private normalizeMemorySnapshot;
@@ -13814,11 +14342,18 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private filterLogs;
         private sanitizeLogPayload;
         private sanitizeLogText;
+        private sanitizeDiagnosticBundle;
+        private sanitizeDiagnosticValue;
+        private sanitizeDiagnosticText;
+        private shouldRedactDiagnosticField;
         private buildLogSummary;
+        private createEmptyLogSummary;
         private filterTimelineEvents;
         private buildTimelineSummary;
+        private createEmptyTimelineSummary;
         private filterResourceAttributions;
         private buildResourceSummary;
+        private createEmptyResourceSummary;
         private evaluateRuleResults;
         private buildRuntimeProfilerIncidents;
         private buildRuleIncidentEvidence;
@@ -13832,6 +14367,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private buildOverviewInspectorPanel;
         private buildIncidentsInspectorPanel;
         private buildControlInspectorPanel;
+        private buildProfilerSelfInspectorPanel;
         private buildRulesInspectorPanel;
         private buildPerformanceInspectorPanel;
         private buildMemoryInspectorPanel;
@@ -13950,6 +14486,1276 @@ declare module "src/diagnostics/index" {
     export * from "src/diagnostics/runtime-profiler-inspector-view";
     export * from "src/diagnostics/runtime-profiler-module";
     export * from "src/diagnostics/runtime-profiler-types";
+}
+declare module "src/storage/storage-scope" {
+    /**
+     * 存储层级类型。
+     */
+    export enum StorageScopeType {
+        /** 全局级，适合设备设置、画质、音量等不绑定账号的数据。 */
+        Global = "global",
+        /** 账号级，适合登录令牌、账号偏好、服务器列表等数据。 */
+        Account = "account",
+        /** 角色级，适合角色设置、存档快照、玩法进度等数据。 */
+        Character = "character",
+        /** 会话级，适合一次运行或一次登录周期内的临时数据。 */
+        Session = "session",
+        /** 自定义级，适合项目侧扩展分区。 */
+        Custom = "custom"
+    }
+    /**
+     * 存储层级上下文。
+     */
+    export interface StorageScopeContext {
+        /** 存储层级。未传时使用全局级。 */
+        scope?: StorageScopeType | string;
+        /** 命名空间。未传时使用模块默认命名空间。 */
+        namespace?: string;
+        /** 账号编号。账号级和角色级常用。 */
+        accountId?: string | number;
+        /** 角色编号。角色级常用。 */
+        characterId?: string | number;
+        /** 兼容网游常用命名的角色编号别名。 */
+        roleId?: string | number;
+        /** 会话编号。会话级常用。 */
+        sessionId?: string | number;
+        /** 自定义层级分段。会追加到框架生成的层级路径之后。 */
+        segments?: Array<string | number>;
+    }
+    /**
+     * 存储层级输入，可以是完整上下文、层级枚举或自定义层级字符串。
+     */
+    export type StorageScopeInput = StorageScopeContext | StorageScopeType | string;
+    /**
+     * 存储层级便捷工厂参数。
+     */
+    export type StorageScopeOptions = Omit<StorageScopeContext, "scope">;
+    /**
+     * 存储层级便捷工厂。
+     */
+    export const StorageScopes: Readonly<{
+        /**
+         * 创建全局级上下文。
+         *
+         * @param options 附加层级参数。
+         * @returns 全局级上下文。
+         */
+        global(options?: StorageScopeOptions): StorageScopeContext;
+        /**
+         * 创建账号级上下文。
+         *
+         * @param accountId 账号编号。
+         * @param options 附加层级参数。
+         * @returns 账号级上下文。
+         */
+        account(accountId: string | number, options?: Omit<StorageScopeOptions, "accountId">): StorageScopeContext;
+        /**
+         * 创建角色级上下文。
+         *
+         * @param accountId 账号编号。
+         * @param characterId 角色编号。
+         * @param options 附加层级参数。
+         * @returns 角色级上下文。
+         */
+        character(accountId: string | number, characterId: string | number, options?: Omit<StorageScopeOptions, "accountId" | "characterId" | "roleId">): StorageScopeContext;
+        /**
+         * 创建角色级上下文，使用 roleId 命名。
+         *
+         * @param accountId 账号编号。
+         * @param roleId 角色编号。
+         * @param options 附加层级参数。
+         * @returns 角色级上下文。
+         */
+        role(accountId: string | number, roleId: string | number, options?: Omit<StorageScopeOptions, "accountId" | "characterId" | "roleId">): StorageScopeContext;
+        /**
+         * 创建会话级上下文。
+         *
+         * @param sessionId 会话编号。
+         * @param options 附加层级参数。
+         * @returns 会话级上下文。
+         */
+        session(sessionId: string | number, options?: Omit<StorageScopeOptions, "sessionId">): StorageScopeContext;
+        /**
+         * 创建自定义层级上下文。
+         *
+         * @param segments 自定义层级分段。
+         * @param options 附加层级参数。
+         * @returns 自定义层级上下文。
+         */
+        custom(segments?: Array<string | number>, options?: Omit<StorageScopeOptions, "segments">): StorageScopeContext;
+        /**
+         * 创建命名层级上下文。
+         *
+         * @param scope 自定义层级名称。
+         * @param options 附加层级参数。
+         * @returns 命名层级上下文。
+         */
+        named(scope: string, options?: StorageScopeOptions): StorageScopeContext;
+    }>;
+    /**
+     * 已解析的存储键。
+     */
+    export interface ResolvedStorageKey {
+        /** 完整后端键。 */
+        fullKey: string;
+        /** 当前命名空间。 */
+        namespace: string;
+        /** 层级路径前缀。 */
+        scopePrefix: string;
+        /** 业务原始键。 */
+        sourceKey: string;
+        /** 解析后的层级分段。 */
+        scopeParts: string[];
+    }
+}
+declare module "src/storage/memory-storage-backend" {
+    import { IStorageBackend } from "src/storage/i-storage-backend";
+    /**
+     * 内存键值存储后端。
+     */
+    export class MemoryStorageBackend implements IStorageBackend {
+        private readonly _items;
+        getItem(key: string): string | null;
+        setItem(key: string, value: string): void;
+        removeItem(key: string): void;
+        clear(): void;
+        getAllKeys(): string[];
+    }
+}
+declare module "src/storage/browser-local-storage-backend" {
+    import { IStorageBackend, StorageLike } from "src/storage/i-storage-backend";
+    /**
+     * 浏览器 localStorage 后端参数。
+     */
+    export interface BrowserLocalStorageBackendOptions {
+        /** 显式传入的 localStorage 兼容对象。 */
+        storage?: StorageLike | null;
+        /** localStorage 不可用时是否回退到内存后端。 */
+        fallbackToMemory?: boolean;
+    }
+    /**
+     * 浏览器 localStorage 键值存储后端。
+     */
+    export class BrowserLocalStorageBackend implements IStorageBackend {
+        private readonly _options;
+        private readonly _memory;
+        constructor(_options?: BrowserLocalStorageBackendOptions);
+        getItem(key: string): string | null;
+        setItem(key: string, value: string): void;
+        removeItem(key: string): void;
+        clear(): void;
+        getAllKeys(): string[];
+        private resolveStorage;
+        private resolveMemory;
+    }
+}
+declare module "src/storage/hook-storage-backend" {
+    import { IStorageBackend } from "src/storage/i-storage-backend";
+    /**
+     * Hook 存储后端函数集合。
+     */
+    export interface HookStorageBackendHooks {
+        /**
+         * 读取字符串值。
+         * @param key 完整后端键。
+         * @returns 字符串值；不存在时返回 null。
+         */
+        getItem?(key: string): string | null;
+        /**
+         * 写入字符串值。
+         * @param key 完整后端键。
+         * @param value 字符串值。
+         */
+        setItem?(key: string, value: string): void;
+        /**
+         * 删除字符串值。
+         * @param key 完整后端键。
+         */
+        removeItem?(key: string): void;
+        /**
+         * 清空后端。
+         */
+        clear?(): void;
+        /**
+         * 枚举全部后端键。
+         * @returns 完整后端键列表。
+         */
+        getAllKeys?(): string[];
+    }
+    /**
+     * Hook 存储后端参数。
+     */
+    export interface HookStorageBackendOptions {
+        /** 后端名称，用于错误提示。 */
+        name?: string;
+    }
+    /**
+     * 基于宿主 hook 的键值存储后端。
+     */
+    export class HookStorageBackend implements IStorageBackend {
+        private readonly _hooks;
+        private readonly _name;
+        constructor(_hooks: HookStorageBackendHooks, options?: HookStorageBackendOptions);
+        getItem(key: string): string | null;
+        setItem(key: string, value: string): void;
+        removeItem(key: string): void;
+        clear(): void;
+        getAllKeys(): string[];
+        private ensureHook;
+    }
+}
+declare module "src/storage/storage-module" {
+    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { IStorageBackend } from "src/storage/i-storage-backend";
+    import { ResolvedStorageKey, StorageScopeInput } from "src/storage/storage-scope";
+    /**
+     * 分级键值存储模块。
+     */
+    export class StorageModule extends FLFrameworkModule {
+        private _backend;
+        private _namespace;
+        private _defaultScope;
+        /**
+         * 当前默认命名空间。
+         *
+         * @returns 命名空间。
+         */
+        get namespace(): string;
+        /**
+         * 当前存储后端。
+         *
+         * @returns 存储后端。
+         */
+        get backend(): IStorageBackend;
+        /**
+         * 更新存储模块。
+         *
+         * @param _elapseSeconds 逻辑帧间隔。
+         * @param _realElapseSec 真实帧间隔。
+         */
+        update(_elapseSeconds: number, _realElapseSec: number): void;
+        /**
+         * 销毁模块并恢复默认内存后端。
+         */
+        destroy(): void;
+        /**
+         * 设置存储后端。
+         * @param backend 存储后端。
+         */
+        setBackend(backend: IStorageBackend): void;
+        /**
+         * 设置默认命名空间。
+         * @param namespace 命名空间。
+         */
+        setNamespace(namespace: string): void;
+        /**
+         * 设置默认层级上下文。
+         * @param context 默认层级上下文。
+         */
+        setDefaultScope(context: StorageScopeInput): void;
+        /**
+         * 解析完整后端键。
+         * @param key 业务键。
+         * @param context 层级上下文。
+         * @returns 完整后端键信息。
+         */
+        resolveKey(key: string, context?: StorageScopeInput): ResolvedStorageKey;
+        /**
+         * 读取字符串值。
+         * @param key 业务键。
+         * @param context 层级上下文。
+         * @returns 字符串值；不存在时返回 null。
+         */
+        getString(key: string, context?: StorageScopeInput): string | null;
+        /**
+         * 写入字符串值。
+         * @param key 业务键。
+         * @param value 字符串值。
+         * @param context 层级上下文。
+         */
+        setString(key: string, value: string, context?: StorageScopeInput): void;
+        /**
+         * 读取 JSON 值。
+         * @param key 业务键。
+         * @param context 层级上下文。
+         * @param defaultValue 默认值。
+         * @returns JSON 值或默认值。
+         */
+        getJson<TValue>(key: string, context?: StorageScopeInput, defaultValue?: TValue): TValue | null;
+        /**
+         * 写入 JSON 值。
+         * @param key 业务键。
+         * @param value JSON 值。
+         * @param context 层级上下文。
+         */
+        setJson(key: string, value: unknown, context?: StorageScopeInput): void;
+        /**
+         * 判断键是否存在。
+         * @param key 业务键。
+         * @param context 层级上下文。
+         * @returns 是否存在。
+         */
+        hasItem(key: string, context?: StorageScopeInput): boolean;
+        /**
+         * 删除单个键。
+         * @param key 业务键。
+         * @param context 层级上下文。
+         */
+        removeItem(key: string, context?: StorageScopeInput): void;
+        /**
+         * 清空指定层级下的全部键。
+         * @param context 层级上下文。
+         * @returns 删除数量。
+         */
+        clearScope(context?: StorageScopeInput): number;
+        /**
+         * 清空指定命名空间下的全部键。
+         * @param namespace 命名空间；未传时使用默认命名空间。
+         * @returns 删除数量。
+         */
+        clearNamespace(namespace?: string): number;
+        /**
+         * 清空整个后端。
+         */
+        clearAll(): void;
+        private resolveScopePrefix;
+        private removeKeysByPrefix;
+        private mergeContext;
+        private toScopeContext;
+        private resolveScopeParts;
+        private requirePart;
+        private normalizePart;
+        private encodePart;
+    }
+}
+declare module "src/storage/index" {
+    /**
+     * 分级本地存储模块公共导出。
+     */
+    export * from "src/storage/i-storage-backend";
+    export * from "src/storage/storage-scope";
+    export * from "src/storage/memory-storage-backend";
+    export * from "src/storage/browser-local-storage-backend";
+    export * from "src/storage/hook-storage-backend";
+    export * from "src/storage/storage-module";
+}
+declare module "src/red-dot/red-dot-key" {
+    /**
+     * 红点节点对象 key。
+     */
+    export interface RedDotKey {
+        /** 运行时品牌字段，用于拒绝裸字符串和无关对象。 */
+        readonly __redDotKeyBrand: "RedDotKey";
+        /** 稳定调试与查找 id，格式为 namespace:path。 */
+        readonly id: string;
+        /** 项目或功能命名空间。 */
+        readonly namespace: string;
+        /** 命名空间内的点分路径。 */
+        readonly path: string;
+        /** 规范化后的路径分段。 */
+        readonly segments: readonly string[];
+    }
+    /**
+     * 红点树声明结构。
+     */
+    export type RedDotTreeSchema = {
+        readonly [name: string]: RedDotTreeSchema | null | true;
+    };
+    /**
+     * 红点树对象。
+     */
+    export type RedDotTree<TSchema extends RedDotTreeSchema> = RedDotKey & {
+        readonly [K in keyof TSchema]: TSchema[K] extends RedDotTreeSchema ? RedDotTree<TSchema[K]> : RedDotKey;
+    };
+    /**
+     * 创建单个红点 key。
+     *
+     * @param namespace 红点命名空间。
+     * @param path 命名空间内路径。
+     * @returns 红点 key 对象。
+     */
+    export function defineRedDotKey(namespace: string, path: string | readonly string[]): RedDotKey;
+    /**
+     * 创建声明式红点树。
+     *
+     * @param namespace 红点命名空间。
+     * @param schema 红点树结构。
+     * @returns 带对象 key 的红点树。
+     */
+    export function defineRedDotTree<TSchema extends RedDotTreeSchema>(namespace: string, schema: TSchema): RedDotTree<TSchema>;
+    /**
+     * 判断值是否为红点 key。
+     *
+     * @param value 待判断值。
+     * @returns 是否为红点 key。
+     */
+    export function isRedDotKey(value: unknown): value is RedDotKey;
+    /**
+     * 遍历红点树中的全部 key。
+     *
+     * @param root 红点树根节点。
+     * @returns 红点 key 列表。
+     */
+    export function collectRedDotKeys(root: RedDotKey): RedDotKey[];
+    /**
+     * 获取红点父节点 id。
+     *
+     * @param key 红点 key。
+     * @returns 父节点 id；根节点返回 null。
+     */
+    export function getRedDotParentId(key: RedDotKey): string | null;
+    /**
+     * 获取红点祖先节点 id 列表。
+     *
+     * @param key 红点 key。
+     * @returns 从父节点到根节点的 id 列表。
+     */
+    export function getRedDotAncestorIds(key: RedDotKey): string[];
+    /**
+     * 构建红点 id。
+     *
+     * @param namespace 红点命名空间。
+     * @param segments 路径分段。
+     * @returns 稳定红点 id。
+     */
+    export function buildRedDotId(namespace: string, segments: readonly string[]): string;
+}
+declare module "src/red-dot/red-dot-types" {
+    import { RedDotKey } from "src/red-dot/red-dot-key";
+    export type RedDotValue = boolean | number;
+    export type RedDotAggregateMode = "any" | "sum" | "max" | "self";
+    /**
+     * 红点节点当前运行时状态。
+     */
+    export interface RedDotState {
+        /** 标识节点的对象 key。 */
+        readonly key: RedDotKey;
+        /** 稳定节点 id，格式为 namespace:path。 */
+        readonly id: string;
+        /** 节点是否应显示为激活。 */
+        readonly active: boolean;
+        /** 红点数字数量。 */
+        readonly count: number;
+        /** 聚合后的原始红点值。 */
+        readonly value: RedDotValue;
+        /** 单调递增的状态版本。 */
+        readonly version: number;
+        /** 来自模块时间提供器的时间戳。 */
+        readonly updatedAt: number;
+        /** 最近一次改变节点的来源。 */
+        readonly source: string;
+        /** 规则求值失败时记录的最近错误。 */
+        readonly error: Error | null;
+    }
+    /**
+     * 注册红点节点时使用的选项。
+     */
+    export interface RedDotNodeOptions {
+        /** 自身值与子节点值的聚合策略。 */
+        aggregate?: RedDotAggregateMode;
+        /** 节点初始手动值。 */
+        initialValue?: RedDotValue;
+    }
+    /**
+     * 传给红点规则求值函数的上下文。
+     */
+    export interface RedDotEvaluateContext {
+        /** 当前正在求值的 key。 */
+        readonly key: RedDotKey;
+        /** 应用规则结果前的当前状态。 */
+        readonly state: RedDotState;
+        /** RedDotModule 模块实例。 */
+        readonly module: any;
+    }
+    /**
+     * 计算红点值的业务规则。
+     */
+    export interface RedDotRule {
+        /** 目标节点内可选的稳定规则 id。 */
+        readonly id?: string;
+        /** 可将此规则标脏的数据标签。 */
+        readonly tags?: readonly string[];
+        /** notifyLogin 是否应刷新此规则。 */
+        readonly refreshOnLogin?: boolean;
+        /**
+         * 计算当前红点值。
+         * @param context 红点求值上下文。
+         * @returns 红点布尔值或数量。
+         */
+        evaluate(context: RedDotEvaluateContext): RedDotValue;
+    }
+    /**
+     * 间隔或每日红点刷新计划选项。
+     */
+    export interface RedDotScheduleOptions {
+        /** 唯一刷新计划 id。 */
+        readonly id: string;
+        /** 计划触发时要标脏的 key。 */
+        readonly keys: readonly RedDotKey[];
+        /** 可选的间隔触发秒数。 */
+        readonly intervalSeconds?: number;
+        /** 可选的本地每日触发时间。 */
+        readonly dailyAt?: {
+            /** 本地小时，范围 0-23。 */
+            readonly hour: number;
+            /** 本地分钟，范围 0-59。 */
+            readonly minute?: number;
+            /** 本地秒，范围 0-59。 */
+            readonly second?: number;
+        };
+    }
+    /**
+     * 首次查看红点规则选项。
+     */
+    export interface RedDotFirstSeenOptions {
+        /** 可刷新首次查看规则的数据标签。 */
+        readonly tags?: readonly string[];
+        /** notifyLogin 是否应刷新首次查看规则。 */
+        readonly refreshOnLogin?: boolean;
+        /**
+         * 读取功能是否已经被查看。
+         * @returns 是否已经查看。
+         */
+        readSeen(): boolean;
+        /**
+         * 写入查看标记。
+         * @param seen 是否已经查看。
+         */
+        writeSeen(seen: boolean): void;
+    }
+    /**
+     * registerFirstSeen 返回的控制句柄。
+     */
+    export interface RedDotFirstSeenHandle {
+        /** 将功能标记为已查看并刷新节点。 */
+        markSeen(): void;
+        /** 重置查看标记并刷新节点。 */
+        resetSeen(): void;
+        /** 移除底层首次查看规则。 */
+        dispose(): void;
+    }
+    export type RedDotStateListener = (state: RedDotState) => void;
+    export type RedDotUnsubscribe = () => void;
+}
+declare module "src/red-dot/red-dot-module" {
+    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { RedDotFirstSeenHandle, RedDotFirstSeenOptions, RedDotNodeOptions, RedDotRule, RedDotScheduleOptions, RedDotState, RedDotStateListener, RedDotUnsubscribe, RedDotValue } from "src/red-dot/red-dot-types";
+    import { RedDotKey } from "src/red-dot/red-dot-key";
+    /**
+     * 红点状态运行时模块。
+     */
+    export class RedDotModule extends FLFrameworkModule {
+        private _nodes;
+        private _dirtyNodeIds;
+        private _tagRuleIds;
+        private _loginRuleIds;
+        private _rules;
+        private _schedules;
+        private _version;
+        private _autoRuleId;
+        private _nowProvider;
+        /**
+         * 更新红点定时器并刷新脏节点。
+         *
+         * @param elapseSeconds 逻辑帧间隔。
+         * @param realElapseSec 真实帧间隔。
+         */
+        update(elapseSeconds: number, realElapseSec: number): void;
+        /**
+         * 销毁模块并清空所有红点状态。
+         */
+        destroy(): void;
+        /**
+         * 设置当前时间提供器。
+         *
+         * @param provider 时间戳提供函数。
+         */
+        setNowProvider(provider: () => number): void;
+        /**
+         * 注册一棵红点 key 树。
+         *
+         * @param root 红点树根 key。
+         */
+        registerTree(root: RedDotKey): void;
+        /**
+         * 注册单个红点节点。
+         *
+         * @param key 红点 key。
+         * @param options 节点配置。
+         */
+        registerNode(key: RedDotKey, options?: RedDotNodeOptions): void;
+        /**
+         * 注册红点规则。
+         *
+         * @param key 红点 key。
+         * @param rule 红点规则。
+         * @returns 取消注册函数。
+         */
+        registerRule(key: RedDotKey, rule: RedDotRule): RedDotUnsubscribe;
+        /**
+         * 移除指定规则。
+         *
+         * @param ruleId 规则 id。
+         */
+        removeRule(ruleId: string): void;
+        /**
+         * 设置红点手动值。
+         *
+         * @param key 红点 key。
+         * @param value 红点值。
+         */
+        setValue(key: RedDotKey, value: RedDotValue): void;
+        /**
+         * 应用服务端推送的红点状态。
+         *
+         * @param key 红点 key。
+         * @param value 服务端红点值。
+         */
+        applyServerState(key: RedDotKey, value: RedDotValue): void;
+        /**
+         * 清除红点手动值。
+         *
+         * @param key 红点 key。
+         */
+        clearValue(key: RedDotKey): void;
+        /**
+         * 标记指定红点节点为脏。
+         *
+         * @param key 红点 key。
+         */
+        markDirty(key: RedDotKey): void;
+        /**
+         * 按数据标签标记相关规则节点为脏。
+         *
+         * @param tag 数据标签。
+         */
+        markDirtyByTag(tag: string): void;
+        /**
+         * 触发登录周期刷新。
+         */
+        notifyLogin(): void;
+        /**
+         * 注册定时刷新规则。
+         *
+         * @param options 定时刷新配置。
+         * @returns 取消定时刷新函数。
+         */
+        registerSchedule(options: RedDotScheduleOptions): RedDotUnsubscribe;
+        /**
+         * 注册首次查看红点规则。
+         *
+         * @param key 红点 key。
+         * @param options 首次查看配置。
+         * @returns 首次查看控制句柄。
+         */
+        registerFirstSeen(key: RedDotKey, options: RedDotFirstSeenOptions): RedDotFirstSeenHandle;
+        /**
+         * 订阅红点状态变化。
+         *
+         * @param key 红点 key。
+         * @param listener 状态监听器。
+         * @param emitImmediately 是否立即推送当前状态。
+         * @returns 取消订阅函数。
+         */
+        bind(key: RedDotKey, listener: RedDotStateListener, emitImmediately?: boolean): RedDotUnsubscribe;
+        /**
+         * 获取红点状态。
+         *
+         * @param key 红点 key。
+         * @returns 红点状态。
+         */
+        getState(key: RedDotKey): RedDotState;
+        /**
+         * 根据 id 解析已注册红点 key。
+         *
+         * @param id 红点 id。
+         * @returns 已注册 key；不存在时返回 null。
+         */
+        resolveKey(id: string): RedDotKey | null;
+        /**
+         * 立即刷新所有脏红点节点。
+         */
+        flush(): void;
+        private ensureNode;
+        private evaluateNodeRules;
+        private recomputeNode;
+        private aggregateCounts;
+        private resolveSource;
+        private notifyNode;
+        private safeNotify;
+        private updateSchedules;
+        private resolveNextDailyTimestamp;
+        private createState;
+        private toCount;
+        private assertRedDotKey;
+        private normalizeId;
+        private validateTimePart;
+    }
+}
+declare module "src/red-dot/index" {
+    export * from "src/red-dot/red-dot-key";
+    export * from "src/red-dot/red-dot-types";
+    export * from "src/red-dot/red-dot-module";
+}
+declare module "src/guide/guide-key" {
+    /**
+     * 引导对象 key。
+     */
+    export interface GuideKey {
+        /** 运行时品牌字段，用于拒绝裸字符串和无关对象。 */
+        readonly __guideKeyBrand: "GuideKey";
+        /** 稳定调试与查找 id，格式为 namespace:path。 */
+        readonly id: string;
+        /** 项目或功能命名空间。 */
+        readonly namespace: string;
+        /** 命名空间内的点分路径。 */
+        readonly path: string;
+        /** 规范化后的路径分段。 */
+        readonly segments: readonly string[];
+    }
+    /**
+     * 引导树声明结构。
+     */
+    export type GuideTreeSchema = {
+        readonly [name: string]: GuideTreeSchema | null | true;
+    };
+    /**
+     * 引导树对象。
+     */
+    export type GuideTree<TSchema extends GuideTreeSchema> = GuideKey & {
+        readonly [K in keyof TSchema]: TSchema[K] extends GuideTreeSchema ? GuideTree<TSchema[K]> : GuideKey;
+    };
+    /**
+     * 创建单个引导 key。
+     *
+     * @param namespace 引导命名空间。
+     * @param path 命名空间内路径。
+     * @returns 引导 key 对象。
+     */
+    export function defineGuideKey(namespace: string, path: string | readonly string[]): GuideKey;
+    /**
+     * 创建声明式引导树。
+     *
+     * @param namespace 引导命名空间。
+     * @param schema 引导树结构。
+     * @returns 带对象 key 的引导树。
+     */
+    export function defineGuideTree<TSchema extends GuideTreeSchema>(namespace: string, schema: TSchema): GuideTree<TSchema>;
+    /**
+     * 判断值是否为引导 key。
+     *
+     * @param value 待判断值。
+     * @returns 是否为引导 key。
+     */
+    export function isGuideKey(value: unknown): value is GuideKey;
+    /**
+     * 遍历引导树中的全部 key。
+     *
+     * @param root 引导树根节点。
+     * @returns 引导 key 列表。
+     */
+    export function collectGuideKeys(root: GuideKey): GuideKey[];
+    /**
+     * 构建引导 id。
+     *
+     * @param namespace 引导命名空间。
+     * @param segments 路径分段。
+     * @returns 稳定引导 id。
+     */
+    export function buildGuideId(namespace: string, segments: readonly string[]): string;
+}
+declare module "src/guide/guide-types" {
+    import { GuideKey } from "src/guide/guide-key";
+    /**
+     * 引导运行状态。
+     */
+    export type GuideStatus = "idle" | "preparing" | "running" | "waiting" | "paused" | "completed" | "skipped" | "failed";
+    /**
+     * 引导锁类型。
+     */
+    export type GuideLockType = "input" | "ui" | "battle" | "camera" | "timeline" | "custom";
+    /**
+     * 引导执行原因。
+     */
+    export type GuideFinishReason = "completed" | "skipped" | "failed" | "cancelled";
+    /**
+     * 引导事件。
+     */
+    export interface GuideEvent {
+        /** 事件类型。 */
+        readonly type: string;
+        /** 事件负载。 */
+        readonly payload?: unknown;
+    }
+    /**
+     * 引导运行上下文。
+     */
+    export interface GuideRuntimeContext {
+        /** 引导模块实例。 */
+        readonly module: unknown;
+        /** 当前引导流程。 */
+        readonly flow: GuideFlow;
+        /** 当前引导步骤。 */
+        readonly step: GuideStep | null;
+        /** 当前引导状态。 */
+        readonly state: GuideState;
+        /** 触发当前判断的事件。 */
+        readonly event?: GuideEvent;
+    }
+    /**
+     * 引导条件。
+     *
+     * @param context 引导运行上下文。
+     * @returns 是否满足条件。
+     */
+    export type GuideCondition = (context: GuideRuntimeContext) => boolean;
+    /**
+     * 引导配表条件描述。
+     * 可以直接传函数，也可以传策划配置中的条件 id 或带参数的条件对象。
+     */
+    export type GuideConfigCondition = GuideCondition | string | {
+        /** 条件 id，由项目侧条件解析器解释。 */
+        readonly id: string;
+        /** 条件参数，由项目侧条件解析器解释。 */
+        readonly payload?: unknown;
+    };
+    /**
+     * 引导配表条件解析器。
+     *
+     * @param condition 配表条件描述。
+     * @param context 引导运行上下文。
+     * @returns 是否满足条件。
+     */
+    export type GuideConfigConditionResolver = (condition: Exclude<GuideConfigCondition, GuideCondition>, context: GuideRuntimeContext) => boolean;
+    /**
+     * 引导动作描述。
+     */
+    export interface GuideAction {
+        /** 动作 id，用于调试和宿主侧识别。 */
+        readonly id?: string;
+        /** 动作类型，例如 dialog、spotlight、moveCamera、timeline、custom。 */
+        readonly type: string;
+        /** 动作目标，例如 UI 节点、实体 id、镜头锚点或项目自定义目标。 */
+        readonly target?: unknown;
+        /** 动作参数，由宿主 adapter 解释。 */
+        readonly payload?: unknown;
+        /** 动作失败时是否继续后续动作。 */
+        readonly continueOnError?: boolean;
+    }
+    /**
+     * 引导锁请求。
+     */
+    export interface GuideLockRequest {
+        /** 锁类型。 */
+        readonly type: GuideLockType | string;
+        /** 锁 id，缺省时使用类型作为 id。 */
+        readonly id?: string;
+        /** 锁参数，由宿主 adapter 解释。 */
+        readonly payload?: unknown;
+    }
+    /**
+     * 引导锁句柄。
+     */
+    export interface GuideLockHandle {
+        /** 释放锁。 */
+        release(): void;
+    }
+    /**
+     * 引导步骤。
+     */
+    export interface GuideStep {
+        /** 步骤 key。 */
+        readonly key: GuideKey;
+        /** 步骤进入条件。 */
+        readonly when?: GuideCondition;
+        /** 步骤完成条件。 */
+        readonly completeWhen?: GuideCondition;
+        /** 等待的事件类型。 */
+        readonly waitEvent?: string | readonly string[];
+        /** 步骤动作列表。 */
+        readonly actions?: readonly GuideAction[];
+        /** 步骤持有锁。 */
+        readonly locks?: readonly GuideLockRequest[];
+        /** action 执行后是否自动完成，默认为未设置 waitEvent 和 completeWhen 时自动完成。 */
+        readonly autoComplete?: boolean;
+    }
+    /**
+     * 引导流程。
+     */
+    export interface GuideFlow {
+        /** 流程 key。 */
+        readonly key: GuideKey;
+        /** 流程优先级。 */
+        readonly priority?: number;
+        /** 流程进入条件。 */
+        readonly when?: GuideCondition;
+        /** 能触发该流程自动启动的事件类型；为空时作为通用候选流程。 */
+        readonly triggerEvents?: readonly string[];
+        /** 流程步骤列表。 */
+        readonly steps: readonly GuideStep[];
+        /** 已完成后是否允许再次运行。 */
+        readonly repeatable?: boolean;
+    }
+    /**
+     * 引导 key 配表输入。
+     * 字符串和字符串数组会按注册入口传入的 namespace 转换为 GuideKey。
+     */
+    export type GuideKeyInput = GuideKey | string | readonly string[];
+    /**
+     * 引导步骤配表行。
+     */
+    export interface GuideStepConfig {
+        /** 步骤 key、路径或路径分段。 */
+        readonly key: GuideKeyInput;
+        /** 步骤进入条件。 */
+        readonly when?: GuideConfigCondition;
+        /** 步骤完成条件。 */
+        readonly completeWhen?: GuideConfigCondition;
+        /** 等待的事件类型。 */
+        readonly waitEvent?: string | readonly string[];
+        /** 步骤动作列表。 */
+        readonly actions?: readonly GuideAction[];
+        /** 步骤持有锁。 */
+        readonly locks?: readonly GuideLockRequest[];
+        /** action 执行后是否自动完成。 */
+        readonly autoComplete?: boolean;
+    }
+    /**
+     * 引导流程配表行。
+     */
+    export interface GuideFlowConfig {
+        /** 流程 key、路径或路径分段。 */
+        readonly key: GuideKeyInput;
+        /** 流程优先级。 */
+        readonly priority?: number;
+        /** 流程进入条件。 */
+        readonly when?: GuideConfigCondition;
+        /** 能触发该流程自动启动的事件类型；适合策划配表按事件收窄候选流程。 */
+        readonly triggerEvents?: readonly string[];
+        /** 流程步骤列表。 */
+        readonly steps: readonly GuideStepConfig[];
+        /** 已完成后是否允许再次运行。 */
+        readonly repeatable?: boolean;
+    }
+    /**
+     * 引导状态。
+     */
+    export interface GuideState {
+        /** 当前状态。 */
+        readonly status: GuideStatus;
+        /** 当前流程 key。 */
+        readonly flowKey: GuideKey | null;
+        /** 当前步骤 key。 */
+        readonly stepKey: GuideKey | null;
+        /** 当前步骤索引。 */
+        readonly stepIndex: number;
+        /** 状态版本。 */
+        readonly version: number;
+        /** 更新时间戳。 */
+        readonly updatedAt: number;
+        /** 等待事件类型。 */
+        readonly waitingFor: readonly string[];
+        /** 失败原因。 */
+        readonly error: Error | null;
+    }
+    /**
+     * 引导执行结果。
+     */
+    export interface GuideFlowResult {
+        /** 完成原因。 */
+        readonly reason: GuideFinishReason;
+        /** 流程 key。 */
+        readonly flowKey: GuideKey;
+        /** 失败原因。 */
+        readonly error?: Error;
+    }
+    /**
+     * 引导宿主适配器。
+     */
+    export interface GuideHostAdapter {
+        /**
+         * 执行动作。
+         *
+         * @param action 动作描述。
+         * @param context 运行上下文。
+         * @returns 同步或异步完成信号。
+         */
+        executeAction?(action: GuideAction, context: GuideRuntimeContext): void | Promise<void>;
+        /**
+         * 申请锁。
+         *
+         * @param lock 锁请求。
+         * @param context 运行上下文。
+         * @returns 锁句柄。
+         */
+        acquireLock?(lock: GuideLockRequest, context: GuideRuntimeContext): GuideLockHandle | void;
+        /**
+         * 流程开始回调。
+         *
+         * @param context 运行上下文。
+         * @returns 同步或异步完成信号。
+         */
+        onFlowStart?(context: GuideRuntimeContext): void | Promise<void>;
+        /**
+         * 流程结束回调。
+         *
+         * @param result 执行结果。
+         * @param context 运行上下文。
+         * @returns 同步或异步完成信号。
+         */
+        onFlowFinish?(result: GuideFlowResult, context: GuideRuntimeContext): void | Promise<void>;
+        /**
+         * 步骤开始回调。
+         *
+         * @param context 运行上下文。
+         * @returns 同步或异步完成信号。
+         */
+        onStepStart?(context: GuideRuntimeContext): void | Promise<void>;
+        /**
+         * 步骤结束回调。
+         *
+         * @param context 运行上下文。
+         * @returns 同步或异步完成信号。
+         */
+        onStepFinish?(context: GuideRuntimeContext): void | Promise<void>;
+    }
+    /**
+     * 引导进度适配器。
+     */
+    export interface GuideProgressAdapter {
+        /**
+         * 读取流程是否完成。
+         *
+         * @param key 流程 key。
+         * @returns 是否已完成。
+         */
+        isFlowCompleted(key: GuideKey): boolean;
+        /**
+         * 写入流程完成状态。
+         *
+         * @param key 流程 key。
+         * @param completed 是否完成。
+         */
+        setFlowCompleted(key: GuideKey, completed: boolean): void;
+    }
+    /**
+     * 引导状态监听器。
+     *
+     * @param state 引导状态。
+     */
+    export type GuideStateListener = (state: GuideState) => void;
+    /**
+     * 取消订阅函数。
+     */
+    export type GuideUnsubscribe = () => void;
+}
+declare module "src/guide/guide-module" {
+    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { GuideConfigConditionResolver, GuideEvent, GuideFlow, GuideFlowConfig, GuideFlowResult, GuideHostAdapter, GuideProgressAdapter, GuideState, GuideStateListener, GuideUnsubscribe } from "src/guide/guide-types";
+    import { GuideKey } from "src/guide/guide-key";
+    /**
+     * 引导运行时模块。
+     */
+    export class GuideModule extends FLFrameworkModule {
+        private _registeredKeys;
+        private _flows;
+        private _listeners;
+        private _hostAdapter;
+        private _progressAdapter;
+        private _configConditionResolver;
+        private _sortedFlowCache;
+        private _eventFlowCache;
+        private _sortedFlowCacheDirty;
+        private _currentFlow;
+        private _currentStep;
+        private _currentStepIndex;
+        private _activeLocks;
+        private _running;
+        private _activeFlowToken;
+        private _activeStepCompletionToken;
+        private _isFinishing;
+        private _finishResolver;
+        private _finishPromise;
+        private _version;
+        private _nowProvider;
+        private _state;
+        /**
+         * 更新引导模块。
+         *
+         * @param _elapseSeconds 逻辑帧间隔。
+         * @param _realElapseSec 真实帧间隔。
+         */
+        update(_elapseSeconds: number, _realElapseSec: number): void;
+        /**
+         * 销毁模块并释放所有引导锁。
+         */
+        destroy(): void;
+        /**
+         * 设置当前时间提供器。
+         *
+         * @param provider 时间戳提供函数。
+         */
+        setNowProvider(provider: () => number): void;
+        /**
+         * 设置宿主表现适配器。
+         *
+         * @param adapter 宿主适配器；传 null 可清除适配器。
+         */
+        setHostAdapter(adapter: GuideHostAdapter | null): void;
+        /**
+         * 设置引导进度适配器。
+         *
+         * @param adapter 进度适配器；传 null 可清除适配器。
+         */
+        setProgressAdapter(adapter: GuideProgressAdapter | null): void;
+        /**
+         * 设置引导配表条件解析器。
+         *
+         * @param resolver 条件解析器；传 null 可清除解析器。
+         */
+        setConfigConditionResolver(resolver: GuideConfigConditionResolver | null): void;
+        /**
+         * 注册一棵引导 key 树。
+         *
+         * @param root 引导树根 key。
+         */
+        registerTree(root: GuideKey): void;
+        /**
+         * 注册单个引导 key。
+         *
+         * @param key 引导 key。
+         */
+        registerKey(key: GuideKey): void;
+        /**
+         * 注册引导流程。
+         *
+         * @param flow 引导流程配置。
+         */
+        registerFlow(flow: GuideFlow): void;
+        /**
+         * 从策划配表注册引导流程。
+         *
+         * @param namespace 引导命名空间。
+         * @param config 引导流程配表。
+         * @returns 注册后的流程 key。
+         */
+        registerFlowConfig(namespace: string, config: GuideFlowConfig): GuideKey;
+        /**
+         * 注销引导流程。
+         *
+         * @param key 引导流程 key。
+         */
+        unregisterFlow(key: GuideKey): void;
+        /**
+         * 根据 id 解析已注册引导 key。
+         *
+         * @param id 引导 id。
+         * @returns 已注册 key；不存在时返回 null。
+         */
+        resolveKey(id: string): GuideKey | null;
+        /**
+         * 获取当前引导状态。
+         *
+         * @returns 当前状态快照。
+         */
+        getState(): GuideState;
+        /**
+         * 订阅引导状态变化。
+         *
+         * @param listener 状态监听器。
+         * @param emitImmediately 是否立即推送当前状态。
+         * @returns 取消订阅函数。
+         */
+        bind(listener: GuideStateListener, emitImmediately?: boolean): GuideUnsubscribe;
+        /**
+         * 尝试启动指定或当前可用引导流程。
+         *
+         * @param key 可选的引导流程 key。
+         * @param event 可选的触发事件。
+         * @returns 引导结果；没有可启动流程时返回 null。
+         */
+        tryStart(key?: GuideKey, event?: GuideEvent): Promise<GuideFlowResult | null>;
+        /**
+         * 启动指定引导流程。
+         *
+         * @param key 引导流程 key。
+         * @param force 是否忽略进度和进入条件强制启动。
+         * @param event 可选的触发事件。
+         * @returns 引导执行结果。
+         */
+        start(key: GuideKey, force?: boolean, event?: GuideEvent): Promise<GuideFlowResult>;
+        /**
+         * 通知业务事件并推进等待中的引导。
+         *
+         * @param type 事件类型。
+         * @param payload 事件负载。
+         * @returns 被推进的引导结果；没有完成流程时返回 null。
+         */
+        notifyEvent(type: string, payload?: unknown): Promise<GuideFlowResult | null>;
+        /**
+         * 手动完成当前步骤。
+         *
+         * @param event 可选的完成事件。
+         * @returns 引导结果；流程未结束时返回 null。
+         */
+        completeCurrentStep(event?: GuideEvent): Promise<GuideFlowResult | null>;
+        /**
+         * 跳过当前引导流程。
+         *
+         * @param markCompleted 是否把流程标记为已完成。
+         * @returns 引导结果；没有运行中流程时返回 null。
+         */
+        skip(markCompleted?: boolean): Promise<GuideFlowResult | null>;
+        /**
+         * 取消当前引导流程。
+         *
+         * @returns 引导结果；没有运行中流程时返回 null。
+         */
+        cancel(): Promise<GuideFlowResult | null>;
+        /**
+         * 重置指定流程进度。
+         *
+         * @param key 引导流程 key。
+         */
+        resetProgress(key: GuideKey): void;
+        private advanceToNextStep;
+        private enterStep;
+        private acquireStepLocks;
+        private executeAction;
+        private failCurrentFlow;
+        private finishCurrentFlow;
+        private finishCurrentFlowOnce;
+        private getFlow;
+        private getFlowOrThrow;
+        private findEligibleFlow;
+        private getSortedFlows;
+        private invalidateFlowCache;
+        private validateFlow;
+        private createFlowFromConfig;
+        private createStepFromConfig;
+        private resolveConfigKey;
+        private resolveConfigCondition;
+        private canFlowStartFromEvent;
+        private normalizeTriggerEvents;
+        private createRuntimeContext;
+        private shouldWait;
+        private getWaitingEvents;
+        private isStepWaitingForEvent;
+        private safeCallHost;
+        private releaseAllLocks;
+        private emitState;
+        private createState;
+        private safeNotify;
+        private isCurrentFlowSnapshot;
+        private isCurrentStepSnapshot;
+        private assertGuideKey;
+        private normalizeId;
+    }
+}
+declare module "src/guide/index" {
+    export * from "src/guide/guide-key";
+    export * from "src/guide/guide-types";
+    export * from "src/guide/guide-module";
 }
 declare module "src/helper/fl-i-zip-helper" {
     /**
@@ -15103,6 +16909,9 @@ declare module "src/fl-framework-core" {
     export * as net from "src/network/index";
     export * as localization from "src/localization/index";
     export * as diagnostics from "src/diagnostics/index";
+    export * as storage from "src/storage/index";
+    export * as redDot from "src/red-dot/index";
+    export * as guide from "src/guide/index";
     export * as helper from "src/helper/index";
     export * as mvvm from "src/mvvm/index";
     export * as task from "src/task/index";
@@ -15111,9 +16920,13 @@ declare module "src/fl-framework-core" {
     export { ProcedureModule } from "src/procedure/procedure-module";
     export { RuntimeDiagnosticsModule } from "src/diagnostics/runtime-diagnostics-module";
     export { RuntimeProfilerModule } from "src/diagnostics/runtime-profiler-module";
+    export { StorageModule } from "src/storage/storage-module";
+    export { RedDotModule } from "src/red-dot/red-dot-module";
+    export { GuideModule } from "src/guide/guide-module";
     export { RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, createRuntimeProfilerDefaultDiagnosticBundleSinks, registerRuntimeProfilerDefaultDiagnosticBundleSinks } from "src/diagnostics/runtime-profiler-default-sinks";
     export { createRuntimeProfilerInspectorView, findRuntimeProfilerInspectorPanel } from "src/diagnostics/runtime-profiler-inspector-view";
     export { VirtualListController, calculateVirtualListRange } from "src/ui/virtual-list";
+    export { UIKind, UILayerName, UINavigationIntent, UIDuplicateOpenPolicy, getUILayerGroupName, parseUILayerName } from "src/ui/ui-show-config";
     export type { VirtualListDataSource, VirtualListItemKey, VirtualListItemView, VirtualListRange, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
 }
 /**
@@ -15295,16 +17108,27 @@ declare module "adapter/godot/asset/godot-asset-helper" {
          */
         missingBridgeMessageFactory?: GodotMissingAssetBridgeMessageFactory;
     }
+    /** Godot 默认资源地址解析器参数。 */
+    export interface DefaultGodotAssetAddressResolverOptions {
+        /**
+         * 是否从资源路径中移除重复的包名前缀。
+         * `bundleName: "entity", assetName: "entity/hero"` resolves to `entity/hero`.
+         */
+        stripPackagePrefixFromAssetPath?: boolean;
+    }
     /**
      * Godot 默认资源地址解析器。
      */
     export class DefaultGodotAssetAddressResolver implements GodotAssetAddressResolver {
+        private readonly _options;
         private readonly _logicalAddressResolver;
+        constructor(_options?: DefaultGodotAssetAddressResolverOptions);
         resolve(request: {
             bundleName: string;
             assetName: string;
             operation: AssetAddressOperation;
         }): GodotResolvedAssetAddress;
+        private normalizeResolvedAddress;
     }
     /**
      * Godot 可配置资源桥接适配器。
@@ -15454,19 +17278,95 @@ declare module "adapter/godot/asset/godot-asset-release-backend" {
         private isBridge;
     }
 }
+declare module "adapter/godot/asset/godot-resource-loader-asset-bridge" {
+    import { ResourceLoader } from "godot";
+    import * as fl from "src/fl-framework-core";
+    import { GodotAssetBridge, GodotResolvedAssetAddress } from "adapter/godot/asset/godot-asset-helper";
+    /**
+     * Resolves a Godot type hint for a framework resource request.
+     */
+    export type GodotResourceTypeHintResolver = <T>(address: GodotResolvedAssetAddress, assetType?: fl.Constructor<T>) => string | undefined;
+    /**
+     * Loads a logical Godot bundle or resource group.
+     */
+    export type GodotResourceLoaderBundleResolver = <T>(address: GodotResolvedAssetAddress) => T | Promise<T>;
+    /**
+     * Loads a remote resource through project-owned Godot networking nodes.
+     */
+    export type GodotResourceLoaderRemoteLoader = <T>(url: string, ext?: Object) => T | Promise<T>;
+    /**
+     * Godot 默认 ResourceLoader 资源桥接配置。
+     */
+    export interface GodotResourceLoaderAssetBridgeOptions {
+        /**
+         * `loadAsset` 默认使用的 Godot 类型提示。
+         */
+        defaultTypeHint?: string;
+        /**
+         * `loadPrefab` 使用的 Godot 类型提示，默认是 `PackedScene`。
+         */
+        prefabTypeHint?: string;
+        /**
+         * 默认 `loadBundle` 回退逻辑使用的 Godot 类型提示。
+         */
+        bundleTypeHint?: string;
+        /**
+         * Godot ResourceLoader 缓存模式。
+         */
+        cacheMode?: ResourceLoader.CacheMode | number;
+        /**
+         * 可选的动态 Godot 类型提示解析器。
+         */
+        typeHintResolver?: GodotResourceTypeHintResolver;
+        /**
+         * 可选的项目自定义 bundle 解析器。
+         */
+        bundleResolver?: GodotResourceLoaderBundleResolver;
+        /**
+         * 可选的项目自定义远程资源加载器。
+         */
+        remoteLoader?: GodotResourceLoaderRemoteLoader;
+        /**
+         * 是否在 `load` 前调用 `ResourceLoader.exists` 做存在性校验。
+         */
+        validateExists?: boolean;
+    }
+    /**
+     * Default Godot asset bridge backed by GodotJS `ResourceLoader`.
+     */
+    export class GodotResourceLoaderAssetBridge implements GodotAssetBridge {
+        private readonly _options;
+        /**
+         * Creates a ResourceLoader-backed asset bridge.
+         * @param _options Bridge options.
+         */
+        constructor(_options?: GodotResourceLoaderAssetBridgeOptions);
+        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
+        loadPrefab(address: GodotResolvedAssetAddress): Promise<Object>;
+        loadBundle<T>(address: GodotResolvedAssetAddress): Promise<T>;
+        loadRemote<T>(url: string, ext?: Object): Promise<T>;
+        private loadResource;
+        private loadWithCacheMode;
+        private resolveTypeHint;
+    }
+}
 declare module "adapter/godot/entity/godot-entity-group-helper" {
     import * as fl from "src/fl-framework-core";
+    /** Godot entity group host-root mapping. */
+    export type GodotEntityGroupRootMap = Record<string, Object>;
     /**
-     * Godot 实体分组帮助器。
-     * 用于向框架暴露宿主实体分组根节点。
+     * Exposes Godot host roots to framework entity groups.
      */
     export class GodotEntityGroupHelper implements fl.Entity.IEntityGroupHelper {
         readonly hostRoot?: Object;
+        readonly hostRoots: GodotEntityGroupRootMap;
+        constructor(hostRoot?: Object, hostRoots?: GodotEntityGroupRootMap);
         /**
-         * 创建 Godot 实体分组帮助器。
-         * @param hostRoot 宿主分组根节点。
+         * Resolves a host root by logical entity group name.
+         * @param groupName Entity group name.
+         * @returns The group-specific root, or the default root when no mapping exists.
          */
-        constructor(hostRoot?: Object);
+        getHostRoot(groupName?: string): Object | undefined;
     }
 }
 declare module "adapter/godot/ui/godot-ui-group-helper" {
@@ -15545,6 +17445,25 @@ declare module "adapter/godot/bootstrap/godot-framework-bootstrap" {
         assetReleaseBackend?: fl.asset.IAssetReleaseBackend | null;
         /** 未直接传入 `assetReleaseBackend` 时，用于创建默认 Godot 释放后端的参数。 */
         assetReleaseBackendOptions?: GodotAssetReleaseBackendOptions;
+        /** 分级本地存储后端。 */
+        storageBackend?: fl.storage.IStorageBackend;
+    }
+    /** Godot 实体分组启动描述。 */
+    export interface GodotEntityGroupBootstrapOptions {
+        /** 实体分组名称。 */
+        name: string;
+        /** 当前实体分组宿主根节点。 */
+        root?: Object;
+        /** 当前实体分组自定义辅助器。 */
+        helper?: fl.Entity.IEntityGroupHelper;
+        /** 实体实例对象池自动释放间隔。 */
+        instanceAutoReleaseInterval?: number;
+        /** 实体实例对象池容量。 */
+        instanceCapacity?: number;
+        /** 实体实例对象池过期时间。 */
+        instanceExpireTime?: number;
+        /** 实体实例对象池优先级。 */
+        instancePriority?: number;
     }
     /**
      * Godot 一键 bootstrap 参数。
@@ -15605,6 +17524,8 @@ declare module "adapter/godot/bootstrap/godot-framework-bootstrap" {
         entityGroupHelper?: fl.Entity.IEntityGroupHelper;
         /** 默认实体分组宿主根对象。 */
         entityGroupRoot?: Object;
+        /** Entity 分组列表。未传时使用兼容旧版的单默认分组。 */
+        entityGroups?: GodotEntityGroupBootstrapOptions[];
         /** 网络通道辅助器。未传时不自动创建网络通道。 */
         networkChannelHelper?: fl.net.INetChannelHelper;
         /** 网络通道编号。 */
@@ -15634,6 +17555,8 @@ declare module "adapter/godot/bootstrap/godot-framework-bootstrap" {
         networkModule: fl.net.NetworkModule;
         /** RuntimeProfiler 模块。 */
         profilerModule: fl.RuntimeProfilerModule;
+        /** 分级本地存储模块。 */
+        storageModule: fl.storage.StorageModule;
     }
     /**
      * Godot 运行时框架驱动器。
@@ -15689,6 +17612,68 @@ declare module "adapter/godot/entity/godot-entity" {
          * @param parent 新的父节点；传入 `null` 表示解除父子关系。
          */
         reparent?(parent: Object | null): void;
+        /**
+         * 设置宿主节点位置。
+         * @param position Godot Vector2、Vector3 或项目侧兼容的位置对象。
+         */
+        setPosition?(position: Object): void;
+        /**
+         * 设置宿主节点旋转。
+         * @param rotation Godot 旋转数值或项目侧兼容的旋转对象。
+         */
+        setRotation?(rotation: number | Object): void;
+        /**
+         * 设置宿主节点缩放。
+         * @param scale Godot Vector2、Vector3 或项目侧兼容的缩放对象。
+         */
+        setScale?(scale: Object): void;
+        /**
+         * 设置宿主节点整体变换。
+         * @param transform Godot Transform 或项目侧兼容的变换对象。
+         */
+        setTransform?(transform: Object): void;
+        /**
+         * 设置宿主节点渲染层级。
+         * @param zIndex Godot CanvasItem z_index 值。
+         */
+        setZIndex?(zIndex: number): void;
+        /**
+         * 设置宿主节点调制颜色。
+         * @param modulate Godot Color 或项目侧兼容的颜色对象。
+         */
+        setModulate?(modulate: Object): void;
+        /**
+         * 播放宿主节点或子节点 AnimationPlayer 动画。
+         * @param animationName 动画名称。
+         * @param options 动画播放选项。
+         */
+        playAnimation?(animationName: string, options?: Object): void;
+        /**
+         * 停止宿主节点或子节点 AnimationPlayer 动画。
+         * @param animationName 动画名称；默认实现可忽略。
+         */
+        stopAnimation?(animationName?: string): void;
+        /**
+         * 播放项目侧约定的 Tween。
+         * @param tweenName Tween 名称。
+         * @param state Tween 初始状态或参数。
+         */
+        playTween?(tweenName: string, state?: Object): void;
+        /**
+         * 向宿主节点发送表现提示。
+         * @param cueName 提示名称。
+         * @param payload 提示参数。
+         */
+        emitCue?(cueName: string, payload?: Object): void;
+        /**
+         * 批量同步宿主节点状态。
+         * @param state 需要同步到宿主节点的状态对象。
+         */
+        applyState?(state: Object): void;
+        /**
+         * 销毁或释放宿主节点。
+         */
+        dispose?(): void;
     }
     /**
      * Godot 默认实体实现。
@@ -15720,6 +17705,152 @@ declare module "adapter/godot/entity/godot-entity" {
         onDetachFrom(parentEntity: fl.Entity.IEntity, userData: Object): void;
         onUpdate(elapseSeconds: number, realElapseSeconds: number): void;
     }
+}
+declare module "adapter/godot/ui/godot-ui-ctrl" {
+    import * as fl from "src/fl-framework-core";
+    /**
+     * Godot UI 控制器底层句柄约定。
+     */
+    export interface GodotUIHandle {
+        /**
+         * 设置宿主节点显隐。
+         * @param visible 是否显示宿主节点。
+         */
+        setVisible?(visible: boolean): void;
+        /**
+         * 重设宿主父节点。
+         * @param parent 新的父节点；传入 `null` 表示解除父子关系。
+         */
+        reparent?(parent: Object | null): void;
+        /**
+         * 设置宿主显示深度。
+         * @param depth 最终显示深度值。
+         */
+        setDepth?(depth: number): void;
+        /**
+         * 销毁或释放宿主节点。
+         */
+        dispose?(): void;
+    }
+    /**
+     * Godot 默认 UI 控制器实现。
+     * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
+     */
+    export class GodotUICtrl implements fl.ui.IUICtrl {
+        private readonly _handle;
+        private _uiid;
+        private _assetName;
+        private _group;
+        private _pauseCoveredUICtrl;
+        private _depthInGroup;
+        /**
+         * 创建默认 Godot UI 控制器。
+         * @param _handle 宿主侧 UI 句柄。
+         */
+        constructor(_handle: GodotUIHandle);
+        get UIID(): number;
+        get uiCtrlAssetName(): string;
+        get uiHandler(): Object;
+        get uiGroup(): fl.ui.IUIGroup;
+        get depthInGroup(): number;
+        get pauseCoverdUICtrl(): boolean;
+        onInit(UIID: number, uiCtrlAssetName: string, uiGroup: fl.ui.IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void;
+        onShow(userData?: Object): void;
+        onRecycle(): void;
+        onClose(isShutdown: boolean, userData?: Object): void;
+        onPause(): void;
+        onResume(): void;
+        onCover(): void;
+        onUncover(): void;
+        onActive(userData?: Object): void;
+        onUpdate(elapseSeconds: number, realElapseSec: number): void;
+        onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
+    }
+}
+declare module "adapter/godot/runtime/godot-native-node-handle" {
+    import { Node } from "godot";
+    import { GodotEntityHandle } from "adapter/godot/entity/godot-entity";
+    import { GodotUIHandle } from "adapter/godot/ui/godot-ui-ctrl";
+    const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
+    /**
+     * Godot 原生节点句柄配置。
+     */
+    export interface GodotNativeNodeHandleOptions {
+        /**
+         * `dispose` 调用时的释放策略。
+         */
+        disposeMode?: "queue_free" | "detach";
+    }
+    /**
+     * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
+     */
+    export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
+        readonly node: Node;
+        private readonly _options;
+        private readonly [GODOT_NATIVE_NODE_HANDLE_FLAG];
+        /**
+         * Creates a native Godot node handle.
+         * @param node The Godot node controlled by the framework.
+         * @param _options Handle behavior options.
+         */
+        constructor(node: Node, _options?: GodotNativeNodeHandleOptions);
+        /**
+         * Raw Godot node alias for host code that prefers explicit naming.
+         */
+        get rawNode(): Node;
+        setVisible(visible: boolean): void;
+        reparent(parent: Object | null): void;
+        setDepth(depth: number): void;
+        setPosition(position: Object): void;
+        setRotation(rotation: number | Object): void;
+        setScale(scale: Object): void;
+        setTransform(transform: Object): void;
+        setZIndex(zIndex: number): void;
+        setModulate(modulate: Object): void;
+        playAnimation(animationName: string, options?: Object): void;
+        stopAnimation(_animationName?: string): void;
+        playTween(tweenName: string, state?: Object): void;
+        emitCue(cueName: string, payload?: Object): void;
+        applyState(state: Object): void;
+        dispose(): void;
+        private resolveAnimationPlayer;
+    }
+    /**
+     * Checks whether an object is the default native Godot handle.
+     * @param value Object to check.
+     * @returns Whether the object is a `GodotNativeNodeHandle`.
+     */
+    export function isGodotNativeNodeHandle(value: unknown): value is GodotNativeNodeHandle;
+    /**
+     * Checks whether an object behaves like a Godot Node.
+     * @param value Object to check.
+     * @returns Whether the object exposes the minimal Node API used by the adapter.
+     */
+    export function isGodotNodeLike(value: unknown): value is Node;
+    /**
+     * Resolves a Godot Node from a raw node, native handle, or custom wrapper.
+     * @param value Value to resolve.
+     * @returns The resolved Godot Node, or `null` when none is available.
+     */
+    export function resolveGodotNode(value: Object | null | undefined): Node | null;
+    /**
+     * Reparents a Godot Node using the engine's parent-child API.
+     * @param node Node to move.
+     * @param parent Target parent, or `null` to detach.
+     */
+    export function reparentGodotNode(node: Node, parent: Node | null): void;
+    /**
+     * Instantiates a Godot PackedScene or wraps an existing Godot Node.
+     * @param asset PackedScene, Node, or wrapper with a resolvable node.
+     * @returns A framework handle for the instantiated Godot node.
+     */
+    export function instantiateGodotNativeNode(asset: Object): GodotNativeNodeHandle;
+    /**
+     * Releases either the default Godot handle or a raw Godot Node.
+     * @param value Handle or node to release.
+     * @returns Whether a native Godot node was released.
+     */
+    export function disposeGodotNativeNodeLike(value: Object | null | undefined): boolean;
 }
 declare module "adapter/godot/entity/godot-entity-helper" {
     import * as fl from "src/fl-framework-core";
@@ -15753,7 +17884,7 @@ declare module "adapter/godot/entity/godot-entity-helper" {
          * @param _registry 实体预制体注册表。
          * @param _instantiate 宿主实体实例化函数。
          */
-        constructor(_registry: GodotEntityPrefabRegistry, _instantiate: (entityAsset: Object) => GodotEntityHandle);
+        constructor(_registry: GodotEntityPrefabRegistry, _instantiate?: (entityAsset: Object) => GodotEntityHandle);
         instantiateEntity(entityAsset: Object): Object;
         createEntity(entityInstance: Object, entityGroup: fl.Entity.IEntityGroup, userData: Object, context?: fl.Entity.IEntityCreateContext): fl.Entity.IEntity;
         releaseEntity(entityAsset: Object, entityInstance: Object): void;
@@ -15840,63 +17971,6 @@ declare module "adapter/godot/network/godot-network-channel-helper" {
         protected createPacket(packet: JsonNetworkPacket): GodotEncodedPacket;
     }
 }
-declare module "adapter/godot/ui/godot-ui-ctrl" {
-    import * as fl from "src/fl-framework-core";
-    /**
-     * Godot UI 控制器底层句柄约定。
-     */
-    export interface GodotUIHandle {
-        /**
-         * 设置宿主节点显隐。
-         * @param visible 是否显示宿主节点。
-         */
-        setVisible?(visible: boolean): void;
-        /**
-         * 重设宿主父节点。
-         * @param parent 新的父节点；传入 `null` 表示解除父子关系。
-         */
-        reparent?(parent: Object | null): void;
-        /**
-         * 设置宿主显示深度。
-         * @param depth 最终显示深度值。
-         */
-        setDepth?(depth: number): void;
-    }
-    /**
-     * Godot 默认 UI 控制器实现。
-     * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
-     */
-    export class GodotUICtrl implements fl.ui.IUICtrl {
-        private readonly _handle;
-        private _uiid;
-        private _assetName;
-        private _group;
-        private _pauseCoveredUICtrl;
-        private _depthInGroup;
-        /**
-         * 创建默认 Godot UI 控制器。
-         * @param _handle 宿主侧 UI 句柄。
-         */
-        constructor(_handle: GodotUIHandle);
-        get UIID(): number;
-        get uiCtrlAssetName(): string;
-        get uiHandler(): Object;
-        get uiGroup(): fl.ui.IUIGroup;
-        get depthInGroup(): number;
-        get pauseCoverdUICtrl(): boolean;
-        onInit(UIID: number, uiCtrlAssetName: string, uiGroup: fl.ui.IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void;
-        onShow(userData?: Object): void;
-        onRecycle(): void;
-        onClose(isShutdown: boolean, userData?: Object): void;
-        onPause(): void;
-        onResume(): void;
-        onCover(): void;
-        onUncover(): void;
-        onActive(userData?: Object): void;
-        onUpdate(elapseSeconds: number, realElapseSec: number): void;
-        onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
-    }
-}
 declare module "adapter/godot/ui/godot-ui-ctrl-helper" {
     import * as fl from "src/fl-framework-core";
     import { GodotUIHandle } from "adapter/godot/ui/godot-ui-ctrl";
@@ -15930,7 +18004,7 @@ declare module "adapter/godot/ui/godot-ui-ctrl-helper" {
          * @param _registry UI 打开配置注册表。
          * @param _instantiate UI 宿主实例化函数。
          */
-        constructor(_registry: GodotUIShowConfigRegistry, _instantiate: (uiCtrlAsset: Object) => GodotUIHandle);
+        constructor(_registry: GodotUIShowConfigRegistry, _instantiate?: (uiCtrlAsset: Object) => GodotUIHandle);
         instantiateUICtrl(uiCtrlAsset: Object): Object;
         createUICtrl(uiCtrlInstance: Object, uiGroup: fl.ui.IUIGroup, userData: Object, context?: fl.ui.IUICtrlCreateContext): fl.ui.IUICtrl;
         releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void;
@@ -15948,6 +18022,52 @@ declare module "adapter/godot/ui/godot-ui-ctrl-helper" {
          */
         private resolveAssetName;
     }
+}
+declare module "adapter/godot/storage/godot-storage-backend" {
+    import * as fl from "src/fl-framework-core";
+    /**
+     * Godot 存储桥接 hook 集合。
+     */
+    export type GodotStorageBackendHooks = fl.storage.HookStorageBackendHooks;
+    /**
+     * Godot 存储后端参数。
+     */
+    export interface GodotStorageBackendOptions {
+        /** 后端名称，用于错误提示。 */
+        name?: string;
+    }
+    /**
+     * 基于项目侧 Godot hook 的键值存储后端。
+     */
+    export class GodotStorageBackend extends fl.storage.HookStorageBackend {
+        constructor(hooks: GodotStorageBackendHooks, options?: GodotStorageBackendOptions);
+    }
+}
+declare module "adapter/godot/ui/godot-ui-mask-helper" {
+    import { ColorRect, Control, Node } from "godot";
+    import { ui } from "src/fl-framework-core";
+    /**
+     * Ensures a standard Godot mask node exists below a UI root.
+     * @param root UI root node.
+     * @param nodeName Mask node name.
+     * @returns Existing or newly-created mask node.
+     */
+    export function ensureGodotMaskNode(root: Node, nodeName?: string): ColorRect;
+    /**
+     * Applies standard mask visual and input blocking behavior.
+     * @param maskNode Mask control.
+     * @param maskPolicy Framework mask policy.
+     * @param referenceNode Optional node used for sizing hints.
+     */
+    export function applyGodotMaskVisual(maskNode: Control, maskPolicy?: ui.UIMaskPolicy, referenceNode?: Control | null): void;
+    /**
+     * Binds or clears close-on-mask-tap behavior.
+     * @param maskNode Mask control.
+     * @param handler Close callback.
+     * @param closePolicy Framework close policy.
+     * @param maskPolicy Framework mask policy.
+     */
+    export function bindGodotMaskClose(maskNode: Control, handler: (() => void) | null, closePolicy?: ui.UIClosePolicy, maskPolicy?: ui.UIMaskPolicy): void;
 }
 declare module "adapter/godot/ui/godot-virtual-list-adapter" {
     import { VirtualListController, VirtualListDataSource, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
@@ -16004,11 +18124,12 @@ declare module "adapter/godot/ui/godot-virtual-list-adapter" {
     export function bindGodotVirtualList<T>(bridge: GodotVirtualListBridge<T>, source: VirtualListDataSource<T>): GodotVirtualListBinding<T>;
 }
 declare module "adapter/godot/index" {
-    import { asset, Entity, net, objectPool, ui } from "src/fl-framework-core";
+    import { asset, Entity, net, objectPool, storage, ui } from "src/fl-framework-core";
     import { LogicalAssetAddressResolver } from "adapter/common/asset-address-resolver";
-    import { GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotAssetHelperOptions, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotResolvedAssetAddress } from "adapter/godot/asset/godot-asset-helper";
+    import { GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotAssetHelperOptions, DefaultGodotAssetAddressResolverOptions, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotResolvedAssetAddress } from "adapter/godot/asset/godot-asset-helper";
     import { GodotAssetReleaseBackendOptions, GodotAssetReleaseBridge, GodotAssetReleaseBridgeHooks } from "adapter/godot/asset/godot-asset-release-backend";
-    import { bindGodotFrameworkAdapters, bootstrapGodotFramework, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotFrameworkContext } from "adapter/godot/bootstrap/godot-framework-bootstrap";
+    import type { GodotResourceLoaderAssetBridgeOptions, GodotResourceLoaderBundleResolver, GodotResourceLoaderRemoteLoader, GodotResourceTypeHintResolver } from "adapter/godot/asset/godot-resource-loader-asset-bridge";
+    import { bindGodotFrameworkAdapters, bootstrapGodotFramework, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotEntityGroupBootstrapOptions, GodotFrameworkContext } from "adapter/godot/bootstrap/godot-framework-bootstrap";
     import { GodotEntityHandle } from "adapter/godot/entity/godot-entity";
     import { GodotEntityPrefabConfig, GodotEntityPrefabRegistry } from "adapter/godot/entity/godot-entity-helper";
     import { createGodotNetworkChannel } from "adapter/godot/network/godot-network-bootstrap";
@@ -16016,6 +18137,8 @@ declare module "adapter/godot/index" {
     import { GodotUIHandle } from "adapter/godot/ui/godot-ui-ctrl";
     import { GodotUIShowConfigRegistry } from "adapter/godot/ui/godot-ui-ctrl-helper";
     import { GodotUIGroupHelperOptions } from "adapter/godot/ui/godot-ui-group-helper";
+    import { GodotStorageBackendHooks, GodotStorageBackendOptions } from "adapter/godot/storage/godot-storage-backend";
+    import type { GodotNativeNodeHandleOptions } from "adapter/godot/runtime/godot-native-node-handle";
     /**
      * Godot 适配器函数门面。
      * 这里只保留可直接调用的桥接函数。
@@ -16026,20 +18149,24 @@ declare module "adapter/godot/index" {
         createGodotNetworkChannel: typeof createGodotNetworkChannel;
     };
     export { LogicalAssetAddressResolver };
-    export type { GodotResolvedAssetAddress, GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotAssetHelperOptions, GodotAssetReleaseBridge, GodotAssetReleaseBridgeHooks, GodotAssetReleaseBackendOptions, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotFrameworkContext, GodotEntityHandle, GodotEntityPrefabConfig, GodotEntityPrefabRegistry, GodotEncodedPacket, GodotNetworkCodec, GodotUIHandle, GodotUIShowConfigRegistry, GodotUIGroupHelperOptions };
-    export { asset, objectPool, ui, Entity, net };
+    export type { GodotResolvedAssetAddress, GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotAssetHelperOptions, DefaultGodotAssetAddressResolverOptions, GodotAssetReleaseBridge, GodotAssetReleaseBridgeHooks, GodotAssetReleaseBackendOptions, GodotResourceLoaderAssetBridgeOptions, GodotResourceLoaderBundleResolver, GodotResourceLoaderRemoteLoader, GodotResourceTypeHintResolver, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotEntityGroupBootstrapOptions, GodotFrameworkContext, GodotNativeNodeHandleOptions, GodotEntityHandle, GodotEntityPrefabConfig, GodotEntityPrefabRegistry, GodotEncodedPacket, GodotNetworkCodec, GodotUIHandle, GodotUIShowConfigRegistry, GodotUIGroupHelperOptions, GodotStorageBackendHooks, GodotStorageBackendOptions };
+    export { asset, objectPool, ui, Entity, net, storage };
     export * from "adapter/godot/bootstrap/godot-framework-bootstrap";
     export * from "adapter/godot/asset/godot-asset-helper";
     export * from "adapter/godot/asset/godot-asset-release-backend";
+    export * from "adapter/godot/asset/godot-resource-loader-asset-bridge";
+    export * from "adapter/godot/runtime/godot-native-node-handle";
     export * from "adapter/godot/ui/godot-ui-ctrl";
     export * from "adapter/godot/ui/godot-ui-ctrl-helper";
     export * from "adapter/godot/ui/godot-ui-group-helper";
+    export * from "adapter/godot/ui/godot-ui-mask-helper";
     export * from "adapter/godot/ui/godot-virtual-list-adapter";
     export * from "adapter/godot/entity/godot-entity";
     export * from "adapter/godot/entity/godot-entity-helper";
     export * from "adapter/godot/entity/godot-entity-group-helper";
     export * from "adapter/godot/network/godot-network-channel-helper";
     export * from "adapter/godot/network/godot-network-bootstrap";
+    export * from "adapter/godot/storage/godot-storage-backend";
     export * from "adapter/common/asset-address-resolver";
 }
 declare module "src/entries/fl-framework.godot" {
@@ -16105,6 +18232,132 @@ declare module "src/mvvm/mobx/mobx" {
     export const isComputed: any;
     export const isAction: any;
     export const toJS: any;
+}
+
+declare module "godot" {
+    export class Object {
+    }
+
+    export class RefCounted extends Object {
+    }
+
+    export class Resource extends RefCounted {
+        resource_path?: string;
+    }
+
+    export class Node extends Object {
+        name: string;
+        visible: boolean;
+        z_index: number;
+        process_mode: number;
+        position?: Vector2 | Vector3 | Object;
+        rotation?: number | Vector3 | Object;
+        scale?: Vector2 | Vector3 | Object;
+        transform?: Object;
+        modulate?: Color | Object;
+
+        constructor(name?: string);
+
+        add_child(node: Node, force_readable_name?: boolean, internal?: number): void;
+        remove_child(node: Node): void;
+        get_parent(): Node | null;
+        get_child_count(): number;
+        get_child(index: number): Node | null;
+        move_child(node: Node, to_position: number): void;
+        queue_free(): void;
+        is_queued_for_deletion(): boolean;
+        get_node_or_null(path: string): Node | null;
+        find_child(pattern: string, recursive?: boolean, owned?: boolean): Node | null;
+        set_process_input(enable: boolean): void;
+        connect(signal: string, callable: unknown, flags?: number): number;
+        disconnect(signal: string, callable: unknown): void;
+        emit_signal(signal: string, ...args: unknown[]): void;
+        play?(animationName: string, customBlend?: number, customSpeed?: number, fromEnd?: boolean): void;
+        stop?(reset?: boolean): void;
+    }
+
+    export class CanvasLayer extends Node {
+    }
+
+    export class Control extends Node {
+        mouse_filter: Control.MouseFilter;
+        anchor_left: number;
+        anchor_top: number;
+        anchor_right: number;
+        anchor_bottom: number;
+        offset_left: number;
+        offset_top: number;
+        offset_right: number;
+        offset_bottom: number;
+        grow_horizontal: number;
+        grow_vertical: number;
+        custom_minimum_size?: Vector2;
+        size?: Vector2;
+    }
+
+    export namespace Control {
+        export enum MouseFilter {
+            MOUSE_FILTER_STOP = 0,
+            MOUSE_FILTER_PASS = 1,
+            MOUSE_FILTER_IGNORE = 2
+        }
+    }
+
+    export class Color {
+        r: number;
+        g: number;
+        b: number;
+        a: number;
+
+        constructor(r?: number, g?: number, b?: number, a?: number);
+    }
+
+    export class ColorRect extends Control {
+        color: Color;
+    }
+
+    export class InputEvent extends Object {
+    }
+
+    export class InputEventMouseButton extends InputEvent {
+        button_index: number;
+        pressed: boolean;
+    }
+
+    export class PackedScene<TNode extends Node = Node> extends Resource {
+        can_instantiate(): boolean;
+        instantiate(edit_state?: number): TNode;
+    }
+
+    export class ResourceLoader extends Object {
+        static exists(path: string, type_hint?: string): boolean;
+        static has_cached(path: string): boolean;
+        static load<T extends Resource = Resource>(path: string, type_hint?: string, cache_mode?: ResourceLoader.CacheMode | number): T | null;
+        static load_threaded_request(path: string, type_hint?: string, use_sub_threads?: boolean, cache_mode?: ResourceLoader.CacheMode | number): number;
+    }
+
+    export namespace ResourceLoader {
+        export enum CacheMode {
+            CACHE_MODE_IGNORE = 0,
+            CACHE_MODE_REUSE = 1,
+            CACHE_MODE_REPLACE = 2
+        }
+    }
+
+    export class Vector2 {
+        x: number;
+        y: number;
+
+        constructor(x?: number, y?: number);
+    }
+
+    export class Vector3 {
+        x: number;
+        y: number;
+        z: number;
+
+        constructor(x?: number, y?: number, z?: number);
+    }
 }
 
 declare module "fl-framework" {

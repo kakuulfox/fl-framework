@@ -62,18 +62,18 @@ export class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
      * @param serialId 界面序列ID。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
-     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+     * @param pauseCoveredUICtrl 是否暂停被覆盖的界面。
      * @param errorMsg 错误信息。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
      * 
     **/
-    static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUIForm: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs {
+    static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs {
         let eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
-        eventArgs._pauseCoveredUICtrl = pauseCoveredUIForm;
+        eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._errorMsg = errorMsg;
         eventArgs._userData = userData;
         return eventArgs;

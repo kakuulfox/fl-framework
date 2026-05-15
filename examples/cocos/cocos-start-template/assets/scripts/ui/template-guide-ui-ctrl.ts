@@ -471,7 +471,7 @@ export class TemplateGuideUICtrl extends CocosUICtrl {
     }
 
     private closeSelf(closeReason: "button" | "mask"): void {
-        if (this.createContext?.closePolicy?.allowManualClose === false) {
+        if (this.createContext?.closePolicy?.allowUserClose === false) {
             return;
         }
 
