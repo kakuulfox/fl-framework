@@ -236,7 +236,7 @@ template 当前默认约定：
 项目接入时建议：
 - `network` 改成你的环境网关配置、协议名、默认通道
 - `preload` 改成登录前和大厅首页必须预热的 UI / bundle
-- `hotUpdate` 改成你的版本号、manifest、CDN 路径和变更包列表
+- `hotUpdate` 改成你的版本号、manifest、CDN 路径、发布阶段和变更包列表
 - `features` 改成是否启用热更、mock 握手、多语言恢复等开关
 
 ### 6.2 热更层
@@ -244,8 +244,29 @@ template 当前默认约定：
 - [template-hot-update-procedure.ts](./assets/scripts/procedure/template-hot-update-procedure.ts)
 - [template-hot-update-service.ts](./assets/scripts/services/template-hot-update-service.ts)
 
-优先替换：
-- [template-mock-hot-update-executor.ts](./assets/scripts/services/template-mock-hot-update-executor.ts)
+项目级示例已经接入两种执行器路径：
+- `useNativeUpdater: false`：走 [template-mock-hot-update-executor.ts](./assets/scripts/services/template-mock-hot-update-executor.ts)，用于编辑器和本地流程演示。
+- `useNativeUpdater: true` 且 `sys.isNative`：走 [template-project-hot-update-executor.ts](./assets/scripts/project/template-project-hot-update-executor.ts)，使用 `createCocosNativeHotUpdateService()` 和 `executeReleaseGate()`。
+
+`hotUpdate.releasePhase` 建议由登录服、配置服或发布后台下发：
+- `preload`：提前下载目标版本，只保存 ready slot，不生效。
+- `activate`：只激活本地已预下载的 ready 版本。
+- `force_activate`：本地没有 ready 版本时允许先下载再激活。
+- `rollback`：回滚到 previous 或指定本地版本槽。
+- `rollback_to_embedded`：回到包体内置资源。
+
+如果要让脚本层热更在重启后生效，还需要在 Cocos 原生主入口加载业务脚本前调用：
+
+```ts
+import { applyCocosHotUpdateSearchPaths } from "fl-framework";
+
+applyCocosHotUpdateSearchPaths({
+    appId: "godmud-template",
+    channel: "dev"
+});
+```
+
+这个调用点必须早于 `FrameworkEntry.start()`。`TemplateProjectHotUpdateExecutor` 只负责运行时检查、预下载、激活和回滚。
 
 ### 6.3 网络层
 推荐保留：
@@ -337,4 +358,3 @@ template 当前默认约定：
 - [assets/scripts/template-config.ts](./assets/scripts/template-config.ts)
 - [assets/scripts/services](./assets/scripts/services)
 - [assets/scripts/procedure](./assets/scripts/procedure)
-

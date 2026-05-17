@@ -32,6 +32,7 @@ tags: ["src", "modules", "architecture"]
 - storage: `modules/storage/SKILL.md`
 - red-dot: `modules/red-dot/SKILL.md`
 - guide: `modules/guide/SKILL.md`
+- hot-update: `modules/hot-update/SKILL.md`
 - mvvm: `modules/mvvm/SKILL.md`
 - network: `modules/network/SKILL.md`
 - object-pool: `modules/object-pool/SKILL.md`

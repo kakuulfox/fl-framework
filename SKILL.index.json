@@ -1,12 +1,14 @@
 {
   "version": "1.0",
-  "generated": "2026-05-04T17:41:23.193Z",
+  "generated": "2026-05-16T15:34:50.059Z",
   "git_commit": null,
-  "active_changes": [],
+  "active_changes": [
+    "cocos-native-hot-update"
+  ],
   "stats": {
-    "totalFiles": 26,
-    "totalModules": 26,
-    "totalSections": 197
+    "totalFiles": 27,
+    "totalModules": 27,
+    "totalSections": 202
   },
   "modules": {
     "docs": {
@@ -327,49 +329,49 @@
           "level": 2,
           "title": "Monitor 配置与规则检测",
           "start": 3689,
-          "end": 5109
+          "end": 5247
         },
         "Timeline 与资源归因": {
           "level": 2,
           "title": "Timeline 与资源归因",
-          "start": 5109,
-          "end": 5537
+          "start": 5247,
+          "end": 5675
         },
         "MemorySampler 与宿主指标": {
           "level": 2,
           "title": "MemorySampler 与宿主指标",
-          "start": 5537,
-          "end": 6301
+          "start": 5675,
+          "end": 6439
         },
         "使用建议": {
           "level": 2,
           "title": "使用建议",
-          "start": 6301,
-          "end": 6787
+          "start": 6439,
+          "end": 6925
         },
         "Diagnostic Bundle 现场包": {
           "level": 2,
           "title": "Diagnostic Bundle 现场包",
-          "start": 6787,
-          "end": 7480
+          "start": 6925,
+          "end": 7717
         },
         "Diagnostic Bundle Sink / Dispatch": {
           "level": 2,
           "title": "Diagnostic Bundle Sink / Dispatch",
-          "start": 7480,
-          "end": 8097
+          "start": 7717,
+          "end": 8369
         },
         "Default Diagnostic Bundle Sinks": {
           "level": 2,
           "title": "Default Diagnostic Bundle Sinks",
-          "start": 8097,
-          "end": 8829
+          "start": 8369,
+          "end": 9101
         },
         "Inspector View Model": {
           "level": 2,
           "title": "Inspector View Model",
-          "start": 8829,
-          "end": 9506
+          "start": 9101,
+          "end": 9778
         }
       }
     },
@@ -629,55 +631,43 @@
           "level": 1,
           "title": "guide 模块",
           "start": 1,
-          "end": 69
+          "end": 71
         },
         "模块概览": {
           "level": 2,
           "title": "模块概览",
-          "start": 69,
-          "end": 138
+          "start": 71,
+          "end": 199
         },
         "主要职责": {
           "level": 2,
           "title": "主要职责",
-          "start": 138,
-          "end": 493
-        },
-        "API 文档": {
-          "level": 2,
-          "title": "API 文档",
-          "start": 493,
-          "end": 569
-        },
-        "关键公开能力": {
-          "level": 2,
-          "title": "关键公开能力",
-          "start": 569,
-          "end": 754
+          "start": 199,
+          "end": 677
         },
         "使用约定": {
           "level": 2,
           "title": "使用约定",
-          "start": 754,
-          "end": 1126
+          "start": 677,
+          "end": 1209
         },
-        "依赖关系": {
+        "性能约束": {
           "level": 2,
-          "title": "依赖关系",
-          "start": 1126,
-          "end": 1395
+          "title": "性能约束",
+          "start": 1209,
+          "end": 1425
         },
         "测试要求": {
           "level": 2,
           "title": "测试要求",
-          "start": 1395,
-          "end": 1518
+          "start": 1425,
+          "end": 1679
         },
-        "关联文档": {
+        "大型项目成熟度": {
           "level": 2,
-          "title": "关联文档",
-          "start": 1518,
-          "end": 1699
+          "title": "大型项目成熟度",
+          "start": 1679,
+          "end": 1766
         }
       }
     },
@@ -737,6 +727,71 @@
           "title": "关联文档",
           "start": 521,
           "end": 742
+        }
+      }
+    },
+    "hot-update": {
+      "file": "src/modules/hot-update/SKILL.md",
+      "title": "fl-framework hot-update 模块",
+      "tags": [
+        "module",
+        "hot-update",
+        "runtime"
+      ],
+      "sections": {
+        "hot-update 模块": {
+          "level": 1,
+          "title": "hot-update 模块",
+          "start": 1,
+          "end": 74
+        },
+        "模块概览": {
+          "level": 2,
+          "title": "模块概览",
+          "start": 74,
+          "end": 151
+        },
+        "主要职责": {
+          "level": 2,
+          "title": "主要职责",
+          "start": 151,
+          "end": 363
+        },
+        "API 文档": {
+          "level": 2,
+          "title": "API 文档",
+          "start": 363,
+          "end": 449
+        },
+        "关键公开能力": {
+          "level": 2,
+          "title": "关键公开能力",
+          "start": 449,
+          "end": 739
+        },
+        "依赖关系": {
+          "level": 2,
+          "title": "依赖关系",
+          "start": 739,
+          "end": 898
+        },
+        "Cocos 后端约束": {
+          "level": 2,
+          "title": "Cocos 后端约束",
+          "start": 898,
+          "end": 1156
+        },
+        "测试要求": {
+          "level": 2,
+          "title": "测试要求",
+          "start": 1156,
+          "end": 1336
+        },
+        "关联文档": {
+          "level": 2,
+          "title": "关联文档",
+          "start": 1336,
+          "end": 1600
         }
       }
     },
@@ -1126,55 +1181,43 @@
           "level": 1,
           "title": "red-dot 模块",
           "start": 1,
-          "end": 71
+          "end": 73
         },
         "模块概览": {
           "level": 2,
           "title": "模块概览",
-          "start": 71,
-          "end": 144
+          "start": 73,
+          "end": 209
         },
         "主要职责": {
           "level": 2,
           "title": "主要职责",
-          "start": 144,
-          "end": 374
-        },
-        "API 文档": {
-          "level": 2,
-          "title": "API 文档",
-          "start": 374,
-          "end": 454
-        },
-        "关键公开能力": {
-          "level": 2,
-          "title": "关键公开能力",
-          "start": 454,
-          "end": 644
+          "start": 209,
+          "end": 490
         },
         "使用约定": {
           "level": 2,
           "title": "使用约定",
-          "start": 644,
-          "end": 1046
+          "start": 490,
+          "end": 919
         },
-        "依赖关系": {
+        "性能约束": {
           "level": 2,
-          "title": "依赖关系",
-          "start": 1046,
-          "end": 1299
+          "title": "性能约束",
+          "start": 919,
+          "end": 1076
         },
         "测试要求": {
           "level": 2,
           "title": "测试要求",
-          "start": 1299,
-          "end": 1437
+          "start": 1076,
+          "end": 1267
         },
-        "关联文档": {
+        "大型项目成熟度": {
           "level": 2,
-          "title": "关联文档",
-          "start": 1437,
-          "end": 1618
+          "title": "大型项目成熟度",
+          "start": 1267,
+          "end": 1361
         }
       }
     },
@@ -1457,7 +1500,7 @@
           "level": 2,
           "title": "模块说明",
           "start": 348,
-          "end": 1083
+          "end": 1127
         }
       }
     },
@@ -1522,6 +1565,7 @@
       "core",
       "diagnostics",
       "guide",
+      "hot-update",
       "red-dot"
     ],
     "infrastructure": [
@@ -1536,6 +1580,7 @@
       "fsm",
       "guide",
       "helper",
+      "hot-update",
       "http",
       "localization",
       "mvvm",
@@ -1610,6 +1655,9 @@
     ],
     "helper": [
       "helper"
+    ],
+    "hot-update": [
+      "hot-update"
     ],
     "http": [
       "http"

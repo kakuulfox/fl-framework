@@ -47,6 +47,10 @@
 ## 5. 热更链路
 - [ ] 关闭 `enableHotUpdate` 时，流程能稳定跳过热更阶段
 - [ ] 开启 `enableHotUpdate` 时，热更流程能进入执行阶段
+- [ ] `releasePhase=preload` 时只完成预下载，不写 active search paths
+- [ ] `releasePhase=activate` 时只激活本地已存在的 ready 版本
+- [ ] `releasePhase=force_activate` 时，本地缺失 ready 版本可先下载再激活
+- [ ] Cocos 原生入口已在业务脚本加载前调用 `applyCocosHotUpdateSearchPaths`
 - [ ] 热更阶段能看到实时进度
 - [ ] 热更阶段能看到当前 bundle
 - [ ] 热更阶段能看到预估下载量或实际下载量
@@ -157,4 +161,3 @@
 - 未通过项：
 - 风险说明：
 - 下一步负责人：
-

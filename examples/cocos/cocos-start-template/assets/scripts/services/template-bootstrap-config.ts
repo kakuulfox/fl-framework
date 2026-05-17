@@ -61,14 +61,43 @@ export interface ITemplateFeatureFlags {
 }
 
 /**
+ * 示例热更发布阶段。
+ */
+export type TemplateHotUpdateReleasePhase =
+    | "disabled"
+    | "preload"
+    | "activate"
+    | "force_activate"
+    | "rollback"
+    | "rollback_to_embedded";
+
+/**
  * 示例热更配置。
  */
 export interface ITemplateHotUpdateConfig {
+    /** 热更应用标识。 */
+    appId: string;
+
+    /** 热更渠道标识。 */
+    channel: string;
+
+    /** 是否使用 Cocos native 热更后端。 */
+    useNativeUpdater: boolean;
+
+    /** Cocos 包体内置 local manifest 路径。 */
+    localManifestUrl: string;
+
     /** 当前本地资源版本。 */
     currentVersion: string;
 
     /** 目标远端资源版本。 */
     targetVersion: string;
+
+    /** 目标本地版本槽编号，通常由服务端发布门控下发。 */
+    targetVersionId: string;
+
+    /** 服务端发布门控阶段。 */
+    releasePhase: TemplateHotUpdateReleasePhase;
 
     /** 远端清单版本号。 */
     manifestVersion: string;
@@ -87,6 +116,27 @@ export interface ITemplateHotUpdateConfig {
 
     /** 更新完成后是否需要重启资源容器。 */
     forceRestartAfterUpdate: boolean;
+
+    /** 激活阶段目标版本未预下载时，是否允许立即下载再激活。 */
+    allowDownloadOnActivate: boolean;
+
+    /** 下载阶段是否优先恢复未完成任务。 */
+    resumeDownload: boolean;
+
+    /** Cocos native 下载最大并发数。 */
+    maxConcurrentTask: number;
+
+    /** 原生包版本。 */
+    nativeVersion: string;
+
+    /** Cocos 引擎版本。 */
+    engineVersion: string;
+
+    /** Native validation report output path. Empty in normal builds. */
+    validationReportPath?: string;
+
+    /** Quit the native app after writing validation report. */
+    validationAutoQuit?: boolean;
 }
 
 /**
@@ -180,6 +230,7 @@ export interface ITemplateHandshakeProgress {
 
     /** 当前阶段说明文案。 */
     message: string;
+
 }
 
 /**
@@ -188,7 +239,7 @@ export interface ITemplateHandshakeProgress {
  */
 export interface ITemplateHotUpdateResult {
     /** 热更阶段结果类型。 */
-    state: "disabled" | "up-to-date" | "applied";
+    state: "disabled" | "up-to-date" | "preloaded" | "activated" | "rolled-back" | "waiting" | "applied";
 
     /** 当前包体版本。 */
     currentVersion: string;
@@ -225,6 +276,47 @@ export interface ITemplateHotUpdateResult {
 
     /** 热更阶段说明文案。 */
     message: string;
+
+    /** Local slot id selected by the release gate. */
+    targetVersionId?: string | null;
+
+    /** Downloaded file count reported by the native updater. */
+    downloadedFiles?: number;
+
+    /** Total changed file count reported by the native updater. */
+    totalFiles?: number;
+
+    /** Whether the native updater reported a resume-capable download path. */
+    resumed?: boolean;
+
+    /** Failed assets observed before retrying failed downloads. */
+    failedAssets?: string[];
+
+    /** Highest retry count observed in native progress events. */
+    retryCountMax?: number;
+
+    /** Whether any native progress event came from failed-asset retry. */
+    sawRetry?: boolean;
+
+    /** Whether any native progress event reported resume state. */
+    sawResuming?: boolean;
+
+    /** Progress samples captured for validation and diagnostics. */
+    progressSamples?: ITemplateHotUpdateProgress[];
+
+    /** Version id activated by this run, when applicable. */
+    activeVersionId?: string | null;
+
+    /** Previous active version id observed by activation, when applicable. */
+    previousVersionId?: string | null;
+
+    /** Rollback details returned by the release gate. */
+    rollback?: {
+        activeVersionId: string | null;
+        rolledBackFrom: string | null;
+        embedded: boolean;
+        restartRequired: boolean;
+    };
 }
 
 /**
@@ -256,3 +348,22 @@ export interface ITemplateHotUpdateProgress {
  */
 export type TemplateStageStatus = "idle" | "running" | "success" | "failed";
 
+export interface ITemplateHotUpdateProgress {
+    /** Downloaded file count reported by the native updater. */
+    downloadedFiles?: number;
+
+    /** Total changed file count reported by the native updater. */
+    totalFiles?: number;
+
+    /** Native updater speed estimate in bytes per second. */
+    speedBytesPerSecond?: number;
+
+    /** Native updater remaining time estimate. */
+    estimatedRemainingSeconds?: number | null;
+
+    /** Whether the native updater is resuming an unfinished task. */
+    isResuming?: boolean;
+
+    /** Native failed-asset retry count. */
+    retryCount?: number;
+}

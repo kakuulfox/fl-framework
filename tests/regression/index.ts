@@ -131,6 +131,21 @@ import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-mo
 import { GuideModule, defineGuideTree } from "../../src/guide";
 import { RedDotModule, defineRedDotTree } from "../../src/red-dot";
 import { BrowserLocalStorageBackend, MemoryStorageBackend, StorageModule, StorageScopes, StorageScopeType } from "../../src/storage";
+import { FLHotUpdateService } from "../../src/hot-update/fl-hot-update-service";
+import {
+    HotUpdateActiveState,
+    HotUpdateBackend,
+    HotUpdateCheckRequest,
+    HotUpdateCheckResult,
+    HotUpdateDownloadRequest,
+    HotUpdateDownloadResult,
+    HotUpdateProgressReporter,
+    HotUpdateVersionInfo,
+    HotUpdateVersionStore
+} from "../../src/hot-update";
+import { applyCocosHotUpdateSearchPaths } from "../../adapter/cocos/hot-update/cocos-hot-update-boot";
+import { CocosHotUpdateFileVersionStore } from "../../adapter/cocos/hot-update/cocos-hot-update-version-store";
+import { CocosHotUpdateFileUtils } from "../../adapter/cocos/hot-update/cocos-hot-update-types";
 
 type RegressionCase = {
     name: string;
@@ -7453,6 +7468,12 @@ async function testFrameworkExportsGuideNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).guide.defineGuideKey, "function");
 }
 
+async function testFrameworkExportsHotUpdateNamespace(): Promise<void> {
+    assert.ok((frameworkExports as any).hotUpdate);
+    assert.equal(typeof (frameworkExports as any).FLHotUpdateService, "function");
+    assert.equal(typeof (frameworkExports as any).hotUpdate.FLHotUpdateService, "function");
+}
+
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.ok((frameworkExports as any).cocosAdapter);
     assert.equal(typeof (frameworkExports as any).cocosAdapter.bootstrapCocosFramework, "function");
@@ -7472,6 +7493,479 @@ async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).JsonNetworkCodec, "function");
     assert.equal(typeof (frameworkExports as any).bindCocosVirtualList, "function");
     assert.equal(typeof (frameworkExports as any).CocosLocalStorageBackend, "function");
+    assert.equal(typeof (frameworkExports as any).applyCocosHotUpdateSearchPaths, "function");
+    assert.equal(typeof (frameworkExports as any).createCocosNativeHotUpdateService, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.applyCocosHotUpdateSearchPaths, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.createCocosNativeHotUpdateService, "function");
+}
+
+class MemoryHotUpdateVersionStore implements HotUpdateVersionStore {
+    private _activeState: HotUpdateActiveState | null = null;
+    private readonly _versions = new Map<string, HotUpdateVersionInfo>();
+
+    async getActiveState(): Promise<HotUpdateActiveState | null> {
+        return this._activeState ? { ...this._activeState, searchPaths: [...this._activeState.searchPaths] } : null;
+    }
+
+    async writeActiveState(state: HotUpdateActiveState): Promise<void> {
+        this._activeState = { ...state, searchPaths: [...state.searchPaths] };
+    }
+
+    async clearActiveState(): Promise<void> {
+        this._activeState = null;
+    }
+
+    async listVersions(): Promise<HotUpdateVersionInfo[]> {
+        return Array.from(this._versions.values()).map((version) => ({ ...version, searchPaths: [...version.searchPaths] }));
+    }
+
+    async getVersion(versionId: string): Promise<HotUpdateVersionInfo | null> {
+        const version = this._versions.get(versionId);
+        return version ? { ...version, searchPaths: [...version.searchPaths] } : null;
+    }
+
+    async saveVersion(version: HotUpdateVersionInfo): Promise<void> {
+        this._versions.set(version.versionId, { ...version, searchPaths: [...version.searchPaths] });
+    }
+}
+
+class TestHotUpdateBackend implements HotUpdateBackend {
+    public remoteVersion = "1.1.0";
+    public appliedVersionIds: string[] = [];
+    public downloadRequests: HotUpdateDownloadRequest[] = [];
+    public rolledBackToEmbedded = false;
+
+    async checkForUpdate(_request: HotUpdateCheckRequest): Promise<HotUpdateCheckResult> {
+        return {
+            forceUpdate: false,
+            hasUpdate: true,
+            localVersion: "1.0.0",
+            manifest: {
+                channel: "prod",
+                preloadAllowed: true,
+                rollbackAllowed: true,
+                totalBytes: 100,
+                totalFiles: 2,
+                version: this.remoteVersion
+            },
+            preloadAllowed: true,
+            remoteVersion: this.remoteVersion,
+            remoteVersionId: null,
+            supported: true,
+            totalBytes: 100,
+            totalFiles: 2
+        };
+    }
+
+    async downloadUpdate(request: HotUpdateDownloadRequest, reportProgress: HotUpdateProgressReporter): Promise<HotUpdateDownloadResult> {
+        this.downloadRequests.push(request);
+        reportProgress({
+            currentAssetId: "bundle/main",
+            downloadedBytes: 100,
+            downloadedFiles: 2,
+            estimatedRemainingSeconds: null,
+            isResuming: request.mode === "resume",
+            percentByBytes: 1,
+            percentByFile: 1,
+            phase: "download_assets",
+            retryCount: 0,
+            speedBytesPerSecond: 100,
+            totalBytes: 100,
+            totalFiles: 2
+        });
+        return {
+            downloadedBytes: 100,
+            downloadedFiles: 2,
+            failedAssets: [],
+            manifest: {
+                channel: "prod",
+                totalBytes: 100,
+                totalFiles: 2,
+                version: this.remoteVersion,
+                versionId: request.versionId
+            },
+            manifestHash: "",
+            resumed: request.mode === "resume",
+            searchPaths: [`/hot/${request.versionId}/`],
+            totalBytes: 100,
+            totalFiles: 2,
+            version: this.remoteVersion,
+            versionId: request.versionId
+        };
+    }
+
+    async resumeUpdate(request: HotUpdateDownloadRequest, reportProgress: HotUpdateProgressReporter): Promise<HotUpdateDownloadResult> {
+        return this.downloadUpdate(request, reportProgress);
+    }
+
+    applyVersion(version: HotUpdateVersionInfo): void {
+        this.appliedVersionIds.push(version.versionId);
+    }
+
+    rollbackToEmbedded(): void {
+        this.rolledBackToEmbedded = true;
+    }
+}
+
+async function testHotUpdateServicePreDownloadActivateRollback(): Promise<void> {
+    let now = 1000;
+    let restartCount = 0;
+    const backend = new TestHotUpdateBackend();
+    const store = new MemoryHotUpdateVersionStore();
+    const service = new FLHotUpdateService({
+        appId: "game",
+        backend,
+        channel: "prod",
+        now: () => ++now,
+        restart: () => {
+            restartCount++;
+        },
+        versionStore: store
+    });
+    const progressValues: number[] = [];
+    service.onProgress((progress) => {
+        progressValues.push(progress.percentByBytes);
+    });
+
+    const firstCheck = await service.checkForUpdate();
+    assert.equal(firstCheck.hasUpdate, true);
+    const firstDownload = await service.preDownload();
+    assert.equal(progressValues.at(-1), 1);
+    const resumeDownload = await service.resume();
+    assert.equal(resumeDownload.versionId, firstDownload.versionId);
+    assert.equal(backend.downloadRequests.at(-1)?.mode, "resume");
+    const firstVersion = await store.getVersion(firstDownload.versionId);
+    assert.equal(firstVersion?.status, "ready");
+
+    const firstActivation = await service.activateLatestReady();
+    assert.equal(firstActivation.previousVersionId, null);
+    assert.equal(restartCount, 1);
+    assert.equal((await store.getActiveState())?.activeVersionId, firstDownload.versionId);
+
+    await service.markActiveVersionHealthy();
+    assert.equal((await store.getVersion(firstDownload.versionId))?.health, "healthy");
+
+    backend.remoteVersion = "1.2.0";
+    await service.checkForUpdate();
+    const secondDownload = await service.preDownload();
+    await service.activate(secondDownload.versionId);
+    assert.equal(restartCount, 2);
+    assert.equal((await store.getActiveState())?.previousVersionId, firstDownload.versionId);
+
+    const rollback = await service.rollback();
+    assert.equal(rollback.activeVersionId, firstDownload.versionId);
+    assert.equal(rollback.rolledBackFrom, secondDownload.versionId);
+    assert.equal((await store.getVersion(secondDownload.versionId))?.status, "broken");
+    assert.equal(restartCount, 3);
+    assert.deepEqual(backend.appliedVersionIds, [
+        firstDownload.versionId,
+        secondDownload.versionId,
+        firstDownload.versionId
+    ]);
+}
+
+async function testHotUpdateReleaseGatePreloadAndActivationPolicy(): Promise<void> {
+    let now = 5000;
+    let restartCount = 0;
+    const backend = new TestHotUpdateBackend();
+    const store = new MemoryHotUpdateVersionStore();
+    const service = new FLHotUpdateService({
+        appId: "game",
+        backend,
+        channel: "prod",
+        now: () => ++now,
+        restart: () => {
+            restartCount++;
+        },
+        versionStore: store
+    });
+
+    const preloadGate = await service.executeReleaseGate({
+        phase: "preload",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(preloadGate.action, "preloaded");
+    assert.equal((await store.getActiveState())?.activeVersionId, undefined);
+    const readyVersion = await service.getLatestReadyVersion();
+    assert.equal(readyVersion?.version, "1.1.0");
+
+    const activateGate = await service.executeReleaseGate({
+        phase: "activate",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(activateGate.action, "activated");
+    assert.equal((await store.getActiveState())?.activeVersionId, readyVersion?.versionId);
+    assert.equal(restartCount, 1);
+
+    backend.remoteVersion = "1.2.0";
+    const waitingGate = await service.executeReleaseGate({
+        allowDownloadOnActivate: false,
+        phase: "activate",
+        targetVersion: "1.2.0"
+    });
+    assert.equal(waitingGate.action, "waiting_for_download");
+    assert.equal((await store.getActiveState())?.activeVersionId, readyVersion?.versionId);
+
+    const forcedGate = await service.executeReleaseGate({
+        phase: "force_activate",
+        targetVersion: "1.2.0"
+    });
+    assert.equal(forcedGate.action, "activated");
+    assert.equal(forcedGate.downloadResult?.version, "1.2.0");
+    assert.equal((await store.getActiveState())?.activeVersionId, forcedGate.activationResult?.activeVersionId);
+    assert.equal(restartCount, 2);
+}
+
+class FakeCocosHotUpdateFileUtils implements CocosHotUpdateFileUtils {
+    private readonly _files = new Map<string, string>();
+    private readonly _directories = new Set<string>(["/writable"]);
+    private _searchPaths: string[] = ["/base/"];
+
+    getWritablePath(): string {
+        return "/writable/";
+    }
+
+    isFileExist(filename: string): boolean {
+        return this._files.has(this.normalize(filename));
+    }
+
+    isDirectoryExist(dirPath: string): boolean {
+        return this._directories.has(this.normalize(dirPath));
+    }
+
+    createDirectory(dirPath: string): unknown {
+        this._directories.add(this.normalize(dirPath));
+        return true;
+    }
+
+    getStringFromFile(filename: string): string {
+        return this._files.get(this.normalize(filename)) ?? "";
+    }
+
+    writeStringToFile(dataStr: string, fullPath: string): boolean {
+        this._files.set(this.normalize(fullPath), dataStr);
+        this.ensureParentDirectories(fullPath);
+        return true;
+    }
+
+    removeFile(filepath: string): boolean {
+        return this._files.delete(this.normalize(filepath));
+    }
+
+    removeDirectory(dirPath: string): boolean {
+        const normalized = this.normalize(dirPath);
+        for (const filePath of Array.from(this._files.keys())) {
+            if (filePath.startsWith(`${normalized}/`)) {
+                this._files.delete(filePath);
+            }
+        }
+        for (const directory of Array.from(this._directories.keys())) {
+            if (directory === normalized || directory.startsWith(`${normalized}/`)) {
+                this._directories.delete(directory);
+            }
+        }
+        return true;
+    }
+
+    getSearchPaths(): string[] {
+        return [...this._searchPaths];
+    }
+
+    setSearchPaths(searchPaths: string[]): void {
+        this._searchPaths = [...searchPaths];
+    }
+
+    listFiles(dirPath: string): string[] {
+        const normalized = this.normalize(dirPath);
+        const prefix = `${normalized}/`;
+        const names = new Set<string>();
+        for (const directory of this._directories) {
+            if (directory.startsWith(prefix)) {
+                const rest = directory.slice(prefix.length);
+                const child = rest.split("/")[0];
+                if (child) {
+                    names.add(`${prefix}${child}`);
+                }
+            }
+        }
+        return Array.from(names);
+    }
+
+    private ensureParentDirectories(path: string): void {
+        const parts = this.normalize(path).split("/").filter(Boolean);
+        let current = "";
+        for (let index = 0; index < parts.length - 1; index++) {
+            current += `/${parts[index]}`;
+            this._directories.add(current);
+        }
+    }
+
+    private normalize(path: string): string {
+        return path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+    }
+}
+
+class FakeCocosHotUpdateFileUtilsWithBrokenListFiles extends FakeCocosHotUpdateFileUtils {
+    override listFiles(_dirPath: string): string[] {
+        return undefined as unknown as string[];
+    }
+}
+
+async function testCocosHotUpdateVersionStoreUsesHistoryWhenListFilesUnavailable(): Promise<void> {
+    const fileUtils = new FakeCocosHotUpdateFileUtilsWithBrokenListFiles();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const store = new CocosHotUpdateFileVersionStore({
+        appId: "game",
+        channel: "prod",
+        fileUtils
+    });
+    const createVersion = (versionId: string, createdAt: number): HotUpdateVersionInfo => ({
+        activatedAt: null,
+        channel: "prod",
+        createdAt,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health: "unknown",
+        lastUsedAt: null,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: [`/hot/${versionId}/`],
+        status: "ready",
+        totalBytes: 10,
+        totalFiles: 1,
+        version: versionId,
+        versionId
+    });
+
+    await store.saveVersion(createVersion("1.1.0", 1000));
+    await store.saveVersion(createVersion("1.2.0", 2000));
+
+    assert.equal(fileUtils.isFileExist(`${root}/history.json`), true);
+    assert.deepEqual((await store.listVersions()).map((version) => version.versionId), ["1.1.0", "1.2.0"]);
+
+    await store.deleteVersion("1.1.0");
+
+    assert.deepEqual((await store.listVersions()).map((version) => version.versionId), ["1.2.0"]);
+}
+
+async function testCocosHotUpdateBootAutoRollback(): Promise<void> {
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const now = 2000;
+    const badVersion: HotUpdateVersionInfo = {
+        activatedAt: now,
+        channel: "prod",
+        createdAt: now,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health: "pending",
+        lastUsedAt: now,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: ["/hot/bad/"],
+        status: "active",
+        totalBytes: 10,
+        totalFiles: 1,
+        version: "bad",
+        versionId: "bad"
+    };
+    const goodVersion: HotUpdateVersionInfo = {
+        ...badVersion,
+        health: "healthy",
+        searchPaths: ["/hot/good/"],
+        status: "previous",
+        version: "good",
+        versionId: "good"
+    };
+    const activeState: HotUpdateActiveState = {
+        activeVersionId: "bad",
+        activatedAt: now,
+        pendingHealthBoots: 2,
+        previousVersionId: "good",
+        requiresHealthCheck: true,
+        searchPaths: ["/hot/bad/"]
+    };
+
+    fileUtils.writeStringToFile(JSON.stringify(activeState), `${root}/active.json`);
+    fileUtils.writeStringToFile(JSON.stringify(badVersion), `${root}/slots/bad/state.json`);
+    fileUtils.writeStringToFile(JSON.stringify(goodVersion), `${root}/slots/good/state.json`);
+
+    const result = applyCocosHotUpdateSearchPaths({
+        appId: "game",
+        channel: "prod",
+        fileUtils,
+        maxPendingHealthBoots: 2
+    });
+
+    assert.equal(result.rolledBack, true);
+    assert.equal(result.activeVersionId, "good");
+    assert.deepEqual(fileUtils.getSearchPaths().slice(0, 2), ["/hot/good/", "/base/"]);
+    const nextActiveState = JSON.parse(fileUtils.getStringFromFile(`${root}/active.json`)) as HotUpdateActiveState;
+    assert.equal(nextActiveState.activeVersionId, "good");
+    const nextBadVersion = JSON.parse(fileUtils.getStringFromFile(`${root}/slots/bad/state.json`)) as HotUpdateVersionInfo;
+    assert.equal(nextBadVersion.status, "broken");
+}
+
+async function testCocosHotUpdateBootDoesNotRollbackToBrokenPrevious(): Promise<void> {
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const now = 3000;
+    const activeVersion: HotUpdateVersionInfo = {
+        activatedAt: now,
+        channel: "prod",
+        createdAt: now,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health: "pending",
+        lastUsedAt: now,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: ["/hot/current/"],
+        status: "active",
+        totalBytes: 10,
+        totalFiles: 1,
+        version: "current",
+        versionId: "current"
+    };
+    const brokenPrevious: HotUpdateVersionInfo = {
+        ...activeVersion,
+        health: "broken",
+        searchPaths: ["/hot/broken/"],
+        status: "broken",
+        version: "broken",
+        versionId: "broken"
+    };
+    const activeState: HotUpdateActiveState = {
+        activeVersionId: "current",
+        activatedAt: now,
+        pendingHealthBoots: 2,
+        previousVersionId: "broken",
+        requiresHealthCheck: true,
+        searchPaths: ["/hot/current/"]
+    };
+
+    fileUtils.writeStringToFile(JSON.stringify(activeState), `${root}/active.json`);
+    fileUtils.writeStringToFile(JSON.stringify(activeVersion), `${root}/slots/current/state.json`);
+    fileUtils.writeStringToFile(JSON.stringify(brokenPrevious), `${root}/slots/broken/state.json`);
+
+    const result = applyCocosHotUpdateSearchPaths({
+        appId: "game",
+        channel: "prod",
+        fileUtils,
+        maxPendingHealthBoots: 2
+    });
+
+    assert.equal(result.rolledBack, true);
+    assert.equal(result.applied, false);
+    assert.equal(result.activeVersionId, null);
+    assert.equal(result.reason, "rolled_back_to_embedded");
+    assert.deepEqual(fileUtils.getSearchPaths(), ["/base/"]);
+    assert.equal(fileUtils.isFileExist(`${root}/active.json`), false);
+    const nextActiveVersion = JSON.parse(fileUtils.getStringFromFile(`${root}/slots/current/state.json`)) as HotUpdateVersionInfo;
+    assert.equal(nextActiveVersion.status, "broken");
 }
 
 async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
@@ -11868,9 +12362,15 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework exports storage namespace", run: testFrameworkExportsStorageNamespace },
         { name: "framework exports redDot namespace", run: testFrameworkExportsRedDotNamespace },
         { name: "framework exports guide namespace", run: testFrameworkExportsGuideNamespace },
+        { name: "framework exports hot update namespace", run: testFrameworkExportsHotUpdateNamespace },
         { name: "framework exports cocos adapter namespace", run: testFrameworkExportsCocosAdapterNamespace },
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
+        { name: "hot update service predownload activate rollback", run: testHotUpdateServicePreDownloadActivateRollback },
+        { name: "hot update release gate preload and activation policy", run: testHotUpdateReleaseGatePreloadAndActivationPolicy },
+        { name: "cocos hot update version store uses history when list files unavailable", run: testCocosHotUpdateVersionStoreUsesHistoryWhenListFilesUnavailable },
+        { name: "cocos hot update boot auto rollback", run: testCocosHotUpdateBootAutoRollback },
+        { name: "cocos hot update boot does not rollback to broken previous", run: testCocosHotUpdateBootDoesNotRollbackToBrokenPrevious },
         { name: "storage module separates global account and character scopes", run: testStorageModuleSeparatesGlobalAccountAndCharacterScopes },
         { name: "storage module clears scope without touching other scopes", run: testStorageModuleClearsScopeWithoutTouchingOtherScopes },
         { name: "storage module default scope and custom segments", run: testStorageModuleDefaultScopeAndCustomSegments },

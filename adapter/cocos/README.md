@@ -159,6 +159,93 @@ input.on(Input.EventType.KEY_DOWN, (event: EventKeyboard) => {
 - UI 与实体建议统一维护注册表，避免硬编码路径散落在业务代码里。
 - 若项目使用多场景或多根节点，优先通过 `pageGroupName / hudGroupName / popupGroupName / overlayGroupName / toastGroupName / entityGroupName` 明确分组职责。
 
+## 原生热更新接入
+
+Cocos profile 提供框架统一热更新协议的 Cocos 原生后端。框架侧负责 `check / preDownload / activate / rollback / resume`、版本槽、进度和健康确认；Cocos adapter 负责映射到 `native.AssetsManager`、`native.fileUtils` 和 writable path。
+
+启动前必须尽早应用已激活版本的 search paths，通常放在 Cocos 主入口加载业务脚本之前：
+
+```ts
+import { applyCocosHotUpdateSearchPaths } from "fl-framework";
+
+applyCocosHotUpdateSearchPaths({
+    appId: "godmud",
+    channel: "prod"
+});
+```
+
+运行时创建更新服务：
+
+```ts
+import { createCocosNativeHotUpdateService } from "fl-framework";
+import { game } from "cc";
+
+const updater = createCocosNativeHotUpdateService({
+    appId: "godmud",
+    channel: "prod",
+    localManifestUrl: "project.manifest",
+    restart: () => game.restart(),
+    maxConcurrentTask: 6
+});
+
+updater.onProgress((progress) => {
+    // progress.downloadedFiles / progress.totalFiles
+    // progress.downloadedBytes / progress.totalBytes
+    // progress.percentByBytes
+});
+```
+
+预更新下载完成后不会立即生效，适合“提前下载、停服后统一开闸”的发布方式：
+
+```ts
+const check = await updater.checkForUpdate();
+if (check.hasUpdate) {
+    await updater.preDownload();
+}
+```
+
+需要生效时由业务服或发布后台下发激活门控，再激活并重启：
+
+```ts
+await updater.activateLatestReady();
+```
+
+如果希望把服务端发布阶段交给框架统一执行，可以使用 release gate：
+
+```ts
+await updater.executeReleaseGate({
+    phase: "preload",
+    targetVersion: "1.2.4",
+    resumeDownload: true
+});
+
+await updater.executeReleaseGate({
+    phase: "activate",
+    targetVersion: "1.2.4",
+    allowDownloadOnActivate: false
+});
+
+await updater.executeReleaseGate({
+    phase: "force_activate",
+    targetVersion: "1.2.4",
+    allowDownloadOnActivate: true
+});
+```
+
+`activate` 表示只激活本地已存在的 ready 版本；`force_activate` 表示本地没有 ready 版本时允许先下载再激活。
+
+回滚支持上一个版本、指定版本或内置包：
+
+```ts
+await updater.rollback();
+await updater.rollbackTo("1.2.3_20260516");
+await updater.rollbackToEmbedded();
+```
+
+`rollbackTo()` 的参数是本地版本槽 `versionId`，可以通过 `preDownload()` 返回值或 `listVersions()` 查询，不要求业务硬编码。
+
+资源对比与文件级增量下载由 Cocos manifest / `native.AssetsManager` 执行；版本槽、预更新隔离、激活、回滚、进度聚合和健康确认由框架协议层治理。断点续传依赖 Cocos 原生临时下载状态与服务端范围请求支持。
+
 ## TypeScript 说明
 - Cocos Creator `3.8.7` 的引擎声明与部分外部类型声明在示例工程里会产生额外的库检查噪音。
 - 示例工程当前建议在自身 `tsconfig.json` 中启用 `"skipLibCheck": true`，然后执行：

@@ -48,3 +48,6 @@ import { xxx } from "fl-framework";
 - [framework-handoff.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-handoff.zh-CN.md)
 - [project-usage-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-usage-guide.zh-CN.md)
 - [project-ai-handoff-entry.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-ai-handoff-entry.zh-CN.md)
+- [hot-update-framework-design.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/hot-update-framework-design.zh-CN.md)
+- [hot-update-integration-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/hot-update-integration-guide.zh-CN.md)
+- [hot-update-commercial-readiness.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/hot-update-commercial-readiness.zh-CN.md)

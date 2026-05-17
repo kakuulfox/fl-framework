@@ -272,6 +272,15 @@ function checkTemplateResources() {
         if (!Array.isArray(bootstrapConfig.preload?.preloadUIIds) || bootstrapConfig.preload.preloadUIIds.length === 0) {
             fail("template-bootstrap.json 缺少 preload.preloadUIIds");
         }
+        if (bootstrapConfig.hotUpdate?.releasePhase !== "preload") {
+            fail("template-bootstrap.json hotUpdate.releasePhase 应提供预下载发布门控示例");
+        }
+        if (typeof bootstrapConfig.hotUpdate?.useNativeUpdater !== "boolean") {
+            fail("template-bootstrap.json hotUpdate.useNativeUpdater 必须声明是否启用 Cocos native 热更后端");
+        }
+        if (!bootstrapConfig.hotUpdate?.localManifestUrl) {
+            fail("template-bootstrap.json hotUpdate.localManifestUrl 必须声明 Cocos local manifest 路径");
+        }
     }
 
     for (const prefabName of expectedUiPrefabs) {
@@ -291,6 +300,13 @@ function checkScripts() {
         "TEMPLATE_PROFILER_UI_ID",
         "this.openProfilerUI(uiModule)",
         "uiModule.openUICtrl(TEMPLATE_PROFILER_UI_ID"
+    ]);
+    assertIncludes(`${exampleRel}/assets/scripts/project/template-project-hot-update-executor.ts`, [
+        "createCocosNativeHotUpdateService",
+        "executeReleaseGate",
+        "releasePhase",
+        "allowDownloadOnActivate",
+        "useNativeUpdater"
     ]);
 
     const registrationText = readText(registerControllers);

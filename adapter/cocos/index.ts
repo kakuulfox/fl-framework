@@ -31,6 +31,14 @@ import {
     NetworkCodec
 } from "./network/cocos-network-channel-helper";
 import { CocosLocalStorageBackendOptions } from "./storage/cocos-local-storage-backend";
+import { applyCocosHotUpdateSearchPaths } from "./hot-update/cocos-hot-update-boot";
+import {
+    CocosHotUpdateBootOptions,
+    CocosHotUpdateBootResult,
+    CocosNativeHotUpdateOptions,
+    CocosNativeHotUpdateService
+} from "./hot-update/cocos-hot-update-types";
+import { createCocosNativeHotUpdateService } from "./hot-update/cocos-native-hot-update-service";
 import { CocosUICtrl } from "./ui/cocos-ui-ctrl";
 import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "./ui/cocos-ui-close-helper";
 import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory } from "./ui/cocos-ui-freeze-backend";
@@ -50,7 +58,9 @@ export const cocosAdapter = {
     closeTopmostResponsiveCocosUI,
     ensureMaskNode,
     applyMaskVisual,
-    bindMaskClose
+    bindMaskClose,
+    applyCocosHotUpdateSearchPaths,
+    createCocosNativeHotUpdateService
 };
 
 export { LogicalAssetAddressResolver };
@@ -73,7 +83,11 @@ export type {
     CocosUIFreezeBackendOptions,
     CocosUIFreezeDisplay,
     CocosUIFreezeDisplayFactory,
-    CocosLocalStorageBackendOptions
+    CocosLocalStorageBackendOptions,
+    CocosHotUpdateBootOptions,
+    CocosHotUpdateBootResult,
+    CocosNativeHotUpdateOptions,
+    CocosNativeHotUpdateService
 };
 
 export {
@@ -102,4 +116,5 @@ export * from "./entity/cocos-entity-helper";
 export * from "./entity/cocos-entity-group-helper";
 export * from "./network/cocos-network-channel-helper";
 export * from "./storage/cocos-local-storage-backend";
+export * from "./hot-update/index";
 export * from "../common/asset-address-resolver";

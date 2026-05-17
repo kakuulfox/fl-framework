@@ -1,5 +1,11 @@
 # FL Framework Documentation
 
+## 热更新文档入口
+
+- [热更新模块框架侧功能设计](hot-update-framework-design.zh-CN.md)
+- [热更新模块接入文档](hot-update-integration-guide.zh-CN.md)
+- [热更新模块商业化能力评估与优化清单](hot-update-commercial-readiness.zh-CN.md)
+
 更新日期: 2026-03-24  
 仓库路径: `E:\project\cocos\workspace\godmud\fl-framework`
 

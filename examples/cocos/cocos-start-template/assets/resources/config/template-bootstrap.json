@@ -42,8 +42,14 @@
     ]
   },
   "hotUpdate": {
+    "appId": "godmud-template",
+    "channel": "dev",
+    "useNativeUpdater": false,
+    "localManifestUrl": "project.manifest",
     "currentVersion": "1.1.0",
     "targetVersion": "1.1.2",
+    "targetVersionId": "",
+    "releasePhase": "preload",
     "manifestVersion": "manifest-20260408-02",
     "manifestUrl": "https://cdn.godmud.local/hotupdate/dev/project.manifest",
     "packageBaseUrl": "https://cdn.godmud.local/hotupdate/dev",
@@ -52,7 +58,12 @@
       "template-extra"
     ],
     "estimatedDownloadBytes": 5767168,
-    "forceRestartAfterUpdate": false
+    "forceRestartAfterUpdate": false,
+    "allowDownloadOnActivate": false,
+    "resumeDownload": true,
+    "maxConcurrentTask": 6,
+    "nativeVersion": "100",
+    "engineVersion": "3.8"
   },
   "features": {
     "enableHotUpdate": false,
@@ -60,4 +71,3 @@
     "enableLocalizationRestore": true
   }
 }
-

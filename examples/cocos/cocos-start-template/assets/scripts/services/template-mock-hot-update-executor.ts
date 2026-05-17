@@ -15,9 +15,73 @@ export class TemplateMockHotUpdateExecutor implements ITemplateHotUpdateExecutor
         const hotUpdateConfig = config.hotUpdate;
         const changedBundles = hotUpdateConfig.changedBundles.slice();
         const manifestSource = hotUpdateConfig.manifestUrl || `mock-manifest://${config.environment}/${config.projectName}`;
+        const releasePhase = hotUpdateConfig.releasePhase;
         const hasUpdate = hotUpdateConfig.targetVersion !== hotUpdateConfig.currentVersion
             || changedBundles.length > 0
             || hotUpdateConfig.estimatedDownloadBytes > 0;
+
+        if (releasePhase === "disabled") {
+            context.reportProgress({
+                phase: "skipped",
+                progress: 1,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                currentBundle: null,
+                message: "热更发布门控为 disabled，已跳过。"
+            });
+            return {
+                state: "disabled",
+                currentVersion: hotUpdateConfig.currentVersion,
+                targetVersion: hotUpdateConfig.currentVersion,
+                manifestVersion: hotUpdateConfig.manifestVersion,
+                manifestSource,
+                packageBaseUrl: hotUpdateConfig.packageBaseUrl,
+                changedBundles,
+                downloadSizeBytes: 0,
+                downloadedBytes: 0,
+                downloadedBundles: [],
+                appliedBundles: [],
+                forceRestartAfterUpdate: false,
+                message: "热更发布门控为 disabled，已跳过 mock 热更。"
+            };
+        }
+
+        if (releasePhase === "rollback" || releasePhase === "rollback_to_embedded") {
+            context.reportProgress({
+                phase: "applying",
+                progress: 0.6,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                currentBundle: null,
+                message: releasePhase === "rollback" ? "正在模拟回滚到本地上一版本。" : "正在模拟回滚到包体内置资源。"
+            });
+            await this.delay(160);
+            context.reportProgress({
+                phase: "completed",
+                progress: 1,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                currentBundle: null,
+                message: "mock 回滚流程已完成。"
+            });
+            return {
+                state: "rolled-back",
+                currentVersion: hotUpdateConfig.currentVersion,
+                targetVersion: hotUpdateConfig.targetVersion,
+                manifestVersion: hotUpdateConfig.manifestVersion,
+                manifestSource,
+                packageBaseUrl: hotUpdateConfig.packageBaseUrl,
+                changedBundles,
+                downloadSizeBytes: 0,
+                downloadedBytes: 0,
+                downloadedBundles: [],
+                appliedBundles: [],
+                forceRestartAfterUpdate: hotUpdateConfig.forceRestartAfterUpdate,
+                message: releasePhase === "rollback"
+                    ? "已完成 mock 本地版本槽回滚。"
+                    : "已完成 mock 包体内置资源回滚。"
+            };
+        }
 
         context.reportProgress({
             phase: "checking",
@@ -55,6 +119,32 @@ export class TemplateMockHotUpdateExecutor implements ITemplateHotUpdateExecutor
             };
         }
 
+        if (releasePhase === "activate" && !hotUpdateConfig.allowDownloadOnActivate) {
+            context.reportProgress({
+                phase: "completed",
+                progress: 1,
+                downloadedBytes: 0,
+                totalBytes: hotUpdateConfig.estimatedDownloadBytes,
+                currentBundle: null,
+                message: `目标版本 ${hotUpdateConfig.targetVersion} 尚未预下载，等待下次预下载完成后激活。`
+            });
+            return {
+                state: "waiting",
+                currentVersion: hotUpdateConfig.currentVersion,
+                targetVersion: hotUpdateConfig.targetVersion,
+                manifestVersion: hotUpdateConfig.manifestVersion,
+                manifestSource,
+                packageBaseUrl: hotUpdateConfig.packageBaseUrl,
+                changedBundles,
+                downloadSizeBytes: hotUpdateConfig.estimatedDownloadBytes,
+                downloadedBytes: 0,
+                downloadedBundles: [],
+                appliedBundles: [],
+                forceRestartAfterUpdate: false,
+                message: `发布门控进入 activate，但 mock 本地没有 ready 版本，且不允许边下边激活。`
+            };
+        }
+
         const totalBytes = hotUpdateConfig.estimatedDownloadBytes;
         let downloadedBytes = 0;
         const downloadedBundles: string[] = [];
@@ -83,6 +173,33 @@ export class TemplateMockHotUpdateExecutor implements ITemplateHotUpdateExecutor
             downloadedBundles.push(bundleName);
         }
 
+        if (releasePhase === "preload") {
+            context.reportProgress({
+                phase: "completed",
+                progress: 1,
+                downloadedBytes: totalBytes,
+                totalBytes,
+                currentBundle: null,
+                message: `预下载完成，共下载 ${downloadedBundles.length} 个 bundle，等待服务端激活门控。`
+            });
+
+            return {
+                state: "preloaded",
+                currentVersion: hotUpdateConfig.currentVersion,
+                targetVersion: hotUpdateConfig.targetVersion,
+                manifestVersion: hotUpdateConfig.manifestVersion,
+                manifestSource,
+                packageBaseUrl: hotUpdateConfig.packageBaseUrl,
+                changedBundles,
+                downloadSizeBytes: totalBytes,
+                downloadedBytes: totalBytes,
+                downloadedBundles,
+                appliedBundles: [],
+                forceRestartAfterUpdate: false,
+                message: `已完成 mock 预下载，共下载 ${downloadedBundles.length} 个 bundle，尚未激活。`
+            };
+        }
+
         const appliedBundles: string[] = [];
         for (const bundleName of changedBundles) {
             context.reportProgress({
@@ -107,7 +224,7 @@ export class TemplateMockHotUpdateExecutor implements ITemplateHotUpdateExecutor
         });
 
         return {
-            state: "applied",
+            state: "activated",
             currentVersion: hotUpdateConfig.currentVersion,
             targetVersion: hotUpdateConfig.targetVersion,
             manifestVersion: hotUpdateConfig.manifestVersion,
@@ -119,7 +236,7 @@ export class TemplateMockHotUpdateExecutor implements ITemplateHotUpdateExecutor
             downloadedBundles,
             appliedBundles,
             forceRestartAfterUpdate: hotUpdateConfig.forceRestartAfterUpdate,
-            message: `已完成 mock 热更下载与应用，共更新 ${appliedBundles.length} 个 bundle，实际下载 ${this.formatBytes(totalBytes)}。`
+            message: `已完成 mock 热更下载与激活，共更新 ${appliedBundles.length} 个 bundle，实际下载 ${this.formatBytes(totalBytes)}。`
         };
     }
 

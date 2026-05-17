@@ -79,6 +79,11 @@
   - `FreezeRoot` 固定放在 `HUDRoot` 和 `PopupRoot` 之间
 - 已提供本地启动配置资源
   - [assets/resources/config/template-bootstrap.json](./assets/resources/config/template-bootstrap.json)
+- 已接入热更新发布门控示例
+  - `releasePhase=preload` 只预下载，不生效
+  - `releasePhase=activate` 只激活本地 ready 版本
+  - `releasePhase=force_activate` 允许先下载再激活
+  - `useNativeUpdater=true` 且原生环境下走 Cocos `native.AssetsManager`
 
 ## 启动流程
 默认启动链路是一条完整的标准范例，而不是直接把 prefab 手动塞到场景里：
@@ -101,6 +106,24 @@
 15. 关闭上层界面后，freeze 替身会被销毁，真实 Page 恢复显示。
 
 如果你要按这条链路照抄到真实项目，优先阅读 [STARTUP-FLOW.zh-CN.md](./STARTUP-FLOW.zh-CN.md)。如果你已经确定要开始替换文件，再继续看 [STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md](./STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md)。如果你要把登录、选服和大厅换成真实业务，继续看 [BUSINESS-FLOW-PLAYBOOK.zh-CN.md](./BUSINESS-FLOW-PLAYBOOK.zh-CN.md)。
+
+## 热更新发布门控
+示例工程的热更配置集中在 [assets/resources/config/template-bootstrap.json](./assets/resources/config/template-bootstrap.json)：
+
+```json
+{
+  "hotUpdate": {
+    "useNativeUpdater": false,
+    "releasePhase": "preload",
+    "targetVersion": "1.1.2",
+    "allowDownloadOnActivate": false
+  }
+}
+```
+
+编辑器预览默认使用 mock 执行器；原生包验证时可设置 `useNativeUpdater=true`，由 [template-project-hot-update-executor.ts](./assets/scripts/project/template-project-hot-update-executor.ts) 调用 `createCocosNativeHotUpdateService()` 和 `executeReleaseGate()`。
+
+如果需要更新脚本层资源，Cocos 原生主入口还必须在业务脚本加载前调用 `applyCocosHotUpdateSearchPaths()`。这个调用点早于 `FrameworkEntry.start()`，不能只放在 Procedure 里。
 
 ## UI 注册方式
 示例配置默认使用 `ccclass` 字符串写法，减少配置文件中的脚本导入：

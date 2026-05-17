@@ -45,6 +45,7 @@ import { xxx } from "fl-framework";
 - `storage`
 - `redDot`
 - `guide`
+- `hotUpdate`
 - `diagnostics`
 - `objectPool`
 - `mvvm`
@@ -98,6 +99,7 @@ import { xxx } from "fl-framework";
 - 分级存储模块：`docs/api/module-storage.md`
 - 红点模块：`docs/api/module-red-dot.md`
 - 引导模块：`docs/api/module-guide.md`
+- 热更新模块：`docs/api/module-hot-update.md`
 - MVVM 模块：`docs/api/module-mvvm.md`
 - 网络模块：`docs/api/module-network.md`
 - 运行时诊断模块：`docs/runtime-diagnostics-debug-module.zh-CN.md`

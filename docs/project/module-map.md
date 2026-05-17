@@ -34,6 +34,7 @@ tags: ["project", "modules", "map"]
 - `storage`：全局、账号、角色、会话等分级本地存储
 - `red-dot`：对象 key 驱动的红点状态引擎，支持 dirty 刷新、父子聚合、登录/定时/首次查看/服务端状态触发
 - `guide`：对象 key 驱动的引导运行时，支持 flow/step 编排、宿主 action、事件等待、锁释放和进度协议
+- `hot-update`：跨引擎热更新协议，统一检查、预下载、激活、回滚、恢复下载、进度和版本槽模型
 - `object-pool`：对象池
 - `mvvm`：数据绑定
 - `event`：事件系统
