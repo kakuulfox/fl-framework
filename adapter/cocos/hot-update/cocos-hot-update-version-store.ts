@@ -240,14 +240,13 @@ export class CocosHotUpdateFileVersionStore implements hotUpdate.HotUpdateVersio
             return [];
         }
 
-        const listFiles = this._fileUtils.listFiles;
-        if (!listFiles) {
+        if (!this._fileUtils.listFiles) {
             return [];
         }
 
         let entries: unknown;
         try {
-            entries = listFiles(this.slotsRootPath);
+            entries = this._fileUtils.listFiles?.(this.slotsRootPath);
         } catch (error) {
             FLLogger.warn(`[framework][cocos][hot-update] list versions failed: ${this.slotsRootPath}`, error);
             return [];

@@ -58,7 +58,7 @@ const ARTICLE_FILL_COLOR = new Color(8, 15, 27, 210);
 const ARTICLE_BORDER_COLOR = new Color(52, 94, 156, 255);
 
 const GUIDE_TITLE = "fl-framework 商业框架说明";
-const GUIDE_HINT = "左侧选择模块，右侧阅读框架说明；关闭按钮、遮罩、ESC 或返回键可回到首页。";
+const GUIDE_HINT = "1.1.7 向上更新验收标记：active main 已重定向，更新重启后不应再读取 project.manifest。";
 
 type GuideOpenUserData = {
     initialTopic?: GuideTopicId;
@@ -535,7 +535,10 @@ export class TemplateGuideUICtrl extends CocosUICtrl {
     private buildGuideItems(topicId: GuideTopicId): GuideCardModel[] {
         const definition = getTemplateGuideTopicDefinition(topicId);
         const items: GuideCardModel[] = [];
-        items.push(this.createGuideItem(`hero-${topicId}`, "hero", definition.label, definition.heroBody, "FRAME", definition.subtitle));
+        const heroFootnote = topicId === "overview"
+            ? `${definition.subtitle}\n${GUIDE_HINT}`
+            : definition.subtitle;
+        items.push(this.createGuideItem(`hero-${topicId}`, "hero", definition.label, definition.heroBody, "FRAME", heroFootnote));
 
         if (topicId === "runtime") {
             const snapshot = TemplateLaunchState.snapshot();

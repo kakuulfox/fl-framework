@@ -1,7 +1,7 @@
 ---
 name: cocos-native-hot-update
-status: active
-created: 2026-05-16
+status: archived
+created: 2026-05-16T00:00:00.000Z
 affects:
   - adapter/cocos
   - src/entries/fl-framework.cocos.ts

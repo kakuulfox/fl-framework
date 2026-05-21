@@ -45,7 +45,9 @@ tags: ["module", "hot-update", "runtime"]
 
 ## Cocos 后端约束
 
-- Cocos adapter 通过 `native.AssetsManager` 实现文件级增量下载。
+- Cocos adapter 同时保留两条后端：`CocosNativeHotUpdateBackend` 通过 `native.AssetsManager` 作为已验收基线；`CocosJsHotUpdateBackend` 由 JS 侧统一管理 manifest、release gate、diff、slot、回退和 search path。
+- JS 后端只把 native 资源文件传输委托给 `native.Downloader`，用于复用临时文件和断点续传能力；不要把它理解成重新混用 `AssetsManagerEx` 状态机。
+- JS 后端检查阶段只主动读取一次 `version.manifest`，只有需要 diff 或下载时才读取 `project.manifest`。
 - 启动前 search paths 必须由 `applyCocosHotUpdateSearchPaths()` 尽早应用，不能只放在 `bootstrapCocosFramework()` 之后。
 - 预更新版本下载到 candidate / ready slot，不激活时不得污染 active search paths。
 - 激活和回滚默认需要重启才能稳定覆盖脚本层。
@@ -53,7 +55,7 @@ tags: ["module", "hot-update", "runtime"]
 ## 测试要求
 
 - 单元测试：版本槽切换、状态机、进度聚合、回滚和健康确认。
-- 集成测试：Cocos native backend 的 check / download / failed assets retry / search paths 应用。
+- 集成测试：Cocos native backend 的 check / download / failed assets retry / search paths 应用；Cocos JS backend 的单次 manifest 读取、预下载、激活、回退、跳版本、native downloader 资源传输和断点恢复。
 - 回归验证：Cocos profile 构建、导出面、README 示例和 OSpec 文档同步。
 
 ## 关联文档
@@ -61,3 +63,5 @@ tags: ["module", "hot-update", "runtime"]
 - 项目模块地图：[../../../docs/project/module-map.md](../../../docs/project/module-map.md)
 - API 总览：[../../../docs/project/api-overview.md](../../../docs/project/api-overview.md)
 - Cocos 适配器说明：[../../../adapter/cocos/README.md](../../../adapter/cocos/README.md)
+- Cocos 热更新接入指南：[../../../examples/cocos/cocos-start-template/COCOS-HOT-UPDATE-GUIDE.zh-CN.md](../../../examples/cocos/cocos-start-template/COCOS-HOT-UPDATE-GUIDE.zh-CN.md)
+- Cocos 热更新发布 SOP：[../../../examples/cocos/cocos-start-template/HOT-UPDATE-RELEASE-SOP.zh-CN.md](../../../examples/cocos/cocos-start-template/HOT-UPDATE-RELEASE-SOP.zh-CN.md)

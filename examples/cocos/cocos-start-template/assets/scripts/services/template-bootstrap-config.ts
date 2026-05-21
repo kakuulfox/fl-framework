@@ -71,6 +71,8 @@ export type TemplateHotUpdateReleasePhase =
     | "rollback"
     | "rollback_to_embedded";
 
+export type TemplateHotUpdateBackend = "assets-manager" | "js";
+
 /**
  * 示例热更配置。
  */
@@ -84,16 +86,19 @@ export interface ITemplateHotUpdateConfig {
     /** 是否使用 Cocos native 热更后端。 */
     useNativeUpdater: boolean;
 
+    /** Cocos 热更后端：assets-manager 使用原生 AssetsManager，js 使用框架自研 JS 后端。 */
+    backend?: TemplateHotUpdateBackend;
+
     /** Cocos 包体内置 local manifest 路径。 */
     localManifestUrl: string;
 
     /** 当前本地资源版本。 */
     currentVersion: string;
 
-    /** 目标远端资源版本。 */
+    /** 服务端发布策略允许安装的目标资源版本；为空时不限制，由远端 manifest 决定是否有更新。 */
     targetVersion: string;
 
-    /** 目标本地版本槽编号，通常由服务端发布门控下发。 */
+    /** 服务端发布策略允许激活的本地版本槽编号；为空时由远端 manifest 或下载结果生成。 */
     targetVersionId: string;
 
     /** 服务端发布门控阶段。 */
@@ -132,10 +137,10 @@ export interface ITemplateHotUpdateConfig {
     /** Cocos 引擎版本。 */
     engineVersion: string;
 
-    /** Native validation report output path. Empty in normal builds. */
+    /** 原生验证报告输出路径，普通构建中保持为空。 */
     validationReportPath?: string;
 
-    /** Quit the native app after writing validation report. */
+    /** 写入原生验证报告后是否自动退出应用。 */
     validationAutoQuit?: boolean;
 }
 
@@ -277,40 +282,40 @@ export interface ITemplateHotUpdateResult {
     /** 热更阶段说明文案。 */
     message: string;
 
-    /** Local slot id selected by the release gate. */
+    /** 发布门控选中的本地版本槽 ID。 */
     targetVersionId?: string | null;
 
-    /** Downloaded file count reported by the native updater. */
+    /** 原生热更新器上报的已下载文件数量。 */
     downloadedFiles?: number;
 
-    /** Total changed file count reported by the native updater. */
+    /** 原生热更新器上报的变更文件总数。 */
     totalFiles?: number;
 
-    /** Whether the native updater reported a resume-capable download path. */
+    /** 原生热更新器是否上报了可续传的下载路径。 */
     resumed?: boolean;
 
-    /** Failed assets observed before retrying failed downloads. */
+    /** 重试失败下载前观测到的失败资源列表。 */
     failedAssets?: string[];
 
-    /** Highest retry count observed in native progress events. */
+    /** 原生进度事件中观测到的最高重试次数。 */
     retryCountMax?: number;
 
-    /** Whether any native progress event came from failed-asset retry. */
+    /** 是否观测到来自失败资源重试的原生进度事件。 */
     sawRetry?: boolean;
 
-    /** Whether any native progress event reported resume state. */
+    /** 是否观测到原生进度事件上报续传状态。 */
     sawResuming?: boolean;
 
-    /** Progress samples captured for validation and diagnostics. */
+    /** 用于验证和诊断的进度采样。 */
     progressSamples?: ITemplateHotUpdateProgress[];
 
-    /** Version id activated by this run, when applicable. */
+    /** 本次运行激活的版本 ID，没有激活时为空。 */
     activeVersionId?: string | null;
 
-    /** Previous active version id observed by activation, when applicable. */
+    /** 激活时观测到的上一个 active 版本 ID，没有时为空。 */
     previousVersionId?: string | null;
 
-    /** Rollback details returned by the release gate. */
+    /** 发布门控返回的回滚详情。 */
     rollback?: {
         activeVersionId: string | null;
         rolledBackFrom: string | null;
@@ -349,21 +354,21 @@ export interface ITemplateHotUpdateProgress {
 export type TemplateStageStatus = "idle" | "running" | "success" | "failed";
 
 export interface ITemplateHotUpdateProgress {
-    /** Downloaded file count reported by the native updater. */
+    /** 原生热更新器上报的已下载文件数量。 */
     downloadedFiles?: number;
 
-    /** Total changed file count reported by the native updater. */
+    /** 原生热更新器上报的变更文件总数。 */
     totalFiles?: number;
 
-    /** Native updater speed estimate in bytes per second. */
+    /** 原生热更新器估算的下载速度，单位为字节/秒。 */
     speedBytesPerSecond?: number;
 
-    /** Native updater remaining time estimate. */
+    /** 原生热更新器估算的剩余时间。 */
     estimatedRemainingSeconds?: number | null;
 
-    /** Whether the native updater is resuming an unfinished task. */
+    /** 原生热更新器当前是否正在恢复未完成任务。 */
     isResuming?: boolean;
 
-    /** Native failed-asset retry count. */
+    /** 原生失败资源重试次数。 */
     retryCount?: number;
 }

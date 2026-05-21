@@ -45,28 +45,28 @@
     "appId": "godmud-template",
     "channel": "dev",
     "useNativeUpdater": false,
+    "backend": "js",
     "localManifestUrl": "project.manifest",
-    "currentVersion": "1.1.0",
-    "targetVersion": "1.1.2",
+    "currentVersion": "1.1.7",
+    "targetVersion": "1.1.7",
     "targetVersionId": "",
     "releasePhase": "preload",
-    "manifestVersion": "manifest-20260408-02",
-    "manifestUrl": "https://cdn.godmud.local/hotupdate/dev/project.manifest",
-    "packageBaseUrl": "https://cdn.godmud.local/hotupdate/dev",
-    "changedBundles": [
-      "resources",
-      "template-extra"
-    ],
-    "estimatedDownloadBytes": 5767168,
+    "manifestVersion": "force-activate-1.1.6-to-1.1.7-active-main-redirect",
+    "manifestUrl": "http://127.0.0.1:8999/hotupdate/dev/project.manifest",
+    "packageBaseUrl": "http://127.0.0.1:8999/hotupdate/dev/",
+    "changedBundles": [],
+    "estimatedDownloadBytes": 0,
     "forceRestartAfterUpdate": false,
     "allowDownloadOnActivate": false,
     "resumeDownload": true,
     "maxConcurrentTask": 6,
     "nativeVersion": "100",
-    "engineVersion": "3.8"
+    "engineVersion": "3.8",
+    "validationAutoQuit": false,
+    "validationReportPath": ""
   },
   "features": {
-    "enableHotUpdate": false,
+    "enableHotUpdate": true,
     "enableMockHandshake": true,
     "enableLocalizationRestore": true
   }

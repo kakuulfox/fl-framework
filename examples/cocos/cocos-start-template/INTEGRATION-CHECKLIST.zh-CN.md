@@ -50,7 +50,7 @@
 - [ ] `releasePhase=preload` 时只完成预下载，不写 active search paths
 - [ ] `releasePhase=activate` 时只激活本地已存在的 ready 版本
 - [ ] `releasePhase=force_activate` 时，本地缺失 ready 版本可先下载再激活
-- [ ] Cocos 原生入口已在业务脚本加载前调用 `applyCocosHotUpdateSearchPaths`
+- [ ] 构建后的 `main.js` 已在业务脚本加载前恢复 `HotUpdateSearchPaths`
 - [ ] 热更阶段能看到实时进度
 - [ ] 热更阶段能看到当前 bundle
 - [ ] 热更阶段能看到预估下载量或实际下载量

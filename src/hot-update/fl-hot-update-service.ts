@@ -2,6 +2,7 @@ import { FlFrameworkException } from "../base/framework/core/fl-framework-except
 import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import {
     HotUpdateActivationResult,
+    HotUpdateActivationOptions,
     HotUpdateActiveState,
     HotUpdateBackend,
     HotUpdateCheckRequest,
@@ -42,6 +43,18 @@ export interface FLHotUpdateServiceOptions {
     readonly restart?: () => void | Promise<void>;
     /** 当前时间提供器，主要用于测试。 */
     readonly now?: () => number;
+}
+
+/**
+ * 当前发布门控判定所需的本地热更新版本快照。
+ */
+interface CurrentReleaseGateVersionSnapshot {
+    /** 当前激活状态。 */
+    readonly activeState: HotUpdateActiveState | null;
+    /** 当前资源版本号。 */
+    readonly version: string;
+    /** 当前本地版本槽编号。 */
+    readonly versionId: string | null;
 }
 
 export class FLHotUpdateService {
@@ -141,11 +154,13 @@ export class FLHotUpdateService {
         return this.activate(downloadResult.versionId);
     }
 
-    async activate(versionId: string): Promise<HotUpdateActivationResult> {
+    async activate(versionId: string, options: HotUpdateActivationOptions = {}): Promise<HotUpdateActivationResult> {
         const version = await this.requireVersion(versionId);
         this.setStatus("activating");
 
         try {
+            const applyRuntime = options.applyRuntime !== false;
+            const restart = options.restart !== false;
             const previousActive = await this._versionStore.getActiveState();
             const previousVersionId = previousActive?.activeVersionId ?? null;
             const now = this._now();
@@ -177,14 +192,20 @@ export class FLHotUpdateService {
                 requiresHealthCheck: true,
                 searchPaths: [...activeVersion.searchPaths]
             });
-            await this._backend.applyVersion?.(activeVersion);
+            if (applyRuntime) {
+                await this._backend.applyVersion?.(activeVersion, {
+                    reason: "activate"
+                });
+            }
 
             this.setStatus("active_pending_health");
-            await this.invokeRestart();
+            if (restart) {
+                await this.invokeRestart();
+            }
             return {
                 activeVersionId: activeVersion.versionId,
                 previousVersionId,
-                restartRequired: !!this._restart
+                restartRequired: restart && !!this._restart
             };
         } catch (error) {
             this.handleFailure("failed", {
@@ -254,7 +275,9 @@ export class FLHotUpdateService {
                 requiresHealthCheck: true,
                 searchPaths: [...activeVersion.searchPaths]
             });
-            await this._backend.applyVersion?.(activeVersion);
+            await this._backend.applyVersion?.(activeVersion, {
+                reason: "rollback"
+            });
 
             this.setStatus("active_pending_health");
             await this.invokeRestart();
@@ -294,7 +317,9 @@ export class FLHotUpdateService {
             }
 
             await this._versionStore.clearActiveState();
-            await this._backend.rollbackToEmbedded?.();
+            await this._backend.rollbackToEmbedded?.({
+                reason: "rollback_to_embedded"
+            });
             this.setStatus("active_healthy");
             await this.invokeRestart();
             return {
@@ -342,6 +367,11 @@ export class FLHotUpdateService {
     }
 
     async executeReleaseGate(gate: HotUpdateReleaseGate): Promise<HotUpdateReleaseGateResult> {
+        const preflightResult = await this.evaluateReleaseGateBeforeExecute(gate);
+        if (preflightResult) {
+            return preflightResult;
+        }
+
         switch (gate.phase) {
             case "disabled":
                 return this.createReleaseGateResult(gate, "skipped", "Hot update release gate is disabled.");
@@ -432,7 +462,82 @@ export class FLHotUpdateService {
         };
     }
 
+    private async evaluateReleaseGateBeforeExecute(gate: HotUpdateReleaseGate): Promise<HotUpdateReleaseGateResult | null> {
+        const current = await this.resolveCurrentReleaseGateVersion();
+        if (!this.releaseGateAppliesToCurrentVersion(gate, current)) {
+            return this.createReleaseGateResult(gate, "skipped", "Release gate does not apply to current hot update version.", {
+                targetVersion: gate.targetVersion ?? current.version,
+                targetVersionId: gate.targetVersionId ?? current.versionId
+            });
+        }
+
+        if (this.isReleaseGateTargetAlreadyActive(gate, current)) {
+            return this.createReleaseGateResult(gate, "up_to_date", "Current hot update version already matches release gate target.", {
+                targetVersion: gate.targetVersion ?? current.version,
+                targetVersionId: gate.targetVersionId ?? current.versionId
+            });
+        }
+
+        return null;
+    }
+
+    private async resolveCurrentReleaseGateVersion(): Promise<CurrentReleaseGateVersionSnapshot> {
+        const activeState = await this._versionStore.getActiveState();
+        const activeVersion = activeState?.activeVersionId
+            ? await this._versionStore.getVersion(activeState.activeVersionId)
+            : null;
+        return {
+            activeState,
+            version: activeVersion?.version ?? this._localVersion ?? "",
+            versionId: activeVersion?.versionId ?? activeState?.activeVersionId ?? null
+        };
+    }
+
+    private releaseGateAppliesToCurrentVersion(
+        gate: HotUpdateReleaseGate,
+        current: CurrentReleaseGateVersionSnapshot
+    ): boolean {
+        if (gate.appliesToVersions?.length && !gate.appliesToVersions.includes(current.version)) {
+            return false;
+        }
+        if (gate.appliesToVersionIds?.length && (!current.versionId || !gate.appliesToVersionIds.includes(current.versionId))) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private isReleaseGateTargetAlreadyActive(
+        gate: HotUpdateReleaseGate,
+        current: CurrentReleaseGateVersionSnapshot
+    ): boolean {
+        if (gate.phase === "rollback_to_embedded") {
+            return !current.activeState?.activeVersionId;
+        }
+
+        if (gate.phase !== "activate" && gate.phase !== "force_activate" && gate.phase !== "rollback") {
+            return false;
+        }
+
+        if (gate.targetVersionId && current.versionId === gate.targetVersionId) {
+            return true;
+        }
+        if (gate.targetVersion && (current.version === gate.targetVersion || current.versionId === gate.targetVersion)) {
+            return true;
+        }
+
+        return false;
+    }
+
     private async executePreloadGate(gate: HotUpdateReleaseGate): Promise<HotUpdateReleaseGateResult> {
+        const readyVersion = await this.findReleaseGateVersion(gate, ["ready", "candidate"]);
+        if (readyVersion) {
+            return this.createReleaseGateResult(gate, "preloaded", "Release gate target has already been preloaded.", {
+                targetVersion: readyVersion.version,
+                targetVersionId: readyVersion.versionId
+            });
+        }
+
         const checkResult = await this.checkForUpdate();
         if (!checkResult.supported) {
             return this.createReleaseGateResult(gate, "unsupported", "Hot update is unsupported in current runtime.", {

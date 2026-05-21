@@ -43,6 +43,16 @@ export type HotUpdateReleaseGateAction =
     | "waiting_for_download"
     | "rolled_back";
 
+export type HotUpdateRuntimeApplyReason = "activate" | "rollback" | "rollback_to_embedded";
+
+/**
+ * 运行时应用热更新版本的上下文。
+ */
+export interface HotUpdateRuntimeApplyContext {
+    /** 本次应用动作的来源。 */
+    readonly reason: HotUpdateRuntimeApplyReason;
+}
+
 /**
  * 热更新进度快照。
  */
@@ -169,6 +179,8 @@ export interface HotUpdateCheckResult {
     readonly preloadAllowed: boolean;
     /** 远端 manifest 元信息。 */
     readonly manifest?: HotUpdateManifestInfo;
+    /** 远端 version.manifest 下发的发布门控。 */
+    readonly releaseGate?: HotUpdateReleaseGate;
     /** 底层检查结果原始对象。 */
     readonly raw?: unknown;
 }
@@ -228,6 +240,16 @@ export interface HotUpdateActivationResult {
 }
 
 /**
+ * 热更新激活选项。
+ */
+export interface HotUpdateActivationOptions {
+    /** 是否立即把版本搜索路径应用到当前运行时。 */
+    readonly applyRuntime?: boolean;
+    /** 是否在激活后立即触发重启。 */
+    readonly restart?: boolean;
+}
+
+/**
  * 热更新回滚结果。
  */
 export interface HotUpdateRollbackResult {
@@ -245,12 +267,20 @@ export interface HotUpdateRollbackResult {
  * 服务端发布门控。
  */
 export interface HotUpdateReleaseGate {
+    /** 发布门控编号，用于客户端记录一次性门控是否已处理。 */
+    readonly id?: string;
     /** 发布阶段。 */
     readonly phase: HotUpdateReleasePhase;
     /** 目标资源版本号。 */
     readonly targetVersion?: string;
     /** 目标本地版本槽编号。 */
     readonly targetVersionId?: string;
+    /** 门控适用的当前资源版本号列表；为空时表示不限制。 */
+    readonly appliesToVersions?: readonly string[];
+    /** 门控适用的当前本地版本槽编号列表；为空时表示不限制。 */
+    readonly appliesToVersionIds?: readonly string[];
+    /** 是否只允许同一客户端执行一次，需要配合 id 使用。 */
+    readonly once?: boolean;
     /** 激活阶段目标版本未下载时，是否允许立即下载再激活。 */
     readonly allowDownloadOnActivate?: boolean;
     /** 下载阶段是否优先恢复未完成任务。 */
@@ -397,15 +427,17 @@ export interface HotUpdateBackend {
     /**
      * 将指定版本应用到当前运行时。
      * @param version 版本槽信息。
+     * @param context 应用上下文。
      * @returns 应用完成结果。
      */
-    applyVersion?(version: HotUpdateVersionInfo): Promise<void> | void;
+    applyVersion?(version: HotUpdateVersionInfo, context: HotUpdateRuntimeApplyContext): Promise<void> | void;
 
     /**
      * 回退到内置包资源。
+     * @param context 应用上下文。
      * @returns 回退完成结果。
      */
-    rollbackToEmbedded?(): Promise<void> | void;
+    rollbackToEmbedded?(context: HotUpdateRuntimeApplyContext): Promise<void> | void;
 
     /**
      * 释放后端资源。

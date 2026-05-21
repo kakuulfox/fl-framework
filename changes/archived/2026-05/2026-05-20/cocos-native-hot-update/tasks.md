@@ -58,4 +58,5 @@ optional_steps:
   - `docs/hot-update-commercial-readiness.zh-CN.md`
 - [x] 20. 在框架总览和 API 文档中增加热更新文档入口。
 - [x] 21. 按主流网络游戏热更新模块标准复核当前实现，并将 P0/P1/P2 优化清单写入文档。
-- [x] 22. 根据商业化能力差距判断本 change 暂不归档，先提交推送供验收。
+- [x] 22. 根据商业化能力差距判断当前功能已可冻结验收，后续产品级 hardening 作为独立 change 处理。
+- [x] 23. 用户验收当前热更能力，确认本 change 可归档保留。

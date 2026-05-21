@@ -22,8 +22,10 @@ import {
     KeyCode,
     Label,
     Layers,
+    native,
     Node,
     Size,
+    sys,
     UITransform,
     view,
     Widget
@@ -70,6 +72,10 @@ const DEBUG_DOCK_PANEL_WIDTH = 264;
 const DEBUG_DOCK_PANEL_HEIGHT = 304;
 const QUICK_ACTION_BUTTON_WIDTH = 106;
 const QUICK_ACTION_BUTTON_HEIGHT = 36;
+const VERSION_BADGE_WIDTH = 176;
+const VERSION_BADGE_HEIGHT = 28;
+const TEMPLATE_NATIVE_HOT_UPDATE_APP_ID = "godmud-template";
+const TEMPLATE_NATIVE_HOT_UPDATE_CHANNEL = "dev";
 
 interface QuickActionButtonConfig {
     name: string;
@@ -97,6 +103,9 @@ export class FrameworkEntry extends CocosFrameworkDriver {
     private _runtimeRoots: RuntimeRoots | null = null;
     private _statusPanelNode: Node | null = null;
     private _statusLabel: Label | null = null;
+    private _versionLabel: Label | null = null;
+    private _bootVisibleVersion: string | null = null;
+    private _bootVersionCaptured = false;
     private _debugDockPanelNode: Node | null = null;
     private _fsmModule: FsmModule | null = null;
     private _procedureModule: ProcedureModule | null = null;
@@ -110,6 +119,7 @@ export class FrameworkEntry extends CocosFrameworkDriver {
         console.info("[fl-framework][cocos-start-template] FrameworkEntry.start begin");
 
         try {
+            this.captureBootVisibleVersion();
             installTemplateProjectRuntime();
             applyConfiguredTemplateRuntimeServices();
 
@@ -146,8 +156,10 @@ export class FrameworkEntry extends CocosFrameworkDriver {
             console.info("[fl-framework][cocos-start-template] procedures started");
 
             this._statusLabel = this.ensureDebugDock(roots.hudRoot);
+            this._versionLabel = this.ensureVersionBadge(roots.toastRoot);
             this.bindGlobalKeyboardShortcuts();
             this.refreshStatusLabel();
+            this.refreshVersionLabel();
             console.info("[fl-framework][cocos-start-template] status panel ready");
         } catch (error) {
             console.error("[fl-framework][cocos-start-template] FrameworkEntry.start failed", error);
@@ -164,6 +176,7 @@ export class FrameworkEntry extends CocosFrameworkDriver {
 
         this._statusElapsed = 0;
         this.refreshStatusLabel();
+        this.refreshVersionLabel();
     }
 
     protected override onDestroy(): void {
@@ -174,6 +187,9 @@ export class FrameworkEntry extends CocosFrameworkDriver {
 
         this._statusPanelNode = null;
         this._statusLabel = null;
+        this._versionLabel = null;
+        this._bootVisibleVersion = null;
+        this._bootVersionCaptured = false;
         this._debugDockPanelNode = null;
         this._runtimeRoots = null;
         this._context = null;
@@ -326,6 +342,44 @@ export class FrameworkEntry extends CocosFrameworkDriver {
             entityRoot
         };
         return this._runtimeRoots;
+    }
+
+    private ensureVersionBadge(hudRoot: Node): Label {
+        const badgeNode = this.ensureChildNode(hudRoot, "VersionBadge", Layers.Enum.UI_2D);
+        const widget = badgeNode.getComponent(Widget) ?? badgeNode.addComponent(Widget);
+        widget.isAlignLeft = true;
+        widget.left = 18;
+        widget.isAlignBottom = true;
+        widget.bottom = 14;
+
+        const transform = badgeNode.getComponent(UITransform) ?? badgeNode.addComponent(UITransform);
+        transform.setContentSize(VERSION_BADGE_WIDTH, VERSION_BADGE_HEIGHT);
+        badgeNode.removeAllChildren();
+        this.drawRoundedPanel(
+            badgeNode,
+            VERSION_BADGE_WIDTH,
+            VERSION_BADGE_HEIGHT,
+            8,
+            new Color(5, 14, 25, 168),
+            new Color(82, 133, 195, 180),
+            1
+        );
+
+        const label = this.createSimpleLabel(
+            badgeNode,
+            "VersionBadgeLabel",
+            "v--",
+            0,
+            0,
+            VERSION_BADGE_WIDTH - 24,
+            VERSION_BADGE_HEIGHT - 6,
+            13,
+            new Color(214, 226, 240, 238)
+        );
+        label.horizontalAlign = 0;
+        label.verticalAlign = 1;
+        label.enableWrapText = false;
+        return label;
     }
 
     private ensureDebugDock(hudRoot: Node): Label {
@@ -640,6 +694,80 @@ export class FrameworkEntry extends CocosFrameworkDriver {
             `配置 ${this.toChineseStatus(launchSnapshot.configStatus)}  热更 ${this.toChineseStatus(launchSnapshot.hotUpdateStatus)}  网络 ${this.toChineseStatus(launchSnapshot.networkStatus)}  冻结 ${freezeBackendEnabled}`,
             compactAssetSummary
         ].join("\n");
+    }
+
+    private refreshVersionLabel(): void {
+        if (!this._versionLabel) {
+            return;
+        }
+
+        this._versionLabel.string = `v${this.resolveVisibleVersion()}`;
+    }
+
+    private resolveVisibleVersion(): string {
+        const launchSnapshot = TemplateLaunchState.snapshot();
+        const hotUpdateConfig = launchSnapshot.bootstrapConfig?.hotUpdate;
+        if (!this._bootVersionCaptured) {
+            this.captureBootVisibleVersion(hotUpdateConfig?.appId, hotUpdateConfig?.channel);
+        }
+
+        return this._bootVisibleVersion
+            ?? launchSnapshot.hotUpdateResult?.activeVersionId
+            ?? launchSnapshot.hotUpdateResult?.targetVersionId
+            ?? hotUpdateConfig?.currentVersion
+            ?? "unknown";
+    }
+
+    private captureBootVisibleVersion(appId?: string, channel?: string): void {
+        this._bootVersionCaptured = true;
+        const activeVersionId = this.readNativeActiveVersionId(
+            appId || TEMPLATE_NATIVE_HOT_UPDATE_APP_ID,
+            channel || TEMPLATE_NATIVE_HOT_UPDATE_CHANNEL
+        );
+        if (activeVersionId) {
+            this._bootVisibleVersion = activeVersionId;
+        }
+    }
+
+    private readNativeActiveVersionId(appId: string, channel: string): string | null {
+        if (!sys.isNative || !native?.fileUtils) {
+            return null;
+        }
+
+        const activeStatePath = this.joinPath(
+            native.fileUtils.getWritablePath(),
+            "fl-framework-hot-update",
+            this.sanitizePathSegment(appId),
+            this.sanitizePathSegment(channel),
+            "active.json"
+        );
+        if (!native.fileUtils.isFileExist(activeStatePath)) {
+            return null;
+        }
+
+        try {
+            const raw = JSON.parse(native.fileUtils.getStringFromFile(activeStatePath) || "null") as {
+                activeVersionId?: unknown;
+            } | null;
+            return typeof raw?.activeVersionId === "string" && raw.activeVersionId.length > 0
+                ? raw.activeVersionId
+                : null;
+        } catch (error) {
+            console.warn("[fl-framework][cocos-start-template] read active hot update version failed", error);
+            return null;
+        }
+    }
+
+    private joinPath(...parts: string[]): string {
+        return parts
+            .filter((part) => part.length > 0)
+            .join("/")
+            .replace(/\\/g, "/")
+            .replace(/\/+/g, "/");
+    }
+
+    private sanitizePathSegment(value: string): string {
+        return value.trim().replace(/[^a-zA-Z0-9._-]/g, "_") || "default";
     }
 
     private buildAssetDiagnosticsLines(): string[] {

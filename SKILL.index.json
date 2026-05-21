@@ -1,10 +1,8 @@
 {
   "version": "1.0",
-  "generated": "2026-05-16T15:34:50.059Z",
+  "generated": "2026-05-21T06:27:07.437Z",
   "git_commit": null,
-  "active_changes": [
-    "cocos-native-hot-update"
-  ],
+  "active_changes": [],
   "stats": {
     "totalFiles": 27,
     "totalModules": 27,
@@ -55,25 +53,25 @@
           "level": 2,
           "title": "示例导航",
           "start": 30,
-          "end": 1177
+          "end": 1453
         },
         "使用建议": {
           "level": 2,
           "title": "使用建议",
-          "start": 1177,
-          "end": 1706
+          "start": 1453,
+          "end": 1982
         },
         "当前 Cocos 范例补充": {
           "level": 2,
           "title": "当前 Cocos 范例补充",
-          "start": 1706,
-          "end": 2919
+          "start": 1982,
+          "end": 3325
         },
         "当前 Godot 范例补充": {
           "level": 2,
           "title": "当前 Godot 范例补充",
-          "start": 2919,
-          "end": 3316
+          "start": 3325,
+          "end": 3722
         }
       }
     },
@@ -779,19 +777,19 @@
           "level": 2,
           "title": "Cocos 后端约束",
           "start": 898,
-          "end": 1156
+          "end": 1452
         },
         "测试要求": {
           "level": 2,
           "title": "测试要求",
-          "start": 1156,
-          "end": 1336
+          "start": 1452,
+          "end": 1707
         },
         "关联文档": {
           "level": 2,
           "title": "关联文档",
-          "start": 1336,
-          "end": 1600
+          "start": 1707,
+          "end": 2319
         }
       }
     },

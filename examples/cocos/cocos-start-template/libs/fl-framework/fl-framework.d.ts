@@ -5146,6 +5146,14 @@ declare module "src/hot-update/hot-update-types" {
     export type HotUpdateVersionHealth = "unknown" | "pending" | "healthy" | "broken";
     export type HotUpdateReleasePhase = "disabled" | "preload" | "activate" | "force_activate" | "rollback" | "rollback_to_embedded";
     export type HotUpdateReleaseGateAction = "skipped" | "unsupported" | "up_to_date" | "preloaded" | "activated" | "waiting_for_download" | "rolled_back";
+    export type HotUpdateRuntimeApplyReason = "activate" | "rollback" | "rollback_to_embedded";
+    /**
+     * 运行时应用热更新版本的上下文。
+     */
+    export interface HotUpdateRuntimeApplyContext {
+        /** 本次应用动作的来源。 */
+        readonly reason: HotUpdateRuntimeApplyReason;
+    }
     /**
      * 热更新进度快照。
      */
@@ -5268,6 +5276,8 @@ declare module "src/hot-update/hot-update-types" {
         readonly preloadAllowed: boolean;
         /** 远端 manifest 元信息。 */
         readonly manifest?: HotUpdateManifestInfo;
+        /** 远端 version.manifest 下发的发布门控。 */
+        readonly releaseGate?: HotUpdateReleaseGate;
         /** 底层检查结果原始对象。 */
         readonly raw?: unknown;
     }
@@ -5323,6 +5333,15 @@ declare module "src/hot-update/hot-update-types" {
         readonly restartRequired: boolean;
     }
     /**
+     * 热更新激活选项。
+     */
+    export interface HotUpdateActivationOptions {
+        /** 是否立即把版本搜索路径应用到当前运行时。 */
+        readonly applyRuntime?: boolean;
+        /** 是否在激活后立即触发重启。 */
+        readonly restart?: boolean;
+    }
+    /**
      * 热更新回滚结果。
      */
     export interface HotUpdateRollbackResult {
@@ -5339,12 +5358,20 @@ declare module "src/hot-update/hot-update-types" {
      * 服务端发布门控。
      */
     export interface HotUpdateReleaseGate {
+        /** 发布门控编号，用于客户端记录一次性门控是否已处理。 */
+        readonly id?: string;
         /** 发布阶段。 */
         readonly phase: HotUpdateReleasePhase;
         /** 目标资源版本号。 */
         readonly targetVersion?: string;
         /** 目标本地版本槽编号。 */
         readonly targetVersionId?: string;
+        /** 门控适用的当前资源版本号列表；为空时表示不限制。 */
+        readonly appliesToVersions?: readonly string[];
+        /** 门控适用的当前本地版本槽编号列表；为空时表示不限制。 */
+        readonly appliesToVersionIds?: readonly string[];
+        /** 是否只允许同一客户端执行一次，需要配合 id 使用。 */
+        readonly once?: boolean;
         /** 激活阶段目标版本未下载时，是否允许立即下载再激活。 */
         readonly allowDownloadOnActivate?: boolean;
         /** 下载阶段是否优先恢复未完成任务。 */
@@ -5479,14 +5506,16 @@ declare module "src/hot-update/hot-update-types" {
         /**
          * 将指定版本应用到当前运行时。
          * @param version 版本槽信息。
+         * @param context 应用上下文。
          * @returns 应用完成结果。
          */
-        applyVersion?(version: HotUpdateVersionInfo): Promise<void> | void;
+        applyVersion?(version: HotUpdateVersionInfo, context: HotUpdateRuntimeApplyContext): Promise<void> | void;
         /**
          * 回退到内置包资源。
+         * @param context 应用上下文。
          * @returns 回退完成结果。
          */
-        rollbackToEmbedded?(): Promise<void> | void;
+        rollbackToEmbedded?(context: HotUpdateRuntimeApplyContext): Promise<void> | void;
         /**
          * 释放后端资源。
          */
@@ -5550,7 +5579,7 @@ declare module "src/hot-update/hot-update-types" {
     }
 }
 declare module "src/hot-update/fl-hot-update-service" {
-    import { HotUpdateActivationResult, HotUpdateBackend, HotUpdateCheckResult, HotUpdateDownloadResult, HotUpdateErrorHandler, HotUpdateProgressHandler, HotUpdateReleaseGate, HotUpdateReleaseGateResult, HotUpdateRollbackResult, HotUpdateStatus, HotUpdateStatusHandler, HotUpdateVersionInfo, HotUpdateVersionStore } from "src/hot-update/hot-update-types";
+    import { HotUpdateActivationResult, HotUpdateActivationOptions, HotUpdateBackend, HotUpdateCheckResult, HotUpdateDownloadResult, HotUpdateErrorHandler, HotUpdateProgressHandler, HotUpdateReleaseGate, HotUpdateReleaseGateResult, HotUpdateRollbackResult, HotUpdateStatus, HotUpdateStatusHandler, HotUpdateVersionInfo, HotUpdateVersionStore } from "src/hot-update/hot-update-types";
     /**
      * 框架热更新服务配置。
      */
@@ -5595,7 +5624,7 @@ declare module "src/hot-update/fl-hot-update-service" {
         checkForUpdate(): Promise<HotUpdateCheckResult>;
         preDownload(): Promise<HotUpdateDownloadResult>;
         downloadAndActivate(): Promise<HotUpdateActivationResult>;
-        activate(versionId: string): Promise<HotUpdateActivationResult>;
+        activate(versionId: string, options?: HotUpdateActivationOptions): Promise<HotUpdateActivationResult>;
         activateLatestReady(): Promise<HotUpdateActivationResult>;
         rollback(): Promise<HotUpdateRollbackResult>;
         rollbackTo(versionId: string): Promise<HotUpdateRollbackResult>;
@@ -5611,6 +5640,10 @@ declare module "src/hot-update/fl-hot-update-service" {
         onError(handler: HotUpdateErrorHandler): () => void;
         dispose(): void;
         private createCheckRequest;
+        private evaluateReleaseGateBeforeExecute;
+        private resolveCurrentReleaseGateVersion;
+        private releaseGateAppliesToCurrentVersion;
+        private isReleaseGateTargetAlreadyActive;
         private executePreloadGate;
         private executeActivateGate;
         private executeRollbackGate;
@@ -5653,6 +5686,61 @@ declare module "adapter/cocos/hot-update/cocos-hot-update-types" {
     export type CocosHotUpdateManifestAsset = hotUpdate.HotUpdateManifestAsset;
     export type CocosHotUpdateManifestInfo = hotUpdate.HotUpdateManifestInfo;
     export type CocosHotUpdateBootResult = hotUpdate.HotUpdateBootResult;
+    export type CocosHotUpdateBackendKind = "assets-manager" | "js";
+    /**
+     * Cocos JS 热更新下载进度。
+     */
+    export interface CocosJsHotUpdateDownloadProgress {
+        /** 当前请求已下载字节数。 */
+        readonly downloadedBytes: number;
+        /** 当前请求总字节数，未知时为 0。 */
+        readonly totalBytes: number;
+    }
+    /**
+     * Cocos JS 热更新下载请求。
+     */
+    export interface CocosJsHotUpdateDownloadRequest {
+        /** 下载地址。 */
+        readonly url: string;
+        /** 响应体类型。 */
+        readonly responseType: "text" | "arraybuffer";
+        /** 请求超时时间，单位毫秒。 */
+        readonly timeoutMs: number;
+        /** 需要直接落盘的目标路径；native 环境会优先用 native.Downloader 支持字节级续传。 */
+        readonly storagePath?: string;
+        /** 单请求下载进度回调。 */
+        readonly onProgress?: (progress: CocosJsHotUpdateDownloadProgress) => void;
+    }
+    /**
+     * Cocos JS 热更新下载响应。
+     */
+    export interface CocosJsHotUpdateDownloadResponse {
+        /** 响应数据。 */
+        readonly data: string | ArrayBuffer | Uint8Array;
+        /** 是否已经由下载器直接写入 storagePath。 */
+        readonly writtenToFile?: boolean;
+        /** 直接写入的文件路径。 */
+        readonly storagePath?: string;
+        /** 响应头文本。 */
+        readonly headers?: string;
+        /** HTTP 状态码。 */
+        readonly status: number;
+        /** HTTP 状态说明。 */
+        readonly statusText: string;
+        /** 实际请求地址。 */
+        readonly url: string;
+    }
+    /**
+     * Cocos JS 热更新下载器抽象。
+     */
+    export interface CocosJsHotUpdateDownloader {
+        /**
+         * 下载一个 manifest 或资源文件。
+         * @param request 下载请求。
+         * @returns 下载响应。
+         */
+        download(request: CocosJsHotUpdateDownloadRequest): Promise<CocosJsHotUpdateDownloadResponse>;
+    }
     /**
      * Cocos 热更新文件系统能力。
      */
@@ -5693,6 +5781,10 @@ declare module "adapter/cocos/hot-update/cocos-hot-update-types" {
          * @returns 是否写入成功。
          */
         writeStringToFile(dataStr: string, fullPath: string): boolean;
+        /** 写入二进制文件，JS 热更后端下载非文本资源时优先使用。 */
+        writeDataToFile?: (data: Uint8Array | ArrayBuffer, fullPath: string) => boolean;
+        /** 读取二进制文件，用于断点续传时校验已落盘资源。 */
+        getDataFromFile?: (filename: string) => Uint8Array | ArrayBuffer | string;
         /**
          * 删除文件。
          * @param filepath 文件路径。
@@ -5719,12 +5811,18 @@ declare module "adapter/cocos/hot-update/cocos-hot-update-types" {
          * 清理路径缓存。
          */
         purgeCachedEntries?: () => void;
+        /** 解析包内资源路径，native.fileUtils.fullPathForFilename 会优先命中当前 search path。 */
+        fullPathForFilename?: (filename: string) => string;
+        /** 重命名文件或目录，用于把 _temp 槽提交为正式版本槽。 */
+        renameFile?: (oldPath: string, newPath: string) => boolean;
         /**
          * 列出目录下文件。
          * @param dirPath 目录路径。
          * @returns 文件路径列表。
          */
         listFiles?: (dirPath: string) => string[];
+        /** 递归列出目录下的所有文件和目录。 */
+        listFilesRecursively?: (dirPath: string, files: string[]) => void;
     }
     /**
      * Cocos 热更新存储配置。
@@ -5749,6 +5847,24 @@ declare module "adapter/cocos/hot-update/cocos-hot-update-types" {
         readonly maxPendingHealthBoots?: number;
     }
     /**
+     * 启动 bootstrap 已经读取到的远端 version.manifest 快照。
+     */
+    export interface CocosBootVersionManifestSnapshot {
+        /** 读取时间戳。 */
+        readonly fetchedAt?: number;
+        /** 已解析的 flReleaseGate；未传时会从 raw 中重新解析。 */
+        readonly releaseGate?: CocosHotUpdateReleaseGate | null;
+        /** 原始 JSON 对象。 */
+        readonly raw?: unknown;
+        /** 原始 manifest 文本，用于避免业务层再次下载后只为落盘重建文本。 */
+        readonly text?: string;
+        /** 实际读取的 version.manifest 地址。 */
+        readonly url?: string;
+        /** 远端 version 字段。 */
+        readonly version?: string | null;
+    }
+    export type CocosBootVersionManifestSnapshotProvider = CocosBootVersionManifestSnapshot | (() => CocosBootVersionManifestSnapshot | null | undefined) | null;
+    /**
      * Cocos 原生热更新服务配置。
      */
     export interface CocosNativeHotUpdateOptions extends Omit<FLHotUpdateServiceOptions, "backend" | "versionStore"> {
@@ -5768,8 +5884,40 @@ declare module "adapter/cocos/hot-update/cocos-hot-update-types" {
         readonly verifyManifest?: (manifest: CocosHotUpdateManifestInfo) => boolean | Promise<boolean>;
         /** 自定义文件系统实现，主要用于测试。 */
         readonly fileUtils?: CocosHotUpdateFileUtils;
+        /** 启动 bootstrap 传入的 version.manifest 快照，用于避免业务层重复请求。 */
+        readonly versionManifestSnapshot?: CocosBootVersionManifestSnapshotProvider;
     }
     export type CocosNativeHotUpdateService = FLHotUpdateService;
+    /**
+     * Cocos 纯 JS 热更新服务配置。
+     */
+    export interface CocosJsHotUpdateOptions extends Omit<FLHotUpdateServiceOptions, "backend" | "versionStore"> {
+        /** 本地 project.manifest 路径。 */
+        readonly localManifestUrl: string;
+        /** 热更新根目录，不传时使用 writable path 下的默认目录。 */
+        readonly storageRoot?: string;
+        /** JS 下载器最大并发数。 */
+        readonly maxConcurrentTask?: number;
+        /** 下载失败或校验失败时是否自动重试失败资源。 */
+        readonly retryFailedAssets?: boolean;
+        /** 单个 HTTP 请求超时时间。 */
+        readonly timeoutMs?: number;
+        /** 是否给 manifest 请求追加缓存穿透参数。 */
+        readonly requestCacheBust?: boolean;
+        /** 自定义版本比较函数。 */
+        readonly versionCompare?: (localVersion: string, remoteVersion: string) => number;
+        /** 自定义资源校验函数。 */
+        readonly verifyAsset?: (path: string, asset: CocosHotUpdateManifestAsset) => boolean;
+        /** 自定义 manifest 校验函数。 */
+        readonly verifyManifest?: (manifest: CocosHotUpdateManifestInfo) => boolean | Promise<boolean>;
+        /** 自定义文件系统实现，主要用于测试。 */
+        readonly fileUtils?: CocosHotUpdateFileUtils;
+        /** 自定义下载器，主要用于故障注入和平台专项测试。 */
+        readonly downloader?: CocosJsHotUpdateDownloader;
+        /** 启动 bootstrap 传入的 version.manifest 快照，用于避免业务层重复请求。 */
+        readonly versionManifestSnapshot?: CocosBootVersionManifestSnapshotProvider;
+    }
+    export type CocosJsHotUpdateService = FLHotUpdateService;
 }
 declare module "adapter/cocos/hot-update/cocos-hot-update-version-store" {
     import { hotUpdate } from "src/fl-framework-core";
@@ -5818,6 +5966,95 @@ declare module "adapter/cocos/hot-update/cocos-hot-update-boot" {
     import { CocosHotUpdateBootOptions, CocosHotUpdateBootResult } from "adapter/cocos/hot-update/cocos-hot-update-types";
     export function applyCocosHotUpdateSearchPaths(options: CocosHotUpdateBootOptions): CocosHotUpdateBootResult;
 }
+declare module "adapter/cocos/hot-update/cocos-js-hot-update-backend" {
+    import { hotUpdate } from "src/fl-framework-core";
+    import { CocosJsHotUpdateOptions } from "adapter/cocos/hot-update/cocos-hot-update-types";
+    import { CocosHotUpdateFileVersionStore } from "adapter/cocos/hot-update/cocos-hot-update-version-store";
+    /**
+     * Cocos 纯 JS 热更新后端配置。
+     */
+    export interface CocosJsHotUpdateBackendOptions extends CocosJsHotUpdateOptions {
+        /** 版本槽存储实例。 */
+        readonly versionStore: CocosHotUpdateFileVersionStore;
+    }
+    export class CocosJsHotUpdateBackend implements hotUpdate.HotUpdateBackend {
+        private readonly _options;
+        private readonly _versionStore;
+        private readonly _fileUtils;
+        private readonly _downloader;
+        private _binaryFileIoSupported;
+        constructor(options: CocosJsHotUpdateBackendOptions);
+        checkForUpdate(request: hotUpdate.HotUpdateCheckRequest): Promise<hotUpdate.HotUpdateCheckResult>;
+        downloadUpdate(request: hotUpdate.HotUpdateDownloadRequest, reportProgress: hotUpdate.HotUpdateProgressReporter): Promise<hotUpdate.HotUpdateDownloadResult>;
+        resumeUpdate(request: hotUpdate.HotUpdateDownloadRequest, reportProgress: hotUpdate.HotUpdateProgressReporter): Promise<hotUpdate.HotUpdateDownloadResult>;
+        applyVersion(version: hotUpdate.HotUpdateVersionInfo, context: hotUpdate.HotUpdateRuntimeApplyContext): void;
+        rollbackToEmbedded(_context: hotUpdate.HotUpdateRuntimeApplyContext): void;
+        private runDownload;
+        private downloadPlanAsset;
+        private readLocalManifestSnapshot;
+        private readActiveProjectManifest;
+        private readProjectManifestFromPath;
+        private createDownloadPlan;
+        private createAssetMap;
+        private createVersionOnlyCheckResult;
+        private readProvidedVersionManifestSnapshot;
+        private resolveSnapshotRaw;
+        private createNoUpdateCheckResult;
+        private shouldReadProjectManifest;
+        private shouldForceActivateReadProjectManifest;
+        private releaseGateAppliesToLocalVersion;
+        private isReleaseGateTargetAlreadyActive;
+        private isReleaseGateTargetKnownActive;
+        private isReleaseGateTargetKnownUsable;
+        private releaseGateTargetMatches;
+        private hasManifestUpdate;
+        private shouldUseVersionManifestOnlyCheck;
+        private resolveRemoteProjectManifestUrl;
+        private resolvePackageUrl;
+        private resolveSearchPaths;
+        private requireSnapshot;
+        private readDownloadState;
+        private writeDownloadState;
+        private repairInterruptedSlots;
+        private repairCommittedSlotState;
+        private writeRepairedVersionStateFromSlot;
+        private commitTempSlot;
+        private copyDirectory;
+        private listFilesRecursively;
+        private isFileValid;
+        private readFileData;
+        private writeFileData;
+        private writeStringFile;
+        private ensureDirectory;
+        private runWithConcurrency;
+        private resolveLocalManifestPath;
+        private writeDebugTrace;
+        private resolveFilePath;
+        private resolveTempSlotRoot;
+        private downloadText;
+        private withCacheBuster;
+        private normalizeReleaseGate;
+        private createRollbackSearchPaths;
+        private createVersionSearchPathChain;
+        private filterEmbeddedSearchPaths;
+        private sanitizeSearchPaths;
+        private isTransientSearchPath;
+        private normalizeSearchPathKey;
+        private mergeSearchPaths;
+        private writeBootSearchPaths;
+        private clearBootSearchPaths;
+        private createUnsupportedCheckResult;
+        private isSupported;
+        private hasReliableBinaryFileIo;
+        private resolveMaxConcurrentTask;
+        private resolveTimeoutMs;
+        private now;
+    }
+}
+declare module "adapter/cocos/hot-update/cocos-js-hot-update-service" {
+    import { CocosJsHotUpdateOptions, CocosJsHotUpdateService } from "adapter/cocos/hot-update/cocos-hot-update-types";
+    export function createCocosJsHotUpdateService(options: CocosJsHotUpdateOptions): CocosJsHotUpdateService;
+}
 declare module "adapter/cocos/hot-update/cocos-native-hot-update-backend" {
     import { hotUpdate } from "src/fl-framework-core";
     import { CocosNativeHotUpdateOptions } from "adapter/cocos/hot-update/cocos-hot-update-types";
@@ -5838,18 +6075,41 @@ declare module "adapter/cocos/hot-update/cocos-native-hot-update-backend" {
         checkForUpdate(request: hotUpdate.HotUpdateCheckRequest): Promise<hotUpdate.HotUpdateCheckResult>;
         downloadUpdate(request: hotUpdate.HotUpdateDownloadRequest, reportProgress: hotUpdate.HotUpdateProgressReporter): Promise<hotUpdate.HotUpdateDownloadResult>;
         resumeUpdate(request: hotUpdate.HotUpdateDownloadRequest, reportProgress: hotUpdate.HotUpdateProgressReporter): Promise<hotUpdate.HotUpdateDownloadResult>;
-        applyVersion(version: hotUpdate.HotUpdateVersionInfo): void;
-        rollbackToEmbedded(): void;
+        applyVersion(version: hotUpdate.HotUpdateVersionInfo, context: hotUpdate.HotUpdateRuntimeApplyContext): void;
+        rollbackToEmbedded(_context: hotUpdate.HotUpdateRuntimeApplyContext): void;
         dispose(): void;
         private runUpdate;
         private createManager;
         private resolveLocalManifestUrl;
+        private tryCheckVersionManifestGate;
+        private shouldUseVersionManifestOnlyCheck;
+        private readLocalManifestVersion;
+        private readProvidedVersionManifestSnapshot;
+        private resolveSnapshotRaw;
+        private readRemoteVersionManifestSnapshot;
+        private resolveRemoteVersionManifestUrl;
+        private readLocalManifestJson;
+        private appendCacheBuster;
+        private downloadJson;
         private createCheckResult;
+        private readReleaseGateFromVersionManifest;
+        private resolveTempStoragePath;
+        private clearCheckCacheStoragePath;
+        private normalizeReleaseGate;
         private createDownloadResult;
         private createProgress;
         private resolveSearchPaths;
         private resolveSearchPath;
         private mergeSearchPaths;
+        private createRollbackSearchPaths;
+        private createVersionSearchPathChain;
+        private filterEmbeddedSearchPaths;
+        private sanitizeSearchPaths;
+        private removeRuntimeSearchPath;
+        private isTransientSearchPath;
+        private normalizeSearchPathKey;
+        private writeBootSearchPaths;
+        private clearBootSearchPaths;
         private createUnsupportedCheckResult;
         private createEventError;
         private readTotalBytes;
@@ -6079,6 +6339,8 @@ declare module "adapter/cocos/hot-update/index" {
     export * from "adapter/cocos/hot-update/cocos-hot-update-boot";
     export * from "adapter/cocos/hot-update/cocos-native-hot-update-backend";
     export * from "adapter/cocos/hot-update/cocos-native-hot-update-service";
+    export * from "adapter/cocos/hot-update/cocos-js-hot-update-backend";
+    export * from "adapter/cocos/hot-update/cocos-js-hot-update-service";
 }
 declare module "adapter/cocos/index" {
     import { asset, Entity, net, objectPool, storage, ui } from "src/fl-framework-core";
@@ -6090,7 +6352,8 @@ declare module "adapter/cocos/index" {
     import { EncodedPacket, NetworkCodec } from "adapter/cocos/network/cocos-network-channel-helper";
     import { CocosLocalStorageBackendOptions } from "adapter/cocos/storage/cocos-local-storage-backend";
     import { applyCocosHotUpdateSearchPaths } from "adapter/cocos/hot-update/cocos-hot-update-boot";
-    import { CocosHotUpdateBootOptions, CocosHotUpdateBootResult, CocosNativeHotUpdateOptions, CocosNativeHotUpdateService } from "adapter/cocos/hot-update/cocos-hot-update-types";
+    import { CocosBootVersionManifestSnapshot, CocosBootVersionManifestSnapshotProvider, CocosHotUpdateBootOptions, CocosHotUpdateBootResult, CocosJsHotUpdateOptions, CocosJsHotUpdateService, CocosNativeHotUpdateOptions, CocosNativeHotUpdateService } from "adapter/cocos/hot-update/cocos-hot-update-types";
+    import { createCocosJsHotUpdateService } from "adapter/cocos/hot-update/cocos-js-hot-update-service";
     import { createCocosNativeHotUpdateService } from "adapter/cocos/hot-update/cocos-native-hot-update-service";
     import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "adapter/cocos/ui/cocos-ui-close-helper";
     import { CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory } from "adapter/cocos/ui/cocos-ui-freeze-backend";
@@ -6110,10 +6373,11 @@ declare module "adapter/cocos/index" {
         applyMaskVisual: typeof applyMaskVisual;
         bindMaskClose: typeof bindMaskClose;
         applyCocosHotUpdateSearchPaths: typeof applyCocosHotUpdateSearchPaths;
+        createCocosJsHotUpdateService: typeof createCocosJsHotUpdateService;
         createCocosNativeHotUpdateService: typeof createCocosNativeHotUpdateService;
     };
     export { LogicalAssetAddressResolver };
-    export type { CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext, CocosBundleResolver, CocosAssetAddressResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions, CocosAssetReleaseBackendOptions, CocosBundleReleaseMode, UIShowConfigRegistry, EntityPrefabConfig, EntityPrefabRegistry, NetworkCodec, EncodedPacket, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory, CocosLocalStorageBackendOptions, CocosHotUpdateBootOptions, CocosHotUpdateBootResult, CocosNativeHotUpdateOptions, CocosNativeHotUpdateService };
+    export type { CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext, CocosBundleResolver, CocosAssetAddressResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions, CocosAssetReleaseBackendOptions, CocosBundleReleaseMode, UIShowConfigRegistry, EntityPrefabConfig, EntityPrefabRegistry, NetworkCodec, EncodedPacket, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory, CocosLocalStorageBackendOptions, CocosBootVersionManifestSnapshot, CocosBootVersionManifestSnapshotProvider, CocosHotUpdateBootOptions, CocosHotUpdateBootResult, CocosJsHotUpdateOptions, CocosJsHotUpdateService, CocosNativeHotUpdateOptions, CocosNativeHotUpdateService };
     export { asset, objectPool, ui, Entity, net, storage };
     export * from "adapter/cocos/bootstrap/cocos-framework-bootstrap";
     export * from "adapter/cocos/asset/cocos-asset-release-backend";

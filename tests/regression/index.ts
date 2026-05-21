@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import * as crypto from "node:crypto";
 
 import * as frameworkExports from "../../src/fl-framework";
 import * as godotFrameworkExports from "../../src/entries/fl-framework.godot";
@@ -84,7 +85,7 @@ import { OpenUICtrlInfo } from "../../src/ui/open-ui-ctrl-info";
 import { UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent } from "../../src/ui/ui-show-config";
 import { calculateVirtualListRange, VirtualListController } from "../../src/ui/virtual-list";
 import { FLZip } from "../../src/helper/fl-zip";
-import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, Node as CocosNode, SpriteFrame, sys as CocosSys, UITransform as CocosUITransform } from "cc";
+import { assetManager, Camera as CocosCamera, Canvas as CocosCanvas, ImageAsset, Layers as CocosLayers, native as CocosNative, Node as CocosNode, SpriteFrame, sys as CocosSys, UITransform as CocosUITransform } from "cc";
 import { ColorRect as GodotColorRect, Control as GodotControl, Node as GodotNode, PackedScene, ResourceLoader } from "godot";
 import { CocosAssetReleaseBackend } from "../../adapter/cocos/asset/cocos-asset-release-backend";
 import { CocosAssetHelper } from "../../adapter/cocos/asset/cocos-asset-helper";
@@ -144,6 +145,8 @@ import {
     HotUpdateVersionStore
 } from "../../src/hot-update";
 import { applyCocosHotUpdateSearchPaths } from "../../adapter/cocos/hot-update/cocos-hot-update-boot";
+import { CocosJsHotUpdateBackend } from "../../adapter/cocos/hot-update/cocos-js-hot-update-backend";
+import { CocosNativeHotUpdateBackend } from "../../adapter/cocos/hot-update/cocos-native-hot-update-backend";
 import { CocosHotUpdateFileVersionStore } from "../../adapter/cocos/hot-update/cocos-hot-update-version-store";
 import { CocosHotUpdateFileUtils } from "../../adapter/cocos/hot-update/cocos-hot-update-types";
 
@@ -169,7 +172,10 @@ class FakeXMLHttpRequest {
     public onabort: (() => void) | null = null;
     public onerror: (() => void) | null = null;
     public onload: (() => void) | null = null;
+    public onprogress: ((event: ProgressEvent) => void) | null = null;
     public ontimeout: (() => void) | null = null;
+    public async = true;
+    public method = "";
     public response: any = null;
     public responseText = "";
     public responseType: XMLHttpRequestResponseType = "";
@@ -177,6 +183,7 @@ class FakeXMLHttpRequest {
     public status = 0;
     public statusText = "";
     public timeout = 0;
+    public url = "";
 
     private readonly _behavior: FakeXhrBehavior;
     private _headers = "";
@@ -200,9 +207,9 @@ class FakeXMLHttpRequest {
     }
 
     open(method: string, url: string, async: boolean): void {
-        void method;
-        void url;
-        void async;
+        this.method = method;
+        this.url = url;
+        this.async = async;
         if (this._behavior.openError) {
             throw this._behavior.openError;
         }
@@ -217,14 +224,36 @@ class FakeXMLHttpRequest {
         this.status = this._behavior.status ?? 200;
         this.statusText = this._behavior.statusText ?? "OK";
         this.responseText = this._behavior.responseText ?? "";
-        this.response = this._behavior.response ?? this.responseText;
+        this.response = this._behavior.response
+            ?? (this.responseType === "arraybuffer" ? textToArrayBuffer(this.responseText) : this.responseText);
         this._headers = this._behavior.headers ?? "content-type: application/json\n";
+        const total = this.response instanceof ArrayBuffer
+            ? this.response.byteLength
+            : typeof this.responseText === "string"
+                ? this.responseText.length
+                : 0;
+        this.onprogress?.({
+            lengthComputable: total > 0,
+            loaded: total,
+            total
+        } as ProgressEvent);
         this.onload?.();
     }
 
     setRequestHeader(key: string, value: string): void {
         this._requestHeaders[key] = value;
     }
+}
+
+function textToArrayBuffer(value: string): ArrayBuffer {
+    const bytes = new TextEncoder().encode(value);
+    const copy = new Uint8Array(bytes.length);
+    copy.set(bytes);
+    return copy.buffer;
+}
+
+function md5Text(value: string): string {
+    return crypto.createHash("md5").update(value).digest("hex");
 }
 
 class FakeBrowserWebSocket {
@@ -7494,8 +7523,11 @@ async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).bindCocosVirtualList, "function");
     assert.equal(typeof (frameworkExports as any).CocosLocalStorageBackend, "function");
     assert.equal(typeof (frameworkExports as any).applyCocosHotUpdateSearchPaths, "function");
+    assert.equal(typeof (frameworkExports as any).CocosJsHotUpdateBackend, "function");
+    assert.equal(typeof (frameworkExports as any).createCocosJsHotUpdateService, "function");
     assert.equal(typeof (frameworkExports as any).createCocosNativeHotUpdateService, "function");
     assert.equal(typeof (frameworkExports as any).cocosAdapter.applyCocosHotUpdateSearchPaths, "function");
+    assert.equal(typeof (frameworkExports as any).cocosAdapter.createCocosJsHotUpdateService, "function");
     assert.equal(typeof (frameworkExports as any).cocosAdapter.createCocosNativeHotUpdateService, "function");
 }
 
@@ -7664,6 +7696,41 @@ async function testHotUpdateServicePreDownloadActivateRollback(): Promise<void> 
     ]);
 }
 
+async function testHotUpdateServiceDeferredActivationDoesNotRestartOrApplyRuntime(): Promise<void> {
+    let now = 3000;
+    let restartCount = 0;
+    const backend = new TestHotUpdateBackend();
+    const store = new MemoryHotUpdateVersionStore();
+    const service = new FLHotUpdateService({
+        appId: "game",
+        backend,
+        channel: "prod",
+        now: () => ++now,
+        restart: () => {
+            restartCount++;
+        },
+        versionStore: store
+    });
+
+    await service.checkForUpdate();
+    const download = await service.preDownload();
+    const activation = await service.activate(download.versionId, {
+        applyRuntime: false,
+        restart: false
+    });
+
+    assert.equal(activation.activeVersionId, download.versionId);
+    assert.equal(activation.restartRequired, false);
+    assert.equal(restartCount, 0);
+    assert.deepEqual(backend.appliedVersionIds, []);
+    assert.equal((await store.getActiveState())?.activeVersionId, download.versionId);
+    assert.equal((await store.getVersion(download.versionId))?.status, "active");
+    assert.equal((await store.getVersion(download.versionId))?.health, "pending");
+
+    await service.markActiveVersionHealthy();
+    assert.equal((await store.getVersion(download.versionId))?.health, "healthy");
+}
+
 async function testHotUpdateReleaseGatePreloadAndActivationPolicy(): Promise<void> {
     let now = 5000;
     let restartCount = 0;
@@ -7716,10 +7783,74 @@ async function testHotUpdateReleaseGatePreloadAndActivationPolicy(): Promise<voi
     assert.equal(restartCount, 2);
 }
 
+async function testHotUpdateReleaseGateScopeAndRollbackGuard(): Promise<void> {
+    let now = 7000;
+    let restartCount = 0;
+    const backend = new TestHotUpdateBackend();
+    const store = new MemoryHotUpdateVersionStore();
+    const service = new FLHotUpdateService({
+        appId: "game",
+        backend,
+        channel: "prod",
+        localVersion: "1.0.0",
+        now: () => ++now,
+        restart: () => {
+            restartCount++;
+        },
+        versionStore: store
+    });
+
+    const firstGate = await service.executeReleaseGate({
+        phase: "force_activate",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(firstGate.action, "activated");
+
+    backend.remoteVersion = "1.2.0";
+    const secondGate = await service.executeReleaseGate({
+        phase: "force_activate",
+        targetVersion: "1.2.0"
+    });
+    assert.equal(secondGate.action, "activated");
+    assert.equal((await service.getActiveVersion())?.version, "1.2.0");
+
+    const skippedRollback = await service.executeReleaseGate({
+        appliesToVersions: ["1.3.0"],
+        phase: "rollback",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(skippedRollback.action, "skipped");
+    assert.equal((await service.getActiveVersion())?.version, "1.2.0");
+
+    const rollbackGate = await service.executeReleaseGate({
+        appliesToVersions: ["1.2.0"],
+        phase: "rollback",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(rollbackGate.action, "rolled_back");
+    assert.equal(rollbackGate.rollbackResult?.activeVersionId, firstGate.activationResult?.activeVersionId);
+    assert.equal((await service.getActiveVersion())?.version, "1.1.0");
+
+    const repeatedScopedRollback = await service.executeReleaseGate({
+        appliesToVersions: ["1.2.0"],
+        phase: "rollback",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(repeatedScopedRollback.action, "skipped");
+
+    const alreadyAtTarget = await service.executeReleaseGate({
+        phase: "rollback",
+        targetVersion: "1.1.0"
+    });
+    assert.equal(alreadyAtTarget.action, "up_to_date");
+    assert.equal(restartCount, 3);
+}
+
 class FakeCocosHotUpdateFileUtils implements CocosHotUpdateFileUtils {
-    private readonly _files = new Map<string, string>();
+    private readonly _files = new Map<string, string | Uint8Array>();
     private readonly _directories = new Set<string>(["/writable"]);
     private _searchPaths: string[] = ["/base/"];
+    public purgeCount = 0;
 
     getWritablePath(): string {
         return "/writable/";
@@ -7739,13 +7870,41 @@ class FakeCocosHotUpdateFileUtils implements CocosHotUpdateFileUtils {
     }
 
     getStringFromFile(filename: string): string {
-        return this._files.get(this.normalize(filename)) ?? "";
+        const value = this._files.get(this.normalize(filename));
+        if (value == null) {
+            return "";
+        }
+        if (typeof value === "string") {
+            return value;
+        }
+
+        return new TextDecoder().decode(value);
     }
 
     writeStringToFile(dataStr: string, fullPath: string): boolean {
         this._files.set(this.normalize(fullPath), dataStr);
         this.ensureParentDirectories(fullPath);
         return true;
+    }
+
+    writeDataToFile(data: Uint8Array | ArrayBuffer, fullPath: string): boolean {
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+        const copy = new Uint8Array(bytes.length);
+        copy.set(bytes);
+        this._files.set(this.normalize(fullPath), copy);
+        this.ensureParentDirectories(fullPath);
+        return true;
+    }
+
+    getDataFromFile(filename: string): Uint8Array | ArrayBuffer | string {
+        const value = this._files.get(this.normalize(filename));
+        if (value instanceof Uint8Array) {
+            const copy = new Uint8Array(value.length);
+            copy.set(value);
+            return copy;
+        }
+
+        return value ?? "";
     }
 
     removeFile(filepath: string): boolean {
@@ -7775,6 +7934,10 @@ class FakeCocosHotUpdateFileUtils implements CocosHotUpdateFileUtils {
         this._searchPaths = [...searchPaths];
     }
 
+    purgeCachedEntries(): void {
+        this.purgeCount++;
+    }
+
     listFiles(dirPath: string): string[] {
         const normalized = this.normalize(dirPath);
         const prefix = `${normalized}/`;
@@ -7788,7 +7951,78 @@ class FakeCocosHotUpdateFileUtils implements CocosHotUpdateFileUtils {
                 }
             }
         }
+        for (const filePath of this._files.keys()) {
+            if (filePath.startsWith(prefix)) {
+                const rest = filePath.slice(prefix.length);
+                const child = rest.split("/")[0];
+                if (child) {
+                    names.add(`${prefix}${child}`);
+                }
+            }
+        }
         return Array.from(names);
+    }
+
+    listFilesRecursively(dirPath: string, files: string[]): void {
+        const normalized = this.normalize(dirPath);
+        for (const directory of Array.from(this._directories).sort()) {
+            if (directory !== normalized && directory.startsWith(`${normalized}/`)) {
+                files.push(directory);
+            }
+        }
+        for (const filePath of Array.from(this._files.keys()).sort()) {
+            if (filePath.startsWith(`${normalized}/`)) {
+                files.push(filePath);
+            }
+        }
+    }
+
+    fullPathForFilename(filename: string): string {
+        const normalized = this.normalize(filename);
+        if (this.isFileExist(normalized)) {
+            return normalized;
+        }
+        for (const searchPath of this._searchPaths) {
+            const candidate = this.normalize(`${searchPath}/${filename}`);
+            if (this.isFileExist(candidate)) {
+                return candidate;
+            }
+        }
+
+        return filename;
+    }
+
+    renameFile(oldPath: string, newPath: string): boolean {
+        const from = this.normalize(oldPath);
+        const to = this.normalize(newPath);
+        if (this._files.has(from)) {
+            const value = this._files.get(from);
+            if (value != null) {
+                this._files.set(to, value);
+            }
+            this._files.delete(from);
+            this.ensureParentDirectories(to);
+            return true;
+        }
+        if (!this._directories.has(from)) {
+            return false;
+        }
+
+        this._directories.add(to);
+        for (const directory of Array.from(this._directories)) {
+            if (directory.startsWith(`${from}/`)) {
+                this._directories.add(`${to}${directory.slice(from.length)}`);
+                this._directories.delete(directory);
+            }
+        }
+        for (const [filePath, value] of Array.from(this._files.entries())) {
+            if (filePath.startsWith(`${from}/`)) {
+                this._files.set(`${to}${filePath.slice(from.length)}`, value);
+                this._files.delete(filePath);
+            }
+        }
+        this._directories.delete(from);
+        return true;
     }
 
     private ensureParentDirectories(path: string): void {
@@ -7908,6 +8142,533 @@ async function testCocosHotUpdateBootAutoRollback(): Promise<void> {
     assert.equal(nextBadVersion.status, "broken");
 }
 
+async function testCocosHotUpdateBootFiltersTransientSearchPathsAndBuildsChain(): Promise<void> {
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const createVersion = (versionId: string, createdAt: number): HotUpdateVersionInfo => ({
+        activatedAt: createdAt,
+        channel: "prod",
+        createdAt,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health: "healthy",
+        lastUsedAt: createdAt,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: [`/hot/${versionId}/`],
+        status: versionId === "1.1.9" ? "active" : "previous",
+        totalBytes: 10,
+        totalFiles: 1,
+        version: versionId,
+        versionId
+    });
+    const activeState: HotUpdateActiveState = {
+        activeVersionId: "1.1.9",
+        activatedAt: 3000,
+        pendingHealthBoots: 0,
+        previousVersionId: "1.1.6",
+        requiresHealthCheck: false,
+        searchPaths: ["/hot/1.1.9/"]
+    };
+
+    fileUtils.writeStringToFile(JSON.stringify({ versionIds: ["1.1.5", "1.1.6", "1.1.9"] }), `${root}/history.json`);
+    fileUtils.writeStringToFile(JSON.stringify(createVersion("1.1.5", 1000)), `${root}/slots/1.1.5/state.json`);
+    fileUtils.writeStringToFile(JSON.stringify(createVersion("1.1.6", 2000)), `${root}/slots/1.1.6/state.json`);
+    fileUtils.writeStringToFile(JSON.stringify(createVersion("1.1.9", 3000)), `${root}/slots/1.1.9/state.json`);
+    fileUtils.writeStringToFile(JSON.stringify(activeState), `${root}/active.json`);
+    fileUtils.setSearchPaths([
+        "/hot/1.1.9/",
+        `${root}/check-cache/`,
+        "/hot/1.1.6/",
+        `${root}/slots/1.1.10_temp/`,
+        "/base/"
+    ]);
+
+    const result = applyCocosHotUpdateSearchPaths({
+        appId: "game",
+        channel: "prod",
+        fileUtils
+    });
+
+    assert.equal(result.applied, true);
+    assert.equal(result.activeVersionId, "1.1.9");
+    assert.deepEqual(fileUtils.getSearchPaths(), [
+        "/hot/1.1.9/",
+        "/hot/1.1.6/",
+        "/hot/1.1.5/",
+        "/base/"
+    ]);
+}
+
+async function testCocosNativeHotUpdateBackendRollbackGateSkipsNativeManifestCheck(): Promise<void> {
+    const ccModule = require("cc") as { native?: unknown };
+    const previousNative = ccModule.native;
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    let assetsManagerCreated = false;
+
+    class CrashingAssetsManager {
+        constructor() {
+            assetsManagerCreated = true;
+        }
+
+        checkUpdate(): void {
+            throw new Error("native checkUpdate should not run for rollback gate");
+        }
+    }
+
+    try {
+        ccModule.native = {
+            AssetsManager: CrashingAssetsManager,
+            fileUtils
+        };
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        FakeXMLHttpRequest.behaviors = [{
+            responseText: JSON.stringify({
+                flReleaseGate: {
+                    appliesToVersions: ["1.1.13"],
+                    id: "rollback-1.1.13-to-1.1.11",
+                    phase: "rollback",
+                    targetVersion: "1.1.11"
+                },
+                version: "1.1.14"
+            }),
+            type: "success"
+        }];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify({
+            remoteVersionUrl: "http://127.0.0.1:8999/hotupdate/dev/version.manifest",
+            version: "1.1.13"
+        }), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosNativeHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            localManifestUrl: "/manifest/project.manifest",
+            now: () => 1234,
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.13"
+        });
+
+        assert.equal(assetsManagerCreated, false);
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.localVersion, "1.1.13");
+        assert.equal(result.remoteVersion, "1.1.14");
+        assert.equal(result.releaseGate?.phase, "rollback");
+        assert.equal(result.releaseGate?.targetVersion, "1.1.11");
+    } finally {
+        ccModule.native = previousNative;
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosNativeHotUpdateBackendReusesBootVersionManifestSnapshot(): Promise<void> {
+    const ccModule = require("cc") as { native?: unknown };
+    const previousNative = ccModule.native;
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    let assetsManagerCreated = false;
+
+    class CrashingAssetsManager {
+        constructor() {
+            assetsManagerCreated = true;
+        }
+
+        checkUpdate(): void {
+            throw new Error("native checkUpdate should not run for rollback gate");
+        }
+    }
+
+    try {
+        ccModule.native = {
+            AssetsManager: CrashingAssetsManager,
+            fileUtils
+        };
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify({
+            remoteVersionUrl: "http://127.0.0.1:8999/hotupdate/dev/version.manifest",
+            version: "1.1.13"
+        }), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const versionManifest = {
+            flReleaseGate: {
+                appliesToVersions: ["1.1.13"],
+                id: "rollback-boot-snapshot",
+                phase: "rollback",
+                targetVersion: "1.1.11"
+            },
+            version: "1.1.14"
+        };
+        const backend = new CocosNativeHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            localManifestUrl: "/manifest/project.manifest",
+            now: () => 1234,
+            versionManifestSnapshot: {
+                raw: versionManifest,
+                text: JSON.stringify(versionManifest),
+                url: "http://127.0.0.1:8999/hotupdate/dev/version.manifest",
+                version: "1.1.14"
+            },
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.13"
+        });
+
+        assert.equal(FakeXMLHttpRequest.instances.length, 0);
+        assert.equal(assetsManagerCreated, false);
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.remoteVersion, "1.1.14");
+        assert.equal(result.releaseGate?.phase, "rollback");
+        assert.equal(result.releaseGate?.targetVersion, "1.1.11");
+    } finally {
+        ccModule.native = previousNative;
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosNativeHotUpdateBackendPreloadGateUsesRemoteVersionManifest(): Promise<void> {
+    const ccModule = require("cc") as { native?: unknown };
+    const previousNative = ccModule.native;
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    let assetsManagerCreated = false;
+    let checkUpdateCalled = false;
+
+    const eventCodes = {
+        ALREADY_UP_TO_DATE: 1,
+        ERROR_DOWNLOAD_MANIFEST: 2,
+        ERROR_NO_LOCAL_MANIFEST: 3,
+        ERROR_PARSE_MANIFEST: 4,
+        NEW_VERSION_FOUND: 5
+    };
+
+    class FakeManifest {
+        constructor(private readonly _version: string) {}
+
+        getSearchPaths(): string[] {
+            return [];
+        }
+
+        getVersion(): string {
+            return this._version;
+        }
+    }
+
+    class FakeCheckEvent {
+        getAssetId(): string {
+            return "";
+        }
+
+        getCURLECode(): number {
+            return 0;
+        }
+
+        getCURLMCode(): number {
+            return 0;
+        }
+
+        getDownloadedBytes(): number {
+            return 0;
+        }
+
+        getDownloadedFiles(): number {
+            return 0;
+        }
+
+        getEventCode(): number {
+            return eventCodes.NEW_VERSION_FOUND;
+        }
+
+        getMessage(): string {
+            return "";
+        }
+
+        getPercent(): number {
+            return 0;
+        }
+
+        getPercentByFile(): number {
+            return 0;
+        }
+
+        getTotalBytes(): number {
+            return 100;
+        }
+
+        getTotalFiles(): number {
+            return 2;
+        }
+
+        isResuming(): boolean {
+            return false;
+        }
+    }
+
+    class CheckingAssetsManager {
+        private _callback: ((event: FakeCheckEvent) => void) | null = null;
+
+        constructor() {
+            assetsManagerCreated = true;
+        }
+
+        checkUpdate(): void {
+            checkUpdateCalled = true;
+            this._callback?.(new FakeCheckEvent());
+        }
+
+        getDownloadedBytes(): number {
+            return 0;
+        }
+
+        getDownloadedFiles(): number {
+            return 0;
+        }
+
+        getLocalManifest(): FakeManifest {
+            return new FakeManifest("1.1.19");
+        }
+
+        getRemoteManifest(): FakeManifest {
+            return new FakeManifest("1.1.20");
+        }
+
+        getTotalBytes(): number {
+            return 100;
+        }
+
+        getTotalFiles(): number {
+            return 2;
+        }
+
+        setEventCallback(callback: ((event: FakeCheckEvent) => void) | (() => void)): void {
+            this._callback = callback as (event: FakeCheckEvent) => void;
+        }
+
+        setVersionCompareHandle(): void {}
+    }
+
+    try {
+        ccModule.native = {
+            AssetsManager: CheckingAssetsManager,
+            EventAssetsManager: eventCodes,
+            fileUtils
+        };
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        FakeXMLHttpRequest.behaviors = [{
+            responseText: JSON.stringify({
+                flReleaseGate: {
+                    appliesToVersions: ["1.1.19"],
+                    id: "preload-1.1.19-to-1.1.20",
+                    phase: "preload",
+                    resumeDownload: true,
+                    targetVersion: "1.1.20"
+                },
+                version: "1.1.20"
+            }),
+            type: "success"
+        }];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify({
+            remoteVersionUrl: "http://127.0.0.1:8999/hotupdate/dev/version.manifest",
+            version: "1.1.19"
+        }), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosNativeHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            localManifestUrl: "/manifest/project.manifest",
+            now: () => 1234,
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.19"
+        });
+
+        assert.equal(assetsManagerCreated, true);
+        assert.equal(checkUpdateCalled, true);
+        assert.equal(result.hasUpdate, true);
+        assert.equal(result.localVersion, "1.1.19");
+        assert.equal(result.remoteVersion, "1.1.20");
+        assert.equal(result.releaseGate?.phase, "preload");
+        assert.equal(result.releaseGate?.targetVersion, "1.1.20");
+        assert.deepEqual(result.releaseGate?.appliesToVersions, ["1.1.19"]);
+    } finally {
+        ccModule.native = previousNative;
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosNativeHotUpdateBackendRollbackAppliesRuntimeSearchPaths(): Promise<void> {
+    const ccModule = require("cc") as { native?: unknown };
+    const previousNative = ccModule.native;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const createVersion = (
+        versionId: string,
+        createdAt: number,
+        status: HotUpdateVersionInfo["status"],
+        health: HotUpdateVersionInfo["health"] = "healthy"
+    ): HotUpdateVersionInfo => ({
+        activatedAt: createdAt,
+        channel: "prod",
+        createdAt,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health,
+        lastUsedAt: createdAt,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: [`/hot/${versionId}/`],
+        status,
+        totalBytes: 10,
+        totalFiles: 1,
+        version: versionId,
+        versionId
+    });
+
+    try {
+        ccModule.native = {
+            AssetsManager: function FakeAssetsManager() {},
+            fileUtils
+        };
+        CocosSys.localStorage.clear();
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const version110 = createVersion("1.1.0", 1000, "previous");
+        const version119 = createVersion("1.1.9", 2000, "previous");
+        const version1111 = createVersion("1.1.11", 3000, "broken", "broken");
+        await store.saveVersion(version110);
+        await store.saveVersion(version119);
+        await store.saveVersion(version1111);
+        fileUtils.setSearchPaths([
+            "/hot/1.1.11/",
+            "/hot/1.1.9/",
+            `${root}/check-cache/`,
+            "/base/"
+        ]);
+
+        const backend = new CocosNativeHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            localManifestUrl: "project.manifest",
+            versionStore: store
+        });
+        backend.applyVersion(version119, {
+            reason: "rollback"
+        });
+
+        const expectedSearchPaths = [
+            "/hot/1.1.9/",
+            "/hot/1.1.0/",
+            "/base/"
+        ];
+        assert.deepEqual(fileUtils.getSearchPaths(), expectedSearchPaths);
+        assert.deepEqual(JSON.parse(CocosSys.localStorage.getItem("HotUpdateSearchPaths") || "[]"), expectedSearchPaths);
+        assert.equal(fileUtils.purgeCount, 1);
+    } finally {
+        ccModule.native = previousNative;
+        CocosSys.localStorage.clear();
+    }
+}
+
+async function testCocosNativeHotUpdateBackendRollbackToEmbeddedAppliesRuntimeSearchPaths(): Promise<void> {
+    const ccModule = require("cc") as { native?: unknown };
+    const previousNative = ccModule.native;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const createVersion = (versionId: string): HotUpdateVersionInfo => ({
+        activatedAt: 1000,
+        channel: "prod",
+        createdAt: 1000,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health: "healthy",
+        lastUsedAt: 1000,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: [`/hot/${versionId}/`],
+        status: "active",
+        totalBytes: 10,
+        totalFiles: 1,
+        version: versionId,
+        versionId
+    });
+
+    try {
+        ccModule.native = {
+            AssetsManager: function FakeAssetsManager() {},
+            fileUtils
+        };
+        CocosSys.localStorage.clear();
+        CocosSys.localStorage.setItem("HotUpdateSearchPaths", JSON.stringify(["/hot/1.1.9/", "/base/"]));
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        await store.saveVersion(createVersion("1.1.9"));
+        fileUtils.setSearchPaths([
+            "/hot/1.1.9/",
+            "/base/"
+        ]);
+
+        const backend = new CocosNativeHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            localManifestUrl: "project.manifest",
+            versionStore: store
+        });
+        backend.rollbackToEmbedded({
+            reason: "rollback_to_embedded"
+        });
+
+        assert.deepEqual(fileUtils.getSearchPaths(), ["/base/"]);
+        assert.equal(CocosSys.localStorage.getItem("HotUpdateSearchPaths"), null);
+        assert.equal(fileUtils.purgeCount, 1);
+    } finally {
+        ccModule.native = previousNative;
+        CocosSys.localStorage.clear();
+    }
+}
+
 async function testCocosHotUpdateBootDoesNotRollbackToBrokenPrevious(): Promise<void> {
     const fileUtils = new FakeCocosHotUpdateFileUtils();
     const root = "/writable/fl-framework-hot-update/game/prod";
@@ -7966,6 +8727,1038 @@ async function testCocosHotUpdateBootDoesNotRollbackToBrokenPrevious(): Promise<
     assert.equal(fileUtils.isFileExist(`${root}/active.json`), false);
     const nextActiveVersion = JSON.parse(fileUtils.getStringFromFile(`${root}/slots/current/state.json`)) as HotUpdateVersionInfo;
     assert.equal(nextActiveVersion.status, "broken");
+}
+
+async function testCocosJsHotUpdateBackendRollbackGateReadsVersionManifestOnly(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        FakeXMLHttpRequest.behaviors = [{
+            responseText: JSON.stringify({
+                flReleaseGate: {
+                    phase: "rollback",
+                    targetVersion: "1.1.11"
+                },
+                version: "1.1.14"
+            }),
+            type: "success"
+        }];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify({
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.13"
+        }), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.13"
+        });
+
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.remoteVersion, "1.1.14");
+        assert.equal(result.releaseGate?.phase, "rollback");
+        assert.equal(FakeXMLHttpRequest.instances.length, 1);
+        assert.equal(FakeXMLHttpRequest.instances[0].url, "http://127.0.0.1/hot/version.manifest");
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendReusesBootVersionManifestSnapshot(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const versionManifest = {
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.1"
+        };
+        const remoteProjectManifest = {
+            ...localManifest,
+            assets: {},
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [{
+            responseText: JSON.stringify(remoteProjectManifest),
+            type: "success"
+        }];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionManifestSnapshot: {
+                raw: versionManifest,
+                text: JSON.stringify(versionManifest),
+                url: "http://127.0.0.1/hot/version.manifest",
+                version: "1.1.1"
+            },
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.0"
+        });
+
+        assert.equal(result.hasUpdate, true);
+        assert.equal(result.remoteVersion, "1.1.1");
+        assert.equal(FakeXMLHttpRequest.instances.length, 1);
+        assert.equal(FakeXMLHttpRequest.instances[0].url, "http://127.0.0.1/hot/project.manifest");
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendSkipsForceActivateProjectManifestAfterTargetActive(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.1"
+        };
+        const versionManifest = {
+            flReleaseGate: {
+                appliesToVersions: ["1.1.0"],
+                id: "force-activate-1.1.0-to-1.1.1",
+                phase: "force_activate",
+                targetVersion: "1.1.1"
+            },
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionManifestSnapshot: {
+                raw: versionManifest,
+                text: JSON.stringify(versionManifest),
+                url: "http://127.0.0.1/hot/version.manifest",
+                version: "1.1.1"
+            },
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.1"
+        });
+
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.remoteVersion, "1.1.1");
+        assert.equal(result.releaseGate?.phase, "force_activate");
+        assert.equal(FakeXMLHttpRequest.instances.length, 0);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendSkipsForceActivateProjectManifestWhenTargetSlotActive(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.1"
+        };
+        const versionManifest = {
+            flReleaseGate: {
+                appliesToVersions: ["1.1.1"],
+                id: "force-activate-1.1.1-to-1.1.2",
+                phase: "force_activate",
+                targetVersion: "1.1.2"
+            },
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.2"
+        };
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        await store.saveVersion({
+            activatedAt: 2000,
+            channel: "prod",
+            createdAt: 2000,
+            downloadedBytes: 10,
+            downloadedFiles: 1,
+            engineVersion: null,
+            health: "healthy",
+            lastUsedAt: 2000,
+            manifestHash: "",
+            nativeVersion: null,
+            searchPaths: [`${root}/slots/1.1.2/`],
+            status: "active",
+            totalBytes: 10,
+            totalFiles: 1,
+            version: "1.1.2",
+            versionId: "1.1.2"
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionManifestSnapshot: {
+                raw: versionManifest,
+                text: JSON.stringify(versionManifest),
+                url: "http://127.0.0.1/hot/version.manifest",
+                version: "1.1.2"
+            },
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.1"
+        });
+
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.remoteVersion, "1.1.2");
+        assert.equal(result.releaseGate?.phase, "force_activate");
+        assert.equal(FakeXMLHttpRequest.instances.length, 0);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendSkipsForceActivateProjectManifestWhenActiveStateMatchesTarget(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.1"
+        };
+        const versionManifest = {
+            flReleaseGate: {
+                appliesToVersions: ["1.1.1"],
+                id: "force-activate-1.1.1-to-1.1.2",
+                phase: "force_activate",
+                targetVersion: "1.1.2"
+            },
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.2"
+        };
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        await store.writeActiveState({
+            activeVersionId: "1.1.2",
+            activatedAt: 2000,
+            pendingHealthBoots: 0,
+            previousVersionId: "1.1.1",
+            requiresHealthCheck: false,
+            searchPaths: ["/writable/fl-framework-hot-update/game/prod/slots/1.1.2/"]
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionManifestSnapshot: {
+                raw: versionManifest,
+                text: JSON.stringify(versionManifest),
+                url: "http://127.0.0.1/hot/version.manifest",
+                version: "1.1.2"
+            },
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.1"
+        });
+
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.remoteVersion, "1.1.2");
+        assert.equal(result.releaseGate?.phase, "force_activate");
+        assert.equal(FakeXMLHttpRequest.instances.length, 0);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendSkipsPreloadProjectManifestWhenTargetReady(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const versionManifest = {
+            flReleaseGate: {
+                appliesToVersions: ["1.1.0"],
+                id: "preload-1.1.0-to-1.1.1",
+                phase: "preload",
+                targetVersion: "1.1.1"
+            },
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        await store.saveVersion({
+            activatedAt: null,
+            channel: "prod",
+            createdAt: 2000,
+            downloadedBytes: 10,
+            downloadedFiles: 1,
+            engineVersion: null,
+            health: "healthy",
+            lastUsedAt: null,
+            manifestHash: "",
+            nativeVersion: null,
+            searchPaths: [`${root}/slots/1.1.1/`],
+            status: "ready",
+            totalBytes: 10,
+            totalFiles: 1,
+            version: "1.1.1",
+            versionId: "1.1.1"
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionManifestSnapshot: {
+                raw: versionManifest,
+                text: JSON.stringify(versionManifest),
+                url: "http://127.0.0.1/hot/version.manifest",
+                version: "1.1.1"
+            },
+            versionStore: store
+        });
+
+        const result = await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.0"
+        });
+
+        assert.equal(result.hasUpdate, false);
+        assert.equal(result.releaseGate?.phase, "preload");
+        assert.equal(FakeXMLHttpRequest.instances.length, 0);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendDownloadsAndActivatesChangedAssets(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const newMain = "console.log('1.1.1');";
+    try {
+        CocosSys.localStorage.clear();
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {
+                "main.js": {
+                    md5: md5Text("console.log('1.1.0');"),
+                    size: "console.log('1.1.0');".length
+                }
+            },
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const remoteProjectManifest = {
+            ...localManifest,
+            assets: {
+                "main.js": {
+                    md5: md5Text(newMain),
+                    size: new TextEncoder().encode(newMain).length
+                }
+            },
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [
+            {
+                responseText: JSON.stringify({
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.1"
+                }),
+                type: "success"
+            },
+            {
+                responseText: JSON.stringify(remoteProjectManifest),
+                type: "success"
+            },
+            {
+                response: textToArrayBuffer(newMain),
+                responseText: newMain,
+                type: "success"
+            }
+        ];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            now: () => 1000,
+            requestCacheBust: false,
+            versionStore: store
+        });
+        const service = new FLHotUpdateService({
+            appId: "game",
+            backend,
+            channel: "prod",
+            localVersion: "1.1.0",
+            now: () => 2000,
+            versionStore: store
+        });
+
+        const checkResult = await service.checkForUpdate();
+        assert.equal(checkResult.hasUpdate, true);
+        assert.equal(checkResult.totalFiles, 1);
+        assert.equal(FakeXMLHttpRequest.instances.length, 2);
+
+        const downloadResult = await service.preDownload();
+        assert.equal(downloadResult.versionId, "1.1.1");
+        assert.equal(fileUtils.getStringFromFile(`${root}/slots/1.1.1/main.js`), newMain);
+        assert.equal(fileUtils.isDirectoryExist(`${root}/slots/1.1.1_temp`), false);
+        assert.equal((await store.getVersion("1.1.1"))?.status, "ready");
+
+        await service.activate("1.1.1", {
+            restart: false
+        });
+        assert.deepEqual(fileUtils.getSearchPaths(), [`${root}/slots/1.1.1/`, "/base/"]);
+        assert.deepEqual(JSON.parse(CocosSys.localStorage.getItem("HotUpdateSearchPaths") || "[]"), [`${root}/slots/1.1.1/`, "/base/"]);
+    } finally {
+        CocosSys.localStorage.clear();
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendUsesNativeDownloaderForAssetFiles(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const previousIsNative = (CocosSys as unknown as { isNative?: boolean }).isNative;
+    const previousDownloader = (CocosNative as unknown as { Downloader?: unknown }).Downloader;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const newMain = "console.log('native downloader');";
+    const nativeDownloads: Array<{ url: string; storagePath: string; identifier?: string }> = [];
+    const nativeHints: unknown[] = [];
+
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        (CocosSys as unknown as { isNative?: boolean }).isNative = true;
+        (CocosNative as unknown as { Downloader?: unknown }).Downloader = class FakeNativeDownloader {
+            public onError?: (
+                task: { requestURL: string; storagePath: string; identifier?: string },
+                errorCode: number,
+                errorCodeInternal: number,
+                errorStr: string
+            ) => void;
+            public onProgress?: (
+                task: { requestURL: string; storagePath: string; identifier?: string },
+                bytesReceived: number,
+                totalBytesReceived: number,
+                totalBytesExpected: number
+            ) => void;
+            public onSuccess?: (task: { requestURL: string; storagePath: string; identifier?: string }) => void;
+
+            constructor(hints?: unknown) {
+                nativeHints.push(hints);
+            }
+
+            createDownloadTask(url: string, storagePath: string, identifier?: string): { requestURL: string; storagePath: string; identifier?: string } {
+                const task = { identifier, requestURL: url, storagePath };
+                nativeDownloads.push({ identifier, storagePath, url });
+                const bytes = new TextEncoder().encode(newMain);
+                fileUtils.writeDataToFile(bytes, storagePath);
+                this.onProgress?.(task, bytes.length, bytes.length, bytes.length);
+                this.onSuccess?.(task);
+                return task;
+            }
+        };
+
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const remoteProjectManifest = {
+            ...localManifest,
+            assets: {
+                "main.js": {
+                    md5: md5Text(newMain),
+                    size: new TextEncoder().encode(newMain).length
+                }
+            },
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [
+            {
+                responseText: JSON.stringify({
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.1"
+                }),
+                type: "success"
+            },
+            {
+                responseText: JSON.stringify(remoteProjectManifest),
+                type: "success"
+            }
+        ];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            timeoutMs: 12000,
+            versionStore: store
+        });
+        const service = new FLHotUpdateService({
+            appId: "game",
+            backend,
+            channel: "prod",
+            localVersion: "1.1.0",
+            versionStore: store
+        });
+
+        await service.checkForUpdate();
+        const result = await service.preDownload();
+
+        assert.equal(result.versionId, "1.1.1");
+        assert.equal(FakeXMLHttpRequest.instances.length, 2);
+        assert.equal(nativeDownloads.length, 1);
+        assert.equal(nativeDownloads[0].url, "http://127.0.0.1/hot/main.js");
+        assert.equal(nativeDownloads[0].storagePath, `${root}/slots/1.1.1_temp/main.js`);
+        assert.deepEqual(nativeHints[0], {
+            tempFileNameSuffix: ".fl-download",
+            timeoutInSeconds: 12
+        });
+        assert.equal(fileUtils.getStringFromFile(`${root}/slots/1.1.1/main.js`), newMain);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        (CocosSys as unknown as { isNative?: boolean }).isNative = previousIsNative;
+        (CocosNative as unknown as { Downloader?: unknown }).Downloader = previousDownloader;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendResumeSkipsValidTempAsset(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const newMain = "console.log('resume');";
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const remoteProjectManifest = {
+            ...localManifest,
+            assets: {
+                "main.js": {
+                    md5: md5Text(newMain),
+                    size: new TextEncoder().encode(newMain).length
+                }
+            },
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [
+            {
+                responseText: JSON.stringify({
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.1"
+                }),
+                type: "success"
+            },
+            {
+                responseText: JSON.stringify(remoteProjectManifest),
+                type: "success"
+            }
+        ];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionStore: store
+        });
+        const service = new FLHotUpdateService({
+            appId: "game",
+            backend,
+            channel: "prod",
+            localVersion: "1.1.0",
+            versionStore: store
+        });
+        const checkResult = await service.checkForUpdate();
+        const raw = checkResult.raw as { manifestHash: string; plan: { assets: unknown[] } };
+        const tempRoot = `${root}/slots/1.1.1_temp`;
+        fileUtils.writeDataToFile(new TextEncoder().encode(newMain), `${tempRoot}/main.js`);
+        fileUtils.writeStringToFile(JSON.stringify({
+            completedAssets: ["main.js"],
+            complete: false,
+            manifestHash: raw.manifestHash,
+            plan: raw.plan.assets,
+            updatedAt: 1000,
+            version: "1.1.1",
+            versionId: "1.1.1"
+        }), `${tempRoot}/download-state.json`);
+
+        const result = await service.resume();
+        assert.equal(result.resumed, true);
+        assert.equal(FakeXMLHttpRequest.instances.length, 2);
+        assert.equal(fileUtils.getStringFromFile(`${root}/slots/1.1.1/main.js`), newMain);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendRejectsTraversalAssetPath(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        FakeXMLHttpRequest.behaviors = [
+            {
+                responseText: JSON.stringify({
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.1"
+                }),
+                type: "success"
+            },
+            {
+                responseText: JSON.stringify({
+                    assets: {
+                        "../evil.js": {
+                            md5: md5Text("evil"),
+                            size: 4
+                        }
+                    },
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.1"
+                }),
+                type: "success"
+            }
+        ];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify({
+            assets: {},
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            version: "1.1.0"
+        }), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionStore: store
+        });
+
+        await assert.rejects(() => backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.0"
+        }), /Invalid hot update asset path/);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendRepairsCommittedSlotState(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const committedManifest = {
+            ...localManifest,
+            assets: {
+                "main.js": {
+                    md5: md5Text("console.log('committed');"),
+                    size: "console.log('committed');".length
+                }
+            },
+            version: "1.1.1"
+        };
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        fileUtils.writeStringToFile(JSON.stringify(committedManifest), `${root}/slots/1.1.1/project.manifest`);
+        fileUtils.writeDataToFile(new TextEncoder().encode("console.log('committed');"), `${root}/slots/1.1.1/main.js`);
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            requestCacheBust: false,
+            versionManifestSnapshot: {
+                raw: {
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.0"
+                },
+                text: JSON.stringify({
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.0"
+                }),
+                url: "http://127.0.0.1/hot/version.manifest",
+                version: "1.1.0"
+            },
+            versionStore: store
+        });
+
+        await backend.checkForUpdate({
+            appId: "game",
+            channel: "prod",
+            localVersion: "1.1.0"
+        });
+
+        const repairedVersion = await store.getVersion("1.1.1");
+        assert.equal(repairedVersion?.status, "ready");
+        assert.equal(repairedVersion?.version, "1.1.1");
+        assert.deepEqual(repairedVersion?.searchPaths, [`${root}/slots/1.1.1/`]);
+        assert.equal(FakeXMLHttpRequest.instances.length, 0);
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendRetriesAssetWithCacheBusterAfterMismatch(): Promise<void> {
+    const previousXhr = globalThis.XMLHttpRequest;
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const freshMain = "console.log('fresh');";
+    const staleMain = "console.log('stale');";
+    try {
+        globalThis.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+        const localManifest = {
+            assets: {},
+            packageUrl: "http://127.0.0.1/hot/",
+            remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+            remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+            searchPaths: [],
+            version: "1.1.0"
+        };
+        const remoteProjectManifest = {
+            ...localManifest,
+            assets: {
+                "main.js": {
+                    md5: md5Text(freshMain),
+                    size: new TextEncoder().encode(freshMain).length
+                }
+            },
+            version: "1.1.1"
+        };
+        FakeXMLHttpRequest.behaviors = [
+            {
+                responseText: JSON.stringify({
+                    packageUrl: "http://127.0.0.1/hot/",
+                    remoteManifestUrl: "http://127.0.0.1/hot/project.manifest",
+                    remoteVersionUrl: "http://127.0.0.1/hot/version.manifest",
+                    version: "1.1.1"
+                }),
+                type: "success"
+            },
+            {
+                responseText: JSON.stringify(remoteProjectManifest),
+                type: "success"
+            },
+            {
+                response: textToArrayBuffer(staleMain),
+                responseText: staleMain,
+                type: "success"
+            },
+            {
+                response: textToArrayBuffer(freshMain),
+                responseText: freshMain,
+                type: "success"
+            }
+        ];
+        FakeXMLHttpRequest.instances = [];
+        fileUtils.writeStringToFile(JSON.stringify(localManifest), "/manifest/project.manifest");
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "/manifest/project.manifest",
+            now: () => 1234,
+            versionStore: store
+        });
+        const service = new FLHotUpdateService({
+            appId: "game",
+            backend,
+            channel: "prod",
+            localVersion: "1.1.0",
+            versionStore: store
+        });
+
+        await service.checkForUpdate();
+        const result = await service.preDownload();
+
+        assert.equal(result.versionId, "1.1.1");
+        assert.equal(FakeXMLHttpRequest.instances[2].url, "http://127.0.0.1/hot/main.js");
+        assert.equal(FakeXMLHttpRequest.instances[3].url, "http://127.0.0.1/hot/main.js?_t=1234");
+    } finally {
+        globalThis.XMLHttpRequest = previousXhr;
+        FakeXMLHttpRequest.behaviors = [];
+        FakeXMLHttpRequest.instances = [];
+    }
+}
+
+async function testCocosJsHotUpdateBackendRollbackAppliesRuntimeSearchPaths(): Promise<void> {
+    const fileUtils = new FakeCocosHotUpdateFileUtils();
+    const root = "/writable/fl-framework-hot-update/game/prod";
+    const createVersion = (
+        versionId: string,
+        createdAt: number,
+        status: HotUpdateVersionInfo["status"],
+        health: HotUpdateVersionInfo["health"] = "healthy"
+    ): HotUpdateVersionInfo => ({
+        activatedAt: createdAt,
+        channel: "prod",
+        createdAt,
+        downloadedBytes: 10,
+        downloadedFiles: 1,
+        engineVersion: null,
+        health,
+        lastUsedAt: createdAt,
+        manifestHash: "",
+        nativeVersion: null,
+        searchPaths: [`/hot/${versionId}/`],
+        status,
+        totalBytes: 10,
+        totalFiles: 1,
+        version: versionId,
+        versionId
+    });
+
+    CocosSys.localStorage.clear();
+    try {
+        const store = new CocosHotUpdateFileVersionStore({
+            appId: "game",
+            channel: "prod",
+            fileUtils
+        });
+        const version110 = createVersion("1.1.0", 1000, "previous");
+        const version119 = createVersion("1.1.9", 2000, "previous");
+        const version1111 = createVersion("1.1.11", 3000, "broken", "broken");
+        await store.saveVersion(version110);
+        await store.saveVersion(version119);
+        await store.saveVersion(version1111);
+        fileUtils.setSearchPaths([
+            "/hot/1.1.11/",
+            "/hot/1.1.9/",
+            `${root}/slots/1.1.12_temp/`,
+            "/base/"
+        ]);
+
+        const backend = new CocosJsHotUpdateBackend({
+            appId: "game",
+            channel: "prod",
+            fileUtils,
+            localManifestUrl: "project.manifest",
+            versionStore: store
+        });
+        backend.applyVersion(version119, {
+            reason: "rollback"
+        });
+
+        const expectedSearchPaths = [
+            "/hot/1.1.9/",
+            "/hot/1.1.0/",
+            "/base/"
+        ];
+        assert.deepEqual(fileUtils.getSearchPaths(), expectedSearchPaths);
+        assert.deepEqual(JSON.parse(CocosSys.localStorage.getItem("HotUpdateSearchPaths") || "[]"), expectedSearchPaths);
+        assert.equal(fileUtils.purgeCount, 1);
+    } finally {
+        CocosSys.localStorage.clear();
+    }
 }
 
 async function testFrameworkExportsUnityAdapterNamespace(): Promise<void> {
@@ -12367,10 +14160,31 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "framework exports unity adapter namespace", run: testFrameworkExportsUnityAdapterNamespace },
         { name: "framework exports godot adapter namespace", run: testFrameworkExportsGodotAdapterNamespace },
         { name: "hot update service predownload activate rollback", run: testHotUpdateServicePreDownloadActivateRollback },
+        { name: "hot update service deferred activation does not restart or apply runtime", run: testHotUpdateServiceDeferredActivationDoesNotRestartOrApplyRuntime },
         { name: "hot update release gate preload and activation policy", run: testHotUpdateReleaseGatePreloadAndActivationPolicy },
+        { name: "hot update release gate scope and rollback guard", run: testHotUpdateReleaseGateScopeAndRollbackGuard },
         { name: "cocos hot update version store uses history when list files unavailable", run: testCocosHotUpdateVersionStoreUsesHistoryWhenListFilesUnavailable },
         { name: "cocos hot update boot auto rollback", run: testCocosHotUpdateBootAutoRollback },
+        { name: "cocos hot update boot filters transient search paths and builds chain", run: testCocosHotUpdateBootFiltersTransientSearchPathsAndBuildsChain },
+        { name: "cocos native hot update backend rollback gate skips native manifest check", run: testCocosNativeHotUpdateBackendRollbackGateSkipsNativeManifestCheck },
+        { name: "cocos native hot update backend reuses boot version manifest snapshot", run: testCocosNativeHotUpdateBackendReusesBootVersionManifestSnapshot },
+        { name: "cocos native hot update backend preload gate uses remote version manifest", run: testCocosNativeHotUpdateBackendPreloadGateUsesRemoteVersionManifest },
+        { name: "cocos native hot update backend rollback applies runtime search paths", run: testCocosNativeHotUpdateBackendRollbackAppliesRuntimeSearchPaths },
+        { name: "cocos native hot update backend rollback to embedded applies runtime search paths", run: testCocosNativeHotUpdateBackendRollbackToEmbeddedAppliesRuntimeSearchPaths },
         { name: "cocos hot update boot does not rollback to broken previous", run: testCocosHotUpdateBootDoesNotRollbackToBrokenPrevious },
+        { name: "cocos js hot update backend rollback gate reads version manifest only", run: testCocosJsHotUpdateBackendRollbackGateReadsVersionManifestOnly },
+        { name: "cocos js hot update backend reuses boot version manifest snapshot", run: testCocosJsHotUpdateBackendReusesBootVersionManifestSnapshot },
+        { name: "cocos js hot update backend skips force activate project manifest after target active", run: testCocosJsHotUpdateBackendSkipsForceActivateProjectManifestAfterTargetActive },
+        { name: "cocos js hot update backend skips force activate project manifest when target slot active", run: testCocosJsHotUpdateBackendSkipsForceActivateProjectManifestWhenTargetSlotActive },
+        { name: "cocos js hot update backend skips force activate project manifest when active state matches target", run: testCocosJsHotUpdateBackendSkipsForceActivateProjectManifestWhenActiveStateMatchesTarget },
+        { name: "cocos js hot update backend skips preload project manifest when target ready", run: testCocosJsHotUpdateBackendSkipsPreloadProjectManifestWhenTargetReady },
+        { name: "cocos js hot update backend downloads and activates changed assets", run: testCocosJsHotUpdateBackendDownloadsAndActivatesChangedAssets },
+        { name: "cocos js hot update backend uses native downloader for asset files", run: testCocosJsHotUpdateBackendUsesNativeDownloaderForAssetFiles },
+        { name: "cocos js hot update backend resume skips valid temp asset", run: testCocosJsHotUpdateBackendResumeSkipsValidTempAsset },
+        { name: "cocos js hot update backend rejects traversal asset path", run: testCocosJsHotUpdateBackendRejectsTraversalAssetPath },
+        { name: "cocos js hot update backend repairs committed slot state", run: testCocosJsHotUpdateBackendRepairsCommittedSlotState },
+        { name: "cocos js hot update backend retries asset with cache buster after mismatch", run: testCocosJsHotUpdateBackendRetriesAssetWithCacheBusterAfterMismatch },
+        { name: "cocos js hot update backend rollback applies runtime search paths", run: testCocosJsHotUpdateBackendRollbackAppliesRuntimeSearchPaths },
         { name: "storage module separates global account and character scopes", run: testStorageModuleSeparatesGlobalAccountAndCharacterScopes },
         { name: "storage module clears scope without touching other scopes", run: testStorageModuleClearsScopeWithoutTouchingOtherScopes },
         { name: "storage module default scope and custom segments", run: testStorageModuleDefaultScopeAndCustomSegments },

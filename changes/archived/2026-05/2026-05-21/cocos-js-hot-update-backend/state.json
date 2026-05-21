@@ -1,0 +1,36 @@
+{
+  "version": "1.0",
+  "feature": "cocos-js-hot-update-backend",
+  "mode": "full",
+  "status": "archived",
+  "current_step": "archived",
+  "affects": [
+    "src/hot-update",
+    "adapter/cocos/hot-update",
+    "examples/cocos/cocos-start-template",
+    "scripts",
+    "tests",
+    "docs"
+  ],
+  "completed": [
+    "adr_complete",
+    "api_change_doc_complete",
+    "archived",
+    "code_review_complete",
+    "design_doc_complete",
+    "implementation_complete",
+    "index_regenerated",
+    "plan_doc_complete",
+    "proposal_complete",
+    "security_review_complete",
+    "skill_updated",
+    "tasks_complete",
+    "tests_passed",
+    "user_acceptance",
+    "verification_passed",
+    "verification_updated"
+  ],
+  "pending": [],
+  "blocked_by": [],
+  "last_updated": "2026-05-21T06:27:03.306Z"
+}

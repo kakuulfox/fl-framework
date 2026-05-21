@@ -1,0 +1,55 @@
+{
+  "__version__": "1.0.1",
+  "builder": {
+    "common": {
+      "binGroupConfig": {
+        "threshold": 16,
+        "enable": false
+      },
+      "md5Cache": true,
+      "buildPath": "project://build",
+      "outputName": "windows001",
+      "mainBundleCompressionType": "merge_dep",
+      "platform": "windows"
+    },
+    "taskOptionsMap": {
+      "1779074949660": {
+        "executableName": "",
+        "renderBackEnd": {
+          "vulkan": false,
+          "gles3": true,
+          "gles2": true
+        },
+        "targetPlatform": "x64",
+        "__version__": "1.0.1"
+      },
+      "1779080895279": {
+        "executableName": "",
+        "renderBackEnd": {
+          "vulkan": false,
+          "gles3": true,
+          "gles2": true
+        },
+        "targetPlatform": "x64",
+        "__version__": "1.0.1"
+      },
+      "1779169233494": {
+        "executableName": "",
+        "renderBackEnd": {
+          "vulkan": false,
+          "gles3": true,
+          "gles2": true
+        },
+        "targetPlatform": "x64",
+        "__version__": "1.0.1"
+      }
+    },
+    "__version__": "1.3.9"
+  },
+  "vsData": [
+    {
+      "name": "Visual Studio 2022",
+      "value": "2022"
+    }
+  ]
+}

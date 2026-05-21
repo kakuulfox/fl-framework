@@ -7,6 +7,8 @@
 - [STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md](./STARTUP-REPLACEMENT-PLAYBOOK.zh-CN.md)
 - [BUSINESS-FLOW-PLAYBOOK.zh-CN.md](./BUSINESS-FLOW-PLAYBOOK.zh-CN.md)
 - [UI-FRAMEWORK-GUIDE.zh-CN.md](./UI-FRAMEWORK-GUIDE.zh-CN.md)
+- [COCOS-HOT-UPDATE-GUIDE.zh-CN.md](./COCOS-HOT-UPDATE-GUIDE.zh-CN.md)
+- [HOT-UPDATE-RELEASE-SOP.zh-CN.md](./HOT-UPDATE-RELEASE-SOP.zh-CN.md)
 
 这是仓库内基于 Cocos Creator `3.8.7` 整理的 `fl-framework` 示例工程。
 它的目标不是展示完整业务，而是提供一套可以直接继续扩展的商业启动模板，重点覆盖：
@@ -123,7 +125,9 @@
 
 编辑器预览默认使用 mock 执行器；原生包验证时可设置 `useNativeUpdater=true`，由 [template-project-hot-update-executor.ts](./assets/scripts/project/template-project-hot-update-executor.ts) 调用 `createCocosNativeHotUpdateService()` 和 `executeReleaseGate()`。
 
-如果需要更新脚本层资源，Cocos 原生主入口还必须在业务脚本加载前调用 `applyCocosHotUpdateSearchPaths()`。这个调用点早于 `FrameworkEntry.start()`，不能只放在 Procedure 里。
+如果需要更新脚本层资源，构建后的 `main.js` 必须在业务脚本加载前恢复热更搜索路径。本模板由 `scripts/generate-hot-update-manifest.js` 在生成 manifest 前自动给 `build/*/data/main.js` 写入 `HotUpdateSearchPaths` 启动恢复逻辑，不需要改 C++ native 入口。
+
+热更新接入、配置字段、功能验收和各场景示例见 [COCOS-HOT-UPDATE-GUIDE.zh-CN.md](./COCOS-HOT-UPDATE-GUIDE.zh-CN.md)；真实发布、版本号、坏包回退和回退后恢复到最新的标准流程见 [HOT-UPDATE-RELEASE-SOP.zh-CN.md](./HOT-UPDATE-RELEASE-SOP.zh-CN.md)。这部分属于 Cocos adapter / 模板工程接入层，不属于框架核心层。
 
 ## UI 注册方式
 示例配置默认使用 `ccclass` 字符串写法，减少配置文件中的脚本导入：

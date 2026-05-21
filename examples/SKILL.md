@@ -18,6 +18,8 @@ tags: ["examples", "project", "cocos", "unity"]
 - Cocos UI 框架说明：[cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md](cocos/cocos-start-template/UI-FRAMEWORK-GUIDE.zh-CN.md)
 - Cocos 项目接入手册：[cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md](cocos/cocos-start-template/PROJECT-INTEGRATION.zh-CN.md)
 - Cocos 接入验收清单：[cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md](cocos/cocos-start-template/INTEGRATION-CHECKLIST.zh-CN.md)
+- Cocos 热更新接入指南：[cocos/cocos-start-template/COCOS-HOT-UPDATE-GUIDE.zh-CN.md](cocos/cocos-start-template/COCOS-HOT-UPDATE-GUIDE.zh-CN.md)
+- Cocos 热更新发布 SOP：[cocos/cocos-start-template/HOT-UPDATE-RELEASE-SOP.zh-CN.md](cocos/cocos-start-template/HOT-UPDATE-RELEASE-SOP.zh-CN.md)
 - Cocos 启动模板接入审计：[../docs/cocos-start-template-integration-audit.zh-CN.md](../docs/cocos-start-template-integration-audit.zh-CN.md)
 - Unity 启动模板：[unity/puerts-start-template/README.md](unity/puerts-start-template/README.md)
 
@@ -42,6 +44,7 @@ tags: ["examples", "project", "cocos", "unity"]
 - `bootstrapCocosFramework()` 现通过 `RuntimeProfilerModule.setHostAdapter(new CocosRuntimeProfilerRenderSampler())` 注册统一宿主 profiler contract，为后续 Godot adapter 复用同一套接线方式做准备。
 - `template-debug` 包含移动端日志页签，读取 `RuntimeProfilerModule` 的日志环形缓冲，适合真机无外部控制台时排障。
 - `template-debug` 的 controls panel 现在直接消费 `captureControlSnapshot()`，并通过 `updateControlValue()` 提供 category 切换、Find 搜索提示、All/Writable 过滤、Fine/Coarse 数值步进、Off/On 和 Reset，作为跨引擎 profiler control plane 的示例接线方式。
+- `cocos-start-template` 热更新同时支持 `assets-manager` 和 `js` 后端；JS 后端由框架统一管理发布门控和版本槽，native 资源文件下载仅复用 `native.Downloader` 的传输与断点续传能力。
 
 ## 当前 Godot 范例补充
 

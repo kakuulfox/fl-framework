@@ -264,6 +264,12 @@ function checkFrameworkArtifacts() {
 }
 
 function checkTemplateResources() {
+    for (const manifestName of ["project.manifest", "version.manifest"]) {
+        if (fs.existsSync(path.resolve(exampleRoot, "assets", manifestName))) {
+            fail(`热更 ${manifestName} 不应放在 assets 根目录，避免被 Cocos Creator 当普通资源导入`);
+        }
+    }
+
     const bootstrapConfig = readJson(`${exampleRel}/assets/resources/config/template-bootstrap.json`);
     if (bootstrapConfig) {
         if (bootstrapConfig.projectName !== "FL Framework Cocos Template") {
@@ -272,11 +278,14 @@ function checkTemplateResources() {
         if (!Array.isArray(bootstrapConfig.preload?.preloadUIIds) || bootstrapConfig.preload.preloadUIIds.length === 0) {
             fail("template-bootstrap.json 缺少 preload.preloadUIIds");
         }
-        if (bootstrapConfig.hotUpdate?.releasePhase !== "preload") {
-            fail("template-bootstrap.json hotUpdate.releasePhase 应提供预下载发布门控示例");
+        if (!["preload", "force_activate"].includes(bootstrapConfig.hotUpdate?.releasePhase)) {
+            fail("template-bootstrap.json hotUpdate.releasePhase 应提供可执行的热更发布门控示例");
         }
         if (typeof bootstrapConfig.hotUpdate?.useNativeUpdater !== "boolean") {
             fail("template-bootstrap.json hotUpdate.useNativeUpdater 必须声明是否启用 Cocos native 热更后端");
+        }
+        if (!["assets-manager", "js"].includes(bootstrapConfig.hotUpdate?.backend)) {
+            fail("template-bootstrap.json hotUpdate.backend 必须声明热更后端类型");
         }
         if (!bootstrapConfig.hotUpdate?.localManifestUrl) {
             fail("template-bootstrap.json hotUpdate.localManifestUrl 必须声明 Cocos local manifest 路径");
@@ -304,9 +313,23 @@ function checkScripts() {
     assertIncludes(`${exampleRel}/assets/scripts/project/template-project-hot-update-executor.ts`, [
         "createCocosNativeHotUpdateService",
         "executeReleaseGate",
+        "executeNativeSilentReleaseGate",
         "releasePhase",
         "allowDownloadOnActivate",
+        "versionManifestSnapshot",
+        "__FL_HOT_UPDATE_BOOT_VERSION_MANIFEST__",
+        "下次自然启动生效",
+        "启动阶段回退到本地缓存版本",
         "useNativeUpdater"
+    ]);
+    assertIncludes(`${exampleRel}/assets/scripts/services/template-config-service.ts`, [
+        "backend: raw?.backend ?? fallback.backend",
+        'backend: "js"'
+    ]);
+    assertIncludes(`${exampleRel}/assets/scripts/ui/template-guide-ui-ctrl.ts`, [
+        "GUIDE_HINT",
+        "验收标记",
+        'topicId === "overview"'
     ]);
 
     const registrationText = readText(registerControllers);
@@ -340,6 +363,41 @@ function checkScripts() {
         "install",
         "--no-save",
         "file:libs/fl-framework"
+    ]);
+    assertIncludes(`${exampleRel}/scripts/generate-hot-update-manifest.js`, [
+        "project.manifest",
+        "version.manifest",
+        "crypto.createHash(\"md5\")",
+        "build/windows/data",
+        "jsb-adapter",
+        "writeLocalManifestToNativeBuild",
+        "hot-update-manifests/local",
+        "proj",
+        "Release",
+        "FL_HOT_UPDATE_SEARCH_PATHS_BOOTSTRAP",
+        "fl-hot-update-bootstrap.js",
+        "bootBootstrapScript",
+        "module.exports = runFlHotUpdateBootstrap",
+        "HotUpdateSearchPaths",
+        "patchMainJsSearchPathsBoot",
+        "tryActivateReadyVersionFromRemoteGate",
+        "tryActivateReadyVersionFromRemoteGateAsync",
+        "finishBoot(rootPath",
+        "startGame();",
+        "ensureBootXmlHttpRequest",
+        "jsb-adapter/web-adapter.js",
+        "boot-trace.enabled",
+        "writeBootTrace",
+        "findRollbackVersionForGate",
+        "recordBootVersionManifestSnapshot",
+        "__FL_HOT_UPDATE_BOOT_VERSION_MANIFEST__",
+        "__FL_HOT_UPDATE_ACTIVE_MAIN_REDIRECT_DEPTH__",
+        "__FL_HOT_UPDATE_ACTIVE_MAIN_PATH__",
+        "gate.phase !== \"activate\" && gate.phase !== \"rollback\"",
+        "filterEmbeddedSearchPaths",
+        "appendEmbeddedSearchPaths",
+        "boot \" + reason + \" version",
+        "--publish"
     ]);
 
     checkProfilerCommercialReadiness();

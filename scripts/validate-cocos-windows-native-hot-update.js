@@ -18,22 +18,149 @@ const windowsBuildPath = path.join(buildRoot, "fl-hot-update-windows");
 const windowsBuildDataPath = path.join(windowsBuildPath, "windows", "data");
 const windowsNativeProjectPath = path.join(windowsBuildPath, "windows", "proj");
 const bootstrapConfigPath = path.join(projectRoot, "assets", "resources", "config", "template-bootstrap.json");
-const localManifestPath = path.join(projectRoot, "assets", "project.manifest");
-const localManifestMetaPath = `${localManifestPath}.meta`;
-
-const validationUuid = "b2df7431-665a-4bc8-91f8-9e5c21c8c404";
+const assetLocalManifestPath = path.join(projectRoot, "assets", "project.manifest");
+const assetLocalManifestMetaPath = `${assetLocalManifestPath}.meta`;
+const packageLocalManifestUrl = "project.manifest";
 const appId = "godmud-template";
 const channel = "dev";
+const bootSearchPathsMarker = "// FL_HOT_UPDATE_SEARCH_PATHS_BOOTSTRAP";
+const bootSearchPathsEndMarker = "// FL_HOT_UPDATE_SEARCH_PATHS_BOOTSTRAP_END";
+const bootSearchPathsScript = `${bootSearchPathsMarker}
+if (!(function () {
+    if (typeof window !== "object" || typeof window.jsb !== "object" || !jsb.fileUtils) {
+        return false;
+    }
+
+    function normalizeStoredPaths(value) {
+        if (!Array.isArray(value)) {
+            return [];
+        }
+
+        return value.filter(function (item) {
+            return typeof item === "string" && item.length > 0;
+        });
+    }
+
+    function readJsonFile(filePath) {
+        if (!jsb.fileUtils.isFileExist(filePath)) {
+            return null;
+        }
+
+        try {
+            return JSON.parse(jsb.fileUtils.getStringFromFile(filePath) || "null");
+        } catch (error) {
+            console.warn("[fl-framework][hot-update] parse boot search paths failed:", filePath, error);
+            return null;
+        }
+    }
+
+    function readBootSearchPathsFromStorage() {
+        try {
+            var rawValue = localStorage.getItem("HotUpdateSearchPaths");
+            return rawValue ? normalizeStoredPaths(JSON.parse(rawValue)) : [];
+        } catch (error) {
+            console.warn("[fl-framework][hot-update] read HotUpdateSearchPaths failed:", error);
+            return [];
+        }
+    }
+
+    function readBootSearchPathsFromActiveState() {
+        var writablePath = jsb.fileUtils.getWritablePath ? jsb.fileUtils.getWritablePath() : "";
+        var activeStatePath = writablePath + "fl-framework-hot-update/${appId}/${channel}/active.json";
+        var activeState = readJsonFile(activeStatePath);
+        return normalizeStoredPaths(activeState && activeState.searchPaths);
+    }
+
+    function repairInterruptedUpdate(paths) {
+        var fileList = [];
+        var storagePath = paths[0] || "";
+        var tempPath = storagePath + "_temp/";
+        var baseOffset = tempPath.length;
+        if (!storagePath || !jsb.fileUtils.isDirectoryExist(tempPath) || jsb.fileUtils.isFileExist(tempPath + "project.manifest.temp")) {
+            return;
+        }
+
+        jsb.fileUtils.listFilesRecursively(tempPath, fileList);
+        fileList.forEach(function (srcPath) {
+            var relativePath = srcPath.substr(baseOffset);
+            var dstPath = storagePath + relativePath;
+            if (srcPath[srcPath.length - 1] === "/") {
+                jsb.fileUtils.createDirectory(dstPath);
+                return;
+            }
+
+            if (jsb.fileUtils.isFileExist(dstPath)) {
+                jsb.fileUtils.removeFile(dstPath);
+            }
+            jsb.fileUtils.renameFile(srcPath, dstPath);
+        });
+        jsb.fileUtils.removeDirectory(tempPath);
+    }
+
+    function tryRunActiveMain(paths) {
+        if (window.__FL_HOT_UPDATE_ACTIVE_MAIN_REDIRECTED__) {
+            return false;
+        }
+
+        var storagePath = paths[0] || "";
+        var activeMainPath = storagePath + "main.js";
+        if (!storagePath || !jsb.fileUtils.isFileExist(activeMainPath)) {
+            return false;
+        }
+
+        try {
+            window.__FL_HOT_UPDATE_ACTIVE_MAIN_REDIRECTED__ = true;
+            require(activeMainPath);
+            return true;
+        } catch (error) {
+            window.__FL_HOT_UPDATE_ACTIVE_MAIN_REDIRECTED__ = false;
+            console.error("[fl-framework][hot-update] run active main.js failed:", activeMainPath, error);
+            return false;
+        }
+    }
+
+    var paths = readBootSearchPathsFromStorage();
+    if (paths.length === 0) {
+        paths = readBootSearchPathsFromActiveState();
+    }
+    if (paths.length === 0) {
+        return false;
+    }
+
+    jsb.fileUtils.setSearchPaths(paths);
+    repairInterruptedUpdate(paths);
+    return tryRunActiveMain(paths);
+})()) {
+`;
+const bootSearchPathsEndScript = `${bootSearchPathsEndMarker}
+}
+`;
+
 const localVersion = "1.1.0";
 const defaultRemoteVersion = "1.1.2";
 const suitePreloadVersion = "1.1.1";
 const retryRemoteVersion = "1.1.3";
 const probeName = "hot-update-probe.txt";
 const unchangedName = "hot-update-unchanged.txt";
+let activeFileBackups = null;
+let restoringActiveBackups = false;
 
 main().catch((error) => {
+    restoreActiveBackups();
     console.error(`[cocos-native-hot-update] ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
+});
+
+process.once("exit", () => {
+    restoreActiveBackups();
+});
+process.once("SIGINT", () => {
+    restoreActiveBackups();
+    process.exit(130);
+});
+process.once("SIGTERM", () => {
+    restoreActiveBackups();
+    process.exit(143);
 });
 
 async function main() {
@@ -239,25 +366,29 @@ async function runValidationPhase(options, scenario) {
         targetVersionId: scenario.targetVersionId
     });
 
-    const backups = backupFiles([bootstrapConfigPath, localManifestPath, localManifestMetaPath]);
+    const backups = backupFiles([bootstrapConfigPath, assetLocalManifestPath, assetLocalManifestMetaPath]);
+    setActiveBackups(backups);
     try {
+        removeFileIfExists(assetLocalManifestPath);
+        removeFileIfExists(assetLocalManifestMetaPath);
         writeJson(bootstrapConfigPath, validationBootstrap);
-        writeJson(localManifestPath, manifests.localManifest);
-        writeJson(localManifestMetaPath, createManifestMeta());
 
         let buildError = null;
         try {
             await runCreatorBuild(creatorExe);
+            prepareValidationWindowsData(manifests.localManifest, unchangedContent);
         } catch (error) {
             buildError = error;
             console.warn(`[cocos-native-hot-update] Creator CLI native build did not produce a Windows executable: ${error instanceof Error ? error.message : String(error)}`);
         }
         try {
+            prepareValidationWindowsData(manifests.localManifest, unchangedContent);
             await runNativeCmakeBuild(creatorExe);
         } catch (error) {
             buildError = error;
             console.warn(`[cocos-native-hot-update] Native CMake build did not produce a Windows executable: ${error instanceof Error ? error.message : String(error)}`);
         }
+        prepareValidationWindowsData(manifests.localManifest, unchangedContent);
         syncWindowsDataToNativeResources();
 
         const exePath = findBuiltExecutable(windowsBuildPath);
@@ -327,6 +458,7 @@ async function runValidationPhase(options, scenario) {
         };
     } finally {
         restoreFiles(backups);
+        clearActiveBackups(backups);
     }
 }
 
@@ -673,16 +805,52 @@ function createVersionManifest(manifest) {
     };
 }
 
-function createManifestMeta() {
-    return {
-        files: [".manifest"],
-        importer: "asset",
-        imported: true,
-        subMetas: {},
-        userData: {},
-        uuid: validationUuid,
-        ver: "2.0.1"
-    };
+function prepareValidationWindowsData(localManifest, unchangedContent) {
+    if (!fs.existsSync(windowsBuildDataPath)) {
+        return;
+    }
+
+    assertFile(path.join(windowsBuildDataPath, "main.js"), "generated Windows native data entry");
+    patchMainJsSearchPathsBoot(windowsBuildDataPath);
+    fs.writeFileSync(path.join(windowsBuildDataPath, unchangedName), unchangedContent);
+    writeManifestPair(windowsBuildDataPath, localManifest);
+}
+
+function patchMainJsSearchPathsBoot(directory) {
+    const mainJsPath = path.join(directory, "main.js");
+    if (!fs.existsSync(mainJsPath)) {
+        return;
+    }
+
+    const content = stripMainJsSearchPathsBoot(fs.readFileSync(mainJsPath, "utf8"));
+    if (content.includes(bootSearchPathsMarker) && content.includes(bootSearchPathsEndMarker)) {
+        return;
+    }
+
+    fs.writeFileSync(mainJsPath, `${bootSearchPathsScript}\n${content}\n${bootSearchPathsEndScript}`, "utf8");
+}
+
+function stripMainJsSearchPathsBoot(content) {
+    if (!content.includes(bootSearchPathsMarker)) {
+        return content;
+    }
+
+    if (content.includes(bootSearchPathsEndMarker)) {
+        return content;
+    }
+
+    const systemJsStart = content.indexOf("// SystemJS support.");
+    if (content.trimStart().startsWith(bootSearchPathsMarker) && systemJsStart >= 0) {
+        return content.slice(systemJsStart);
+    }
+
+    return content;
+}
+
+function writeManifestPair(dest, manifest) {
+    ensureDirectory(dest);
+    writeJson(path.join(dest, "project.manifest"), manifest);
+    writeJson(path.join(dest, "version.manifest"), createVersionManifest(manifest));
 }
 
 function createValidationBootstrapConfig(original, values) {
@@ -702,7 +870,7 @@ function createValidationBootstrapConfig(original, values) {
             channel,
             currentVersion: localVersion,
             estimatedDownloadBytes: values.expectedBytes,
-            localManifestUrl: toCocosPath(localManifestPath),
+            localManifestUrl: packageLocalManifestUrl,
             manifestUrl: values.remoteManifestUrl,
             manifestVersion: `validation-manifest-${values.remoteVersion}`,
             packageBaseUrl: values.baseUrl,
@@ -1254,6 +1422,36 @@ function backupFiles(files) {
     }));
 }
 
+function setActiveBackups(backups) {
+    activeFileBackups = backups;
+}
+
+function clearActiveBackups(backups) {
+    if (activeFileBackups === backups) {
+        activeFileBackups = null;
+    }
+}
+
+function restoreActiveBackups() {
+    if (!activeFileBackups || restoringActiveBackups) {
+        return;
+    }
+
+    restoringActiveBackups = true;
+    try {
+        restoreFiles(activeFileBackups);
+    } catch (error) {
+        try {
+            console.error(`[cocos-native-hot-update] restore temporary validation files failed: ${error instanceof Error ? error.message : String(error)}`);
+        } catch {
+            // Ignore logger failures during process shutdown.
+        }
+    } finally {
+        activeFileBackups = null;
+        restoringActiveBackups = false;
+    }
+}
+
 function restoreFiles(backups) {
     for (const backup of backups) {
         if (backup.content === null) {
@@ -1264,6 +1462,12 @@ function restoreFiles(backups) {
         }
         ensureDirectory(path.dirname(backup.filePath));
         fs.writeFileSync(backup.filePath, backup.content);
+    }
+}
+
+function removeFileIfExists(filePath) {
+    if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
     }
 }
 

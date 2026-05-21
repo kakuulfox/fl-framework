@@ -255,18 +255,7 @@ template 当前默认约定：
 - `rollback`：回滚到 previous 或指定本地版本槽。
 - `rollback_to_embedded`：回到包体内置资源。
 
-如果要让脚本层热更在重启后生效，还需要在 Cocos 原生主入口加载业务脚本前调用：
-
-```ts
-import { applyCocosHotUpdateSearchPaths } from "fl-framework";
-
-applyCocosHotUpdateSearchPaths({
-    appId: "godmud-template",
-    channel: "dev"
-});
-```
-
-这个调用点必须早于 `FrameworkEntry.start()`。`TemplateProjectHotUpdateExecutor` 只负责运行时检查、预下载、激活和回滚。
+如果要让脚本层热更在重启后生效，必须在 `main.js` 最开头恢复热更搜索路径，这个时机早于 `FrameworkEntry.start()`。本模板参考 Cocos 官方热更范例，由 `scripts/generate-hot-update-manifest.js` 自动给构建产物 `main.js` 写入 `HotUpdateSearchPaths` 启动恢复逻辑，不需要改 C++ native 入口。`TemplateProjectHotUpdateExecutor` 只负责运行时检查、预下载、激活和回滚。
 
 ### 6.3 网络层
 推荐保留：

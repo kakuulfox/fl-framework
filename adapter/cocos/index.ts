@@ -33,11 +33,16 @@ import {
 import { CocosLocalStorageBackendOptions } from "./storage/cocos-local-storage-backend";
 import { applyCocosHotUpdateSearchPaths } from "./hot-update/cocos-hot-update-boot";
 import {
+    CocosBootVersionManifestSnapshot,
+    CocosBootVersionManifestSnapshotProvider,
     CocosHotUpdateBootOptions,
     CocosHotUpdateBootResult,
+    CocosJsHotUpdateOptions,
+    CocosJsHotUpdateService,
     CocosNativeHotUpdateOptions,
     CocosNativeHotUpdateService
 } from "./hot-update/cocos-hot-update-types";
+import { createCocosJsHotUpdateService } from "./hot-update/cocos-js-hot-update-service";
 import { createCocosNativeHotUpdateService } from "./hot-update/cocos-native-hot-update-service";
 import { CocosUICtrl } from "./ui/cocos-ui-ctrl";
 import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "./ui/cocos-ui-close-helper";
@@ -60,6 +65,7 @@ export const cocosAdapter = {
     applyMaskVisual,
     bindMaskClose,
     applyCocosHotUpdateSearchPaths,
+    createCocosJsHotUpdateService,
     createCocosNativeHotUpdateService
 };
 
@@ -84,8 +90,12 @@ export type {
     CocosUIFreezeDisplay,
     CocosUIFreezeDisplayFactory,
     CocosLocalStorageBackendOptions,
+    CocosBootVersionManifestSnapshot,
+    CocosBootVersionManifestSnapshotProvider,
     CocosHotUpdateBootOptions,
     CocosHotUpdateBootResult,
+    CocosJsHotUpdateOptions,
+    CocosJsHotUpdateService,
     CocosNativeHotUpdateOptions,
     CocosNativeHotUpdateService
 };

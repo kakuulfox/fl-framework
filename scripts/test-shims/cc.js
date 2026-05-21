@@ -254,6 +254,8 @@ const sys = {
     localStorage: new LocalStorageShim()
 };
 
+const native = {};
+
 module.exports = {
     _decorator,
     Asset,
@@ -266,6 +268,7 @@ module.exports = {
     ImageAsset,
     instantiate,
     Layers,
+    native,
     Node,
     Prefab,
     Sprite,

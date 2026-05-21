@@ -64,6 +64,7 @@
         "check:no-eval": "node scripts/check-no-eval-in-artifacts.js",
         "check:cocos-template": "node scripts/check-cocos-start-template-integration.js",
         "check:cocos-native-hot-update": "node scripts/validate-cocos-windows-native-hot-update.js",
+        "hotupdate:cocos-template": "node examples/cocos/cocos-start-template/scripts/generate-hot-update-manifest.js",
         "build:godot-template-js": "npm --prefix examples/godot/godot-start-template run build:godotjs",
         "create:godot-project": "node scripts/create-godot-commercial-project.cjs",
         "check:godot-commercial": "node scripts/check-godot-commercial-readiness.cjs",
