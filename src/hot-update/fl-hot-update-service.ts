@@ -162,10 +162,13 @@ export class FLHotUpdateService {
             const applyRuntime = options.applyRuntime !== false;
             const restart = options.restart !== false;
             const previousActive = await this._versionStore.getActiveState();
-            const previousVersionId = previousActive?.activeVersionId ?? null;
+            const isReactivatingSameVersion = previousActive?.activeVersionId === versionId;
+            const previousVersionId = isReactivatingSameVersion
+                ? (previousActive?.previousVersionId ?? null)
+                : (previousActive?.activeVersionId ?? null);
             const now = this._now();
 
-            if (previousVersionId) {
+            if (!isReactivatingSameVersion && previousVersionId) {
                 const previousVersion = await this._versionStore.getVersion(previousVersionId);
                 if (previousVersion) {
                     await this._versionStore.saveVersion({
@@ -266,12 +269,13 @@ export class FLHotUpdateService {
                 lastUsedAt: now,
                 status: "active"
             };
+            const fallbackPreviousVersionId = await this.resolveFallbackPreviousVersionId(activeVersion, rolledBackFrom);
             await this._versionStore.saveVersion(activeVersion);
             await this._versionStore.writeActiveState({
                 activeVersionId: activeVersion.versionId,
                 activatedAt: now,
                 pendingHealthBoots: 0,
-                previousVersionId: rolledBackFrom,
+                previousVersionId: fallbackPreviousVersionId,
                 requiresHealthCheck: true,
                 searchPaths: [...activeVersion.searchPaths]
             });
@@ -423,11 +427,29 @@ export class FLHotUpdateService {
             .then((state) => state?.activeVersionId ? this._versionStore.getVersion(state.activeVersionId) : null);
     }
 
-    async getLatestReadyVersion(): Promise<HotUpdateVersionInfo | null> {
+    getLatestReadyVersion(): Promise<HotUpdateVersionInfo | null> {
+        return this._versionStore.listVersions().then((versions) =>
+            versions
+                .filter((version) => version.status === "ready" || version.status === "candidate")
+                .sort((left, right) => right.createdAt - left.createdAt)[0] ?? null
+        );
+    }
+
+    private async resolveFallbackPreviousVersionId(
+        targetVersion: HotUpdateVersionInfo,
+        brokenVersionId: string | null
+    ): Promise<string | null> {
         const versions = await this._versionStore.listVersions();
-        return versions
-            .filter((version) => version.status === "ready" || version.status === "candidate")
-            .sort((left, right) => right.createdAt - left.createdAt)[0] ?? null;
+        const fallback = versions
+            .filter((candidate) =>
+                candidate.versionId !== targetVersion.versionId
+                && candidate.versionId !== brokenVersionId
+                && candidate.status !== "broken"
+                && candidate.health !== "broken"
+                && candidate.createdAt <= targetVersion.createdAt
+            )
+            .sort((left, right) => right.createdAt - left.createdAt)[0];
+        return fallback?.versionId ?? null;
     }
 
     onStatusChanged(handler: HotUpdateStatusHandler): () => void {

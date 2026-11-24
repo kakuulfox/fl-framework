@@ -1,12 +1,17 @@
 ﻿import * as fl from "../../../src/fl-framework-core";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
+import {
+    IBootstrappedRuntimeProfiler,
+    resolveBootstrappedRuntimeProfiler
+} from "../../../src/base/fl-runtime-profiler-trace";
 import { GodotAssetReleaseBackend, GodotAssetReleaseBackendOptions } from "../asset/godot-asset-release-backend";
 import { GodotEntityGroupHelper } from "../entity/godot-entity-group-helper";
+import { configureGodotHostBindings, GodotHostBindings } from "../runtime/godot-host-registry";
 import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "../ui/godot-ui-group-helper";
 
 /**
  * Godot 适配层绑定参数。
- * 只负责把项目侧实现的资源、UI、Entity 与本地化桥接能力装配到 fl-framework。
+ * 只负责把项目侧实现的资源、UI、Entity、网络传输、HTTP 与本地化桥接能力装配到 fl-framework。
  */
 export interface GodotFrameworkAdapterOptions {
     /** 资源加载辅助器实现。 */
@@ -17,6 +22,9 @@ export interface GodotFrameworkAdapterOptions {
 
     /** 实体辅助器实现。 */
     entityHelper: fl.Entity.IEntityHelper;
+
+    /** 可选的纯 JS Godot 引擎宿主绑定（适用于自研类 GodotJS 或无 `import "godot"` 环境）。 */
+    hostBindings?: GodotHostBindings;
 
     /** 本地化辅助器实现。 */
     localizationHelper?: fl.localization.ILocalizationHelper;
@@ -32,6 +40,18 @@ export interface GodotFrameworkAdapterOptions {
 
     /** 分级本地存储后端。 */
     storageBackend?: fl.storage.IStorageBackend;
+
+    /** 可选音频宿主播放后端（如 `GodotAudioBackend` 或自定义 `HookAudioBackend`）。 */
+    audioBackend?: fl.audio.IAudioBackend;
+
+    /** 是否自动将 `AudioModule` 音量/静音偏好绑定到 `StorageModule` 持久化，默认 `false`。 */
+    bindAudioStorage?: boolean | fl.audio.AudioStorageBindingOptions;
+
+    /** 可选跨宿主 HTTP 传输后端（用于注入小游戏 `wx.request` 或 Godot HTTP 桥接）。 */
+    httpTransportBackend?: fl.http.IHttpTransportBackend;
+
+    /** 可选全局默认网络 Socket 工厂（用于注入 GodotJS WebSocket / TCP / KCP 或小游戏 Socket）。 */
+    networkSocketFactory?: fl.net.NetSocketFactory;
 }
 
 /** Godot 实体分组启动描述。 */
@@ -60,9 +80,11 @@ export interface GodotEntityGroupBootstrapOptions {
 
 /**
  * Godot 一键 bootstrap 参数。
- * 在 helper 绑定基础上，补齐商业 UI 五层、实体分组、RuntimeProfiler 与可选网络通道。
+ * 在 helper 绑定基础上，补齐商业 UI 五层、实体分组、可选按需 RuntimeProfiler 与可选网络通道。
  */
-export interface GodotFrameworkBootstrapOptions extends GodotFrameworkAdapterOptions {
+export interface GodotFrameworkBootstrapOptions<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+> extends GodotFrameworkAdapterOptions {
     /** 兼容旧版的 UI 根，等同于 PageRoot。 */
     uiRoot?: Object;
 
@@ -156,6 +178,15 @@ export interface GodotFrameworkBootstrapOptions extends GodotFrameworkAdapterOpt
     /** RPC 超时时间，单位毫秒。 */
     networkRpcTimeout?: number;
 
+    /** 网络通道底层传输配置（支持 `"packet"` / `"stream"` 粘包拆包模式及通道级 `socketFactory`）。 */
+    networkChannelOptions?: fl.net.NetChannelCreateOptions;
+
+    /**
+     * 可选按需挂载的 RuntimeProfiler 实例或工厂（来自 `fl-framework/profiler`）。
+     * 小游戏精简包未加载 `fl-framework/profiler` 时保持为 `null`，避免把重型调试器打进首包。
+     */
+    profilerModule?: TProfiler | (() => TProfiler | null) | false | null;
+
     /** 实体对象池自动释放间隔。 */
     entityInstanceAutoReleaseInterval?: number;
 
@@ -170,7 +201,9 @@ export interface GodotFrameworkBootstrapOptions extends GodotFrameworkAdapterOpt
 }
 
 /** Godot bootstrap 完成后的框架上下文。 */
-export interface GodotFrameworkContext {
+export interface GodotFrameworkContext<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+> {
     /** 资源模块。 */
     assetModule: fl.asset.FLAssetModule;
 
@@ -186,22 +219,35 @@ export interface GodotFrameworkContext {
     /** 网络模块。 */
     networkModule: fl.net.NetworkModule;
 
-    /** RuntimeProfiler 模块。 */
-    profilerModule: fl.RuntimeProfilerModule;
+    /** HTTP 模块。 */
+    httpModule: fl.http.HttpModule;
+
+    /**
+     * 按需挂载的 RuntimeProfiler 模块；在未引入 `fl-framework/profiler` 的精简构建中为 `null`。
+     */
+    profilerModule: TProfiler | null;
 
     /** 分级本地存储模块。 */
     storageModule: fl.storage.StorageModule;
+
+    /** 受控帧定时器模块。 */
+    timerModule: fl.timer.TimerModule;
+
+    /** 跨引擎音频管理模块。 */
+    audioModule: fl.audio.AudioModule;
 }
 
 /**
  * Godot 运行时框架驱动器。
  * 用于把 bootstrap / update / shutdown 封装成统一生命周期入口。
  */
-export class GodotFrameworkDriver {
-    private _context: GodotFrameworkContext | null = null;
+export class GodotFrameworkDriver<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+> {
+    private _context: GodotFrameworkContext<TProfiler> | null = null;
 
     /** 当前驱动器持有的框架上下文。 */
-    public get context(): GodotFrameworkContext | null {
+    public get context(): GodotFrameworkContext<TProfiler> | null {
         return this._context;
     }
 
@@ -215,7 +261,7 @@ export class GodotFrameworkDriver {
      * @param options Godot bootstrap 参数。
      * @returns 启动后的框架上下文。
      */
-    public bootstrap(options: GodotFrameworkBootstrapOptions): GodotFrameworkContext {
+    public bootstrap(options: GodotFrameworkBootstrapOptions<TProfiler>): GodotFrameworkContext<TProfiler> {
         this._context = bootstrapGodotFramework(options);
         return this._context;
     }
@@ -245,12 +291,18 @@ export class GodotFrameworkDriver {
  * @param options Godot 宿主桥接参数。
  */
 export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions): void {
+    if (options.hostBindings) {
+        configureGodotHostBindings(options.hostBindings);
+    }
+
     const assetModule = fl.FLFrameworkLaunch.getModule(fl.asset.FLAssetModule);
     const uiModule = fl.FLFrameworkLaunch.getModule(fl.ui.UIModule);
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const objectPoolModule = fl.FLFrameworkLaunch.getModule(fl.objectPool.FLObjectPoolModule);
     const localizationModule = fl.FLFrameworkLaunch.getModule(fl.localization.LocalizationModule);
     const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
+    const httpModule = fl.FLFrameworkLaunch.getModule(fl.http.HttpModule);
+    const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
 
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
     if (options.assetReleaseBackend !== undefined) {
@@ -274,6 +326,27 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     if (options.storageBackend) {
         storageModule.setBackend(options.storageBackend);
     }
+
+    if (options.audioBackend) {
+        const audioModule = fl.FLFrameworkLaunch.getModule(fl.audio.AudioModule);
+        audioModule.setBackend(options.audioBackend);
+    }
+
+    if (options.bindAudioStorage) {
+        const audioModule = fl.FLFrameworkLaunch.getModule(fl.audio.AudioModule);
+        audioModule.bindStorage(
+            storageModule,
+            typeof options.bindAudioStorage === "object" ? options.bindAudioStorage : undefined
+        );
+    }
+
+    if (options.httpTransportBackend) {
+        httpModule.setTransportBackend(options.httpTransportBackend);
+    }
+
+    if (options.networkSocketFactory) {
+        networkModule.setSocketFactory(options.networkSocketFactory);
+    }
 }
 
 /**
@@ -281,7 +354,9 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
  * @param options Godot bootstrap 参数。
  * @returns 启动后的模块上下文。
  */
-export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions): GodotFrameworkContext {
+export function bootstrapGodotFramework<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+>(options: GodotFrameworkBootstrapOptions<TProfiler>): GodotFrameworkContext<TProfiler> {
     validateGodotFrameworkAdapterOptions(options);
 
     const assetModule = fl.FLFrameworkLaunch.getModule(fl.asset.FLAssetModule);
@@ -289,8 +364,11 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
     const uiModule = fl.FLFrameworkLaunch.getModule(fl.ui.UIModule);
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
-    const profilerModule = fl.FLFrameworkLaunch.getModule(fl.RuntimeProfilerModule);
+    const httpModule = fl.FLFrameworkLaunch.getModule(fl.http.HttpModule);
     const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
+    const timerModule = fl.FLFrameworkLaunch.getModule(fl.timer.TimerModule);
+    const audioModule = fl.FLFrameworkLaunch.getModule(fl.audio.AudioModule);
+    const profilerModule = resolveBootstrappedRuntimeProfiler<TProfiler>(options.profilerModule);
 
     const hasBootstrappedState = uiModule.uiGroupCount > 0
         || entityModule.entityGroupCount > 0
@@ -400,7 +478,12 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
     }
 
     if (options.networkChannelHelper) {
-        networkModule.createNetChannel(networkChannelId, options.networkChannelHelper, networkRpcTimeout);
+        networkModule.createNetChannel(
+            networkChannelId,
+            options.networkChannelHelper,
+            networkRpcTimeout,
+            options.networkChannelOptions
+        );
     }
 
     return {
@@ -409,8 +492,11 @@ export function bootstrapGodotFramework(options: GodotFrameworkBootstrapOptions)
         uiModule,
         entityModule,
         networkModule,
+        httpModule,
         profilerModule,
-        storageModule
+        storageModule,
+        timerModule,
+        audioModule
     };
 }
 

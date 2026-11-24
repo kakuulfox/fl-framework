@@ -1,10 +1,10 @@
 import {
     FLFrameworkLaunch,
     GodotUICtrl,
-    RuntimeProfilerModule,
     type GodotUIHandle,
     ui
 } from "fl-framework";
+import { RuntimeProfilerModule } from "fl-framework/profiler";
 import {
     GODOT_PROFILER_PANEL_UI_ID,
     GODOT_PROFILER_UI_ID

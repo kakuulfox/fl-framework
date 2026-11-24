@@ -1,8 +1,8 @@
 import {
     FLHotUpdateService
-} from "../../../src/fl-framework-core";
+} from "../../../src/hot-update/fl-hot-update-service";
 import type { FLHotUpdateServiceOptions } from "../../../src/hot-update/fl-hot-update-service";
-import type * as hotUpdate from "../../../src/hot-update";
+import type * as hotUpdate from "../../../src/hot-update/index";
 
 export type CocosHotUpdateStatus = hotUpdate.HotUpdateStatus;
 export type CocosHotUpdatePhase = hotUpdate.HotUpdatePhase;

@@ -8,10 +8,12 @@
  */
 
 import { Constructor } from "../base/data-struct/type";
+import { FLFrameworkLaunch } from "../base/fl-framework-launch";
 import { FLLogger } from "../base/fl-logger";
 import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
+import { FsmModule } from "../fsm/fsm-module";
 import { IFsm } from "../fsm/i-fsm";
 import { IFsmModule } from "../fsm/i-fsm-module";
 import { IProcedureDiagnosticsSnapshot } from "./i-procedure-diagnostics-snapshot";
@@ -37,6 +39,10 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
      */
     public override get priority(): number {
         return -10;
+    }
+
+    public override get diagnosticModuleId(): string {
+        return "procedure";
     }
 
     /**
@@ -143,6 +149,10 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
     }
 
     public update(elapseSeconds: number, realElapseSec: number) {
+        if (FLFrameworkLaunch.isUpdating && this._fsmManager && FLFrameworkLaunch.tryGetModule(FsmModule) === this._fsmManager) {
+            // FsmModule 已在同一轮 FLFrameworkLaunch.update 中驱动过 _procedureFsm，避免每帧双倍轮询。
+            return;
+        }
         this._procedureFsm?.update(elapseSeconds, realElapseSec);
     }
 

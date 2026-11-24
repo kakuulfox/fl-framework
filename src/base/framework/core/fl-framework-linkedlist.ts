@@ -136,7 +136,11 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
 
     remove(node: T | LinkedListNode<T>): boolean {
         if (node instanceof LinkedListNode) {
-            return this._linkedList.remove(node);
+            const removed = this._linkedList.remove(node);
+            if (removed) {
+                this.releaseNode(node);
+            }
+            return removed;
         }
         let value = this._linkedList.find(node);
         if(value){
@@ -151,7 +155,6 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
         const node = this._linkedList.first;
         if (node) {
             this._linkedList.remove(node);
-            this.releaseNode(node);
         }
         return node;
     }
@@ -160,7 +163,6 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
         const node = this._linkedList.last;
         if (node) {
             this._linkedList.remove(node);
-            this.releaseNode(node);
         }
         return node;
     }
@@ -184,6 +186,7 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
     }
 
     releaseNode(node: LinkedListNode<T>) {
+        node.value = null as any;
         node.list = null;
         node.next = null;
         node.prev = null;

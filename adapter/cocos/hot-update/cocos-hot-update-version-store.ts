@@ -1,5 +1,6 @@
 import { native } from "cc";
-import { FLLogger, hotUpdate } from "../../../src/fl-framework-core";
+import { FLLogger } from "../../../src/base/fl-logger";
+import type * as hotUpdate from "../../../src/hot-update/index";
 import {
     CocosHotUpdateFileUtils,
     CocosHotUpdateStorageOptions

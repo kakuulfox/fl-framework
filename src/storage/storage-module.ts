@@ -143,7 +143,16 @@ export class StorageModule extends FLFrameworkModule {
      * @param context 层级上下文。
      */
     setJson(key: string, value: unknown, context?: StorageScopeInput): void {
-        this.setString(key, JSON.stringify(value), context);
+        if (value === undefined) {
+            this.removeItem(key, context);
+            return;
+        }
+        const serialized = JSON.stringify(value);
+        if (serialized === undefined) {
+            this.removeItem(key, context);
+            return;
+        }
+        this.setString(key, serialized, context);
     }
 
     /**
@@ -218,11 +227,19 @@ export class StorageModule extends FLFrameworkModule {
 
     private mergeContext(context?: StorageScopeInput): StorageScopeContext {
         const scopeContext = this.toScopeContext(context);
-        return {
+        const merged: StorageScopeContext = {
             ...this._defaultScope,
             ...scopeContext,
             segments: scopeContext ? scopeContext.segments : this._defaultScope.segments
         };
+        if (scopeContext) {
+            if (scopeContext.characterId !== undefined && scopeContext.roleId === undefined) {
+                delete merged.roleId;
+            } else if (scopeContext.roleId !== undefined && scopeContext.characterId === undefined) {
+                delete merged.characterId;
+            }
+        }
+        return merged;
     }
 
     private toScopeContext(context?: StorageScopeInput): StorageScopeContext | undefined {

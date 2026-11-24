@@ -10,6 +10,7 @@ const packageJsonPath = path.join(rootDir, "package.json");
 const distProfilesDir = path.join(rootDir, "dist", "profiles");
 const packageJson = require(packageJsonPath);
 const releaseProfiles = ["core", "unity", "godot", "all", "cocos"];
+const subpathNames = ["mvvm", "protobuf", "profiler", "hot-update", "full"];
 
 function runProfileBuild(profile) {
     return new Promise((resolve, reject) => {
@@ -77,6 +78,18 @@ function getFileMetadata(relativeFilePath) {
     };
 }
 
+function collectSubpathMetadata(dirPrefix) {
+    const subpaths = {};
+    for (const subpath of subpathNames) {
+        subpaths[subpath] = {
+            runtime: getFileMetadata(`${dirPrefix}/${subpath}.mjs`),
+            runtimeMin: getFileMetadata(`${dirPrefix}/${subpath}.min.mjs`),
+            types: getFileMetadata(`${dirPrefix}/${subpath}.d.ts`)
+        };
+    }
+    return subpaths;
+}
+
 function createProfileManifest() {
     const generatedAt = new Date().toISOString();
     const rootRuntimeEntry = "dist/fl-framework.mjs";
@@ -88,6 +101,7 @@ function createProfileManifest() {
         generatedAt,
         rootDistProfile: "cocos",
         releaseProfiles,
+        subpaths: subpathNames,
         rootDist: {
             distDir: "dist",
             runtimeEntry: rootRuntimeEntry,
@@ -98,30 +112,33 @@ function createProfileManifest() {
                 runtime: getFileMetadata(rootRuntimeEntry),
                 runtimeMin: getFileMetadata(rootRuntimeMinEntry),
                 types: getFileMetadata(rootTypesEntry)
-            }
+            },
+            subpaths: collectSubpathMetadata("dist")
         },
         profiles: {}
     };
 
     for (const profile of releaseProfiles) {
-        const runtimeEntry = `dist/profiles/${profile}/fl-framework.mjs`;
-        const runtimeMinEntry = `dist/profiles/${profile}/fl-framework.min.mjs`;
-        const typesEntry = `dist/profiles/${profile}/fl-framework.d.ts`;
+        const distDir = `dist/profiles/${profile}`;
+        const runtimeEntry = `${distDir}/fl-framework.mjs`;
+        const runtimeMinEntry = `${distDir}/fl-framework.min.mjs`;
+        const typesEntry = `${distDir}/fl-framework.d.ts`;
 
         manifest.profiles[profile] = {
             profile,
             generatedAt,
-            distDir: `dist/profiles/${profile}`,
+            distDir,
             runtimeEntry,
             runtimeMinEntry,
             typesEntry,
-            typesDir: `dist/profiles/${profile}/types`,
+            typesDir: `${distDir}/types`,
             mirroredToRootDist: profile === "cocos",
             artifacts: {
                 runtime: getFileMetadata(runtimeEntry),
                 runtimeMin: getFileMetadata(runtimeMinEntry),
                 types: getFileMetadata(typesEntry)
-            }
+            },
+            subpaths: collectSubpathMetadata(distDir)
         };
     }
 

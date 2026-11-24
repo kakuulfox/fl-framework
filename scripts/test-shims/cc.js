@@ -4,6 +4,37 @@ class ImageAsset extends Asset {}
 
 class Prefab extends Asset {}
 
+class AudioClip extends Asset {}
+
+class AudioSource {
+    constructor() {
+        this.node = null;
+        this.clip = null;
+        this.volume = 1;
+        this.loop = false;
+        this.playOnAwake = false;
+        this.currentTime = 0;
+        this.playing = false;
+    }
+
+    play() {
+        this.playing = true;
+    }
+
+    pause() {
+        this.playing = false;
+    }
+
+    stop() {
+        this.playing = false;
+        this.currentTime = 0;
+    }
+}
+AudioSource.EventType = {
+    STARTED: "started",
+    ENDED: "ended"
+};
+
 class Texture2D extends Asset {
     constructor() {
         super();
@@ -114,6 +145,28 @@ class Node {
 
     once(_eventName, callback) {
         this._destroyCallback = callback;
+    }
+
+    on(eventName, callback) {
+        if (!this._listeners) {
+            this._listeners = new Map();
+        }
+        const set = this._listeners.get(eventName) ?? new Set();
+        set.add(callback);
+        this._listeners.set(eventName, set);
+    }
+
+    off(eventName, callback) {
+        this._listeners?.get(eventName)?.delete(callback);
+    }
+
+    emit(eventName, ...args) {
+        const set = this._listeners?.get(eventName);
+        if (set) {
+            for (const fn of Array.from(set)) {
+                fn(...args);
+            }
+        }
     }
 
     removeFromParent() {
@@ -261,6 +314,8 @@ module.exports = {
     Asset,
     AssetManager,
     assetManager,
+    AudioClip,
+    AudioSource,
     Bundle,
     Camera,
     Canvas,

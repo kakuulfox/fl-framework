@@ -1,6 +1,7 @@
-import { Resource, ResourceLoader } from "godot";
+import type { Resource, ResourceLoader } from "godot";
 import * as fl from "../../../src/fl-framework-core";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
+import { GodotResourceLoaderHost, resolveGodotResourceLoader } from "../runtime/godot-host-registry";
 import { GodotAssetBridge, GodotResolvedAssetAddress } from "./godot-asset-helper";
 
 /**
@@ -22,6 +23,11 @@ export type GodotResourceLoaderRemoteLoader = <T>(url: string, ext?: Object) => 
  * Godot 默认 ResourceLoader 资源桥接配置。
  */
 export interface GodotResourceLoaderAssetBridgeOptions {
+    /**
+     * 可选注入的纯 JS `ResourceLoader` 宿主对象；未传时通过 `resolveGodotResourceLoader` 惰性解析。
+     */
+    resourceLoader?: GodotResourceLoaderHost;
+
     /**
      * `loadAsset` 默认使用的 Godot 类型提示。
      */
@@ -58,13 +64,13 @@ export interface GodotResourceLoaderAssetBridgeOptions {
     remoteLoader?: GodotResourceLoaderRemoteLoader;
 
     /**
-     * 是否在 `load` 前调用 `ResourceLoader.exists` 做存在性校验。
+     * 是否在 `load` 前调用 `exists` / `has_cached` 做存在性校验。
      */
     validateExists?: boolean;
 }
 
 /**
- * Default Godot asset bridge backed by GodotJS `ResourceLoader`.
+ * Default Godot asset bridge backed by an injected or ambient JS `ResourceLoader` (zero top-level runtime `"godot"` import).
  */
 export class GodotResourceLoaderAssetBridge implements GodotAssetBridge {
     /**
@@ -103,29 +109,47 @@ export class GodotResourceLoaderAssetBridge implements GodotAssetBridge {
     }
 
     private loadResource<T>(address: GodotResolvedAssetAddress, typeHint?: string): T {
-        if (this._options.validateExists && !ResourceLoader.exists(address.resourceKey, typeHint ?? "")) {
+        const loader = resolveGodotResourceLoader(this._options.resourceLoader);
+        if (this._options.validateExists && !checkResourceExists(loader, address.resourceKey, typeHint)) {
             throw new FlFrameworkException(`Godot resource does not exist: ${address.resourceKey}.`);
         }
 
-        const resource = this.loadWithCacheMode<Resource>(address.resourceKey, typeHint);
+        const resource = this.loadWithCacheMode<Resource>(loader, address.resourceKey, typeHint);
         if (!resource) {
             throw new FlFrameworkException(`Godot ResourceLoader failed to load: ${address.resourceKey}.`);
         }
         return resource as T;
     }
 
-    private loadWithCacheMode<T extends Resource>(resourceKey: string, typeHint?: string): T | null {
+    private loadWithCacheMode<T extends Resource>(
+        loader: GodotResourceLoaderHost,
+        resourceKey: string,
+        typeHint?: string
+    ): T | null {
         if (this._options.cacheMode === undefined) {
-            return ResourceLoader.load<T>(resourceKey, typeHint ?? "");
+            return loader.load<T>(resourceKey, typeHint ?? "");
         }
 
-        return ResourceLoader.load<T>(resourceKey, typeHint ?? "", this._options.cacheMode);
+        return loader.load<T>(resourceKey, typeHint ?? "", Number(this._options.cacheMode));
     }
 
     private resolveTypeHint<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): string | undefined {
         return this._options.typeHintResolver?.(address, assetType)
             ?? this._options.defaultTypeHint;
     }
+}
+
+function checkResourceExists(loader: GodotResourceLoaderHost, resourceKey: string, typeHint?: string): boolean {
+    if (typeof loader.exists === "function") {
+        return loader.exists(resourceKey, typeHint ?? "");
+    }
+    if (typeof loader.has_cached === "function") {
+        return loader.has_cached(resourceKey);
+    }
+    if (typeof loader.hasCached === "function") {
+        return loader.hasCached(resourceKey);
+    }
+    return true;
 }
 
 function isPackedSceneLike(value: unknown): boolean {

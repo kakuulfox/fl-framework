@@ -1,6 +1,10 @@
 {
     "entryPoints": [
-        "src/fl-framework.ts"
+        "src/fl-framework.ts",
+        "src/entries/subpaths/fl-framework.mvvm.ts",
+        "src/entries/subpaths/fl-framework.protobuf.ts",
+        "src/entries/subpaths/fl-framework.profiler.ts",
+        "src/entries/subpaths/fl-framework.hot-update.cocos.ts"
     ],
     "entryPointStrategy": "resolve",
     "out": "docs/api",

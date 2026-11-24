@@ -7,6 +7,7 @@ import {
     ProcedureModule
 } from "fl-framework";
 import type { CocosFrameworkContext } from "fl-framework";
+import { installRuntimeProfiler, type RuntimeProfilerModule } from "fl-framework/profiler";
 import {
     _decorator,
     BlockInputEvents,
@@ -99,7 +100,7 @@ interface RuntimeRoots {
 
 @ccclass("FrameworkEntry")
 export class FrameworkEntry extends CocosFrameworkDriver {
-    private _context: CocosFrameworkContext | null = null;
+    private _context: CocosFrameworkContext<RuntimeProfilerModule> | null = null;
     private _runtimeRoots: RuntimeRoots | null = null;
     private _statusPanelNode: Node | null = null;
     private _statusLabel: Label | null = null;
@@ -147,7 +148,8 @@ export class FrameworkEntry extends CocosFrameworkDriver {
                 toastGroupName: TEMPLATE_TOAST_GROUP_NAME,
                 entityGroupName: TEMPLATE_ENTITY_GROUP_NAME,
                 networkChannelId: TEMPLATE_NETWORK_CHANNEL_ID,
-                networkRpcTimeout: TEMPLATE_NETWORK_RPC_TIMEOUT
+                networkRpcTimeout: TEMPLATE_NETWORK_RPC_TIMEOUT,
+                profilerModule: installRuntimeProfiler
             });
             console.info("[fl-framework][cocos-start-template] framework bootstrap complete");
             this.logUICameraStatus();

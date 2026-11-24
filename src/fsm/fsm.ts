@@ -119,8 +119,8 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
                 if(fsm._stateMap.has(type)){
                     throw new FlFrameworkException(`FSM ${new TypeNamePair(<Constructor<T>>owner.constructor, name).toString()} state ${type.name} is already exist.`);
                 }
-                fsm._stateMap.set(type,state);
                 state.onInit(fsm);
+                fsm._stateMap.set(type,state);
             });
         } catch (error) {
             ReferencePool.release(fsm);
@@ -275,7 +275,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
             this._dataMap = new Map<string,Variable>();
         }
         const oldData = this.getData(key);
-        if(oldData){
+        if(oldData && oldData !== value){
             ReferencePool.release(oldData);
         }
         this._dataMap.set(key,value);

@@ -1,4 +1,5 @@
-import { FLLogger, hotUpdate } from "../../../src/fl-framework-core";
+import { FLLogger } from "../../../src/base/fl-logger";
+import type * as hotUpdate from "../../../src/hot-update/index";
 import {
     CocosHotUpdateBootOptions,
     CocosHotUpdateBootResult
@@ -87,6 +88,7 @@ function tryAutoRollback(
 
     if (!activeState.previousVersionId) {
         store.clearActiveStateSync();
+        markActiveVersionBroken(store, activeState.activeVersionId);
         return { rolledBack: true, state: null };
     }
 
@@ -97,11 +99,13 @@ function tryAutoRollback(
         return { rolledBack: true, state: null };
     }
 
+    markActiveVersionBroken(store, activeState.activeVersionId);
+    const fallbackPreviousVersionId = findPreviousUsableVersionId(store, previousVersion, activeState.activeVersionId);
     const nextState: hotUpdate.HotUpdateActiveState = {
         activeVersionId: previousVersion.versionId,
         activatedAt: Date.now(),
         pendingHealthBoots: 0,
-        previousVersionId: activeState.activeVersionId,
+        previousVersionId: fallbackPreviousVersionId,
         requiresHealthCheck: true,
         searchPaths: createVersionSearchPathChain(store, previousVersion)
     };
@@ -113,9 +117,24 @@ function tryAutoRollback(
         lastUsedAt: nextState.activatedAt,
         status: "active"
     });
-    markActiveVersionBroken(store, activeState.activeVersionId);
 
     return { rolledBack: true, state: nextState };
+}
+
+function findPreviousUsableVersionId(
+    store: CocosHotUpdateFileVersionStore,
+    targetVersion: hotUpdate.HotUpdateVersionInfo,
+    brokenVersionId: string | null
+): string | null {
+    const candidate = store.listVersionsSync()
+        .filter((version) =>
+            version.versionId !== targetVersion.versionId
+            && version.versionId !== brokenVersionId
+            && isBootRollbackTargetUsable(version)
+            && version.createdAt <= targetVersion.createdAt
+        )
+        .sort((left, right) => right.createdAt - left.createdAt)[0];
+    return candidate?.versionId ?? null;
 }
 
 function isBootRollbackTargetUsable(version: hotUpdate.HotUpdateVersionInfo): boolean {

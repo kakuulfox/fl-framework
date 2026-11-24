@@ -1,5 +1,10 @@
 {
   "imports": {
-    "fl-framework": "./libs/fl-framework/fl-framework.mjs"
+    "fl-framework": "./libs/fl-framework/fl-framework.mjs",
+    "fl-framework/mvvm": "./libs/fl-framework/mvvm.mjs",
+    "fl-framework/protobuf": "./libs/fl-framework/protobuf.mjs",
+    "fl-framework/profiler": "./libs/fl-framework/profiler.mjs",
+    "fl-framework/hot-update": "./libs/fl-framework/hot-update.mjs",
+    "fl-framework/full": "./libs/fl-framework/full.mjs"
   }
 }

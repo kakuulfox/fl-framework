@@ -1,8 +1,9 @@
-﻿import { _decorator, Component, Node } from "cc";
+﻿import { _decorator, assetManager, Component, Node, type AssetManager } from "cc";
 import {
     FLFrameworkLaunch,
     bootstrapCocosFramework,
     JsonNetworkCodec,
+    LogicalAssetAddressResolver,
     type INetChannel,
     type CocosAssetAddressResolver,
     type CocosBundleResolver,
@@ -171,7 +172,15 @@ export class ProjectFrameworkLaunchExample extends Component {
      * @returns bundle 解析器。
      */
     protected createBundleResolver(): CocosBundleResolver | undefined {
-        return ({ bundleName }) => bundleName;
+        return (bundleName: string) => new Promise<AssetManager.Bundle>((resolve, reject) => {
+            assetManager.loadBundle(bundleName, (error, bundle) => {
+                if (error || !bundle) {
+                    reject(error ?? new Error(`Failed to load bundle: ${bundleName}`));
+                    return;
+                }
+                resolve(bundle);
+            });
+        });
     }
 
     /**
@@ -179,11 +188,10 @@ export class ProjectFrameworkLaunchExample extends Component {
      * @returns 地址解析器。
      */
     protected createAssetAddressResolver(): CocosAssetAddressResolver | undefined {
-        return ({ bundleName, assetName, assetType }) => ({
-            bundleName,
-            assetAddress: assetName,
-            assetType
-        });
+        return new LogicalAssetAddressResolver((resolved) => ({
+            ...resolved,
+            bundleName: resolved.bundleName || "resources"
+        }));
     }
 
     /**

@@ -113,6 +113,8 @@ export class LinkedList<T> implements Iterable<T> {
         if (node.next) node.next.prev = node.prev;
         else this._tail = node.prev;
 
+        node.prev = null;
+        node.next = null;
         node.list = null;
         this._count--;
         return true;
@@ -191,6 +193,8 @@ export class LinkedList<T> implements Iterable<T> {
 
         if (!nextNode) {
             // 空链表
+            newNode.prev = null;
+            newNode.next = null;
             this._head = this._tail = newNode;
         } else {
             newNode.next = nextNode;
@@ -220,6 +224,8 @@ export class LinkedList<T> implements Iterable<T> {
 
         if (!prevNode) {
             // 空链表
+            newNode.prev = null;
+            newNode.next = null;
             this._head = this._tail = newNode;
         } else {
             newNode.prev = prevNode;
@@ -284,7 +290,7 @@ export class LinkedList<T> implements Iterable<T> {
 
     // 验证节点有效性
     private _validateNode(node: LinkedListNode<T>): void {
-        if (node.list && node.list !== this) {
+        if (!node || node.list !== this) {
             throw new FlFrameworkException("Node does not belong to this list");
         }
     }

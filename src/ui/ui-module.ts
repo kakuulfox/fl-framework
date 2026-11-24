@@ -234,7 +234,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     private readonly _uiGroupMap: Map<string, UIGroup>;
     private readonly _uiCtrlBeingLoadedMap: Map<number, string>;
-    private readonly _uiCtrlToReleaseOnLoadSet: Set<number>;
+    private readonly _uiCtrlToReleaseOnLoadMap: Map<number, number>;
+    private readonly _uiCtrlLoadingSerialMap: Map<number, number>;
+    private readonly _uiCtrlLoadingLayerMap: Map<number, UILayerName | undefined>;
     private readonly _uiCtrlSessionScopeMap: Map<IUICtrl, IAssetScope>;
     private readonly _uiCtrlRuntimeConfigMap: Map<IUICtrl, UIShowConfig>;
     private readonly _uiCtrlSourceUIIDMap: Map<IUICtrl, number>;
@@ -253,10 +255,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     private _instancePool: IObjectPool<UICtrlInstanceObject>;
     private _uiCtrlHelper: IUICtrlHelper;
     private _isShutdown: boolean;
+    private _nextLoadSerialId: number;
     private _nextNavigationOpenOrder: number;
     private _nextStackedRuntimeUIID: number;
     private _nextPopupQueueId: number;
     private _isProcessingPopupQueue: boolean;
+    private _isInterruptingPopup: boolean;
 
     private _openUICtrlSuccessEventHandler: FCEventHandler<OpenUICtrlSuccessEventArgs>;
     private _openUICtrlFailureEventHandler: FCEventHandler<OpenUICtrlFailureEventArgs>;
@@ -266,9 +270,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
     constructor() {
         super();
+        this.priority = 10;
         this._uiGroupMap = new Map();
         this._uiCtrlBeingLoadedMap = new Map();
-        this._uiCtrlToReleaseOnLoadSet = new Set();
+        this._uiCtrlToReleaseOnLoadMap = new Map();
+        this._uiCtrlLoadingSerialMap = new Map();
+        this._uiCtrlLoadingLayerMap = new Map();
         this._uiCtrlSessionScopeMap = new Map();
         this._uiCtrlRuntimeConfigMap = new Map();
         this._uiCtrlSourceUIIDMap = new Map();
@@ -294,15 +301,25 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         this._uiCtrlHelper = null;
         this._instancePool = null;
         this._isShutdown = false;
+        this._nextLoadSerialId = 1;
         this._nextNavigationOpenOrder = 1;
         this._nextStackedRuntimeUIID = -1;
         this._nextPopupQueueId = 1;
         this._isProcessingPopupQueue = false;
+        this._isInterruptingPopup = false;
         this._openUICtrlSuccessEventHandler = new FCEventHandler<OpenUICtrlSuccessEventArgs>();
         this._openUICtrlFailureEventHandler = new FCEventHandler<OpenUICtrlFailureEventArgs>();
         this._openUICtrlUpdateEventHandler = new FCEventHandler<OpenUICtrlUpdateEventArgs>();
         this._openUICtrlDependencyAssetEventHandler = new FCEventHandler<OpenUICtrlDependencyAssetEventArgs>();
         this._closeUICtrlCompleteEventHandler = new FCEventHandler<CloseUICtrlCompleteEventArgs>();
+    }
+
+    public override get diagnosticModuleId(): string {
+        return "ui";
+    }
+
+    public override init(): void {
+        this._isShutdown = false;
     }
 
 
@@ -402,9 +419,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         this.drainRecycleQueue();
         this.dropExpiredPopupQueueEntries();
         this.processPopupQueue();
-        this._uiGroupMap.forEach((uiGroup) => {
+        for (const uiGroup of this._uiGroupMap.values()) {
             uiGroup.update(elapseSeconds, realElapseSec);
-        });
+        }
     }
 
     public override destroy(): void {
@@ -427,7 +444,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             this._closeUICtrlCompleteEventHandler.clear();
             this._uiGroupMap.clear();
             this._uiCtrlBeingLoadedMap.clear();
-            this._uiCtrlToReleaseOnLoadSet.clear();
+            this._uiCtrlToReleaseOnLoadMap.clear();
+            this._uiCtrlLoadingSerialMap.clear();
+            this._uiCtrlLoadingLayerMap.clear();
             this._uiCtrlSessionScopeMap.clear();
             this._uiCtrlRuntimeConfigMap.clear();
             this._uiCtrlSourceUIIDMap.clear();
@@ -439,10 +458,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             this._modalPauseBaselineMap.clear();
             this.rejectAndClearPopupQueue("ui.module.destroy");
             this._recycleQueue.clear();
+            this._nextLoadSerialId = 1;
             this._nextNavigationOpenOrder = 1;
             this._nextStackedRuntimeUIID = -1;
             this._nextPopupQueueId = 1;
             this._isProcessingPopupQueue = false;
+            this._isInterruptingPopup = false;
         }
         errorCollector.throwIfAny();
     }
@@ -456,7 +477,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException("ObjectPoolModule is invalid.");
         }
         this._objectPoolManager = objectPoolManager;
-        this._instancePool = this._objectPoolManager.createSingleSpawnObjectPool(UICtrlInstanceObject, "UI Instance Pool");
+        this._instancePool = this._objectPoolManager.hasObjectPool(UICtrlInstanceObject, "UI Instance Pool")
+            ? this._objectPoolManager.getObjectPool(UICtrlInstanceObject, "UI Instance Pool")
+            : this._objectPoolManager.createSingleSpawnObjectPool(UICtrlInstanceObject, "UI Instance Pool");
     }
     /**
      * 设置资源管理器。
@@ -622,6 +645,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             throw new FlFrameworkException("uiCtrlAssetName is invalid.");
         }
         outList = outList || [];
+        outList.length = 0;
         for (const [_, uiGroup] of this._uiGroupMap) {
             uiGroup.getUICtrls(uiCtrlAssetName, outList);
         }
@@ -709,8 +733,8 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             pageStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Page || entry.layer === UILayerName.Page),
             popupQueue: popupQueueEntries,
             popupStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Popup || entry.layer === UILayerName.Popup),
-            releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadSet.size,
-            releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadSet.values()).sort((a, b) => a - b),
+            releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadMap.size,
+            releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadMap.values()).sort((a, b) => a - b),
             toastStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Toast || entry.layer === UILayerName.Toast),
             uiGroupCount: this._uiGroupMap.size
         };
@@ -746,6 +770,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
         if (previousTopPage) {
             this.closeUICtrl(previousTopPage, pageOptions.userData);
+            this.drainRecycleQueue();
         }
         return this.openUICtrl(UIID, pageOptions);
     }
@@ -753,8 +778,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     async replacePageAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl> {
         const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
         const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
-        if (previousTopPage?.UIID === UIID) {
+        if (previousTopPage && (previousTopPage.UIID === UIID || this.resolveSourceUIID(previousTopPage) === UIID)) {
             this.closeUICtrl(previousTopPage, pageOptions.userData);
+            this.drainRecycleQueue();
             return this.openUICtrlAsync(UIID, pageOptions);
         }
 
@@ -790,12 +816,14 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     resetPageStack(UIID: number, options?: OpenUICtrlOptions): number {
         const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
         this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        this.drainRecycleQueue();
         return this.openUICtrl(UIID, pageOptions);
     }
 
     async resetPageStackAsync(UIID: number, options?: OpenUICtrlOptions): Promise<IUICtrl> {
         const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
         this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        this.drainRecycleQueue();
         return this.openUICtrlAsync(UIID, pageOptions);
     }
 
@@ -941,14 +969,19 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         let uiCtrl: IUICtrl;
         if (typeof UIID === "number") {
             if (this.isLoadingUICtrl(UIID)) {
-                this._uiCtrlToReleaseOnLoadSet.add(UIID);
-                this._uiCtrlBeingLoadedMap.delete(UIID);
-                this._uiCtrlLoadingSourceMap.delete(UIID);
-                this._uiCtrlPendingPopupQueueMap.delete(UIID);
+                const loadSerialId = this._uiCtrlLoadingSerialMap.get(UIID);
+                if (loadSerialId != null) {
+                    this._uiCtrlToReleaseOnLoadMap.set(loadSerialId, UIID);
+                }
+                this.clearLoadingTrackingForUIID(UIID);
+                this.processPopupQueue();
                 return;
             }
             uiCtrl = this.getUICtrl(UIID);
             if (!uiCtrl) {
+                if (this.cancelQueuedPopupByUIID(UIID)) {
+                    return;
+                }
                 throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
             }
         } else {
@@ -1017,11 +1050,13 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
      * 关闭所有正在加载的界面。
     */
     closeAllLoadingUICtrls(): void {
-        for (const value of this._uiCtrlBeingLoadedMap) {
-            this._uiCtrlToReleaseOnLoadSet.add(value[0]);
+        for (const [uiId, loadSerialId] of this._uiCtrlLoadingSerialMap.entries()) {
+            this._uiCtrlToReleaseOnLoadMap.set(loadSerialId, uiId);
         }
         this._uiCtrlBeingLoadedMap.clear();
         this._uiCtrlLoadingSourceMap.clear();
+        this._uiCtrlLoadingSerialMap.clear();
+        this._uiCtrlLoadingLayerMap.clear();
         this._uiCtrlPendingPopupQueueMap.clear();
     }
 
@@ -1082,11 +1117,16 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (!openUICtrlInfo) {
             throw new FlFrameworkException(`Open ui ctrl info is invalid.`);
         }
-        if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
-            this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
-            this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
-            this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
-            this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+        const isCurrentLoad = !openUICtrlInfo.loadSerialId
+            || this._uiCtrlLoadingSerialMap.get(openUICtrlInfo.UIID) === openUICtrlInfo.loadSerialId;
+        if (this._isShutdown || (openUICtrlInfo.loadSerialId > 0 && this._uiCtrlToReleaseOnLoadMap.has(openUICtrlInfo.loadSerialId))) {
+            if (openUICtrlInfo.loadSerialId > 0) {
+                this._uiCtrlToReleaseOnLoadMap.delete(openUICtrlInfo.loadSerialId);
+            }
+            if (isCurrentLoad) {
+                this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+                this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+            }
             this.traceUIEvent("ui.load.cancelled", {
                 assetName,
                 groupName: openUICtrlInfo.uiGroup.name,
@@ -1094,10 +1134,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             });
             ReferencePool.release(openUICtrlInfo);
             this._uiCtrlHelper.releaseUICtrl(asset, null);
+            this.processPopupQueue();
             return null;
         }
-        this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
-        this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
+        if (isCurrentLoad) {
+            this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+        }
         this.traceUIEvent("ui.load.success", {
             assetName,
             durationMs: duration,
@@ -1106,24 +1148,37 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         });
         let uiCtrlInstanceObject: UICtrlInstanceObject | null = null;
         let instanceScope: IAssetScope | null = null;
+        let rawInstance: Object | null = null;
+        let instanceRegistered = false;
         try {
             instanceScope = this.createAssetScopeSafely(`ui-instance:${assetName}`);
             this.retainLoadedAssetSafely(asset, instanceScope);
-            uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, this._uiCtrlHelper.instantiateUICtrl(asset), this._uiCtrlHelper, instanceScope);
+            rawInstance = this._uiCtrlHelper.instantiateUICtrl(asset);
+            uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, rawInstance, this._uiCtrlHelper, instanceScope);
+            if (!uiCtrlInstanceObject) {
+                throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
+            }
             this._instancePool.register(uiCtrlInstanceObject, true);
+            instanceRegistered = true;
         } catch (error) {
-            this.disposeAssetScopeSafely(instanceScope);
+            if (!instanceRegistered) {
+                if (rawInstance != null) {
+                    try {
+                        this._uiCtrlHelper.releaseUICtrl(asset, rawInstance);
+                    } catch {
+                    }
+                }
+                this.disposeAssetScopeSafely(instanceScope);
+            }
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
             throw error;
-        }
-        if (!uiCtrlInstanceObject) {
-            ReferencePool.release(openUICtrlInfo);
-            throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
         }
         try {
             return this.internalOpenUICtrl(UIID, openUICtrlInfo.sourceUIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
         } finally {
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
         }
     }
 
@@ -1132,17 +1187,24 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         if (!openUICtrlInfo) {
             throw new FlFrameworkException(`Open ui ctrl info is invalid.`);
         }
-        if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
-            this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
-            this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
-            this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
-            this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+        const isCurrentLoad = !openUICtrlInfo.loadSerialId
+            || this._uiCtrlLoadingSerialMap.get(openUICtrlInfo.UIID) === openUICtrlInfo.loadSerialId;
+        if (this._isShutdown || (openUICtrlInfo.loadSerialId > 0 && this._uiCtrlToReleaseOnLoadMap.has(openUICtrlInfo.loadSerialId))) {
+            if (openUICtrlInfo.loadSerialId > 0) {
+                this._uiCtrlToReleaseOnLoadMap.delete(openUICtrlInfo.loadSerialId);
+            }
+            if (isCurrentLoad) {
+                this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+                this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+            }
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
             return null;
         }
-        this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
-        this._uiCtrlLoadingSourceMap.delete(openUICtrlInfo.UIID);
-        this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+        if (isCurrentLoad) {
+            this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+            this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+        }
         const appendErrorMessage = `Load UI form failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
         this.traceUIEvent("ui.load.failure", {
             assetName,
@@ -1156,9 +1218,11 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
             return null;
         }
         ReferencePool.release(openUICtrlInfo);
+        this.processPopupQueue();
         throw new FlFrameworkException(appendErrorMessage);
     }
 
@@ -1277,9 +1341,14 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         });
         const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
         if (!uiCtrlInstanceObject) {
+            const loadSerialId = this._nextLoadSerialId++;
+            const targetLayer = resolveUILayerName(openOptions.showConfig.layer, openOptions.showConfig.uiKind)
+                ?? this.tryParseLayerName(openOptions.uiGroup.name);
             this._uiCtrlBeingLoadedMap.set(runtimeUIID, assetPath);
             this._uiCtrlLoadingSourceMap.set(runtimeUIID, sourceUIID);
-            const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID);
+            this._uiCtrlLoadingSerialMap.set(runtimeUIID, loadSerialId);
+            this._uiCtrlLoadingLayerMap.set(runtimeUIID, targetLayer);
+            const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID, loadSerialId);
             let loadCallbackInvoked = false;
             try {
                 this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
@@ -1350,9 +1419,14 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
             );
         }
 
+        const loadSerialId = this._nextLoadSerialId++;
+        const targetLayer = resolveUILayerName(openOptions.showConfig.layer, openOptions.showConfig.uiKind)
+            ?? this.tryParseLayerName(openOptions.uiGroup.name);
         this._uiCtrlBeingLoadedMap.set(runtimeUIID, assetPath);
         this._uiCtrlLoadingSourceMap.set(runtimeUIID, sourceUIID);
-        const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID);
+        this._uiCtrlLoadingSerialMap.set(runtimeUIID, loadSerialId);
+        this._uiCtrlLoadingLayerMap.set(runtimeUIID, targetLayer);
+        const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID, loadSerialId);
         let handle;
         try {
             handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
@@ -1637,6 +1711,17 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
 
         const existingUICtrl = this.getLoadedUICtrlsBySourceUIID(sourceUIID)[0] ?? null;
         if (!existingUICtrl) {
+            if (!openOptions.showConfig.navigationPolicy?.popupMergeKey) {
+                const queuedEntry = this.findQueuedPopupBySourceUIID(sourceUIID);
+                if (queuedEntry) {
+                    if (duplicatePolicy === UIDuplicateOpenPolicy.Reject) {
+                        throw new FlFrameworkException(`UI ctrl ${sourceUIID} is already exist.`);
+                    }
+                    if (duplicatePolicy === UIDuplicateOpenPolicy.ReplaceExisting) {
+                        this.cancelQueuedPopupEntry(queuedEntry, "ui.popup.replaced");
+                    }
+                }
+            }
             return null;
         }
 
@@ -1655,6 +1740,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                 return existingUICtrl;
             case UIDuplicateOpenPolicy.ReplaceExisting:
                 this.closeUICtrl(existingUICtrl, openOptions.userData);
+                this.drainRecycleQueue();
                 this.traceUIEvent("ui.open.duplicate.replace", {
                     assetName: existingUICtrl.uiCtrlAssetName,
                     duplicatePolicy,
@@ -1681,7 +1767,7 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
         if (
             duplicatePolicy !== UIDuplicateOpenPolicy.StackNew
-            || (!this.hasUICtrl(sourceUIID) && !this.isSourceUIIDLoading(sourceUIID))
+            || (!this.hasUICtrl(sourceUIID) && !this.isSourceUIIDLoading(sourceUIID) && !this.isSourceUIIDQueued(sourceUIID))
         ) {
             return sourceUIID;
         }
@@ -1690,7 +1776,11 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     private allocateStackedRuntimeUIID(): number {
-        while (this.hasUICtrl(this._nextStackedRuntimeUIID) || this.isLoadingUICtrl(this._nextStackedRuntimeUIID)) {
+        while (
+            this.hasUICtrl(this._nextStackedRuntimeUIID)
+            || this.isLoadingUICtrl(this._nextStackedRuntimeUIID)
+            || this.isRuntimeUIIDQueued(this._nextStackedRuntimeUIID)
+        ) {
             this._nextStackedRuntimeUIID -= 1;
         }
 
@@ -1771,11 +1861,12 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         }
 
         const topPopup = this.getTopmostLayerUICtrl(UILayerName.Popup);
-        if (!topPopup && !this._isProcessingPopupQueue) {
+        const hasLoadingPopup = this.hasLoadingPopupInLayer();
+        if (!topPopup && !hasLoadingPopup && !this._isProcessingPopupQueue) {
             return { scheduled: false };
         }
 
-        if (topPopup) {
+        if (topPopup && !hasLoadingPopup) {
             const topPolicy = this.resolveRuntimeShowConfig(topPopup)?.navigationPolicy;
             const sameMutexGroup = navigationPolicy?.popupMutexGroup
                 && topPolicy?.popupMutexGroup
@@ -1791,10 +1882,16 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
                     uiId: runtimeUIID,
                     uiPriority: newPriority
                 });
-                this.closeUICtrl(topPopup, {
-                    by: runtimeUIID,
-                    reason: "popup-interrupt"
-                });
+                this._isInterruptingPopup = true;
+                try {
+                    this.closeUICtrl(topPopup, {
+                        by: runtimeUIID,
+                        reason: "popup-interrupt"
+                    });
+                    this.drainRecycleQueue();
+                } finally {
+                    this._isInterruptingPopup = false;
+                }
                 return { scheduled: false };
             }
         }
@@ -1850,6 +1947,52 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
         return this._popupQueue.find((entry) => entry.openOptions.showConfig.navigationPolicy?.popupMergeKey === popupMergeKey) ?? null;
     }
 
+    private findQueuedPopupBySourceUIID(sourceUIID: number): RuntimeUIPopupQueueEntry | null {
+        return this._popupQueue.find((entry) => entry.sourceUIID === sourceUIID) ?? null;
+    }
+
+    private isSourceUIIDQueued(sourceUIID: number): boolean {
+        return this._popupQueue.some((entry) => entry.sourceUIID === sourceUIID);
+    }
+
+    private isRuntimeUIIDQueued(runtimeUIID: number): boolean {
+        return this._popupQueue.some((entry) => entry.runtimeUIID === runtimeUIID);
+    }
+
+    private hasLoadingPopupInLayer(): boolean {
+        for (const layer of this._uiCtrlLoadingLayerMap.values()) {
+            if (layer === UILayerName.Popup) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private clearLoadingTrackingForUIID(uiId: number): void {
+        this._uiCtrlBeingLoadedMap.delete(uiId);
+        this._uiCtrlLoadingSourceMap.delete(uiId);
+        this._uiCtrlLoadingSerialMap.delete(uiId);
+        this._uiCtrlLoadingLayerMap.delete(uiId);
+    }
+
+    private cancelQueuedPopupByUIID(uiId: number): boolean {
+        const index = this._popupQueue.findIndex((entry) => entry.runtimeUIID === uiId || entry.sourceUIID === uiId);
+        if (index < 0) {
+            return false;
+        }
+        const [entry] = this._popupQueue.splice(index, 1);
+        this.rejectPopupQueueEntry(entry, new FlFrameworkException(`Queued popup ${entry.runtimeUIID} was cancelled.`), "ui.popup.cancelled");
+        return true;
+    }
+
+    private cancelQueuedPopupEntry(targetEntry: RuntimeUIPopupQueueEntry, eventName: string): void {
+        const index = this._popupQueue.indexOf(targetEntry);
+        if (index >= 0) {
+            this._popupQueue.splice(index, 1);
+        }
+        this.rejectPopupQueueEntry(targetEntry, new FlFrameworkException(`Queued popup ${targetEntry.runtimeUIID} was cancelled.`), eventName);
+    }
+
     private dropExpiredPopupQueueEntries(): void {
         if (this._popupQueue.length <= 0) {
             return;
@@ -1870,7 +2013,10 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
     }
 
     private processPopupQueue(): void {
-        if (this._isShutdown || this._isProcessingPopupQueue || this.getTopmostLayerUICtrl(UILayerName.Popup)) {
+        if (this._isShutdown || this._isProcessingPopupQueue || this._isInterruptingPopup || this._popupQueue.length <= 0) {
+            return;
+        }
+        if (this.getTopmostLayerUICtrl(UILayerName.Popup) || this.hasLoadingPopupInLayer()) {
             return;
         }
 
@@ -2146,6 +2292,9 @@ export class UIModule extends FLFrameworkModule implements IUIModule {
      * 清空回收队列，确保 onRecycle/unspawn 不会被跳过。
      */
     private drainRecycleQueue(): void {
+        if (this._recycleQueue.size <= 0) {
+            return;
+        }
         const errorCollector = new FLErrorCollector();
         while (this._recycleQueue.size > 0) {
             const uiCtrl = this._recycleQueue.dequeue();

@@ -84,7 +84,7 @@ class ConsoleFLLogger implements IFLLogger {
     }
 
     debug(message?: any, ...optionalParams: any[]): void {
-        const logger = console as any;
+        const logger = globalThis.console as any;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.debug) {
             logger.debug(...args);
@@ -96,7 +96,7 @@ class ConsoleFLLogger implements IFLLogger {
     }
 
     info(message?: any, ...optionalParams: any[]): void {
-        const logger = console as any;
+        const logger = globalThis.console as any;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.info) {
             logger.info(...args);
@@ -108,7 +108,7 @@ class ConsoleFLLogger implements IFLLogger {
     }
 
     warn(message?: any, ...optionalParams: any[]): void {
-        const logger = console as any;
+        const logger = globalThis.console as any;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.warn) {
             logger.warn(...args);
@@ -120,7 +120,7 @@ class ConsoleFLLogger implements IFLLogger {
     }
 
     error(message?: any, ...optionalParams: any[]): void {
-        const logger = console as any;
+        const logger = globalThis.console as any;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.error) {
             logger.error(...args);
@@ -132,7 +132,7 @@ class ConsoleFLLogger implements IFLLogger {
     }
 
     group(label?: string, ...optionalParams: any[]): void {
-        const logger = console as any;
+        const logger = globalThis.console as any;
         const args = this.buildLogArgs(label, ...optionalParams);
         if (logger?.group) {
             logger.group(...args);
@@ -142,7 +142,7 @@ class ConsoleFLLogger implements IFLLogger {
     }
 
     groupEnd(): void {
-        const logger = console as any;
+        const logger = globalThis.console as any;
         if (logger?.groupEnd) {
             logger.groupEnd();
         }

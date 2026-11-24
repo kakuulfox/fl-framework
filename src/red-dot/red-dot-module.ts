@@ -50,6 +50,11 @@ type RedDotScheduleRecord = {
     nextTimestamp: number;
 };
 
+type RedDotRecomputeResult = {
+    stateChanged: boolean;
+    semanticChanged: boolean;
+};
+
 /**
  * 红点状态运行时模块。
  */
@@ -422,11 +427,12 @@ export class RedDotModule extends FLFrameworkModule {
                     continue;
                 }
                 this.evaluateNodeRules(node);
-                if (this.recomputeNode(node)) {
+                const result = this.recomputeNode(node);
+                if (result.stateChanged) {
                     this.notifyNode(node);
-                    if (node.parentId) {
-                        this._dirtyNodeIds.add(node.parentId);
-                    }
+                }
+                if (result.semanticChanged && node.parentId) {
+                    this._dirtyNodeIds.add(node.parentId);
                 }
             }
         }
@@ -442,7 +448,10 @@ export class RedDotModule extends FLFrameworkModule {
             if (registerConcreteKey && !node.registered) {
                 node.key = key;
                 node.registered = true;
-                node.state = this.createState(key, false, 0, "init", null);
+                node.state = this.createState(key, node.state.value, node.state.count, node.state.source, node.state.error);
+                if (node.children.size > 0 || node.rules.size > 0 || node.hasManualValue) {
+                    this._dirtyNodeIds.add(key.id);
+                }
             }
             return node;
         }
@@ -490,7 +499,7 @@ export class RedDotModule extends FLFrameworkModule {
         node.ruleError = ruleError;
     }
 
-    private recomputeNode(node: RedDotNodeRecord): boolean {
+    private recomputeNode(node: RedDotNodeRecord): RedDotRecomputeResult {
         const sourceCounts: number[] = [];
         if (node.hasManualValue) {
             sourceCounts.push(this.toCount(node.manualValue));
@@ -519,7 +528,7 @@ export class RedDotModule extends FLFrameworkModule {
         if (stateChanged) {
             node.state = this.createState(node.key, value, count, source, node.ruleError);
         }
-        return semanticChanged;
+        return { stateChanged, semanticChanged };
     }
 
     private aggregateCounts(counts: number[], mode: "any" | "sum" | "max" | "self"): number {

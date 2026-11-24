@@ -1,4 +1,5 @@
 ﻿import { FlFrameworkException } from "../../src/base/framework/core/fl-framework-exception";
+import { decodeUtf8, encodeUtf8 } from "../../src/util/utf8-codec";
 import { net } from "../../src/fl-framework-core";
 
 /**
@@ -27,9 +28,6 @@ export interface JsonNetworkPacket {
     errorMessage?: string | null;
 }
 
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
-
 /**
  * 将标准数据包序列化为底层可发送的二进制数据。
  * @param packet 标准数据包。
@@ -46,7 +44,12 @@ export function packetToJsonArrayBuffer(packet: JsonNetworkPacket): ArrayBuffer 
         payload: Array.from(packet.payload)
     });
 
-    return textEncoder.encode(raw).buffer;
+    const encoded = encodeUtf8(raw);
+    if (encoded.byteOffset === 0 && encoded.byteLength === encoded.buffer.byteLength && encoded.buffer instanceof ArrayBuffer) {
+        return encoded.buffer;
+    }
+
+    return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength) as ArrayBuffer;
 }
 
 /**
@@ -67,7 +70,7 @@ export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
             type: request.getMessageType(),
             seq: request.getSequence(),
             rpcCallId: request.getRpcCallId(),
-            payload: textEncoder.encode(JSON.stringify(request.message ?? {}))
+            payload: encodeUtf8(JSON.stringify(request.message ?? {}))
         });
     }
 
@@ -77,7 +80,7 @@ export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
      * @returns 标准数据包。
      */
     public decode(data: net.NetDataType): TPacket {
-        const raw = JSON.parse(textDecoder.decode(this.toUint8Array(data))) as {
+        const raw = JSON.parse(decodeUtf8(this.toUint8Array(data))) as {
             cmd: number;
             type?: net.NetMessageType | string | number;
             seq?: number;
@@ -105,7 +108,7 @@ export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
      * @returns 解析后的响应对象。
      */
     public parseBody(packet: TPacket): net.IResponseMessage {
-        const json = textDecoder.decode(packet.payload);
+        const json = decodeUtf8(packet.payload);
         if (!json) {
             return {
                 errorCode: packet.errorCode ?? 0,
@@ -114,6 +117,9 @@ export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
         }
 
         const body = JSON.parse(json) as Record<string, unknown>;
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new FlFrameworkException("Invalid JSON network packet body.");
+        }
         const responseBody = body as Partial<net.IResponseMessage> & Record<string, unknown>;
         if (typeof responseBody.errorCode !== "number") {
             responseBody.errorCode = packet.errorCode ?? 0;
@@ -160,7 +166,7 @@ export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
         }
 
         if (typeof data === "string") {
-            return textEncoder.encode(data);
+            return encodeUtf8(data);
         }
 
         throw new FlFrameworkException(this._unsupportedPayloadMessage);

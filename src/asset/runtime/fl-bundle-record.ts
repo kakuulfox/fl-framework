@@ -4,6 +4,7 @@ import { IBundleRecordInfo } from "../interface/i-bundle-record-info";
 export class FLBundleRecord {
     private readonly _assetKeys: Set<string> = new Set();
     private _bundle: Object | null = null;
+    private _isBackendRetained = false;
     private _lastAccessTime = Date.now();
     private _policy: FLBundleReleasePolicy;
     private _refCount = 0;
@@ -22,6 +23,14 @@ export class FLBundleRecord {
 
     get bundle(): Object | null {
         return this._bundle;
+    }
+
+    get isBackendRetained(): boolean {
+        return this._isBackendRetained;
+    }
+
+    setBackendRetained(value: boolean): void {
+        this._isBackendRetained = Boolean(value);
     }
 
     get lastAccessTime(): number {
@@ -50,6 +59,7 @@ export class FLBundleRecord {
 
     clearBundle(): void {
         this._bundle = null;
+        this._isBackendRetained = false;
         this.touch();
     }
 

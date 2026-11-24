@@ -16,6 +16,11 @@ export type GuideLockType = "input" | "ui" | "battle" | "camera" | "timeline" | 
 export type GuideFinishReason = "completed" | "skipped" | "failed" | "cancelled";
 
 /**
+ * 引导配置校验问题级别。
+ */
+export type GuideValidationSeverity = "error" | "warning";
+
+/**
  * 引导事件。
  */
 export interface GuideEvent {
@@ -219,6 +224,63 @@ export interface GuideFlowConfig {
 
     /** 已完成后是否允许再次运行。 */
     readonly repeatable?: boolean;
+}
+
+/**
+ * 引导配置校验问题。
+ */
+export interface GuideValidationIssue {
+    /** 问题级别。 */
+    readonly severity: GuideValidationSeverity;
+
+    /** 稳定问题代码。 */
+    readonly code: string;
+
+    /** 问题说明。 */
+    readonly message: string;
+
+    /** 关联流程 id。 */
+    readonly flowKey?: string;
+
+    /** 关联步骤 id。 */
+    readonly stepKey?: string;
+
+    /** 关联 action 类型。 */
+    readonly actionType?: string;
+
+    /** 关联 condition id。 */
+    readonly conditionId?: string;
+
+    /** 关联事件类型。 */
+    readonly eventType?: string;
+}
+
+/**
+ * 引导配置校验结果。
+ */
+export interface GuideValidationResult {
+    /** 是否没有 error 级问题。 */
+    readonly valid: boolean;
+
+    /** 校验问题列表。 */
+    readonly issues: readonly GuideValidationIssue[];
+}
+
+/**
+ * 引导配置校验选项。
+ */
+export interface GuideValidationOptions {
+    /** 项目支持的 action type；不传时不校验 action 白名单。 */
+    readonly supportedActionTypes?: readonly string[];
+
+    /** 项目支持的 condition id；不传时不校验 condition 白名单。 */
+    readonly supportedConditionIds?: readonly string[];
+
+    /** 项目已声明的事件类型；不传时不校验事件白名单。 */
+    readonly knownEventTypes?: readonly string[];
+
+    /** 是否要求 flow 显式配置 triggerEvents。 */
+    readonly requireTriggerEvents?: boolean;
 }
 
 /**

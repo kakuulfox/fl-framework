@@ -7,7 +7,6 @@ import {
     localization,
     net,
     objectPool,
-    RuntimeProfilerModule,
     ui,
     type GodotAssetAddressResolver,
     type GodotAssetBridge,
@@ -21,6 +20,7 @@ import {
     type GodotUIHandle,
     type GodotUIShowConfigRegistry
 } from "fl-framework";
+import { installRuntimeProfiler, type RuntimeProfilerModule } from "fl-framework/profiler";
 
 /**
  * Godot 项目侧最小宿主参数。
@@ -118,7 +118,7 @@ export interface GodotFrameworkContext {
     entityHelper: GodotEntityHelper;
 
     /** 框架驱动器。 */
-    driver: GodotFrameworkDriver;
+    driver: GodotFrameworkDriver<RuntimeProfilerModule>;
 
     /** 资源模块。 */
     assetModule: asset.FLAssetModule;
@@ -139,7 +139,7 @@ export interface GodotFrameworkContext {
     profilerModule: RuntimeProfilerModule;
 }
 
-let frameworkDriver: GodotFrameworkDriver | null = null;
+let frameworkDriver: GodotFrameworkDriver<RuntimeProfilerModule> | null = null;
 
 /** 创建 Godot UI 配置表示例。项目侧应替换为自己的 UI 注册表。 */
 export function createSampleGodotUIConfigs(): GodotUIShowConfigRegistry {
@@ -215,12 +215,13 @@ export function bootstrapGodotFramework(host: GodotFrameworkHost): GodotFramewor
     const uiCtrlHelper = new GodotUICtrlHelper(host.uiConfigs, host.instantiateUI);
     const entityHelper = new GodotEntityHelper(host.entityPrefabs, host.instantiateEntity);
 
-    const bindOptions: GodotFrameworkAdapterOptions = {
+    const bindOptions: GodotFrameworkAdapterOptions<RuntimeProfilerModule> = {
         assetHelper,
         uiCtrlHelper,
         entityHelper,
         localizationHelper: host.localizationHelper,
-        assetReleaseBackendOptions: host.assetReleaseBackendOptions
+        assetReleaseBackendOptions: host.assetReleaseBackendOptions,
+        profilerModule: installRuntimeProfiler
     };
     const context = frameworkDriver.bootstrap({
         ...bindOptions,

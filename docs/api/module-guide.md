@@ -235,7 +235,43 @@ battle.on("skill.used", (skillId) => {
 });
 ```
 
-当没有运行中的 flow 时，`notifyEvent()` 会尝试按 `triggerEvents` 找到候选 flow 并自动启动。运行中时，只有当前 step 的 `waitEvent` 匹配且 `completeWhen` 通过才会推进。
+当没有运行中的 flow 时，`notifyEvent()` 会尝试按 `triggerEvents` 找到候选 flow 并自动启动。运行中时，只有当前 step 的 `waitEvent` 匹配且 `completeWhen` 通过才会推进。未被当前 step 消费的运行中事件会进入 pending 队列，当前 flow 完成后按原事件顺序重放，用于支持“玩家在一个引导里顺手触发了另一个功能入口”的真实操作场景。
+
+## 运行中事件队列
+
+```ts
+guide.setPendingEventLimit(64);
+const queued = guide.getPendingEventCount();
+guide.clearPendingEvents();
+```
+
+- 默认队列上限为 `32`，设置为 `0` 可禁用运行中事件缓存。
+- 队列满时会丢弃最早的事件，保留最近发生的业务事件。
+- `destroy()` 会清空队列；切账号、切角色、退出战斗或 GM 重置引导时，项目侧也可以主动调用 `clearPendingEvents()`。
+- 队列只缓存“当前 flow 运行期间没有被当前 step 消费”的事件；当前 step 匹配 `waitEvent` 且 `completeWhen` 通过时仍会立即推进。
+- 大型项目仍应给 flow 配好 `triggerEvents`，避免 pending 事件重放时扫描过多候选 flow。
+
+## 配表校验
+
+```ts
+const result = guide.validateFlowConfig("godmud2", guideConfig, {
+    supportedActionTypes: ["dialog", "spotlight", "camera.move", "timeline.play"],
+    supportedConditionIds: ["roleLevelAtLeast", "featureOpen"],
+    knownEventTypes: ["game.login.ready", "ui.main.bag.clicked", "battle.skill.used"],
+    requireTriggerEvents: true
+});
+
+if (!result.valid) {
+    throw new Error(result.issues.map((issue) => issue.message).join("\n"));
+}
+
+const registeredResult = guide.validateRegisteredFlows({
+    supportedActionTypes: ["dialog", "spotlight", "camera.move", "timeline.play"],
+    knownEventTypes: ["game.login.ready", "ui.main.bag.clicked", "battle.skill.used"]
+});
+```
+
+`validateFlowConfig()` 只校验策划配表描述，不注册、不启动、不执行 condition。适合放在导表、CI、编辑器预检查或 GM 工具上传前。`validateRegisteredFlows()` 用于检查运行时已经注册的代码式 flow 和配表式 flow。
 
 ## 手动控制
 

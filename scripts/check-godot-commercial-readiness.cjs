@@ -94,7 +94,8 @@ function checkFiles(projectRoot) {
         "ui/template-profiler-panel.tscn",
         "libs/fl-framework/.gdignore",
         "libs/fl-framework/fl-framework.mjs",
-        "libs/fl-framework/fl-framework.d.ts"
+        "libs/fl-framework/fl-framework.d.ts",
+        "libs/fl-framework/fl-framework.internal.d.ts"
     ];
 
     for (const relPath of requiredFiles) {

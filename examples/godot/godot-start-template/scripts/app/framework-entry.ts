@@ -9,14 +9,18 @@
     GodotUICtrlHelper,
     ProcedureModule,
     recordRuntimeProfilerTimelineEvent,
-    registerRuntimeProfilerDefaultDiagnosticBundleSinks,
     type GodotAssetBridge,
     type GodotEntityHandle,
     type GodotFrameworkContext,
     type GodotUIHandle,
     type GodotUIShowConfigRegistry
 } from "fl-framework";
-import type { IRuntimeProfilerHostAdapter } from "src/diagnostics/runtime-profiler-types";
+import {
+    installRuntimeProfiler,
+    registerRuntimeProfilerDefaultDiagnosticBundleSinks,
+    type IRuntimeProfilerHostAdapter,
+    type RuntimeProfilerModule
+} from "fl-framework/profiler";
 import {
     GODOT_ENTITY_GROUP_NAME,
     GODOT_HUD_GROUP_NAME,
@@ -80,7 +84,7 @@ export interface GodotStartTemplateStartOptions {
     readonly profilerHostAdapter?: IRuntimeProfilerHostAdapter;
 }
 
-export interface GodotStartTemplateContext extends GodotFrameworkContext {
+export interface GodotStartTemplateContext extends GodotFrameworkContext<RuntimeProfilerModule> {
     readonly roots: GodotTemplateRuntimeRoots;
     readonly assetBridge: GodotAssetBridge;
 }
@@ -90,7 +94,7 @@ export interface GodotStartTemplateContext extends GodotFrameworkContext {
  * GodotJS、GDScript bridge、C# bridge 或 Native bridge 都应只调用这一层，而不是直接散落调用框架模块。
  */
 export class GodotStartTemplateEntry {
-    private readonly _driver = new GodotFrameworkDriver();
+    private readonly _driver: GodotFrameworkDriver<RuntimeProfilerModule> = new GodotFrameworkDriver();
     private _context: GodotStartTemplateContext | null = null;
     private _procedureModule: ProcedureModule | null = null;
     private _runtimeOptions: GodotTemplateRuntimeOptions = GodotTemplateRuntimeOptionsStore.snapshot();
@@ -140,13 +144,14 @@ export class GodotStartTemplateEntry {
             entityGroupName: GODOT_ENTITY_GROUP_NAME,
             networkChannelHelper,
             networkChannelId: GODOT_NETWORK_CHANNEL_ID,
-            networkRpcTimeout: GODOT_NETWORK_RPC_TIMEOUT
+            networkRpcTimeout: GODOT_NETWORK_RPC_TIMEOUT,
+            profilerModule: this._runtimeOptions.enableRuntimeDiagnostics ? installRuntimeProfiler : null
         });
 
-        if (this._runtimeOptions.enableRuntimeDiagnostics && options.profilerHostAdapter) {
+        if (this._runtimeOptions.enableRuntimeDiagnostics && context.profilerModule && options.profilerHostAdapter) {
             context.profilerModule.setHostAdapter(options.profilerHostAdapter);
         }
-        if (this._runtimeOptions.enableRuntimeDiagnostics) {
+        if (this._runtimeOptions.enableRuntimeDiagnostics && context.profilerModule) {
             registerRuntimeProfilerDefaultDiagnosticBundleSinks(context.profilerModule);
         }
         this._context = {
@@ -181,6 +186,9 @@ export class GodotStartTemplateEntry {
     captureProfilerText(): string {
         if (!this._context) {
             return "GodotStartTemplateEntry has not started.";
+        }
+        if (!this._context.profilerModule) {
+            return "RuntimeProfilerModule is disabled in current profile.";
         }
 
         return this._context.profilerModule.exportInspectorText({

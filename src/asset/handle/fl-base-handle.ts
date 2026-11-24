@@ -1,5 +1,4 @@
 import { IReference } from "../../base/reference-pool/i-reference";
-import { ReferencePool } from "../../fl-framework";
 import { FLLoadAssetStatus } from "../enum/fl-load-asset-status";
 
 /*
@@ -58,6 +57,8 @@ export abstract class FLBaseHandle<T> implements IReference {
     clear(): void {
         this._asset = null;
         this._status = FLLoadAssetStatus.NotExist;
+        this._duration = 0;
+        this._error = null;
     }
 
 }

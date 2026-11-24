@@ -1,0 +1,1 @@
+import{enableRuntimeProfilerBootstrap as m}from"./profiler.min.mjs";m(!0);export*from"./fl-framework.min.mjs";export*as mvvm from"./mvvm.min.mjs";export*as protobuf from"./protobuf.min.mjs";export*from"./profiler.min.mjs";export*from"./hot-update.min.mjs";

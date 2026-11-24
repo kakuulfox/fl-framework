@@ -21,7 +21,7 @@ export class ProtobufMessageReceiveHeaderHandler extends BaseMessageReceiveHeade
         const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
         this.isCompressed = view.getUint8(0) === 1;
         this.msgLength = view.getInt32(1, false);
-        this.id = view.getInt16(5, false);
+        this.id = view.getUint16(5, false);
         this.sequence = view.getInt32(7, false);
         this.rpcCallId = this.sequence;
         this.messageType = NetMessageType.Unknown;

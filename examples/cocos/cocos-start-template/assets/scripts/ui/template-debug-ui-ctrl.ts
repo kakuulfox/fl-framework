@@ -13,12 +13,14 @@ import {
     applyMaskVisual,
     bindMaskClose,
     CocosUICtrl,
-    createRuntimeProfilerInspectorView,
     ensureMaskNode,
     FLFrameworkLaunch,
-    RuntimeProfilerModule,
     ui
 } from "fl-framework";
+import {
+    createRuntimeProfilerInspectorView,
+    RuntimeProfilerModule
+} from "fl-framework/profiler";
 import { TEMPLATE_GUIDE_UI_ID, TEMPLATE_PROFILER_UI_ID } from "../template-config";
 
 const { ccclass } = _decorator;

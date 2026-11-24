@@ -6,11 +6,13 @@ import { NetworkMissHeartBeatEventArgs } from "../event-args/network-miss-heartb
 import { NetChannelState } from "../enum/net-channel-state";
 import { INetChannel } from "./i-net-channel";
 import { INetChannelHelper } from "./i-net-channel-helper";
+import { NetChannelCreateOptions } from "./i-net-channel-options";
+import { NetSocketFactory } from "./i-net-socket";
 import { INetworkDiagnosticsSnapshot } from "./i-network-diagnostics-snapshot";
 import { INetworkReconnectPolicy } from "./i-network-reconnect-policy";
 
 /**
- * 网络模块接口，统一管理网络通道的创建、查询和事件分发。
+ * 网络模块接口，统一管理网络通道的创建、查询、底层传输注入和事件分发。
  */
 export interface INetworkModule {
     /**
@@ -44,6 +46,19 @@ export interface INetworkModule {
      * 未设置时表示关闭自动重连调度。
      */
     reconnectPolicy: INetworkReconnectPolicy | null;
+
+    /**
+     * 设置全局默认底层 `INetSocket` 工厂（如小游戏 `wx.connectSocket` 或 GodotJS WebSocket/TCP 桥接）。
+     * 传入 `null` 时回退到内置 `WebNetSocket`。
+     * @param socketFactory Socket 创建工厂或 `null`。
+     */
+    setSocketFactory(socketFactory: NetSocketFactory | null): void;
+
+    /**
+     * 获取当前全局默认底层 `INetSocket` 工厂。
+     * @returns 已注入的工厂函数，未注入时返回 `null`。
+     */
+    getSocketFactory(): NetSocketFactory | null;
 
     /**
      * 检查指定通道是否存在。
@@ -99,10 +114,16 @@ export interface INetworkModule {
      * 创建网络通道。
      * @param channelId 通道编号。
      * @param networkChannelHelper 网络通道辅助器。
-     * @param rpcTimeout RPC 超时时间。
+     * @param rpcTimeout RPC 超时时间（毫秒）。
+     * @param options 可选传输层配置（支持切换 `"packet"` / `"stream"` 分帧模式与自定义 `socketFactory`）。
      * @returns 新创建的网络通道实例。
      */
-    createNetChannel(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout: number): INetChannel;
+    createNetChannel(
+        channelId: number,
+        networkChannelHelper: INetChannelHelper,
+        rpcTimeout: number,
+        options?: NetChannelCreateOptions
+    ): INetChannel;
 
     /**
      * 取消指定通道当前已排队的自动重连。

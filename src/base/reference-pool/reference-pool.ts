@@ -1,21 +1,12 @@
-
 import { ReferenceCollection } from "./reference-collection";
 import { IReference } from "./i-reference";
 import { ReferencePoolInfo } from "./reference-pool-info";
 import { Constructor } from "../data-struct/type";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-13 23:22:42
- * @LastEditTime: 2025-03-31 17:28:44
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\reference-pool\reference-pool.ts
- * @Description: 引用池
- */
 export class ReferencePool {
     private static readonly _referenceMap: Map<Constructor<IReference>, ReferenceCollection<Constructor<IReference>>> = new Map();
-    /**开启严格检测，重复回收引用将会抛出异常 */
+    /** 开启严格检测，重复回收引用将会抛出异常 */
     private static _enableStrictCheck = false;
 
     public static get enableStrictCheck(): boolean {
@@ -25,20 +16,16 @@ export class ReferencePool {
         this._enableStrictCheck = value;
     }
 
-    /**
-     * 获取引用池的数量
-     */
-    static get size() {
+    /** 获取引用池的数量 */
+    static get size(): number {
         return this._referenceMap.size;
     }
 
-    /**
-     * 获取所有引用池的信息
-     */
-    static getAllReferencePoolInfos(results?: ReferencePoolInfo[]) {
+    /** 获取所有引用池的信息 */
+    static getAllReferencePoolInfos(results?: ReferencePoolInfo[]): ReferencePoolInfo[] {
         let index = 0;
         results = results || [];
-        // results.length = this._referenceMap.size;
+        results.length = 0;
         this._referenceMap.forEach((value, key) => {
             results[index++] = new ReferencePoolInfo(
                 key,
@@ -53,11 +40,9 @@ export class ReferencePool {
         return results;
     }
 
-    /**
-     * 清空所有引用池
-     */
-    static clearAll() {
-        this._referenceMap.forEach((value, key) => {
+    /** 清空所有引用池 */
+    static clearAll(): void {
+        this._referenceMap.forEach((value) => {
             value.removeAll();
         });
         this._referenceMap.clear();
@@ -85,8 +70,8 @@ export class ReferencePool {
 
     /**
      * 添加引用。
-     * @param count 添加数量
      * @param type 引用类型
+     * @param count 添加数量
      */
     static add<T extends Constructor<IReference>>(type: T, count: number): void {
         this.internalCheckReferenceType(type);
@@ -95,10 +80,10 @@ export class ReferencePool {
 
     /**
      * 移除引用。
-     * @param count 移除数量
      * @param type 引用类型
+     * @param count 移除数量
      */
-    static remove<T extends Constructor<IReference>>(type: T, count: number,): void {
+    static remove<T extends Constructor<IReference>>(type: T, count: number): void {
         this.internalCheckReferenceType(type);
         this.getReferenceCollection(type).remove(count);
     }
@@ -118,25 +103,23 @@ export class ReferencePool {
      * 检查引用类型。
      * @param type 引用类型
      */
-    static internalCheckReferenceType(type: Constructor<IReference>) {
+    static internalCheckReferenceType(type: Constructor<IReference>): void {
         if (!this._enableStrictCheck) {
             return;
         }
         if (!type) {
             throw new FlFrameworkException("ReferenceType is invalid.");
         }
-        // 检查 type 是否为函数（构造函数）
-        if (typeof type !== 'function') {
+        if (typeof type !== "function") {
             throw new FlFrameworkException("ReferenceType is not a valid constructor function.");
         }
-
     }
 
     /**
-     * 获取引用池
+     * 获取引用池集合。
      * @param type 引用类型
      */
-    static getReferenceCollection<T extends IReference>(type: Constructor<T>) {
+    static getReferenceCollection<T extends IReference>(type: Constructor<T>): ReferenceCollection<Constructor<T>> {
         if (!type) {
             throw new FlFrameworkException("ReferenceType is invalid.");
         }
@@ -145,6 +128,6 @@ export class ReferencePool {
             referenceCollection = new ReferenceCollection(type);
             this._referenceMap.set(type, referenceCollection);
         }
-        return <ReferenceCollection<Constructor<T>>>this._referenceMap.get(type);
+        return referenceCollection;
     }
 }

@@ -24,11 +24,21 @@ Module._resolveFilename = function resolveWithEngineShims(request, parent, isMai
 
 require("ts-node/register/transpile-only");
 
+let completedAll = false;
+process.on("beforeExit", () => {
+    if (!completedAll && !process.exitCode) {
+        console.error("Regression tests terminated prematurely with an unresolved Promise!");
+        process.exitCode = 1;
+    }
+});
+
 (async function run() {
     const { runAllRegressionTests } = require("../tests/regression/index.ts");
     await runAllRegressionTests();
+    completedAll = true;
     console.log("Regression tests passed.");
 })().catch(error => {
+    completedAll = true;
     console.error(error);
     process.exitCode = 1;
 });

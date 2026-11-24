@@ -33,7 +33,10 @@ export class EntityGroup implements IEntityGroup {
         }
         this._name = groupName;
         this._entityGroupHelper = entityGroupHelper;
-        this._instancePool = objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, `Entity Instance Pool (${groupName})`, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
+        const poolName = `Entity Instance Pool (${groupName})`;
+        this._instancePool = objectPoolManager.hasObjectPool(EntityInstanceObject, poolName)
+            ? objectPoolManager.getObjectPool(EntityInstanceObject, poolName)
+            : objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, poolName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
         this._entityList = new FLFrameworkLinkedList<IEntity>();
         this._cachedNode = null;
     }

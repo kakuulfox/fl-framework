@@ -29,7 +29,7 @@ export class ProtobufMessageSendHandler extends BaseMessageSendHandler {
         // flags(1) + bodyLen(4) + cmd(2) + rpcCallId/seq(4) + errorCode(4)
         view.setUint8(0, 0);
         view.setInt32(1, bodyBuffer.length, false);
-        view.setInt16(5, request.messageId as number, false);
+        view.setUint16(5, request.messageId as number, false);
         view.setInt32(7, request.getRpcCallId(), false);
         view.setInt32(11, 0, false);
         packet.set(bodyBuffer, PROTOBUF_HEADER_LENGTH);

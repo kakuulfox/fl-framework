@@ -22,6 +22,13 @@ export abstract class FLFrameworkModule {
     }
 
     /**
+     * 可选模块诊断标识，供运行时诊断采集器按标识做无静态耦合查找。
+     */
+    public get diagnosticModuleId(): string | null {
+        return null;
+    }
+
+    /**
      * 模块初始化。
      */
     public init(): void {

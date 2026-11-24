@@ -1,0 +1,23 @@
+import { createAuditFixesRegressionCases } from "./audit-fixes.suite";
+import { createGodotPureJsAdapterRegressionCases } from "./godot-pure-js-adapter.suite";
+import { createNetworkStreamAndSocketRegressionCases } from "./network-stream-and-socket.suite";
+import { createSubpathExportsRegressionCases } from "./subpath-exports.suite";
+import { createTimerAndAudioRegressionCases } from "./timer-and-audio.suite";
+import { RegressionTestCase } from "./types";
+import { createUtf8AndHttpRegressionCases } from "./utf8-and-http.suite";
+
+export type { RegressionTestCase } from "./types";
+
+/**
+ * 汇总跨引擎重构与小游戏子路径拆分新增的模块化回归测试集。
+ */
+export function createCrossEngineRefactoringRegressionCases(): RegressionTestCase[] {
+    return [
+        ...createUtf8AndHttpRegressionCases(),
+        ...createNetworkStreamAndSocketRegressionCases(),
+        ...createGodotPureJsAdapterRegressionCases(),
+        ...createSubpathExportsRegressionCases(),
+        ...createAuditFixesRegressionCases(),
+        ...createTimerAndAudioRegressionCases()
+    ];
+}

@@ -135,7 +135,7 @@ export class EventPool<T extends BaseEventArgs> {
         }
         if (this._cacheNodeMap.size > 0) {
             this._cacheNodeMap.forEach((node, key) => {
-                if (node && node.value === handler) {
+                if (node && (key as T | null)?.id === id && node.value === handler) {
                     this._tempNodeMap.set(key, node.next);
                 }
             });

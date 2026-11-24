@@ -1,4 +1,4 @@
-import { asset, Entity, net, objectPool, storage, ui } from "../../src/fl-framework-core";
+import { asset, audio, Entity, http, net, objectPool, storage, timer, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     ConfigurableGodotAssetBridge,
@@ -49,6 +49,17 @@ import { GodotUICtrlHelper, GodotUIShowConfigRegistry } from "./ui/godot-ui-ctrl
 import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "./ui/godot-ui-group-helper";
 import { GodotStorageBackendHooks, GodotStorageBackendOptions } from "./storage/godot-storage-backend";
 import type {
+    GodotAudioBackendHooks,
+    GodotAudioParentNodeLike,
+    GodotAudioPlayerBackendOptions,
+    GodotAudioStreamPlayerLike
+} from "./audio/godot-audio-backend";
+import type {
+    GodotHostBindings,
+    GodotMaskHostBindings,
+    GodotResourceLoaderHost
+} from "./runtime/godot-host-registry";
+import type {
     GodotNativeNodeHandleOptions
 } from "./runtime/godot-native-node-handle";
 
@@ -84,6 +95,9 @@ export type {
     GodotFrameworkBootstrapOptions,
     GodotEntityGroupBootstrapOptions,
     GodotFrameworkContext,
+    GodotHostBindings,
+    GodotMaskHostBindings,
+    GodotResourceLoaderHost,
     GodotNativeNodeHandleOptions,
     GodotEntityHandle,
     GodotEntityPrefabConfig,
@@ -94,22 +108,30 @@ export type {
     GodotUIShowConfigRegistry,
     GodotUIGroupHelperOptions,
     GodotStorageBackendHooks,
-    GodotStorageBackendOptions
+    GodotStorageBackendOptions,
+    GodotAudioBackendHooks,
+    GodotAudioParentNodeLike,
+    GodotAudioPlayerBackendOptions,
+    GodotAudioStreamPlayerLike
 };
 
 export {
     asset,
+    audio,
     objectPool,
     ui,
     Entity,
     net,
-    storage
+    http,
+    storage,
+    timer
 };
 
 export * from "./bootstrap/godot-framework-bootstrap";
 export * from "./asset/godot-asset-helper";
 export * from "./asset/godot-asset-release-backend";
 export * from "./asset/godot-resource-loader-asset-bridge";
+export * from "./runtime/godot-host-registry";
 export * from "./runtime/godot-native-node-handle";
 export * from "./ui/godot-ui-ctrl";
 export * from "./ui/godot-ui-ctrl-helper";
@@ -122,4 +144,5 @@ export * from "./entity/godot-entity-group-helper";
 export * from "./network/godot-network-channel-helper";
 export * from "./network/godot-network-bootstrap";
 export * from "./storage/godot-storage-backend";
+export * from "./audio/godot-audio-backend";
 export * from "../common/asset-address-resolver";

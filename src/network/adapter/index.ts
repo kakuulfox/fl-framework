@@ -5,8 +5,16 @@
  */
 export * from "../helper/base-network-channel-helper";
 export * from "../helper/string-network-channel-helper";
+export * from "../impl/handler/base-message-receive-body-handler";
+export * from "../impl/handler/base-message-receive-header-handler";
+export * from "../impl/handler/base-message-send-handler";
+export * from "../impl/net-channel-base";
 export * from "../impl/net-message-cmd-handler";
 export * from "../impl/net-message-handler";
 export * from "../impl/net-request-object";
 export * from "../impl/net-response-object";
+export * from "../impl/stream/stream-net-channel";
+export * from "../impl/websocket/web-net-socket";
+export * from "../impl/websocket/websocket-channel";
+export * from "../stream/length-prefixed-packet-framer";
 export * from "../stream/net-send-stream";

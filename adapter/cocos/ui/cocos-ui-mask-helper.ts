@@ -17,11 +17,17 @@ type MaskCloseBinding = {
 export function ensureMaskNode(root: Node, nodeName = "Mask"): Node {
     const existing = root.getChildByName(nodeName);
     if (existing) {
+        if ("layer" in (root as unknown as object)) {
+            existing.layer = root.layer;
+        }
         ensureFullScreenNode(existing);
         return existing;
     }
 
     const maskNode = new Node(nodeName);
+    if ("layer" in (root as unknown as object)) {
+        maskNode.layer = root.layer;
+    }
     root.addChild(maskNode);
     ensureFullScreenNode(maskNode);
     maskNode.setSiblingIndex(0);

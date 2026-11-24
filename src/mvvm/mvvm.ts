@@ -17,6 +17,8 @@ import {
 import { ObservableMap, ObservableSet } from './mobx/mobx';
 
 
+const NO_CONTEXT_KEY = Symbol("mvvm.no_context");
+
 /**
  * MVVM 核心类
  * @template M 模型类型
@@ -26,6 +28,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
     private _trackedModel: Partial<M>;
     private _disposers: Set<IReactionDisposer | Lambda> = new Set();
     private _batchQueue: Map<string, () => void> = new Map();
+    private _pendingModelUpdates: Partial<Pick<M, T>> | null = null;
     private _batchTimeout: ReturnType<typeof setTimeout> | null = null;
     private _contextSubscriptions: Map<any, Map<string, Set<IReactionDisposer | Lambda>>> = new Map();
     private _propertySubscriptions: Map<string, Map<any, Set<IReactionDisposer | Lambda>>> = new Map();
@@ -39,18 +42,20 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @param context 可选上下文。
      */
     private _trackSubscription(key: string, disposer: IReactionDisposer | Lambda, context?: any): void {
-        if (!context) {
-            return;
-        }
+        const contextKey = context ?? NO_CONTEXT_KEY;
 
         if (!this._propertySubscriptions.has(key)) {
             this._propertySubscriptions.set(key, new Map());
         }
         const contextMap = this._propertySubscriptions.get(key)!;
-        if (!contextMap.has(context)) {
-            contextMap.set(context, new Set());
+        if (!contextMap.has(contextKey)) {
+            contextMap.set(contextKey, new Set());
         }
-        contextMap.get(context)!.add(disposer);
+        contextMap.get(contextKey)!.add(disposer);
+
+        if (context == null) {
+            return;
+        }
 
         if (!this._contextSubscriptions.has(context)) {
             this._contextSubscriptions.set(context, new Map());
@@ -76,20 +81,25 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         this._disposers.delete(disposer);
         disposer();
 
-        if (!key || !context) {
+        if (!key) {
             return;
         }
 
+        const contextKey = context ?? NO_CONTEXT_KEY;
         const contextMap = this._propertySubscriptions.get(key);
-        if (contextMap?.has(context)) {
-            const disposers = contextMap.get(context)!;
+        if (contextMap?.has(contextKey)) {
+            const disposers = contextMap.get(contextKey)!;
             disposers.delete(disposer);
             if (disposers.size === 0) {
-                contextMap.delete(context);
+                contextMap.delete(contextKey);
             }
             if (contextMap.size === 0) {
                 this._propertySubscriptions.delete(key);
             }
+        }
+
+        if (context == null) {
+            return;
         }
 
         const propertyMap = this._contextSubscriptions.get(context);
@@ -286,8 +296,17 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         }
 
         if (this.config.batchUpdates) {
+            const merged = Object.assign(this._pendingModelUpdates ?? {}, updates);
+            this._pendingModelUpdates = merged;
+            for (const key of Object.keys(updates)) {
+                this._batchQueue.delete(`updateProperty-${key}`);
+            }
             this._batchUpdate(() => {
-                Object.assign(this._trackedModel, updates);
+                if (this._pendingModelUpdates) {
+                    const pendingUpdates = this._pendingModelUpdates;
+                    this._pendingModelUpdates = null;
+                    Object.assign(this._trackedModel, pendingUpdates);
+                }
             }, 'updateModel');
         } else {
             runInAction(() => {
@@ -309,6 +328,9 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         }
 
         if (this.config.batchUpdates) {
+            if (this._pendingModelUpdates && Object.prototype.hasOwnProperty.call(this._pendingModelUpdates, property)) {
+                delete (this._pendingModelUpdates as Record<PropertyKey, unknown>)[property];
+            }
             this._batchUpdate(() => {
                 (this._trackedModel as any)[property] = value;
             }, `updateProperty-${String(property)}`);
@@ -405,7 +427,11 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @returns 原始值
      */
     toRaw<V>(value: V): V {
-        if (!this.config.rawValueCaching || typeof value !== 'object' || value === null) {
+        if (typeof value !== 'object' || value === null) {
+            return value;
+        }
+        // 可观察对象是原地变更的代理引用，不能用 WeakMap 永久缓存旧快照。
+        if (!this.config.rawValueCaching || isObservable(value)) {
             return toJS(value);
         }
 
@@ -750,10 +776,11 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         this._arrayElementObservers.clear();
 
         // 清理批量更新定时器
-        if (this._batchTimeout) {
+        if (this._batchTimeout !== null) {
             clearTimeout(this._batchTimeout);
             this._batchTimeout = null;
         }
+        this._pendingModelUpdates = null;
         this._batchQueue.clear();
 
         // 清理订阅映射
@@ -875,7 +902,7 @@ export function isObservableObject(obj: any): boolean {
  * @returns 可观察数组
  */
 export function observableArray<T>(initial: T[] = []): T[] {
-    return initial;
+    return observable.array(initial);
 }
 
 /**

@@ -80,7 +80,7 @@ const unbindMail = redDot.bind(RedDots.Main.Mail, (state) => {
 });
 ```
 
-listener 只在状态实际变化时收到通知。`emitImmediately` 默认为 `true`，可让 UI 初始化时立刻拿到当前状态。
+listener 只在状态实际变化时收到通知。这里的状态变化包含 `active/count/error` 这类显示语义变化，也包含 `value/source` 这类诊断字段变化；但诊断字段变化不会继续向父链传播，避免大型红点树产生无意义的级联刷新。`emitImmediately` 默认为 `true`，可让 UI 初始化时立刻拿到当前状态。
 
 ## 数据型规则
 
@@ -216,6 +216,8 @@ redDot.bind(RedDots.Main.Activity, (state) => {
     }
 });
 ```
+
+`source` 会标记当前状态来源，例如 `init`、`empty`、`manual`、`rule`、`children`、`server` 或 `rule-error`。当数量不变但来源发生变化时，本节点订阅者也会收到通知，方便调试面板、线上诊断和 GM 工具准确展示红点来源。
 
 ## 大型项目建议
 

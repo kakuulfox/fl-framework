@@ -154,20 +154,16 @@ export class TaskManager extends FLFrameworkModule implements ITaskModule {
      * @returns 是否成功发起取消。
      */
     cancelTask(task: number | TaskBase, reason?: string): boolean {
-        let serialId = 0;
-        if (typeof task === "number") {
-            serialId = task;
-        } else {
-            serialId = task.serialId;
-        }
-        for (const task of this._taskList) {
-            if (task.serialId !== serialId) {
+        const isNumberKey = typeof task === "number";
+        const serialId = isNumberKey ? task : task?.serialId ?? 0;
+        for (const item of this._taskList) {
+            if (isNumberKey ? item.serialId !== serialId : item !== task) {
                 continue;
             }
-            if (task.status != TaskStatus.Waiting && task.status != TaskStatus.Running) {
+            if (item.status != TaskStatus.Waiting && item.status != TaskStatus.Running) {
                 return false;
             }
-            task.onCancel(reason);
+            item.onCancel(reason);
             return true;
         }
 

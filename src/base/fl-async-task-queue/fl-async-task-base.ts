@@ -159,24 +159,25 @@ export abstract class FLAsyncTaskBase implements IReference {
     internalExecuteWithCompletion(taskData: FLAsyncTaskData, progress: FLAsyncTaskProgressor): Promise<boolean> {
         this._taskData = taskData;
 
-        return new Promise<boolean>(async (resolve) => {
+        return new Promise<boolean>((resolve, reject) => {
             this._completionResolver = resolve;
 
-            try {
-                const originalResult = await this.execute(taskData, progress);
-                if (!this._isCompleted) {
-                    this._isCompleted = true;
-                    this._isSuccess = originalResult;
-                    resolve(originalResult);
-                }
-            } catch (error) {
-                if (!this._isCompleted) {
-                    this._isCompleted = true;
-                    this._isSuccess = false;
-                    resolve(false);
-                }
-                throw error;
-            }
+            Promise.resolve()
+                .then(() => this.execute(taskData, progress))
+                .then((originalResult) => {
+                    if (!this._isCompleted) {
+                        this._isCompleted = true;
+                        this._isSuccess = originalResult;
+                        resolve(originalResult);
+                    }
+                })
+                .catch((error) => {
+                    if (!this._isCompleted) {
+                        this._isCompleted = true;
+                        this._isSuccess = false;
+                        reject(error);
+                    }
+                });
         });
     }
 

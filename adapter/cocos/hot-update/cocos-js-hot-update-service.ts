@@ -1,4 +1,4 @@
-import { FLHotUpdateService } from "../../../src/fl-framework-core";
+import { FLHotUpdateService } from "../../../src/hot-update/fl-hot-update-service";
 import {
     CocosJsHotUpdateOptions,
     CocosJsHotUpdateService

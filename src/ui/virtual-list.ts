@@ -69,11 +69,17 @@ export interface VirtualListDataSource<T> {
 }
 
 export function calculateVirtualListRange(viewport: VirtualListViewport): VirtualListRange {
-    const itemCount = Math.max(0, Math.floor(viewport.itemCount));
-    const itemSize = Math.max(1, viewport.itemSize);
-    const viewportSize = Math.max(0, viewport.viewportSize);
-    const scrollOffset = Math.max(0, viewport.scrollOffset);
-    const overscan = Math.max(0, Math.floor(viewport.overscan ?? 1));
+    const rawItemCount = Number.isFinite(viewport.itemCount) ? viewport.itemCount : 0;
+    const rawItemSize = Number.isFinite(viewport.itemSize) ? viewport.itemSize : 1;
+    const rawViewportSize = Number.isFinite(viewport.viewportSize) ? viewport.viewportSize : 0;
+    const rawScrollOffset = Number.isFinite(viewport.scrollOffset) ? viewport.scrollOffset : 0;
+    const rawOverscan = Number.isFinite(viewport.overscan) ? (viewport.overscan as number) : 1;
+
+    const itemCount = Math.max(0, Math.floor(rawItemCount));
+    const itemSize = Math.max(1, rawItemSize);
+    const viewportSize = Math.max(0, rawViewportSize);
+    const scrollOffset = Math.max(0, rawScrollOffset);
+    const overscan = Math.max(0, Math.floor(rawOverscan));
 
     if (itemCount === 0 || viewportSize === 0) {
         return {
@@ -113,8 +119,10 @@ export class VirtualListController<T> {
     }
 
     render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T> {
+        const safeItemSize = Math.max(1, Number.isFinite(viewport.itemSize) ? viewport.itemSize : 1);
         const range = calculateVirtualListRange({
             ...viewport,
+            itemSize: safeItemSize,
             itemCount: this._items.length
         });
         const views: VirtualListItemView<T>[] = [];
@@ -127,8 +135,8 @@ export class VirtualListController<T> {
                 index,
                 item,
                 key: this._getKey(item, index),
-                offset: index * viewport.itemSize,
-                size: viewport.itemSize
+                offset: index * safeItemSize,
+                size: safeItemSize
             });
         }
 
@@ -139,7 +147,9 @@ export class VirtualListController<T> {
     }
 
     getScrollOffsetForIndex(index: number, itemSize: number): number {
-        const normalizedIndex = Math.min(Math.max(0, Math.floor(index)), Math.max(0, this._items.length - 1));
-        return normalizedIndex * Math.max(1, itemSize);
+        const safeIndex = Number.isFinite(index) ? Math.floor(index) : 0;
+        const safeItemSize = Math.max(1, Number.isFinite(itemSize) ? itemSize : 1);
+        const normalizedIndex = Math.min(Math.max(0, safeIndex), Math.max(0, this._items.length - 1));
+        return normalizedIndex * safeItemSize;
     }
 }

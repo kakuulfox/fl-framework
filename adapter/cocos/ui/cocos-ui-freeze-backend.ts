@@ -207,6 +207,9 @@ export class CocosUIFreezeBackend implements ui.IUIFreezeBackend {
         }
 
         const freezeRoot = new Node(this._freezeRootName);
+        if ("layer" in (this._hostParent as unknown as object)) {
+            freezeRoot.layer = this._hostParent.layer;
+        }
         freezeRoot.setParent(this._hostParent);
         this._freezeRoot = freezeRoot;
         return freezeRoot;

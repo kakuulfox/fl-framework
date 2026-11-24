@@ -1,22 +1,12 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-13 23:28:25
- * @LastEditTime: 2025-07-23 17:22:27
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\reference-pool\reference-collection.ts
- * @Description: 
- */
-
 import { Queue } from "../../util/queue";
 import { Constructor } from "../data-struct/type";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { IReference } from "./i-reference";
-import { ReferencePool } from "./reference-pool";
 
-// ReferenceCollection 类
 export class ReferenceCollection<T extends Constructor<IReference>> {
-    private _referenceQueue: Queue<IReference>;
-    private _referenceType: T;
+    private readonly _referenceQueue: Queue<IReference>;
+    private readonly _pooledSet: Set<IReference>;
+    private readonly _referenceType: T;
     private _usingReferenceCount: number;
     private _acquireReferenceCount: number;
     private _releaseReferenceCount: number;
@@ -25,6 +15,7 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
 
     constructor(referenceType: T) {
         this._referenceQueue = new Queue<IReference>();
+        this._pooledSet = new Set<IReference>();
         this._referenceType = referenceType;
         this._usingReferenceCount = 0;
         this._acquireReferenceCount = 0;
@@ -61,7 +52,6 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
         return this._referenceType;
     }
 
-
     acquire(type?: T): InstanceType<T> {
         if (type && type != this._referenceType) {
             throw new FlFrameworkException("Invalid reference type.");
@@ -74,7 +64,8 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
         this._usingReferenceCount++;
         this._acquireReferenceCount++;
         if (this._referenceQueue.size > 0) {
-            let reference = <InstanceType<T>>this._referenceQueue.dequeue();
+            const reference = this._referenceQueue.dequeue() as InstanceType<T>;
+            this._pooledSet.delete(reference);
             reference.reuse?.();
             return reference;
         }
@@ -83,6 +74,13 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
     }
 
     release(reference: IReference, enableStrictCheck?: boolean): void {
+        if (this._pooledSet.has(reference)) {
+            if (enableStrictCheck) {
+                throw new FlFrameworkException("The reference has been repeat released.");
+            }
+            return;
+        }
+
         let releaseError: unknown = null;
         if (reference) {
             try {
@@ -91,21 +89,17 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
                 releaseError = error;
             }
         }
-        if (this._referenceQueue) {
-            if (this._referenceQueue.contains(reference)) {
-                if (enableStrictCheck) {
-                    throw new FlFrameworkException("The reference has been repeat released.");
-                }
-                return;
-            }
-            this._referenceQueue.enqueue(reference);
-        }
 
         this._releaseReferenceCount++;
         this._usingReferenceCount--;
 
         if (releaseError != null) {
             throw releaseError;
+        }
+
+        if (this._referenceQueue && reference) {
+            this._referenceQueue.enqueue(reference);
+            this._pooledSet.add(reference);
         }
     }
 
@@ -120,8 +114,10 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
             type = this._referenceType;
         }
         this._addReferenceCount += count;
-        while (count--) {
-            this._referenceQueue.enqueue(new type() as InstanceType<T>);
+        while (count-- > 0) {
+            const instance = new type() as InstanceType<T>;
+            this._referenceQueue.enqueue(instance);
+            this._pooledSet.add(instance);
         }
     }
 
@@ -130,9 +126,12 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
             count = this._referenceQueue.size;
         }
         this._removeReferenceCount += count;
-        while (count--) {
+        while (count-- > 0) {
             if (this._referenceQueue.size > 0) {
-                this._referenceQueue.dequeue();
+                const removed = this._referenceQueue.dequeue();
+                if (removed) {
+                    this._pooledSet.delete(removed);
+                }
             }
         }
     }
@@ -140,6 +139,6 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
     removeAll(): void {
         this._removeReferenceCount += this._referenceQueue.size;
         this._referenceQueue.clear();
+        this._pooledSet.clear();
     }
 }
-

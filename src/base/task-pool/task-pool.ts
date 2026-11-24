@@ -1,12 +1,3 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-20 10:06:57
- * @LastEditTime: 2025-03-20 15:35:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\task-pool\task-pool.ts
- * @Description: 任务池。
- */
-
 import { Stack } from "../../util/stack";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { FLFrameworkLinkedList } from "../framework/core/fl-framework-linkedlist";
@@ -30,47 +21,39 @@ export class TaskPool<T extends TaskBase> {
         this._paused = false;
     }
 
-    public get paused() {
+    public get paused(): boolean {
         return this._paused;
     }
     public set paused(value: boolean) {
         this._paused = value;
     }
 
-    /**
-     * 获取空闲代理数量。
-     */
-    public get freeAgentCount() {
+    /** 获取空闲代理数量。 */
+    public get freeAgentCount(): number {
         return this._freeAgentStack.size;
     }
 
-    /**
-     * 获取正在处理的代理数量。
-     */
-    public get workingAgentCount() {
+    /** 获取正在处理的代理数量。 */
+    public get workingAgentCount(): number {
         return this._workingAgentList.count;
     }
 
-    /**
-     * 获取代理总数量。
-     */
+    /** 获取代理总数量。 */
     public get totalAgentCount(): number {
         return this.freeAgentCount + this.workingAgentCount;
     }
 
-    /**
-     * 获取等待处理的任务数量。
-     */
-    public get waitingTaskCount() {
+    /** 获取等待处理的任务数量。 */
+    public get waitingTaskCount(): number {
         return this._waitingTaskList.count;
     }
 
     /**
      * 任务池轮询。
-     * @param elapseSeconds  逻辑流逝时间，以秒为单位
-     * @param realElapseSeconds  真实流逝时间，以秒为单位
+     * @param elapseSeconds 逻辑流逝时间，以秒为单位。
+     * @param realElapseSeconds 真实流逝时间，以秒为单位。
      */
-    update(elapseSeconds: number, realElapseSeconds: number) {
+    update(elapseSeconds: number, realElapseSeconds: number): void {
         if (this._paused) {
             return;
         }
@@ -78,7 +61,7 @@ export class TaskPool<T extends TaskBase> {
         this.processWaitingTasks(elapseSeconds, realElapseSeconds);
     }
 
-    public shutdown() {
+    public shutdown(): void {
         this._paused = true;
         for (const task of this._waitingTaskList) {
             ReferencePool.release(task);
@@ -104,9 +87,9 @@ export class TaskPool<T extends TaskBase> {
 
     /**
      * 添加任务代理。
-     * @param agent  任务代理
+     * @param agent 任务代理。
      */
-    public addAgent(agent: ITaskAgent<T>) {
+    public addAgent(agent: ITaskAgent<T>): void {
         if (!agent) {
             throw new FlFrameworkException("Task agent is invalid.");
         }
@@ -115,13 +98,13 @@ export class TaskPool<T extends TaskBase> {
     }
 
     /**
-     * 添加任务。
-     * @param task  任务
+     * 添加任务（按优先级降序排列，高优先级在队首，同优先级保持 FIFO）。
+     * @param task 任务实例。
      */
-    public addTask(task: T) {
+    public addTask(task: T): void {
         let current = this._waitingTaskList.last;
         while (current) {
-            if (task.priority < current.value.priority) {
+            if (task.priority <= current.value.priority) {
                 break;
             }
             current = current.prev;
@@ -129,7 +112,7 @@ export class TaskPool<T extends TaskBase> {
         if (current) {
             this._waitingTaskList.addAfter(current, task);
         } else {
-            this._waitingTaskList.addLast(task);
+            this._waitingTaskList.addFirst(task);
         }
     }
 
@@ -175,11 +158,11 @@ export class TaskPool<T extends TaskBase> {
 
     /**
      * 获取所有任务信息列表。
-     *
-     * @param results 传递复用list以减少GC
+     * @param results 传递复用数组以减少 GC。
      */
-    getAllTaskInfoList(results?: TaskInfo[]) {
+    getAllTaskInfoList(results?: TaskInfo[]): TaskInfo[] {
         results = results || new Array<TaskInfo>();
+        results.length = 0;
 
         for (const workingAgent of this._workingAgentList) {
             const task = workingAgent.task;
@@ -193,25 +176,26 @@ export class TaskPool<T extends TaskBase> {
         return results;
     }
 
-    private processRunningTasks(elapseSeconds: number, realElapseSeconds: number) {
+    private processRunningTasks(elapseSeconds: number, realElapseSeconds: number): void {
         let current = this._workingAgentList.first;
         while (current) {
-            const task = current.value.task;
-            if(!task.isDone){
-                current.value.update(elapseSeconds, realElapseSeconds);
+            const agent = current.value;
+            const task = agent.task;
+            if (!task.isDone) {
+                agent.update(elapseSeconds, realElapseSeconds);
                 current = current.next;
                 continue;
             }
             const next = current.next;
-            current.value.reset();
-            this._freeAgentStack.push(current.value);
+            agent.reset();
+            this._freeAgentStack.push(agent);
             this._workingAgentList.remove(current);
             ReferencePool.release(task);
             current = next;
         }
     }
 
-    private processWaitingTasks(elapseSeconds: number, realElapseSeconds: number) {
+    private processWaitingTasks(_elapseSeconds: number, _realElapseSeconds: number): void {
         let current = this._waitingTaskList.first;
         while (current && this.freeAgentCount > 0) {
             const agent = this._freeAgentStack.pop();
@@ -220,16 +204,16 @@ export class TaskPool<T extends TaskBase> {
 
             const next = current.next;
             const status = agent.start(task);
-            if(status === StartTaskStatus.Done || status === StartTaskStatus.HasToWait || status === StartTaskStatus.UnknownError){
+            if (status === StartTaskStatus.Done || status === StartTaskStatus.HasToWait || status === StartTaskStatus.UnknownError) {
                 agent.reset();
                 this._workingAgentList.remove(agentNode);
                 this._freeAgentStack.push(agent);
             }
 
-            if(status === StartTaskStatus.Done || status === StartTaskStatus.CanResume || status === StartTaskStatus.UnknownError){
+            if (status === StartTaskStatus.Done || status === StartTaskStatus.CanResume || status === StartTaskStatus.UnknownError) {
                 this._waitingTaskList.remove(current);
             }
-            if(status === StartTaskStatus.Done || status === StartTaskStatus.UnknownError){
+            if (status === StartTaskStatus.Done || status === StartTaskStatus.UnknownError) {
                 ReferencePool.release(task);
             }
             current = next;

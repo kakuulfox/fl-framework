@@ -40,6 +40,8 @@ export type FLAsyncTaskCancellationToken = {
     addDependency: (token: FLAsyncTaskCancellationToken) => void;
     /** 移除依赖取消令牌。 */
     removeDependency: (token: FLAsyncTaskCancellationToken) => void;
+    /** 注册取消回调，返回取消监听函数。 */
+    onCancel?: (listener: () => void) => () => void;
     /** 存储依赖取消令牌集合。 */
     _dependencies: Set<FLAsyncTaskCancellationToken>;
 };
@@ -364,13 +366,17 @@ export class FLAsyncTaskQueue implements IReference {
      */
     createCancellationToken(): FLAsyncTaskCancellationToken {
         const dependencies = new Set<FLAsyncTaskCancellationToken>();
+        const cancelListeners = new Set<() => void>();
 
-        const token = {
+        const token: FLAsyncTaskCancellationToken = {
             isCancelled: false,
             _dependencies: dependencies,
 
             cancel: () => {
-                if (this.openLog && !token.isCancelled) {
+                if (token.isCancelled) {
+                    return;
+                }
+                if (this.openLog) {
                     FLLogger.info(`[CANCEL] Queue: ${this._name}`);
                 }
 
@@ -378,12 +384,33 @@ export class FLAsyncTaskQueue implements IReference {
                 token.isCancelled = true;
                 this._isCancelled = true;
 
+                // 通知所有取消监听器（立即唤醒延时等待）。
+                for (const listener of Array.from(cancelListeners)) {
+                    try {
+                        listener();
+                    } catch {
+                        // Ignore cancellation listener errors
+                    }
+                }
+                cancelListeners.clear();
+
                 // 取消所有依赖令牌。
                 dependencies.forEach(depToken => {
                     if (!depToken.isCancelled) {
                         depToken.cancel();
                     }
                 });
+            },
+
+            onCancel: (listener: () => void) => {
+                if (token.isCancelled) {
+                    listener();
+                    return () => {};
+                }
+                cancelListeners.add(listener);
+                return () => {
+                    cancelListeners.delete(listener);
+                };
             },
 
             addDependency: (depToken: FLAsyncTaskCancellationToken) => {
@@ -515,41 +542,32 @@ export class FLAsyncTaskQueue implements IReference {
         priority: number = 0) {
         if (this._isRunning) {
             FLLogger.warn(`Cannot append task ${taskClass.name} to queue '${this._name}' while it's running`);
-            // return null;
         }
-        // 提前创建任务实例。
-        const taskInstance = ReferencePool.acquire(taskClass);
-        taskInstance.name = taskName || taskClass.name;
-        taskInstance.weight = weight;
-        taskInstance.config = config;
-        // 创建包装执行函数，统一接入内部完成流程与错误处理。
+        // 使用轻量配置模板承载调用方后续修改，每次实际执行/重试时从对象池独立获取并释放。
+        const configTemplate = new taskClass() as InstanceType<T>;
+        configTemplate.name = taskName || taskClass.name;
+        configTemplate.weight = weight;
+        configTemplate.config = config;
+
         const runner: FLAsyncTaskRunner = async (taskData, progress) => {
+            const attemptInstance = ReferencePool.acquire(taskClass);
+            attemptInstance.name = configTemplate.name;
+            attemptInstance.weight = configTemplate.weight;
+            attemptInstance.config = configTemplate.config;
             try {
-                return await taskInstance.internalExecuteWithCompletion(taskData, progress);
-            } catch (error) {
-                // 确保任务执行错误会被记录。
-                FLLogger.error(`[ERROR] Task execution failed: ${taskInstance.name}:`, error);
-
-                // 调用错误回调。
-                if (this._onErrorCallback) {
-                    this._onErrorCallback(error, taskData);
-                }
-
-                // 继续抛出错误，交给上层重试或统一处理。
-                throw error;
+                return await attemptInstance.internalExecuteWithCompletion(taskData, progress);
             } finally {
-                // 任务实例来自对象池，这里统一释放。
-                ReferencePool.release(taskInstance);
+                ReferencePool.release(attemptInstance);
             }
         };
 
-        const taskData = FLAsyncTaskData.create(taskInstance.name, runner, weight);
+        const taskData = FLAsyncTaskData.create(configTemplate.name, runner, weight);
         taskData.delay = delay;
         taskData.priority = priority;
         this._taskList.push(taskData);
         this._taskWeights.push(weight);
         this._totalWeight += weight;
-        return taskInstance;
+        return configTemplate;
     }
 
     /**
@@ -670,7 +688,7 @@ export class FLAsyncTaskQueue implements IReference {
                         });
 
                         const success = await Promise.race([taskPromise, timeoutPromise]).finally(() => {
-                            if (timeoutTimer) {
+                            if (timeoutTimer !== null) {
                                 clearTimeout(timeoutTimer);
                             }
                         });
@@ -689,12 +707,12 @@ export class FLAsyncTaskQueue implements IReference {
                     }
                 }
 
-                // 不是最后一次尝试时，按配置延迟后重试。
+                // 不是最后一次尝试时，按配置延迟后重试（支持取消唤醒）。
                 if (attempts < maxAttempts) {
                     if (this.openLog) {
                         FLLogger.info(`${attemptPrefix}Retrying in ${task.retryDelay}s...`);
                     }
-                    await new Promise(resolve => setTimeout(resolve, task.retryDelay * 1000));
+                    await this._waitDelayOrCancel(task.retryDelay, cancellationToken);
                 }
             }
 
@@ -723,8 +741,16 @@ export class FLAsyncTaskQueue implements IReference {
             return false;
         }
 
+        if (this._isCancelled || this._cancellationToken?.isCancelled) {
+            this._isCancelled = false;
+            return false;
+        }
+
         this._isRunning = true;
         this._isCancelled = false;
+        if (!this._cancellationToken) {
+            this.createCancellationToken();
+        }
         let accumulatedWeight = 0;
         let totalTime = Date.now();
         let success = true; // 提前定义 success，便于 finally 中统一收尾。
@@ -776,23 +802,9 @@ export class FLAsyncTaskQueue implements IReference {
                             if (this.openLog) {
                                 FLLogger.info(`  [DELAY] ${task.name}: ${task.delay}s`);
                             }
-                            await new Promise(resolve => {
-                                const timer = setTimeout(resolve, task.delay * 1000);
-                                // 支持取消等待中的延时。
-                                if (this._cancellationToken) {
-                                    const checkCancelled = () => {
-                                        if (this._cancellationToken?.isCancelled) {
-                                            clearTimeout(timer);
-                                            resolve(null);
-                                        } else {
-                                            setTimeout(checkCancelled, 100);
-                                        }
-                                    };
-                                    checkCancelled();
-                                }
-                            });
+                            await this._waitDelayOrCancel(task.delay, this._cancellationToken);
 
-                            if (this._isCancelled) break;
+                            if (this._isCancelled || this._cancellationToken?.isCancelled) break;
                         }
 
                         // 使用带超时和重试的执行方式。
@@ -858,12 +870,8 @@ export class FLAsyncTaskQueue implements IReference {
             // 确保日志分组被关闭，并记录最终状态。
             if (this.openLog) {
                 const status = this._isCancelled ? "CANCELLED" : (success ? "SUCCESS" : "FAILED");
-                // 关闭 group，让起始与结束日志处于同一层级。
                 FLLogger.groupEnd();
-                // 使用 CSS 样式突出结束日志。
-                FLLogger.info('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
-                    ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
-                    'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
+                FLLogger.info(`[FINISH] ${FLAsyncTaskExecuteMode[this._executeMode]} Queue: ${this._name} - Status: ${status}, Total Cost: ${Date.now() - totalTime}ms`);
             }
             this._isRunning = false;
             this._isCancelled = false;
@@ -884,8 +892,16 @@ export class FLAsyncTaskQueue implements IReference {
             return false;
         }
 
+        if (this._isCancelled || this._cancellationToken?.isCancelled) {
+            this._isCancelled = false;
+            return false;
+        }
+
         this._isRunning = true;
         this._isCancelled = false;
+        if (!this._cancellationToken) {
+            this.createCancellationToken();
+        }
         const completedTasks: Set<number> = new Set();
         const totalTime = Date.now();
         let allSuccess = true; // 提前定义 allSuccess，便于 finally 中统一收尾。
@@ -941,22 +957,9 @@ export class FLAsyncTaskQueue implements IReference {
                                 if (this.openLog) {
                                     FLLogger.info(`  [DELAY] ${task.name}: ${task.delay}s`);
                                 }
-                                await new Promise(resolve => {
-                                    const timer = setTimeout(resolve, task.delay * 1000);
-                                    if (this._cancellationToken) {
-                                        const checkCancelled = () => {
-                                            if (this._cancellationToken?.isCancelled) {
-                                                clearTimeout(timer);
-                                                resolve(null);
-                                            } else {
-                                                setTimeout(checkCancelled, 100);
-                                            }
-                                        };
-                                        checkCancelled();
-                                    }
-                                });
+                                await this._waitDelayOrCancel(task.delay, this._cancellationToken);
 
-                                if (this._isCancelled) return false;
+                                if (this._isCancelled || this._cancellationToken?.isCancelled) return false;
                             }
 
                             // 使用带超时和重试的执行方式。
@@ -1033,17 +1036,38 @@ export class FLAsyncTaskQueue implements IReference {
             // 确保日志分组被关闭，并记录最终状态。
             if (this.openLog) {
                 const status = this._isCancelled ? "CANCELLED" : (allSuccess ? "SUCCESS" : "FAILED");
-                // 关闭 group，让起始与结束日志处于同一层级。
                 FLLogger.groupEnd();
-                // 使用 CSS 样式突出结束日志。
-                FLLogger.info('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
-                    ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms',
-                    'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
-
+                FLLogger.info(`[FINISH] ${FLAsyncTaskExecuteMode[this._executeMode]} Queue: ${this._name} - Status: ${status}, Total Cost: ${Date.now() - totalTime}ms`);
             }
             this._isRunning = false;
             this._isCancelled = false;
         }
+    }
+
+    private _waitDelayOrCancel(
+        delaySeconds: number,
+        token: FLAsyncTaskCancellationToken | null
+    ): Promise<void> {
+        if (delaySeconds <= 0 || this._isCancelled || token?.isCancelled) {
+            return Promise.resolve();
+        }
+        return new Promise<void>((resolve) => {
+            let unsubscribeCancel: (() => void) | null = null;
+            const finish = () => {
+                if (unsubscribeCancel) {
+                    unsubscribeCancel();
+                    unsubscribeCancel = null;
+                }
+                resolve();
+            };
+            const timer = setTimeout(finish, delaySeconds * 1000);
+            if (token?.onCancel) {
+                unsubscribeCancel = token.onCancel(() => {
+                    clearTimeout(timer);
+                    finish();
+                });
+            }
+        });
     }
 
     /**

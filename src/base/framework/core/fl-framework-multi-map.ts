@@ -1,16 +1,7 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 11:42:56
- * @LastEditTime: 2025-03-23 12:49:40
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\framework\core\fl-framework-multi-map.ts
- * @Description: 游戏框架多值字典类。
- */
 import { FLFrameworkLinkedList } from "./fl-framework-linkedlist";
 import { FLFrameworkLinkedListRange } from "./fl-framework-linkedlist-range";
 
-export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFrameworkLinkedListRange<K>>> {
-
+export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; readonly value: FLFrameworkLinkedListRange<K> }> {
     private readonly _linkedList: FLFrameworkLinkedList<K>;
     private readonly _keyMap: Map<T, FLFrameworkLinkedListRange<K>>;
 
@@ -23,7 +14,7 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
         return this._keyMap.size;
     }
 
-    get(key: T) {
+    get(key: T): FLFrameworkLinkedListRange<K> | undefined {
         return this._keyMap.get(key);
     }
 
@@ -33,18 +24,16 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
     }
 
     contains(key: T, value?: K): boolean {
-        if (value) {
-            if (!this._keyMap.has(key)) {
-                return false;
-            }
-            return this._keyMap.get(key).contains(value);
+        if (arguments.length >= 2 && value !== undefined) {
+            const range = this._keyMap.get(key);
+            return range ? range.contains(value) : false;
         }
         return this._keyMap.has(key);
     }
 
     add(key: T, value: K): void {
         if (this._keyMap.has(key)) {
-            this._linkedList.addBefore(this._keyMap.get(key).terminal, value)
+            this._linkedList.addBefore(this._keyMap.get(key).terminal, value);
         } else {
             const first = this._linkedList.addLast(value);
             const terminal = this._linkedList.addLast(null);
@@ -54,30 +43,33 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
     }
 
     remove(key: T, value?: K): boolean {
-        if (value) {
-            const linkedListRange = this._keyMap.get(key);
-            if (!linkedListRange) {
-                return false;
-            }
-            for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
-                if (current.value === value) {
-                    const isFirst = linkedListRange.first === current;
-                    const next = current.next;
+        if (arguments.length < 2 || value === undefined) {
+            return false;
+        }
 
-                    if (linkedListRange.terminal === next && isFirst) {
-                        this._linkedList.remove(current);
-                        this._linkedList.remove(linkedListRange.terminal);
-                        this._keyMap.delete(key);
-                        return true;
-                    }
+        const linkedListRange = this._keyMap.get(key);
+        if (!linkedListRange) {
+            return false;
+        }
 
-                    if (isFirst) {
-                        this._keyMap.set(key, new FLFrameworkLinkedListRange<K>(next, linkedListRange.terminal));
-                    }
+        for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
+            if (current.value === value) {
+                const isFirst = linkedListRange.first === current;
+                const next = current.next;
 
+                if (linkedListRange.terminal === next && isFirst) {
                     this._linkedList.remove(current);
+                    this._linkedList.remove(linkedListRange.terminal);
+                    this._keyMap.delete(key);
                     return true;
                 }
+
+                if (isFirst) {
+                    this._keyMap.set(key, new FLFrameworkLinkedListRange<K>(next, linkedListRange.terminal));
+                }
+
+                this._linkedList.remove(current);
+                return true;
             }
         }
         return false;
@@ -89,7 +81,7 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
             this._keyMap.delete(key);
             let current = linkedListRange.first;
             while (current != null) {
-                let next = current != linkedListRange.terminal ? current.next : null;
+                const next = current != linkedListRange.terminal ? current.next : null;
                 this._linkedList.remove(current);
                 current = next;
             }
@@ -98,11 +90,9 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<KeyValuePair<T, FLFra
         return false;
     }
 
-
-    *[Symbol.iterator](): Iterator<KeyValuePair<T, FLFrameworkLinkedListRange<K>>, any, any> {
+    *[Symbol.iterator](): Iterator<{ readonly key: T; readonly value: FLFrameworkLinkedListRange<K> }> {
         for (const [key, value] of this._keyMap) {
-            yield { key, value } as KeyValuePair<T, FLFrameworkLinkedListRange<K>>;
+            yield { key, value };
         }
     }
-
 }

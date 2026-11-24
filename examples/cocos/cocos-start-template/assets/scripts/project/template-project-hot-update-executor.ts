@@ -10,14 +10,14 @@ import { TemplateMockHotUpdateExecutor } from "../services/template-mock-hot-upd
 import {
     createCocosJsHotUpdateService,
     createCocosNativeHotUpdateService
-} from "fl-framework";
+} from "fl-framework/hot-update";
 import type {
     CocosBootVersionManifestSnapshot,
     CocosHotUpdateCheckResult,
     CocosHotUpdateProgress,
     CocosHotUpdateReleaseGate,
     CocosHotUpdateReleaseGateResult
-} from "fl-framework";
+} from "fl-framework/hot-update";
 import { game, native, sys } from "cc";
 import type { ITemplateHotUpdateConfig, TemplateHotUpdateBackend } from "../services/template-bootstrap-config";
 import { TemplateHotUpdatePrompt } from "../ui/template-hot-update-prompt";

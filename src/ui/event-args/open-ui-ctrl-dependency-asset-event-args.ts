@@ -126,6 +126,7 @@ export class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
     override clear(): void {
         this._serialId = 0;
         this._uiCtrlAssetName = null;
+        this._uiGroupName = null;
         this._pauseCoverdUiCtrl = false;
         this._dependencyAssetName = null;
         this._loadedCount = 0;

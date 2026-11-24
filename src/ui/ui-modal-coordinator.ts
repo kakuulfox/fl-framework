@@ -42,11 +42,6 @@ export interface UIModalLayerState {
     freezeSources: UILayerName[];
 }
 
-type LayerTopEntry = {
-    ctrl: IUICtrl;
-    groupDepth: number;
-};
-
 /**
  * 计算当前已打开 UI 分组产生的跨层级模态影响。
  */
@@ -61,79 +56,80 @@ export class UIModalCoordinator {
         uiGroups: Iterable<IUIGroup>,
         resolveShowConfig: (uiCtrl: IUICtrl) => UIShowConfig | null | undefined
     ): Map<UILayerName, UIModalLayerState> {
-        const topCtrlsByLayer = this.collectTopCtrls(uiGroups, resolveShowConfig);
+        const activeCtrlsByLayer = this.collectLayerCtrls(uiGroups, resolveShowConfig);
         const layerStateMap = new Map<UILayerName, UIModalLayerState>();
 
         for (let index = UI_LAYER_ORDER.length - 1; index >= 0; index--) {
             const sourceLayer = UI_LAYER_ORDER[index];
-            const sourceEntry = topCtrlsByLayer.get(sourceLayer);
-            if (!sourceEntry) {
+            const sourceCtrls = activeCtrlsByLayer.get(sourceLayer);
+            if (!sourceCtrls || sourceCtrls.length <= 0) {
                 continue;
             }
 
-            const showConfig = resolveShowConfig(sourceEntry.ctrl);
-            const modalPolicy = showConfig?.modalPolicy;
-            if (!modalPolicy?.enabled) {
-                continue;
-            }
-
-            const affectLayers = (modalPolicy.affectLayers ?? [])
-                .filter((targetLayer) => this.getLayerOrder(targetLayer) < index);
-            for (const targetLayer of affectLayers) {
-                const state = layerStateMap.get(targetLayer) ?? {
-                    layer: targetLayer,
-                    modalSources: [],
-                    isCoveredByModal: false,
-                    isPausedByModal: false,
-                    isHeavyEffectsSuspended: false,
-                    isFreezeRequestedByModal: false,
-                    freezeSources: []
-                };
-
-                state.isCoveredByModal = true;
-                state.isPausedByModal = state.isPausedByModal || Boolean(modalPolicy.pauseBelow);
-                state.isHeavyEffectsSuspended = state.isHeavyEffectsSuspended || Boolean(modalPolicy.suspendHeavyEffectsBelow);
-                state.isFreezeRequestedByModal = state.isFreezeRequestedByModal || Boolean(modalPolicy.freezeBelow);
-                if (!state.modalSources.includes(sourceLayer)) {
-                    state.modalSources.push(sourceLayer);
+            for (const sourceCtrl of sourceCtrls) {
+                const showConfig = resolveShowConfig(sourceCtrl);
+                const modalPolicy = showConfig?.modalPolicy;
+                if (!modalPolicy?.enabled) {
+                    continue;
                 }
-                if (modalPolicy.freezeBelow && !state.freezeSources.includes(sourceLayer)) {
-                    state.freezeSources.push(sourceLayer);
+
+                const affectLayers = (modalPolicy.affectLayers ?? [])
+                    .filter((targetLayer) => this.getLayerOrder(targetLayer) < index);
+                for (const targetLayer of affectLayers) {
+                    const state = layerStateMap.get(targetLayer) ?? {
+                        layer: targetLayer,
+                        modalSources: [],
+                        isCoveredByModal: false,
+                        isPausedByModal: false,
+                        isHeavyEffectsSuspended: false,
+                        isFreezeRequestedByModal: false,
+                        freezeSources: []
+                    };
+
+                    state.isCoveredByModal = true;
+                    state.isPausedByModal = state.isPausedByModal || Boolean(modalPolicy.pauseBelow);
+                    state.isHeavyEffectsSuspended = state.isHeavyEffectsSuspended || Boolean(modalPolicy.suspendHeavyEffectsBelow);
+                    state.isFreezeRequestedByModal = state.isFreezeRequestedByModal || Boolean(modalPolicy.freezeBelow);
+                    if (!state.modalSources.includes(sourceLayer)) {
+                        state.modalSources.push(sourceLayer);
+                    }
+                    if (modalPolicy.freezeBelow && !state.freezeSources.includes(sourceLayer)) {
+                        state.freezeSources.push(sourceLayer);
+                    }
+                    layerStateMap.set(targetLayer, state);
                 }
-                layerStateMap.set(targetLayer, state);
             }
         }
 
         return layerStateMap;
     }
 
-    private collectTopCtrls(
+    private collectLayerCtrls(
         uiGroups: Iterable<IUIGroup>,
         resolveShowConfig: (uiCtrl: IUICtrl) => UIShowConfig | null | undefined
-    ): Map<UILayerName, LayerTopEntry> {
-        const topCtrlsByLayer = new Map<UILayerName, LayerTopEntry>();
+    ): Map<UILayerName, IUICtrl[]> {
+        const ctrlsByLayer = new Map<UILayerName, IUICtrl[]>();
         for (const uiGroup of uiGroups) {
-            const currentUICtrl = uiGroup.currentUICtrl;
-            if (!currentUICtrl) {
-                continue;
-            }
-
-            const showConfig = resolveShowConfig(currentUICtrl);
-            const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup.name);
-            if (!layer) {
-                continue;
-            }
-
-            const existing = topCtrlsByLayer.get(layer);
-            if (!existing || uiGroup.depth >= existing.groupDepth) {
-                topCtrlsByLayer.set(layer, {
-                    ctrl: currentUICtrl,
-                    groupDepth: uiGroup.depth
-                });
+            const groupCtrls = uiGroup.getAllUICtrls();
+            for (const ctrl of groupCtrls) {
+                if (!ctrl) {
+                    continue;
+                }
+                const showConfig = resolveShowConfig(ctrl);
+                const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup.name);
+                if (!layer) {
+                    continue;
+                }
+                let list = ctrlsByLayer.get(layer);
+                if (!list) {
+                    list = [];
+                    ctrlsByLayer.set(layer, list);
+                }
+                list.push(ctrl);
             }
         }
 
-        return topCtrlsByLayer;
+        return ctrlsByLayer;
     }
 
     private tryParseLayerName(groupName: string): UILayerName | undefined {

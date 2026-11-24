@@ -1,4 +1,4 @@
-import { asset, Entity, net, objectPool, storage, ui } from "../../src/fl-framework-core";
+import { asset, audio, Entity, net, objectPool, storage, timer, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     ConfigurableUnityAssetBridge,
@@ -81,11 +81,13 @@ export type {
 
 export {
     asset,
+    audio,
     objectPool,
     ui,
     Entity,
     net,
-    storage
+    storage,
+    timer
 };
 
 export * from "./bootstrap/unity-framework-bootstrap";

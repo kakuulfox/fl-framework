@@ -286,9 +286,13 @@ export class UIGroup implements IUIGroup {
      * @return {void}
     */
     activeUICtrl(uiCtrl: IUICtrl, userData?: Object): void {
+        void userData;
         let uiCtrlInfo = this.getUICtrlInfo(uiCtrl);
         if (!uiCtrlInfo) {
             throw new FlFrameworkException(`Can not find UI ctrl info for serial id ${uiCtrl.UIID}, UI ctrl asset name is ${uiCtrl.uiCtrlAssetName}.`);
+        }
+        if (this._cacheNode && this._cacheNode.value === uiCtrlInfo) {
+            this._cacheNode = this._cacheNode.next;
         }
         this._uiCtrlInfoList.remove(uiCtrlInfo);
         this._uiCtrlInfoList.addFirst(uiCtrlInfo);
@@ -304,7 +308,6 @@ export class UIGroup implements IUIGroup {
         let cover = false;
         let depth = this.uiCtrlCount;
         while (current && current.value) {
-            const next = current.next;
             current.value.uiCtrl.onDepthChanged(this.depth, depth--);
             if (!current.value) {
                 return;
@@ -355,7 +358,7 @@ export class UIGroup implements IUIGroup {
                 }
 
             }
-            current = next;
+            current = current.next;
         }
     }
 

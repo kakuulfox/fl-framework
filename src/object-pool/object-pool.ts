@@ -160,7 +160,8 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         }
 
         const internalObject = FLObject.create(object, spawned);
-        this._objectNameMap.add(object.name, internalObject);
+        const normalizedName = object.name || "";
+        this._objectNameMap.add(normalizedName, internalObject);
         this._objectMap.set(object.target, internalObject);
         if (this.count > this._capacity) {
             this.release();
@@ -173,7 +174,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @returns 要检查的对象是否存在。
     */
     canSpawn(name?: string): boolean {
-        const objRange = this._objectNameMap.get(name);
+        const objRange = this._objectNameMap.get(name || "");
         if (objRange) {
             for (const internalObject of objRange) {
                 if (this._allowMultiSpawn || !internalObject.isInUse) {
@@ -300,7 +301,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         }
         let expiredTime = 0;
         if (this._expiredTime < Number.MAX_SAFE_INTEGER) {
-            expiredTime = Date.now() - this._expiredTime;
+            expiredTime = Date.now() - this._expiredTime * 1000;
         }
         this._autoReleaseTime = 0;
         this.getCanReleaseObjects(this._cacheCanReleaseObjects);
@@ -331,6 +332,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
     */
     override getAllObjectInfos(outList?: FLObjectInfo[]): FLObjectInfo[] {
         outList = outList || [];
+        outList.length = 0;
         for (const objectRanges of this._objectNameMap) {
             for (const internalObject of objectRanges.value) {
                 const internalObjectInfo = new FLObjectInfo(internalObject.name, internalObject.locked, internalObject.customCanReleaseFlag, internalObject.priority, internalObject.lastUseTime, internalObject.spawnCount);

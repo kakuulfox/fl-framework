@@ -4,6 +4,9 @@ import * as crypto from "node:crypto";
 import * as frameworkExports from "../../src/fl-framework";
 import * as godotFrameworkExports from "../../src/entries/fl-framework.godot";
 import * as unityFrameworkExports from "../../src/entries/fl-framework.unity";
+import * as profilerSubpathExports from "../../src/entries/subpaths/fl-framework.profiler";
+import * as cocosHotUpdateSubpathExports from "../../src/entries/subpaths/fl-framework.hot-update.cocos";
+import { createCrossEngineRefactoringRegressionCases } from "./suites";
 import { FLBundleReleasePolicy } from "../../src/asset/enum/fl-bundle-release-policy";
 import { FLLoadAssetStatus } from "../../src/asset/enum/fl-load-asset-status";
 import { FLAssetRecordState } from "../../src/asset/enum/fl-asset-record-state";
@@ -6524,8 +6527,8 @@ async function testRuntimeProfilerBuildsInspectorViewModel(): Promise<void> {
 
         const fallbackView = createRuntimeProfilerInspectorView(inspector, { panelId: "missing-panel" });
         assert.equal(fallbackView.selectedPanelId, inspector.panels[0]?.id ?? null);
-        assert.equal(typeof frameworkExports.createRuntimeProfilerInspectorView, "function");
-        assert.equal(typeof frameworkExports.diagnostics.createRuntimeProfilerInspectorView, "function");
+        assert.equal(typeof profilerSubpathExports.createRuntimeProfilerInspectorView, "function");
+        assert.equal("createRuntimeProfilerInspectorView" in (frameworkExports as Record<string, unknown>), false);
     } finally {
         FLFrameworkLaunch.shutdown();
         FLLogger.clearLogSinks();
@@ -6784,8 +6787,9 @@ async function testRuntimeProfilerDefaultDiagnosticBundleSinks(): Promise<void> 
     FLLogger.clearLogSinks();
 
     try {
-        assert.equal(typeof frameworkExports.registerRuntimeProfilerDefaultDiagnosticBundleSinks, "function");
-        assert.equal(typeof frameworkExports.diagnostics.RuntimeProfilerMemoryDiagnosticBundleSink, "function");
+        assert.equal(typeof profilerSubpathExports.registerRuntimeProfilerDefaultDiagnosticBundleSinks, "function");
+        assert.equal(typeof profilerSubpathExports.RuntimeProfilerMemoryDiagnosticBundleSink, "function");
+        assert.equal("registerRuntimeProfilerDefaultDiagnosticBundleSinks" in (frameworkExports as Record<string, unknown>), false);
 
         const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
         profilerModule.configureMonitor({ remoteUploadEnabled: true });
@@ -7498,9 +7502,11 @@ async function testFrameworkExportsGuideNamespace(): Promise<void> {
 }
 
 async function testFrameworkExportsHotUpdateNamespace(): Promise<void> {
-    assert.ok((frameworkExports as any).hotUpdate);
-    assert.equal(typeof (frameworkExports as any).FLHotUpdateService, "function");
-    assert.equal(typeof (frameworkExports as any).hotUpdate.FLHotUpdateService, "function");
+    assert.equal("hotUpdate" in (frameworkExports as Record<string, unknown>), false);
+    assert.equal("FLHotUpdateService" in (frameworkExports as Record<string, unknown>), false);
+    assert.ok((cocosHotUpdateSubpathExports as any).hotUpdate);
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).FLHotUpdateService, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).hotUpdate.FLHotUpdateService, "function");
 }
 
 async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
@@ -7522,13 +7528,14 @@ async function testFrameworkExportsCocosAdapterNamespace(): Promise<void> {
     assert.equal(typeof (frameworkExports as any).JsonNetworkCodec, "function");
     assert.equal(typeof (frameworkExports as any).bindCocosVirtualList, "function");
     assert.equal(typeof (frameworkExports as any).CocosLocalStorageBackend, "function");
-    assert.equal(typeof (frameworkExports as any).applyCocosHotUpdateSearchPaths, "function");
-    assert.equal(typeof (frameworkExports as any).CocosJsHotUpdateBackend, "function");
-    assert.equal(typeof (frameworkExports as any).createCocosJsHotUpdateService, "function");
-    assert.equal(typeof (frameworkExports as any).createCocosNativeHotUpdateService, "function");
-    assert.equal(typeof (frameworkExports as any).cocosAdapter.applyCocosHotUpdateSearchPaths, "function");
-    assert.equal(typeof (frameworkExports as any).cocosAdapter.createCocosJsHotUpdateService, "function");
-    assert.equal(typeof (frameworkExports as any).cocosAdapter.createCocosNativeHotUpdateService, "function");
+    assert.equal("applyCocosHotUpdateSearchPaths" in (frameworkExports as Record<string, unknown>), false);
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).applyCocosHotUpdateSearchPaths, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).CocosJsHotUpdateBackend, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).createCocosJsHotUpdateService, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).createCocosNativeHotUpdateService, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).cocosHotUpdateAdapter.applyCocosHotUpdateSearchPaths, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).cocosHotUpdateAdapter.createCocosJsHotUpdateService, "function");
+    assert.equal(typeof (cocosHotUpdateSubpathExports as any).cocosHotUpdateAdapter.createCocosNativeHotUpdateService, "function");
 }
 
 class MemoryHotUpdateVersionStore implements HotUpdateVersionStore {
@@ -10076,8 +10083,12 @@ async function testRedDotModuleUpdatesDiagnosticSourceWithoutCountChange(): Prom
         }
     });
     let hasMailRule = true;
+    const sources: string[] = [];
 
     module.registerTree(redDots);
+    module.bind(redDots.Main.Mail, (state) => {
+        sources.push(state.source);
+    });
     module.registerRule(redDots.Main.Mail, {
         id: "mail-rule",
         evaluate: () => hasMailRule
@@ -10095,6 +10106,7 @@ async function testRedDotModuleUpdatesDiagnosticSourceWithoutCountChange(): Prom
     module.markDirty(redDots.Main.Mail);
     module.flush();
     assert.equal(module.getState(redDots.Main.Mail).source, "rule");
+    assert.deepEqual(sources, ["init", "rule", "manual", "rule"]);
 }
 
 async function testGuideModuleUsesObjectKeysAndRejectsDuplicateTrees(): Promise<void> {
@@ -10689,6 +10701,155 @@ async function testGuideModuleReleasesLocksOnFailureSkipAndDestroy(): Promise<vo
     const destroyedResult = await destroyed;
     assert.equal(destroyedResult.reason, "cancelled");
     assert.ok(releases.includes("destroy-lock"));
+}
+
+async function testGuideModuleQueuesEventsDuringActiveFlow(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Main: {
+            First: {
+                Wait: null
+            },
+            Second: {
+                Step: null
+            }
+        }
+    });
+    const actions: string[] = [];
+
+    module.registerTree(guides);
+    module.setHostAdapter({
+        executeAction: (action) => {
+            actions.push(action.type);
+        }
+    });
+    module.registerFlow({
+        key: guides.Main.First,
+        priority: 10,
+        repeatable: true,
+        steps: [{
+            key: guides.Main.First.Wait,
+            waitEvent: "first.done"
+        }]
+    });
+    module.registerFlow({
+        key: guides.Main.Second,
+        priority: 1,
+        repeatable: true,
+        triggerEvents: ["feature.open"],
+        steps: [{
+            actions: [{ type: "second.action" }],
+            key: guides.Main.Second.Step
+        }]
+    });
+
+    const running = module.start(guides.Main.First);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(await module.notifyEvent("feature.open"), null);
+    assert.equal(module.getPendingEventCount(), 1);
+
+    const completed = await module.notifyEvent("first.done");
+    const runningResult = await running;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    assert.equal(completed?.reason, "completed");
+    assert.equal(runningResult.reason, "completed");
+    assert.deepEqual(actions, ["second.action"]);
+    assert.equal(module.getPendingEventCount(), 0);
+}
+
+async function testGuideModuleLimitsAndClearsQueuedEvents(): Promise<void> {
+    const module = new GuideModule();
+    const guides = defineGuideTree("godmud2", {
+        Main: {
+            Blocking: {
+                Step: null
+            }
+        }
+    });
+
+    module.registerTree(guides);
+    module.setPendingEventLimit(1);
+    module.registerFlow({
+        key: guides.Main.Blocking,
+        repeatable: true,
+        steps: [{
+            key: guides.Main.Blocking.Step,
+            waitEvent: "done"
+        }]
+    });
+
+    const running = module.start(guides.Main.Blocking);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await module.notifyEvent("ignored.one");
+    await module.notifyEvent("ignored.two");
+
+    assert.equal(module.getPendingEventCount(), 1);
+    module.clearPendingEvents();
+    assert.equal(module.getPendingEventCount(), 0);
+    assert.throws(() => module.setPendingEventLimit(-1), FlFrameworkException);
+
+    await module.notifyEvent("done");
+    await running;
+}
+
+async function testGuideModuleValidatesConfigAndRegisteredFlows(): Promise<void> {
+    const module = new GuideModule();
+    const invalidConfig = module.validateFlowConfig("godmud2", {
+        key: "Main.BadGuide",
+        steps: [
+            {
+                actions: [{ type: "unknown.action" }],
+                completeWhen: { id: "unknown-condition" },
+                key: "Main.BadGuide.Step",
+                waitEvent: "unknown.event"
+            }
+        ],
+        triggerEvents: []
+    }, {
+        knownEventTypes: ["feature.open"],
+        requireTriggerEvents: true,
+        supportedActionTypes: ["dialog"],
+        supportedConditionIds: ["featureOpen"]
+    });
+
+    assert.equal(invalidConfig.valid, false);
+    assert.deepEqual(invalidConfig.issues.map((issue) => issue.code), [
+        "guide-flow-missing-trigger",
+        "guide-step-condition-unsupported",
+        "guide-event-unknown",
+        "guide-action-unsupported"
+    ]);
+
+    const guides = defineGuideTree("godmud2", {
+        Main: {
+            RuntimeBad: {
+                Step: null
+            }
+        }
+    });
+    module.registerTree(guides);
+    module.registerFlow({
+        key: guides.Main.RuntimeBad,
+        steps: [{
+            actions: [{ type: "unknown.action" }],
+            key: guides.Main.RuntimeBad.Step,
+            waitEvent: "unknown.event"
+        }]
+    });
+
+    const registered = module.validateRegisteredFlows({
+        knownEventTypes: ["feature.open"],
+        requireTriggerEvents: true,
+        supportedActionTypes: ["dialog"]
+    });
+    assert.equal(registered.valid, false);
+    assert.deepEqual(registered.issues.map((issue) => issue.code), [
+        "guide-flow-missing-trigger",
+        "guide-event-unknown",
+        "guide-action-unsupported"
+    ]);
 }
 
 async function testVirtualListControllerComputesVisibleRange(): Promise<void> {
@@ -13554,7 +13715,7 @@ async function testBootstrapGodotFrameworkWiresFrameworkModulesAndGroups(): Prom
         assert.equal(context.uiModule.uiGroupCount, 5);
         assert.equal(context.entityModule.entityGroupCount, 1);
         assert.equal(context.networkModule.channelCount, 1);
-        assert.equal(context.profilerModule != null, true);
+        assert.equal(context.profilerModule, null);
         assert.equal((context.uiModule.getUIGroup("Page") as any).groupHelper.hostRoot, uiRoot);
         assert.equal((context.uiModule.getUIGroup("HUD") as any).groupHelper.hostRoot, uiRoot);
         assert.equal((context.uiModule.getUIGroup("Popup") as any).groupHelper.hostRoot, popupRoot);
@@ -14210,6 +14371,9 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "guide module uses trigger events for idle start candidates", run: testGuideModuleUsesTriggerEventsForIdleStartCandidates },
         { name: "guide module waits for events and completes", run: testGuideModuleWaitsForEventsAndCompletes },
         { name: "guide module releases locks on failure skip and destroy", run: testGuideModuleReleasesLocksOnFailureSkipAndDestroy },
+        { name: "guide module queues events during active flow", run: testGuideModuleQueuesEventsDuringActiveFlow },
+        { name: "guide module limits and clears queued events", run: testGuideModuleLimitsAndClearsQueuedEvents },
+        { name: "guide module validates config and registered flows", run: testGuideModuleValidatesConfigAndRegisteredFlows },
         { name: "virtual list controller computes visible range", run: testVirtualListControllerComputesVisibleRange },
         { name: "singleton stores instances per type", run: testSingletonStoresInstancesPerType },
         { name: "asset module scoped cache separates bundles", run: testAssetModuleScopedCacheSeparatesBundles },
@@ -14310,10 +14474,17 @@ export async function runAllRegressionTests(): Promise<void> {
         { name: "remote localization source requires fetcher", run: testRemoteLocalizationSourceRequiresFetcher },
         { name: "remote localization source rejects invalid transform result", run: testRemoteLocalizationSourceRejectsInvalidTransformResult },
         { name: "json localization source rejects invalid registry entry", run: testJsonLocalizationSourceRejectsInvalidRegistryEntry },
-        { name: "flzip throws without helper", run: testFLZipThrowsWithoutHelper }
+        { name: "flzip throws without helper", run: testFLZipThrowsWithoutHelper },
+        ...createCrossEngineRefactoringRegressionCases()
     ];
 
-    for (const item of cases) {
+    const filterArgIndex = process.argv.indexOf("--filter");
+    const filterKeyword = (filterArgIndex >= 0 ? process.argv[filterArgIndex + 1] : process.env.FL_TEST_FILTER)?.trim().toLowerCase();
+    const filteredCases = filterKeyword
+        ? cases.filter((item) => item.name.toLowerCase().includes(filterKeyword))
+        : cases;
+
+    for (const item of filteredCases) {
         await item.run();
         console.log(`[pass] ${item.name}`);
     }

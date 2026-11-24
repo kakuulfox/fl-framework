@@ -8,7 +8,8 @@ import {
     UITransform,
     view
 } from "cc";
-import { CocosUICtrl, FLFrameworkLaunch, RuntimeProfilerModule, ui } from "fl-framework";
+import { CocosUICtrl, FLFrameworkLaunch, ui } from "fl-framework";
+import { RuntimeProfilerModule } from "fl-framework/profiler";
 import { TEMPLATE_DEBUG_UI_ID } from "../template-config";
 
 const { ccclass } = _decorator;

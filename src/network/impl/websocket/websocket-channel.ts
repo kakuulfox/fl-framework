@@ -1,10 +1,10 @@
 ﻿/*
  * @Author: Feeling
  * @Date: 2025-06-27 16:15:23
- * @LastEditTime: 2026-03-24 18:21:00
- * @LastEditors: Codex
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\network\impl\websocket\websocket-channel.ts
- * @Description: WebSocket 通道实现。
+ * @Description: 面向完整数据帧（WebSocket / 小游戏 SocketTask 等）的网络通道实现。
  */
 
 import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
@@ -13,19 +13,33 @@ import { NetChannelCloseSource } from "../../enum/net-channel-close-source";
 import { NetChannelState } from "../../enum/net-channel-state";
 import { NetDataType } from "../../enum/net-enum";
 import { NetworkErrorCodeEnum } from "../../enum/network-error-code-enum";
+import { INetChannelHelper } from "../../interface/i-net-channel-helper";
+import { INetSocket, NetSocketFactory } from "../../interface/i-net-socket";
 import { NetChannelBase } from "../net-channel-base";
 import { NetRequestObject } from "../net-request-object";
 import { NetResponseObject } from "../net-response-object";
 import { WebNetSocket } from "./web-net-socket";
 
 /**
- * WebSocket 网络通道实现。
- * 基于浏览器或运行时提供的 WebSocket 对象完成连接、收发包与关闭处理。
+ * 面向完整消息边界的数据包网络通道实现。
+ * 默认使用 `WebNetSocket`，也可通过 `socketFactory` 注入微信/抖音小游戏 `SocketTask` 或自定义跨引擎传输层。
  */
 export class WebSocketChannel extends NetChannelBase {
+    protected readonly _socketFactory: NetSocketFactory;
+
+    constructor(
+        channelId: number,
+        networkChannelHelper: INetChannelHelper,
+        rpcTimeout = 5000,
+        socketFactory?: NetSocketFactory
+    ) {
+        super(channelId, networkChannelHelper, rpcTimeout);
+        this._socketFactory = socketFactory ?? ((address, protocols) => new WebNetSocket(address, protocols));
+    }
+
     /**
-     * 连接到目标 WebSocket 地址。
-     * @param address WebSocket 地址。
+     * 连接到目标地址。
+     * @param address 网络地址。
      * @param protocols 可选子协议。
      * @returns 连接是否成功建立。
      */
@@ -40,7 +54,20 @@ export class WebSocketChannel extends NetChannelBase {
             this.setState(NetChannelState.Disconnected);
             return false;
         }
-        this.socket = new WebNetSocket(address, protocols);
+
+        try {
+            this.socket = this._socketFactory(address, protocols);
+        } catch (error) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            this.setState(NetChannelState.Disconnected);
+            this.isConnecting = false;
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.SocketError, errorMessage);
+                return false;
+            }
+            throw error;
+        }
+
         if (!this.socket) {
             const errorMessage = "Initialize network channel failure.";
             this.setState(NetChannelState.Disconnected);
@@ -51,8 +78,9 @@ export class WebSocketChannel extends NetChannelBase {
             }
             throw new FlFrameworkException(errorMessage);
         }
+
         this.socket.initBinaryType(this._networkChannelHelper.binaryType);
-        this.socket.initHandler(null, this._onMessage.bind(this), this._onClose.bind(this));
+        this.socket.initHandler?.(null, this._onMessage.bind(this), this._onClose.bind(this));
         this._networkChannelHelper.prepareConnect();
         return this._connectAsync();
     }
@@ -63,13 +91,23 @@ export class WebSocketChannel extends NetChannelBase {
      * @returns 连接是否成功。
      */
     private async _connectAsync(userData?: Object): Promise<boolean> {
+        const socket: INetSocket = this.socket;
         try {
-            const socket: WebNetSocket = this.socket as WebNetSocket;
             const connected = await socket.connectAsync();
             if (!connected) {
                 this.isConnecting = false;
                 this.setState(NetChannelState.Disconnected);
-                if (this.socket) {
+                const isStillCurrentSocket = this.socket === socket;
+                if (isStillCurrentSocket && socket) {
+                    try {
+                        socket.shutDown();
+                    } catch {
+                    }
+                    try {
+                        socket.close();
+                    } catch {
+                    }
+                    this.socket = null;
                     this.onNetChannelError?.(this, NetworkErrorCodeEnum.ConnectError, "Connect failure.");
                 }
                 return false;
@@ -77,6 +115,18 @@ export class WebSocketChannel extends NetChannelBase {
             return this._onConnected(userData);
         } catch (error) {
             this.isConnecting = false;
+            this.setState(NetChannelState.Disconnected);
+            if (this.socket === socket && socket) {
+                try {
+                    socket.shutDown();
+                } catch {
+                }
+                try {
+                    socket.close();
+                } catch {
+                }
+                this.socket = null;
+            }
             if (this.onNetChannelError) {
                 this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error instanceof Error ? error.message : String(error));
                 return false;
@@ -90,9 +140,9 @@ export class WebSocketChannel extends NetChannelBase {
      * @param userData 可选的连接附加数据。
      * @returns 初始化是否成功。
      */
-    private _onConnected(userData?: Object): boolean {
+    protected _onConnected(userData?: Object): boolean {
         this.isConnecting = false;
-        const socket: WebNetSocket = this.socket as WebNetSocket;
+        const socket: INetSocket = this.socket;
         if (!socket || !socket.isConnected) {
             this.active = false;
             this.setState(NetChannelState.Disconnected);
@@ -101,7 +151,7 @@ export class WebSocketChannel extends NetChannelBase {
 
         this.sendMsgCount = 0;
         this.receiveMsgCount = 0;
-        this._sendMessagePoolQueue.clear();
+        this._releasePendingSendRequests();
         this._setLastCloseSource(NetChannelCloseSource.None);
         this.setState(NetChannelState.Connected);
         this.onNetChannelConnected?.(this, userData);
@@ -126,9 +176,8 @@ export class WebSocketChannel extends NetChannelBase {
             if (!serializeResult) {
                 throw new FlFrameworkException("serialize message error");
             }
-            const socket: WebNetSocket = this.socket as WebNetSocket;
-            const data = this._sendStream.getNetData();
-            socket.send(data);
+            const data = this._transformOutgoingPacket(this._sendStream.getNetData());
+            this.socket.send(data);
             return serializeResult;
         } finally {
             this._sendStream.reset();
@@ -136,10 +185,27 @@ export class WebSocketChannel extends NetChannelBase {
     }
 
     /**
-     * 处理底层收到的网络数据。
-     * @param data 原始网络数据。
+     * 对序列化完成的单条逻辑包做传输层封装（子类如 `StreamNetChannel` 可在此添加长度包头）。
+     * @param packetData 逻辑数据包。
+     * @returns 交给底层 Socket 发送的数据。
      */
-    private _onMessage(data: NetDataType): void {
+    protected _transformOutgoingPacket(packetData: NetDataType): NetDataType {
+        return packetData;
+    }
+
+    /**
+     * 接收底层 Socket 回调的原始数据（子类如 `StreamNetChannel` 可覆写做粘包/半包拆帧）。
+     * @param rawData 原始网络数据。
+     */
+    protected _onMessage(rawData: NetDataType): void {
+        this._dispatchCompletePacket(rawData);
+    }
+
+    /**
+     * 处理一条已具备完整边界的逻辑数据包。
+     * @param data 完整数据包字节或文本。
+     */
+    protected _dispatchCompletePacket(data: NetDataType): void {
         let messageObject: NetResponseObject = null;
         let enqueued = false;
         try {
@@ -186,10 +252,10 @@ export class WebSocketChannel extends NetChannelBase {
     }
 
     /**
-     * 处理底层 WebSocket 关闭事件。
+     * 处理底层连接关闭事件。
      * @param ev 关闭事件对象。
      */
-    private _onClose(ev: CloseEvent): void {
+    protected _onClose(ev?: { reason?: string } | CloseEvent): void {
         const wasConnecting = this.isConnecting;
         const wasActive = this.active;
         const closeReason = ev?.reason || (wasConnecting ? "Connection closed before connect completed." : "Network channel closed.");
@@ -205,9 +271,7 @@ export class WebSocketChannel extends NetChannelBase {
         this._releasePendingReceiveMessages();
         this.socket = null;
 
-        if (wasConnecting) {
-            this.onNetChannelError?.(this, closeErrorCode, closeReason);
-        } else if (wasActive) {
+        if (wasConnecting || wasActive) {
             this.onNetChannelError?.(this, closeErrorCode, closeReason);
         }
 
@@ -217,8 +281,7 @@ export class WebSocketChannel extends NetChannelBase {
     /**
      * 获取通道是否已关闭。
      */
-    private get isClosed(): boolean {
+    protected get isClosed(): boolean {
         return !this.socket || !this.socket.isConnected;
     }
 }
-

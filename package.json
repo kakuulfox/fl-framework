@@ -5,6 +5,12 @@
     "main": "./dist/fl-framework.mjs",
     "module": "./dist/fl-framework.mjs",
     "types": "./dist/fl-framework.d.ts",
+    "sideEffects": [
+        "./dist/full.mjs",
+        "./dist/full.min.mjs",
+        "./dist/profiles/*/full.mjs",
+        "./dist/profiles/*/full.min.mjs"
+    ],
     "repository": {
         "type": "git",
         "url": "https://github.com/fl-framework"
@@ -15,30 +21,180 @@
             "import": "./dist/fl-framework.mjs",
             "default": "./dist/fl-framework.mjs"
         },
+        "./mvvm": {
+            "types": "./dist/mvvm.d.ts",
+            "import": "./dist/mvvm.mjs",
+            "default": "./dist/mvvm.mjs"
+        },
+        "./protobuf": {
+            "types": "./dist/protobuf.d.ts",
+            "import": "./dist/protobuf.mjs",
+            "default": "./dist/protobuf.mjs"
+        },
+        "./profiler": {
+            "types": "./dist/profiler.d.ts",
+            "import": "./dist/profiler.mjs",
+            "default": "./dist/profiler.mjs"
+        },
+        "./hot-update": {
+            "types": "./dist/hot-update.d.ts",
+            "import": "./dist/hot-update.mjs",
+            "default": "./dist/hot-update.mjs"
+        },
+        "./full": {
+            "types": "./dist/full.d.ts",
+            "import": "./dist/full.mjs",
+            "default": "./dist/full.mjs"
+        },
         "./profiles/core": {
             "types": "./dist/profiles/core/fl-framework.d.ts",
             "import": "./dist/profiles/core/fl-framework.mjs",
             "default": "./dist/profiles/core/fl-framework.mjs"
+        },
+        "./profiles/core/mvvm": {
+            "types": "./dist/profiles/core/mvvm.d.ts",
+            "import": "./dist/profiles/core/mvvm.mjs",
+            "default": "./dist/profiles/core/mvvm.mjs"
+        },
+        "./profiles/core/protobuf": {
+            "types": "./dist/profiles/core/protobuf.d.ts",
+            "import": "./dist/profiles/core/protobuf.mjs",
+            "default": "./dist/profiles/core/protobuf.mjs"
+        },
+        "./profiles/core/profiler": {
+            "types": "./dist/profiles/core/profiler.d.ts",
+            "import": "./dist/profiles/core/profiler.mjs",
+            "default": "./dist/profiles/core/profiler.mjs"
+        },
+        "./profiles/core/hot-update": {
+            "types": "./dist/profiles/core/hot-update.d.ts",
+            "import": "./dist/profiles/core/hot-update.mjs",
+            "default": "./dist/profiles/core/hot-update.mjs"
+        },
+        "./profiles/core/full": {
+            "types": "./dist/profiles/core/full.d.ts",
+            "import": "./dist/profiles/core/full.mjs",
+            "default": "./dist/profiles/core/full.mjs"
         },
         "./profiles/cocos": {
             "types": "./dist/profiles/cocos/fl-framework.d.ts",
             "import": "./dist/profiles/cocos/fl-framework.mjs",
             "default": "./dist/profiles/cocos/fl-framework.mjs"
         },
+        "./profiles/cocos/mvvm": {
+            "types": "./dist/profiles/cocos/mvvm.d.ts",
+            "import": "./dist/profiles/cocos/mvvm.mjs",
+            "default": "./dist/profiles/cocos/mvvm.mjs"
+        },
+        "./profiles/cocos/protobuf": {
+            "types": "./dist/profiles/cocos/protobuf.d.ts",
+            "import": "./dist/profiles/cocos/protobuf.mjs",
+            "default": "./dist/profiles/cocos/protobuf.mjs"
+        },
+        "./profiles/cocos/profiler": {
+            "types": "./dist/profiles/cocos/profiler.d.ts",
+            "import": "./dist/profiles/cocos/profiler.mjs",
+            "default": "./dist/profiles/cocos/profiler.mjs"
+        },
+        "./profiles/cocos/hot-update": {
+            "types": "./dist/profiles/cocos/hot-update.d.ts",
+            "import": "./dist/profiles/cocos/hot-update.mjs",
+            "default": "./dist/profiles/cocos/hot-update.mjs"
+        },
+        "./profiles/cocos/full": {
+            "types": "./dist/profiles/cocos/full.d.ts",
+            "import": "./dist/profiles/cocos/full.mjs",
+            "default": "./dist/profiles/cocos/full.mjs"
+        },
         "./profiles/unity": {
             "types": "./dist/profiles/unity/fl-framework.d.ts",
             "import": "./dist/profiles/unity/fl-framework.mjs",
             "default": "./dist/profiles/unity/fl-framework.mjs"
+        },
+        "./profiles/unity/mvvm": {
+            "types": "./dist/profiles/unity/mvvm.d.ts",
+            "import": "./dist/profiles/unity/mvvm.mjs",
+            "default": "./dist/profiles/unity/mvvm.mjs"
+        },
+        "./profiles/unity/protobuf": {
+            "types": "./dist/profiles/unity/protobuf.d.ts",
+            "import": "./dist/profiles/unity/protobuf.mjs",
+            "default": "./dist/profiles/unity/protobuf.mjs"
+        },
+        "./profiles/unity/profiler": {
+            "types": "./dist/profiles/unity/profiler.d.ts",
+            "import": "./dist/profiles/unity/profiler.mjs",
+            "default": "./dist/profiles/unity/profiler.mjs"
+        },
+        "./profiles/unity/hot-update": {
+            "types": "./dist/profiles/unity/hot-update.d.ts",
+            "import": "./dist/profiles/unity/hot-update.mjs",
+            "default": "./dist/profiles/unity/hot-update.mjs"
+        },
+        "./profiles/unity/full": {
+            "types": "./dist/profiles/unity/full.d.ts",
+            "import": "./dist/profiles/unity/full.mjs",
+            "default": "./dist/profiles/unity/full.mjs"
         },
         "./profiles/godot": {
             "types": "./dist/profiles/godot/fl-framework.d.ts",
             "import": "./dist/profiles/godot/fl-framework.mjs",
             "default": "./dist/profiles/godot/fl-framework.mjs"
         },
+        "./profiles/godot/mvvm": {
+            "types": "./dist/profiles/godot/mvvm.d.ts",
+            "import": "./dist/profiles/godot/mvvm.mjs",
+            "default": "./dist/profiles/godot/mvvm.mjs"
+        },
+        "./profiles/godot/protobuf": {
+            "types": "./dist/profiles/godot/protobuf.d.ts",
+            "import": "./dist/profiles/godot/protobuf.mjs",
+            "default": "./dist/profiles/godot/protobuf.mjs"
+        },
+        "./profiles/godot/profiler": {
+            "types": "./dist/profiles/godot/profiler.d.ts",
+            "import": "./dist/profiles/godot/profiler.mjs",
+            "default": "./dist/profiles/godot/profiler.mjs"
+        },
+        "./profiles/godot/hot-update": {
+            "types": "./dist/profiles/godot/hot-update.d.ts",
+            "import": "./dist/profiles/godot/hot-update.mjs",
+            "default": "./dist/profiles/godot/hot-update.mjs"
+        },
+        "./profiles/godot/full": {
+            "types": "./dist/profiles/godot/full.d.ts",
+            "import": "./dist/profiles/godot/full.mjs",
+            "default": "./dist/profiles/godot/full.mjs"
+        },
         "./profiles/all": {
             "types": "./dist/profiles/all/fl-framework.d.ts",
             "import": "./dist/profiles/all/fl-framework.mjs",
             "default": "./dist/profiles/all/fl-framework.mjs"
+        },
+        "./profiles/all/mvvm": {
+            "types": "./dist/profiles/all/mvvm.d.ts",
+            "import": "./dist/profiles/all/mvvm.mjs",
+            "default": "./dist/profiles/all/mvvm.mjs"
+        },
+        "./profiles/all/protobuf": {
+            "types": "./dist/profiles/all/protobuf.d.ts",
+            "import": "./dist/profiles/all/protobuf.mjs",
+            "default": "./dist/profiles/all/protobuf.mjs"
+        },
+        "./profiles/all/profiler": {
+            "types": "./dist/profiles/all/profiler.d.ts",
+            "import": "./dist/profiles/all/profiler.mjs",
+            "default": "./dist/profiles/all/profiler.mjs"
+        },
+        "./profiles/all/hot-update": {
+            "types": "./dist/profiles/all/hot-update.d.ts",
+            "import": "./dist/profiles/all/hot-update.mjs",
+            "default": "./dist/profiles/all/hot-update.mjs"
+        },
+        "./profiles/all/full": {
+            "types": "./dist/profiles/all/full.d.ts",
+            "import": "./dist/profiles/all/full.mjs",
+            "default": "./dist/profiles/all/full.mjs"
         },
         "./profiles/manifest.json": {
             "default": "./dist/profiles/manifest.json"
@@ -48,6 +204,22 @@
         "dist/fl-framework.mjs",
         "dist/fl-framework.min.mjs",
         "dist/fl-framework.d.ts",
+        "dist/fl-framework.internal.d.ts",
+        "dist/mvvm.mjs",
+        "dist/mvvm.min.mjs",
+        "dist/mvvm.d.ts",
+        "dist/protobuf.mjs",
+        "dist/protobuf.min.mjs",
+        "dist/protobuf.d.ts",
+        "dist/profiler.mjs",
+        "dist/profiler.min.mjs",
+        "dist/profiler.d.ts",
+        "dist/hot-update.mjs",
+        "dist/hot-update.min.mjs",
+        "dist/hot-update.d.ts",
+        "dist/full.mjs",
+        "dist/full.min.mjs",
+        "dist/full.d.ts",
         "dist/profiles/**"
     ],
     "scripts": {
@@ -78,17 +250,12 @@
     "license": "MIT",
     "homepage": "https://fl-framework.com/",
     "dependencies": {
-        "@types/node": "^14.0.1",
-        "lodash": "^4.17.15",
         "protobufjs": "^7.5.4",
-        "ts-node": "^10.9.2",
-        "tslib": "^2.8.1",
-        "typescript": "^5.8.2"
+        "tslib": "^2.8.1"
     },
     "devDependencies": {
         "@rollup/plugin-commonjs": "^29.0.2",
         "@rollup/plugin-node-resolve": "^16.0.3",
-        "@types/lodash": "^4.14.150",
         "@types/node": "^14.0.1",
         "dts-bundle-generator": "^9.5.1",
         "gulp": "^4.0.2",
@@ -97,6 +264,8 @@
         "gulp-typescript": "^6.0.0-alpha.1",
         "gulp-uglify-es": "^3.0.0",
         "rollup": "^4.40.0",
-        "typedoc": "^0.27.9"
+        "ts-node": "^10.9.2",
+        "typedoc": "^0.27.9",
+        "typescript": "^5.8.2"
     }
 }

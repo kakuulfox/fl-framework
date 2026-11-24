@@ -5,6 +5,7 @@ import {
     RuntimeProfilerDiagnosticBundleSinkKind,
     RuntimeProfilerMetadataValue
 } from "./runtime-profiler-types";
+import { utf8ByteLength } from "../util/utf8-codec";
 
 const DEFAULT_MEMORY_SINK_ID = "profiler.memory";
 const DEFAULT_FILE_SINK_ID = "profiler.file";
@@ -434,13 +435,7 @@ function sanitizeFilename(value: string): string {
 }
 
 function getUtf8ByteLength(text: string): number {
-    const encoderConstructor = (globalThis as {
-        readonly TextEncoder?: new () => { encode(value: string): { readonly length: number } };
-    }).TextEncoder;
-    if (encoderConstructor) {
-        return new encoderConstructor().encode(text).length;
-    }
-    return unescape(encodeURIComponent(text)).length;
+    return utf8ByteLength(text);
 }
 
 function trimArrayHead<T>(items: T[], maxLength: number): void {

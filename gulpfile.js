@@ -1,26 +1,23 @@
 /*
  * @Author: Feeling
  * @Date: 2024-07-17 20:58:53
- * @LastEditTime: 2025-04-23 20:02:19
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\gulpfile.js
- * @Description: 
+ * @Description: 多引擎 profile + 小游戏按需子路径构建管线
  */
-const gulp = require('gulp')
-const rollup = require('rollup')
-const { nodeResolve } = require('@rollup/plugin-node-resolve');
-const commonjs = require('@rollup/plugin-commonjs');
-const ts = require('gulp-typescript');
-const terser = require('terser');
-const fs = require('fs');
-const tsProject = ts.createProject('tsconfig.json', {
-    declaration: true
-});
-const { spawn } = require('child_process');
-const path = require('path');
+const gulp = require("gulp");
+const rollup = require("rollup");
+const { nodeResolve } = require("@rollup/plugin-node-resolve");
+const commonjs = require("@rollup/plugin-commonjs");
+const terser = require("terser");
+const fs = require("fs");
+const { spawn } = require("child_process");
+const path = require("path");
 
 const FRAMEWORK_PROFILE = (process.env.FRAMEWORK_PROFILE || "cocos").toLowerCase();
 const IS_RELEASE_PROFILE_BUILD = process.env.FRAMEWORK_RELEASE_BUILD === "true";
+
 const ENTRY_FILE_MAP = {
     core: "src/entries/fl-framework.core.ts",
     cocos: "src/entries/fl-framework.cocos.ts",
@@ -28,10 +25,33 @@ const ENTRY_FILE_MAP = {
     godot: "src/entries/fl-framework.godot.ts",
     all: "src/entries/fl-framework.all.ts"
 };
+
+const SUBPATH_NAMES = ["mvvm", "protobuf", "profiler", "hot-update"];
+
+function resolveSubpathEntryFile(subpathName) {
+    switch (subpathName) {
+        case "mvvm":
+            return "src/entries/subpaths/fl-framework.mvvm.ts";
+        case "protobuf":
+            return "src/entries/subpaths/fl-framework.protobuf.ts";
+        case "profiler":
+            return "src/entries/subpaths/fl-framework.profiler.ts";
+        case "hot-update":
+            return (FRAMEWORK_PROFILE === "cocos" || FRAMEWORK_PROFILE === "all")
+                ? "src/entries/subpaths/fl-framework.hot-update.cocos.ts"
+                : "src/entries/subpaths/fl-framework.hot-update.core.ts";
+        default:
+            throw new Error(`Unknown subpath entry: ${subpathName}`);
+    }
+}
+
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "full"];
+
 const PROTOBUF_INQUIRE_SHIM_PATH = path.join(process.cwd(), "scripts", "rollup-shims", "protobufjs-inquire-noeval.js");
 const ALL_PROFILE_NAMES = Object.keys(ENTRY_FILE_MAP);
 const BASE_TSCONFIG_PATH = path.join(process.cwd(), "tsconfig.json");
 const BASE_TSCONFIG = JSON.parse(fs.readFileSync(BASE_TSCONFIG_PATH, "utf8"));
+
 const PROFILE_SCOPE_MAP = {
     core: {
         include: [
@@ -46,7 +66,8 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.unity.ts",
             "./src/entries/fl-framework.godot.ts",
-            "./src/entries/fl-framework.all.ts"
+            "./src/entries/fl-framework.all.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts"
         ]
     },
     cocos: {
@@ -62,7 +83,8 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.core.ts",
             "./src/entries/fl-framework.unity.ts",
             "./src/entries/fl-framework.godot.ts",
-            "./src/entries/fl-framework.all.ts"
+            "./src/entries/fl-framework.all.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.core.ts"
         ]
     },
     unity: {
@@ -78,7 +100,8 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.core.ts",
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.godot.ts",
-            "./src/entries/fl-framework.all.ts"
+            "./src/entries/fl-framework.all.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts"
         ]
     },
     godot: {
@@ -94,7 +117,8 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.core.ts",
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.unity.ts",
-            "./src/entries/fl-framework.all.ts"
+            "./src/entries/fl-framework.all.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts"
         ]
     },
     all: {
@@ -110,6 +134,11 @@ const PROFILE_SCOPE_MAP = {
     }
 };
 
+const VIRTUAL_PEER_BASE_ID = "\0fl-peer:base";
+const VIRTUAL_PEER_NET_ID = "\0fl-peer:net";
+const VIRTUAL_PEER_DIAGNOSTICS_ID = "\0fl-peer:diagnostics";
+const PEER_CORE_EXTERNAL_ID = "__FL_PEER_CORE__";
+
 function resolveEntryFile() {
     const entryFile = ENTRY_FILE_MAP[FRAMEWORK_PROFILE];
     if (!entryFile) {
@@ -123,8 +152,9 @@ function resolveBuildJsEntry() {
     return path.join("build", resolveEntryFile().replace(/\.ts$/, ".js"));
 }
 
-function resolveBuildDtsEntry() {
-    return path.join("build", resolveEntryFile().replace(/\.ts$/, ".d.ts"));
+function resolveSubpathBuildJsEntry(subpathName) {
+    const entryFile = resolveSubpathEntryFile(subpathName);
+    return path.join("build", entryFile.replace(/\.ts$/, ".js"));
 }
 
 function resolveRootDistDir() {
@@ -137,10 +167,6 @@ function resolveProfileDistDir() {
 
 function resolveRootDistRuntimeDir() {
     return path.join(resolveRootDistDir(), "runtime");
-}
-
-function resolveProfileDistRuntimeDir() {
-    return path.join(resolveProfileDistDir(), "runtime");
 }
 
 function resolveRootDistTypesDir() {
@@ -235,39 +261,6 @@ function copyFileToDirectory(sourceFilePath, targetDir) {
     fs.copyFileSync(sourceFilePath, path.join(targetDir, path.basename(sourceFilePath)));
 }
 
-function copyDirectoryRecursive(sourceDir, targetDir) {
-    if (!fs.existsSync(sourceDir)) {
-        return;
-    }
-
-    const stat = fs.statSync(sourceDir);
-    if (!stat.isDirectory()) {
-        return;
-    }
-
-    ensureDirectory(targetDir);
-
-    for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-        if (entry.name === "dist") {
-            continue;
-        }
-
-        const sourcePath = path.join(sourceDir, entry.name);
-        const targetPath = path.join(targetDir, entry.name);
-
-        if (entry.isDirectory()) {
-            copyDirectoryRecursive(sourcePath, targetPath);
-            continue;
-        }
-
-        if (!entry.name.endsWith(".d.ts")) {
-            continue;
-        }
-
-        fs.copyFileSync(sourcePath, targetPath);
-    }
-}
-
 function protobufjsNoEvalInquirePlugin() {
     return {
         name: "protobufjs-no-eval-inquire",
@@ -281,41 +274,96 @@ function protobufjsNoEvalInquirePlugin() {
     };
 }
 
-function copyDirectoryRecursiveAll(sourceDir, targetDir) {
-    if (!fs.existsSync(sourceDir)) {
-        return;
-    }
+/**
+ * 将子路径扩展对核心单例/基类的引用桥接到同目录的 `./fl-framework.mjs`，
+ * 确保小游戏主包与分包共享同一份 `FLFrameworkLaunch` 单例且无核心代码重复。
+ */
+function leanCorePeerBridgePlugin() {
+    const buildSrcRoot = toPosixPath(path.resolve(process.cwd(), "build", "src")) + "/";
 
-    const stat = fs.statSync(sourceDir);
-    if (!stat.isDirectory()) {
-        return;
-    }
+    return {
+        name: "fl-lean-core-peer-bridge",
+        resolveId(source, importer) {
+            if (!importer || importer.startsWith("\0")) {
+                return null;
+            }
+            if (!source.startsWith(".")) {
+                return null;
+            }
 
-    ensureDirectory(targetDir);
+            const resolved = toPosixPath(path.resolve(path.dirname(importer), source));
+            const normalized = resolved.endsWith(".js") ? resolved : `${resolved}.js`;
+            if (!normalized.startsWith(buildSrcRoot)) {
+                return null;
+            }
 
-    for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-        const sourcePath = path.join(sourceDir, entry.name);
-        const targetPath = path.join(targetDir, entry.name);
+            const rel = normalized.slice(buildSrcRoot.length);
+            if (rel.startsWith("base/") || rel === "util/utf8-codec.js") {
+                return VIRTUAL_PEER_BASE_ID;
+            }
+            if (rel.startsWith("network/") && !rel.startsWith("network/extensions/protobuf/")) {
+                return VIRTUAL_PEER_NET_ID;
+            }
+            if (
+                rel === "diagnostics/runtime-diagnostics-module.js"
+                || rel === "diagnostics/runtime-memory-sampler.js"
+                || rel === "diagnostics/runtime-diagnostics-types.js"
+            ) {
+                return VIRTUAL_PEER_DIAGNOSTICS_ID;
+            }
 
-        if (entry.isDirectory()) {
-            copyDirectoryRecursiveAll(sourcePath, targetPath);
-            continue;
+            return null;
+        },
+        load(id) {
+            if (id === VIRTUAL_PEER_BASE_ID) {
+                return [
+                    `export {`,
+                    `    FLFrameworkLaunch,`,
+                    `    FLFrameworkModule,`,
+                    `    FLLogger,`,
+                    `    FLLogLevel,`,
+                    `    FlFrameworkException,`,
+                    `    addRuntimeProfilerTraceSink,`,
+                    `    removeRuntimeProfilerTraceSink,`,
+                    `    setDefaultRuntimeProfilerBootstrapResolver,`,
+                    `    getDefaultRuntimeProfilerBootstrapResolver,`,
+                    `    resolveBootstrappedRuntimeProfiler,`,
+                    `    recordRuntimeProfilerTimelineEvent,`,
+                    `    upsertRuntimeProfilerResourceAttribution,`,
+                    `    removeRuntimeProfilerResourceAttribution,`,
+                    `    encodeUtf8,`,
+                    `    decodeUtf8,`,
+                    `    utf8ByteLength`,
+                    `} from "${PEER_CORE_EXTERNAL_ID}";`
+                ].join("\n");
+            }
+
+            if (id === VIRTUAL_PEER_NET_ID) {
+                return [
+                    `import { net } from "${PEER_CORE_EXTERNAL_ID}";`,
+                    `export const BaseNetworkChannelHelper = net.adapter.BaseNetworkChannelHelper;`,
+                    `export const BaseMessageReceiveBodyHandler = net.adapter.BaseMessageReceiveBodyHandler;`,
+                    `export const BaseMessageReceiveHeaderHandler = net.adapter.BaseMessageReceiveHeaderHandler;`,
+                    `export const BaseMessageSendHandler = net.adapter.BaseMessageSendHandler;`,
+                    `export const NetRequestObject = net.NetRequestObject;`,
+                    `export const NetResponseObject = net.NetResponseObject;`,
+                    `export const NetSendStream = net.NetSendStream;`,
+                    `export const NetDataType = net.NetDataType;`,
+                    `export const NetMessageType = net.NetMessageType;`
+                ].join("\n");
+            }
+
+            if (id === VIRTUAL_PEER_DIAGNOSTICS_ID) {
+                return [
+                    `import { RuntimeDiagnosticsModule, diagnostics } from "${PEER_CORE_EXTERNAL_ID}";`,
+                    `export { RuntimeDiagnosticsModule };`,
+                    `export const captureRuntimeMemorySnapshot = diagnostics.captureRuntimeMemorySnapshot;`
+                ].join("\n");
+            }
+
+            return null;
         }
-
-        fs.copyFileSync(sourcePath, targetPath);
-    }
-}
-
-function createDistRootDeclaration(targetDir) {
-    const entryDeclaration = toPosixPath(resolveEntryFile().replace(/^src\//, "./types/src/").replace(/\.ts$/, ""));
-    const content = [
-        "// Auto-generated by gulp build. Do not edit manually.",
-        `export * from "${entryDeclaration}";`,
-        ""
-    ].join("\n");
-
-    ensureDirectory(targetDir);
-    fs.writeFileSync(path.join(targetDir, "fl-framework.d.ts"), content, "utf8");
+    };
 }
 
 function resolveAmbientModuleSpecifier(moduleId, specifier) {
@@ -370,8 +418,6 @@ function createBundledDeclarationShims(content) {
         /["']src\/mvvm\/mobx\/mobx["']/.test(content) &&
         !content.includes("declare module \"src/mvvm/mobx/mobx\"")
     ) {
-        // The vendored MobX runtime ships as JS plus .d.ts. The declaration
-        // bundle consumes the .d.ts during type-checking but does not emit it.
         shims.push([
             `declare module "src/mvvm/mobx/mobx" {`,
             `    export type Lambda = () => void;`,
@@ -412,7 +458,9 @@ function createBundledDeclarationShims(content) {
     return [content.trimEnd(), "", ...shims].join("\n");
 }
 
-function createBundledDeclaration(entryFile, targetFilePath) {
+function createBundledDeclarations(entryFile, profileDistDir) {
+    const internalTargetFilePath = path.join(profileDistDir, "fl-framework.internal.d.ts");
+    const targetFilePath = path.join(profileDistDir, "fl-framework.d.ts");
     const profileScope = getProfileScopeConfig();
     const tempConfigPath = createTemporaryTsConfig(
         `tsconfig.temp.${FRAMEWORK_PROFILE}.dts.json`,
@@ -421,7 +469,7 @@ function createBundledDeclaration(entryFile, targetFilePath) {
                 declaration: true,
                 emitDeclarationOnly: true,
                 allowJs: false,
-                outFile: toPosixPath(path.relative(process.cwd(), targetFilePath)),
+                outFile: toPosixPath(path.relative(process.cwd(), internalTargetFilePath)),
                 module: "system",
                 rootDir: ".",
                 outDir: "./build-dts-temp"
@@ -441,19 +489,87 @@ function createBundledDeclaration(entryFile, targetFilePath) {
             .then(() => {
                 try {
                     const entryModuleId = toPosixPath(entryFile.replace(/\.ts$/, ""));
+                    const mvvmModuleId = "src/entries/subpaths/fl-framework.mvvm";
+                    const protobufModuleId = "src/entries/subpaths/fl-framework.protobuf";
+                    const profilerModuleId = "src/entries/subpaths/fl-framework.profiler";
+                    const hotUpdateModuleId = toPosixPath(resolveSubpathEntryFile("hot-update").replace(/\.ts$/, ""));
+
                     const bundledDeclaration = createBundledDeclarationShims(
-                        normalizeBundledDeclarationImports(fs.readFileSync(targetFilePath, "utf8"))
+                        normalizeBundledDeclarationImports(fs.readFileSync(internalTargetFilePath, "utf8"))
                     );
-                    const wrappedDeclaration = [
+                    const wrappedInternalDeclaration = [
                         bundledDeclaration.trimEnd(),
                         "",
                         `declare module "fl-framework" {`,
                         `    export * from "${entryModuleId}";`,
                         `}`,
+                        `declare module "fl-framework/mvvm" {`,
+                        `    export * from "${mvvmModuleId}";`,
+                        `}`,
+                        `declare module "fl-framework/protobuf" {`,
+                        `    export * from "${protobufModuleId}";`,
+                        `}`,
+                        `declare module "fl-framework/profiler" {`,
+                        `    export * from "${profilerModuleId}";`,
+                        `}`,
+                        `declare module "fl-framework/hot-update" {`,
+                        `    export * from "${hotUpdateModuleId}";`,
+                        `}`,
+                        `declare module "fl-framework/full" {`,
+                        `    export * from "${entryModuleId}";`,
+                        `    export * as mvvm from "${mvvmModuleId}";`,
+                        `    export * as protobuf from "${protobufModuleId}";`,
+                        `    export * from "${profilerModuleId}";`,
+                        `    export * from "${hotUpdateModuleId}";`,
+                        `}`,
                         ""
                     ].join("\n");
 
-                    fs.writeFileSync(targetFilePath, wrappedDeclaration, "utf8");
+                    fs.writeFileSync(internalTargetFilePath, wrappedInternalDeclaration, "utf8");
+
+                    const rootModuleDts = [
+                        `/// <reference path="./fl-framework.internal.d.ts" />`,
+                        `export * from "${entryModuleId}";`,
+                        ""
+                    ].join("\n");
+                    fs.writeFileSync(targetFilePath, rootModuleDts, "utf8");
+
+                    const subpathDtsMap = {
+                        mvvm: [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${mvvmModuleId}";`,
+                            ""
+                        ].join("\n"),
+                        protobuf: [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${protobufModuleId}";`,
+                            ""
+                        ].join("\n"),
+                        profiler: [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${profilerModuleId}";`,
+                            ""
+                        ].join("\n"),
+                        "hot-update": [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${hotUpdateModuleId}";`,
+                            ""
+                        ].join("\n"),
+                        full: [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${entryModuleId}";`,
+                            `export * as mvvm from "${mvvmModuleId}";`,
+                            `export * as protobuf from "${protobufModuleId}";`,
+                            `export * from "${profilerModuleId}";`,
+                            `export * from "${hotUpdateModuleId}";`,
+                            ""
+                        ].join("\n")
+                    };
+
+                    for (const [subpathName, dtsContent] of Object.entries(subpathDtsMap)) {
+                        fs.writeFileSync(path.join(profileDistDir, `${subpathName}.d.ts`), dtsContent, "utf8");
+                    }
+
                     cleanup();
                     resolve();
                 } catch (error) {
@@ -476,9 +592,12 @@ function syncProfileArtifactsToRootDist() {
     removeDirectory(resolveRootDistTypesDir());
     removeDirectory(resolveRootDistRuntimeDir());
 
-    copyFileToDirectory(path.join(profileDistDir, "fl-framework.mjs"), rootDistDir);
-    copyFileToDirectory(path.join(profileDistDir, "fl-framework.min.mjs"), rootDistDir);
-    copyFileToDirectory(path.join(profileDistDir, "fl-framework.d.ts"), rootDistDir);
+    copyFileToDirectory(path.join(profileDistDir, "fl-framework.internal.d.ts"), rootDistDir);
+    for (const baseName of BUNDLE_BASE_NAMES) {
+        copyFileToDirectory(path.join(profileDistDir, `${baseName}.mjs`), rootDistDir);
+        copyFileToDirectory(path.join(profileDistDir, `${baseName}.min.mjs`), rootDistDir);
+        copyFileToDirectory(path.join(profileDistDir, `${baseName}.d.ts`), rootDistDir);
+    }
 }
 
 function removeFileIfExists(filePath) {
@@ -488,14 +607,14 @@ function removeFileIfExists(filePath) {
 }
 
 const onwarn = warning => {
-    // Silence circular dependency warning for moment package
-    if (warning.code === 'CIRCULAR_DEPENDENCY')
-        return
+    if (warning.code === "CIRCULAR_DEPENDENCY") {
+        return;
+    }
 
-    console.warn(`(!) ${warning.message}`)
-}
+    console.warn(`(!) ${warning.message}`);
+};
 
-gulp.task('buildJs', () => {
+gulp.task("buildJs", () => {
     removeDirectory("./build");
     const profileScope = getProfileScopeConfig();
     const tempConfigPath = createTemporaryTsConfig(
@@ -512,7 +631,7 @@ gulp.task('buildJs', () => {
     );
 
     return runTypeScriptProject(tempConfigPath, "tsc");
-})
+});
 
 gulp.task("cleanLegacyArtifacts", function (done) {
     const legacyFiles = [
@@ -520,10 +639,15 @@ gulp.task("cleanLegacyArtifacts", function (done) {
         "dist/flframework.min.mjs",
         "dist/fl-framework.js",
         "dist/fl-framework.js.map",
-        path.join(resolveRootDistDir(), "fl-framework.mjs"),
-        path.join(resolveRootDistDir(), "fl-framework.min.mjs"),
-        path.join(resolveRootDistDir(), "fl-framework.d.ts")
+        "dist/fl-framework.internal.d.ts"
     ];
+    for (const baseName of BUNDLE_BASE_NAMES) {
+        legacyFiles.push(
+            path.join(resolveRootDistDir(), `${baseName}.mjs`),
+            path.join(resolveRootDistDir(), `${baseName}.min.mjs`),
+            path.join(resolveRootDistDir(), `${baseName}.d.ts`)
+        );
+    }
 
     for (const file of legacyFiles) {
         removeFileIfExists(file);
@@ -541,11 +665,13 @@ gulp.task("cleanLegacyArtifacts", function (done) {
 });
 
 gulp.task("rollup", async function () {
-    ensureDirectory(resolveProfileDistDir());
+    const distDir = resolveProfileDistDir();
+    ensureDirectory(distDir);
 
-    const bundle = await rollup.rollup({
+    // 1. 精简核心 + 对应引擎适配器主包
+    const coreBundle = await rollup.rollup({
         input: resolveBuildJsEntry(),
-        external: ['cc', 'cc/env', 'godot', 'godot-jsb'],
+        external: ["cc", "cc/env", "godot", "godot-jsb"],
         plugins: [
             protobufjsNoEvalInquirePlugin(),
             nodeResolve({
@@ -556,35 +682,79 @@ gulp.task("rollup", async function () {
         onwarn
     });
 
-    await bundle.write({
-        file: path.join(resolveProfileDistDir(), 'fl-framework.mjs'),
-        format: 'esm',
+    await coreBundle.write({
+        file: path.join(distDir, "fl-framework.mjs"),
+        format: "esm",
         extend: true,
-        name: 'flui',
+        name: "flui"
     });
+    await coreBundle.close();
+
+    // 2. 按需重扩展子路径包（共享 ./fl-framework.mjs 单例，零核心重复）
+    for (const subpathName of SUBPATH_NAMES) {
+        const subBundle = await rollup.rollup({
+            input: resolveSubpathBuildJsEntry(subpathName),
+            external: ["cc", "cc/env", "godot", "godot-jsb", PEER_CORE_EXTERNAL_ID],
+            plugins: [
+                leanCorePeerBridgePlugin(),
+                protobufjsNoEvalInquirePlugin(),
+                nodeResolve({
+                    preferBuiltins: false
+                }),
+                commonjs()
+            ],
+            onwarn
+        });
+
+        await subBundle.write({
+            file: path.join(distDir, `${subpathName}.mjs`),
+            format: "esm",
+            paths: {
+                [PEER_CORE_EXTERNAL_ID]: "./fl-framework.mjs"
+            }
+        });
+        await subBundle.close();
+    }
+
+    // 3. 桌面端 / 传统单入口全量聚合包
+    const fullEntryCode = [
+        `import { enableRuntimeProfilerBootstrap } from "./profiler.mjs";`,
+        `enableRuntimeProfilerBootstrap(true);`,
+        `export * from "./fl-framework.mjs";`,
+        `export * as mvvm from "./mvvm.mjs";`,
+        `export * as protobuf from "./protobuf.mjs";`,
+        `export * from "./profiler.mjs";`,
+        `export * from "./hot-update.mjs";`,
+        ""
+    ].join("\n");
+    fs.writeFileSync(path.join(distDir, "full.mjs"), fullEntryCode, "utf8");
 });
 
-gulp.task("uglify", function () {
-    return new Promise(async function (resolve, reject) {
-        try {
-            const distDir = resolveProfileDistDir();
-            const sourceFilePath = path.join(distDir, "fl-framework.mjs");
-            const targetFilePath = path.join(distDir, "fl-framework.min.mjs");
-            const sourceCode = fs.readFileSync(sourceFilePath, "utf8");
-            const result = await terser.minify(sourceCode, {
-                module: true
-            });
+gulp.task("uglify", async function () {
+    const distDir = resolveProfileDistDir();
 
-            if (!result || typeof result.code !== "string") {
-                throw new Error("Terser minify result is invalid.");
-            }
+    for (const baseName of BUNDLE_BASE_NAMES) {
+        const sourceFilePath = path.join(distDir, `${baseName}.mjs`);
+        const targetFilePath = path.join(distDir, `${baseName}.min.mjs`);
+        let sourceCode = fs.readFileSync(sourceFilePath, "utf8");
 
-            fs.writeFileSync(targetFilePath, result.code, "utf8");
-            resolve();
-        } catch (error) {
-            reject(error);
+        if (baseName !== "fl-framework") {
+            sourceCode = sourceCode.replace(
+                /(from\s+["'])\.\/(fl-framework|mvvm|protobuf|profiler|hot-update)\.mjs(["'])/g,
+                "$1./$2.min.mjs$3"
+            );
         }
-    });
+
+        const result = await terser.minify(sourceCode, {
+            module: true
+        });
+
+        if (!result || typeof result.code !== "string") {
+            throw new Error(`Terser minify result is invalid for ${baseName}.mjs.`);
+        }
+
+        fs.writeFileSync(targetFilePath, result.code, "utf8");
+    }
 });
 
 gulp.task("checkNoEvalArtifacts", function () {
@@ -609,26 +779,30 @@ gulp.task("checkNoEvalArtifacts", function () {
     });
 });
 
-gulp.task('buildDts', function () {
-    return new Promise(async function (resolve, reject) {
-        try {
-            const profileDistDir = resolveProfileDistDir();
-            ensureDirectory(profileDistDir);
-            removeDirectory(resolveProfileDistTypesDir());
+gulp.task("buildDts", async function () {
+    const profileDistDir = resolveProfileDistDir();
+    ensureDirectory(profileDistDir);
+    removeDirectory(resolveProfileDistTypesDir());
 
-            await createBundledDeclaration(resolveEntryFile(), path.join(profileDistDir, "fl-framework.d.ts"));
-            syncProfileArtifactsToRootDist();
-            resolve();
-        } catch (error) {
-            reject(error);
-        }
-    });
+    await createBundledDeclarations(resolveEntryFile(), profileDistDir);
+    syncProfileArtifactsToRootDist();
 });
 
-gulp.task('docsApi', function () {
+gulp.task("docsApi", function () {
+    if (IS_RELEASE_PROFILE_BUILD && FRAMEWORK_PROFILE !== "cocos") {
+        return Promise.resolve();
+    }
     return new Promise(function (resolve, reject) {
         const typedocRunner = path.join(process.cwd(), "scripts", "run-typedoc-api.js");
-        const child = spawn(process.execPath, [typedocRunner, "--entryPoints", resolveEntryFile()], {
+        const args = [
+            typedocRunner,
+            "--entryPoints", resolveEntryFile(),
+            "--entryPoints", resolveSubpathEntryFile("mvvm"),
+            "--entryPoints", resolveSubpathEntryFile("protobuf"),
+            "--entryPoints", resolveSubpathEntryFile("profiler"),
+            "--entryPoints", resolveSubpathEntryFile("hot-update")
+        ];
+        const child = spawn(process.execPath, args, {
             stdio: "inherit",
             cwd: process.cwd(),
             shell: false
@@ -646,7 +820,7 @@ gulp.task('docsApi', function () {
     });
 });
 
-gulp.task('checkInterfaceJsDoc', function () {
+gulp.task("checkInterfaceJsDoc", function () {
     return new Promise(function (resolve, reject) {
         const child = spawn(process.execPath, ["scripts/check-interface-jsdoc.js"], {
             stdio: "inherit",
@@ -666,7 +840,7 @@ gulp.task('checkInterfaceJsDoc', function () {
     });
 });
 
-gulp.task('checkAdapterExports', function () {
+gulp.task("checkAdapterExports", function () {
     return new Promise(function (resolve, reject) {
         const child = spawn(process.execPath, ["scripts/check-adapter-exports.js"], {
             stdio: "inherit",
@@ -686,7 +860,7 @@ gulp.task('checkAdapterExports', function () {
     });
 });
 
-gulp.task('checkMojibake', function () {
+gulp.task("checkMojibake", function () {
     return new Promise(function (resolve, reject) {
         const child = spawn(process.execPath, ["scripts/check-mojibake.js"], {
             stdio: "inherit",
@@ -706,7 +880,10 @@ gulp.task('checkMojibake', function () {
     });
 });
 
-gulp.task('regressionTest', function () {
+gulp.task("regressionTest", function () {
+    if (IS_RELEASE_PROFILE_BUILD && FRAMEWORK_PROFILE !== "cocos") {
+        return Promise.resolve();
+    }
     return new Promise(function (resolve, reject) {
         const child = spawn(process.execPath, ["scripts/run-regression-tests.js"], {
             stdio: "inherit",
@@ -728,34 +905,30 @@ gulp.task('regressionTest', function () {
 
 gulp.task("copy", () => {
     return gulp.src([
-        'dist/fl-framework.mjs',
-        'dist/fl-framework.min.mjs',
-        'dist/fl-framework.d.ts'
+        "dist/*.mjs",
+        "dist/*.d.ts"
     ], { allowEmpty: true })
-        .pipe(gulp.dest('../SmallMonster/assets/libs/fl-framework/'))
+        .pipe(gulp.dest("../SmallMonster/assets/libs/fl-framework/"));
 });
 
 gulp.task("copy-cc", () => {
     return gulp.src([
-        'dist/fl-framework.mjs',
-        'dist/fl-framework.min.mjs',
-        'dist/fl-framework.d.ts'
+        "dist/*.mjs",
+        "dist/*.d.ts"
     ], { allowEmpty: true })
-        .pipe(gulp.dest('../fl-framework-demo/assets/framework/lib/'))
+        .pipe(gulp.dest("../fl-framework-demo/assets/framework/lib/"));
 });
 
-gulp.task('build', gulp.series(
-    'checkInterfaceJsDoc',
-    'checkAdapterExports',
-    'checkMojibake',
-    'buildJs',
-    'regressionTest',
-    'cleanLegacyArtifacts',
-    'rollup',
-    'uglify',
-    'checkNoEvalArtifacts',
-    'buildDts',
-    'docsApi',
-    // "copy-cc",
-    // "copy"
-))
+gulp.task("build", gulp.series(
+    "checkInterfaceJsDoc",
+    "checkAdapterExports",
+    "checkMojibake",
+    "buildJs",
+    "regressionTest",
+    "cleanLegacyArtifacts",
+    "rollup",
+    "uglify",
+    "checkNoEvalArtifacts",
+    "buildDts",
+    "docsApi"
+));

@@ -48,28 +48,63 @@ const runtimeBanner = `
     if (typeof globalThis.TextDecoder === "undefined") {
         globalThis.TextDecoder = class TextDecoder {
             decode(input) {
-                const bytes = input instanceof Uint8Array ? input : new Uint8Array(input ?? []);
-                let output = "";
+                if (input == null) {
+                    return "";
+                }
+                const bytes = input instanceof Uint8Array
+                    ? input
+                    : ArrayBuffer.isView(input)
+                        ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+                        : input instanceof ArrayBuffer
+                            ? new Uint8Array(input)
+                            : new Uint8Array(input);
+                const chunks = [];
+                const codeUnits = [];
                 for (let index = 0; index < bytes.length;) {
                     const first = bytes[index++];
                     if (first < 0x80) {
-                        output += String.fromCharCode(first);
+                        codeUnits.push(first);
                     } else if ((first & 0xe0) === 0xc0) {
-                        const second = bytes[index++] ?? 0x80;
-                        output += String.fromCharCode(((first & 0x1f) << 6) | (second & 0x3f));
+                        const second = bytes[index++] ?? 0;
+                        const cp = ((first & 0x1f) << 6) | (second & 0x3f);
+                        codeUnits.push((second & 0xc0) === 0x80 && cp >= 0x80 ? cp : 0xfffd);
                     } else if ((first & 0xf0) === 0xe0) {
-                        const second = bytes[index++] ?? 0x80;
-                        const third = bytes[index++] ?? 0x80;
-                        output += String.fromCharCode(((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f));
+                        const second = bytes[index++] ?? 0;
+                        const third = bytes[index++] ?? 0;
+                        const cp = ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f);
+                        codeUnits.push(
+                            (second & 0xc0) === 0x80 && (third & 0xc0) === 0x80 && cp >= 0x800 && (cp < 0xd800 || cp > 0xdfff)
+                                ? cp
+                                : 0xfffd
+                        );
                     } else {
-                        const second = bytes[index++] ?? 0x80;
-                        const third = bytes[index++] ?? 0x80;
-                        const fourth = bytes[index++] ?? 0x80;
+                        const second = bytes[index++] ?? 0;
+                        const third = bytes[index++] ?? 0;
+                        const fourth = bytes[index++] ?? 0;
                         const codePoint = ((first & 0x07) << 18) | ((second & 0x3f) << 12) | ((third & 0x3f) << 6) | (fourth & 0x3f);
-                        output += String.fromCodePoint(codePoint);
+                        if (
+                            (first & 0xf8) === 0xf0
+                            && (second & 0xc0) === 0x80
+                            && (third & 0xc0) === 0x80
+                            && (fourth & 0xc0) === 0x80
+                            && codePoint >= 0x10000
+                            && codePoint <= 0x10ffff
+                        ) {
+                            const offset = codePoint - 0x10000;
+                            codeUnits.push(0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff));
+                        } else {
+                            codeUnits.push(0xfffd);
+                        }
+                    }
+                    if (codeUnits.length >= 4096) {
+                        chunks.push(String.fromCharCode.apply(null, codeUnits));
+                        codeUnits.length = 0;
                     }
                 }
-                return output;
+                if (codeUnits.length > 0) {
+                    chunks.push(String.fromCharCode.apply(null, codeUnits));
+                }
+                return chunks.join("");
             }
         };
     }

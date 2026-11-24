@@ -44,6 +44,10 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         return 90;
     }
 
+    public override get diagnosticModuleId(): string {
+        return "objectPool";
+    }
+
     /**
      * 对象池数量
     */
@@ -136,10 +140,11 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
      * @throws 如果传入的 condition 为 null，则抛出 FlFrameworkException 异常。
     */
     getObjectPools(condition: Predicate<ObjectPoolBase>, outList?: ObjectPoolBase[]): ObjectPoolBase[] {
-        outList = outList || [];
         if (!condition) {
             throw new FlFrameworkException("condition is null");
         }
+        outList = outList || [];
+        outList.length = 0;
         for (const objectPool of this._objectPoolMap.values()) {
             if (condition(objectPool)) {
                 outList.push(objectPool);

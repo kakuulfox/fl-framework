@@ -19,7 +19,10 @@ import {
     GuideState,
     GuideStateListener,
     GuideStep,
-    GuideUnsubscribe
+    GuideUnsubscribe,
+    GuideValidationIssue,
+    GuideValidationOptions,
+    GuideValidationResult
 } from "./guide-types";
 import { GuideKey, collectGuideKeys, defineGuideKey, isGuideKey } from "./guide-key";
 
@@ -55,6 +58,9 @@ export class GuideModule extends FLFrameworkModule {
     private _isFinishing = false;
     private _finishResolver: ((result: GuideFlowResult) => void) | null = null;
     private _finishPromise: Promise<GuideFlowResult> | null = null;
+    private _pendingEvents: GuideEvent[] = [];
+    private _pendingEventLimit = 32;
+    private _drainingPendingEvents = false;
     private _version = 0;
     private _nowProvider: () => number = () => Date.now();
     private _state: GuideState = this.createState("idle", null, null, -1, [], null);
@@ -90,6 +96,8 @@ export class GuideModule extends FLFrameworkModule {
         this._running = false;
         this._activeFlowToken = null;
         this._activeStepCompletionToken = null;
+        this._pendingEvents.length = 0;
+        this._drainingPendingEvents = false;
         if (!finishInProgress) {
             this._isFinishing = false;
             this._finishPromise = null;
@@ -144,6 +152,37 @@ export class GuideModule extends FLFrameworkModule {
     }
 
     /**
+     * 设置运行中事件队列上限。
+     *
+     * @param limit 队列容量；0 表示禁用运行中事件缓存。
+     */
+    setPendingEventLimit(limit: number): void {
+        if (!Number.isInteger(limit) || limit < 0) {
+            throw new FlFrameworkException("Guide pending event limit is invalid.");
+        }
+        this._pendingEventLimit = limit;
+        while (this._pendingEvents.length > this._pendingEventLimit) {
+            this._pendingEvents.shift();
+        }
+    }
+
+    /**
+     * 获取当前等待重放的事件数量。
+     *
+     * @returns pending event 数量。
+     */
+    getPendingEventCount(): number {
+        return this._pendingEvents.length;
+    }
+
+    /**
+     * 清空运行中缓存的待重放事件。
+     */
+    clearPendingEvents(): void {
+        this._pendingEvents.length = 0;
+    }
+
+    /**
      * 注册一棵引导 key 树。
      *
      * @param root 引导树根 key。
@@ -194,6 +233,83 @@ export class GuideModule extends FLFrameworkModule {
         const flow = this.createFlowFromConfig(namespace, config);
         this.registerFlow(flow);
         return flow.key;
+    }
+
+    /**
+     * 校验一条策划配表 flow，不注册、不启动、不执行 condition。
+     *
+     * @param namespace 引导命名空间。
+     * @param config 引导流程配表。
+     * @param options 校验选项。
+     * @returns 校验结果。
+     */
+    validateFlowConfig(namespace: string, config: GuideFlowConfig, options: GuideValidationOptions = {}): GuideValidationResult {
+        const issues: GuideValidationIssue[] = [];
+        let normalizedNamespace = "";
+        try {
+            normalizedNamespace = this.normalizeId(namespace, "Guide config namespace is invalid.");
+        } catch {
+            issues.push({
+                code: "guide-config-namespace-invalid",
+                message: "Guide config namespace is invalid.",
+                severity: "error"
+            });
+        }
+
+        if (!config || !config.steps || config.steps.length <= 0) {
+            issues.push({
+                code: "guide-flow-steps-invalid",
+                message: "Guide flow config must contain at least one step.",
+                severity: "error"
+            });
+            return this.createValidationResult(issues);
+        }
+
+        const flowKey = normalizedNamespace ? this.tryResolveConfigKeyId(normalizedNamespace, config.key, issues, "flow") : undefined;
+        this.validateTriggerEvents(config.triggerEvents, flowKey, issues, options);
+        this.validateConfigConditionDescriptor(config.when, flowKey, undefined, "guide-flow-condition-unsupported", issues, options);
+
+        const seenSteps = new Set<string>();
+        for (const stepConfig of config.steps) {
+            const stepKey = normalizedNamespace ? this.tryResolveConfigKeyId(normalizedNamespace, stepConfig?.key, issues, "step") : undefined;
+            if (stepKey) {
+                if (seenSteps.has(stepKey)) {
+                    issues.push({
+                        code: "guide-step-duplicated",
+                        flowKey,
+                        message: `Guide step ${stepKey} is duplicated.`,
+                        severity: "error",
+                        stepKey
+                    });
+                }
+                seenSteps.add(stepKey);
+            }
+            this.validateConfigConditionDescriptor(stepConfig?.when, flowKey, stepKey, "guide-step-condition-unsupported", issues, options);
+            this.validateConfigConditionDescriptor(stepConfig?.completeWhen, flowKey, stepKey, "guide-step-condition-unsupported", issues, options);
+            this.validateWaitEvents(stepConfig?.waitEvent, flowKey, stepKey, issues, options);
+            this.validateActions(stepConfig?.actions, flowKey, stepKey, issues, options);
+        }
+
+        return this.createValidationResult(issues);
+    }
+
+    /**
+     * 校验当前已注册 flow。
+     *
+     * @param options 校验选项。
+     * @returns 校验结果。
+     */
+    validateRegisteredFlows(options: GuideValidationOptions = {}): GuideValidationResult {
+        const issues: GuideValidationIssue[] = [];
+        for (const flow of this._flows.values()) {
+            const flowKey = flow.flow.key.id;
+            this.validateTriggerEvents(flow.flow.triggerEvents, flowKey, issues, options);
+            for (const step of flow.flow.steps) {
+                this.validateWaitEvents(step.waitEvent, flowKey, step.key.id, issues, options);
+                this.validateActions(step.actions, flowKey, step.key.id, issues, options);
+            }
+        }
+        return this.createValidationResult(issues);
     }
 
     /**
@@ -258,11 +374,18 @@ export class GuideModule extends FLFrameworkModule {
      * @returns 引导结果；没有可启动流程时返回 null。
      */
     async tryStart(key?: GuideKey, event?: GuideEvent): Promise<GuideFlowResult | null> {
-        const flow = key ? this.getFlow(key) : this.findEligibleFlow(event);
+        if (key) {
+            const flow = this.getFlow(key);
+            if (!flow) {
+                return null;
+            }
+            return this.startFlowInternal(flow, false, false, event);
+        }
+        const flow = this.findEligibleFlow(event);
         if (!flow) {
             return null;
         }
-        return this.start(flow.key, false, event);
+        return this.startFlowInternal(flow, false, true, event);
     }
 
     /**
@@ -275,16 +398,27 @@ export class GuideModule extends FLFrameworkModule {
      */
     async start(key: GuideKey, force = false, event?: GuideEvent): Promise<GuideFlowResult> {
         const flow = this.getFlowOrThrow(key);
+        return this.startFlowInternal(flow, force, false, event);
+    }
+
+    private async startFlowInternal(
+        flow: GuideFlow,
+        force: boolean,
+        alreadyVerifiedEligible: boolean,
+        event?: GuideEvent
+    ): Promise<GuideFlowResult> {
         if (this._running || this._isFinishing || this._finishPromise) {
             throw new FlFrameworkException("Guide flow is already running.");
         }
-        if (!force && !flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
-            return { reason: "skipped", flowKey: flow.key };
-        }
+        if (!force && !alreadyVerifiedEligible) {
+            if (!flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
+                return { reason: "skipped", flowKey: flow.key };
+            }
 
-        const initialState = this.createRuntimeContext(flow, null, event);
-        if (!force && flow.when && !flow.when(initialState)) {
-            return { reason: "skipped", flowKey: flow.key };
+            const initialState = this.createRuntimeContext(flow, null, event);
+            if (flow.when && !flow.when(initialState)) {
+                return { reason: "skipped", flowKey: flow.key };
+            }
         }
 
         this._running = true;
@@ -299,18 +433,20 @@ export class GuideModule extends FLFrameworkModule {
             this._finishResolver = resolve;
         });
 
-        try {
-            await this.safeCallHost((adapter, context) => adapter.onFlowStart?.(context), this.createRuntimeContext(flow, null, event));
-            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
-                return resultPromise;
+        void (async () => {
+            try {
+                await this.safeCallHost((adapter, context) => adapter.onFlowStart?.(context), this.createRuntimeContext(flow, null, event));
+                if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                    return;
+                }
+                await this.advanceToNextStep(event);
+            } catch (error) {
+                if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                    return;
+                }
+                await this.failCurrentFlow(error as Error);
             }
-            await this.advanceToNextStep(event);
-        } catch (error) {
-            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
-                return resultPromise;
-            }
-            await this.failCurrentFlow(error as Error);
-        }
+        })();
 
         return resultPromise;
     }
@@ -327,14 +463,20 @@ export class GuideModule extends FLFrameworkModule {
         if (this._isFinishing) {
             return null;
         }
+        if (this._running && (!this._currentFlow || !this._currentStep)) {
+            this.queuePendingEvent(event);
+            return null;
+        }
         if (!this._running || !this._currentFlow || !this._currentStep) {
             return this.tryStart(undefined, event);
         }
 
         if (!this.isStepWaitingForEvent(this._currentStep, event.type)) {
+            this.queuePendingEvent(event);
             return null;
         }
         if (this._currentStep.completeWhen && !this._currentStep.completeWhen(this.createRuntimeContext(this._currentFlow, this._currentStep, event))) {
+            this.queuePendingEvent(event);
             return null;
         }
         return this.completeCurrentStep(event);
@@ -370,7 +512,7 @@ export class GuideModule extends FLFrameworkModule {
             }
             this._activeStepCompletionToken = null;
             this.releaseAllLocks();
-            return this.advanceToNextStep(event);
+            return this.advanceToNextStep();
         } catch (error) {
             if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
                 return null;
@@ -548,20 +690,23 @@ export class GuideModule extends FLFrameworkModule {
             rejectFinish = reject;
         });
         this._finishPromise = finishPromise;
-        this.finishCurrentFlowOnce(reason, markCompleted, error)
-            .then(resolveFinish, rejectFinish)
-            .finally(() => {
-                if (this._finishPromise === finishPromise) {
-                    this._finishPromise = null;
-                }
-                this._isFinishing = false;
-            });
+        this.finishCurrentFlowOnce(reason, markCompleted, error, finishPromise)
+            .then(resolveFinish, rejectFinish);
         return finishPromise;
     }
 
-    private async finishCurrentFlowOnce(reason: GuideFinishReason, markCompleted: boolean, error?: Error): Promise<GuideFlowResult> {
+    private async finishCurrentFlowOnce(
+        reason: GuideFinishReason,
+        markCompleted: boolean,
+        error?: Error,
+        finishPromise?: Promise<GuideFlowResult>
+    ): Promise<GuideFlowResult> {
         const flow = this._currentFlow;
         if (!flow) {
+            if (finishPromise && this._finishPromise === finishPromise) {
+                this._finishPromise = null;
+            }
+            this._isFinishing = false;
             throw new FlFrameworkException("Guide flow is not running.");
         }
 
@@ -584,6 +729,10 @@ export class GuideModule extends FLFrameworkModule {
             this._currentFlow = null;
             this._currentStep = null;
             this._currentStepIndex = -1;
+            if (finishPromise && this._finishPromise === finishPromise) {
+                this._finishPromise = null;
+            }
+            this._isFinishing = false;
             this.emitState(reason === "completed" ? "completed" : reason === "skipped" ? "skipped" : reason === "failed" ? "failed" : "idle", flow.key, null, -1, [], error ?? null);
             const resolver = this._finishResolver;
             this._finishResolver = null;
@@ -591,6 +740,7 @@ export class GuideModule extends FLFrameworkModule {
             if (reason !== "failed" && reason !== "skipped") {
                 this.emitState("idle", null, null, -1, [], null);
             }
+            this.schedulePendingEventDrain();
         }
         return result;
     }
@@ -618,6 +768,48 @@ export class GuideModule extends FLFrameworkModule {
             }
         }
         return null;
+    }
+
+    private queuePendingEvent(event: GuideEvent): void {
+        if (this._pendingEventLimit <= 0) {
+            return;
+        }
+        this._pendingEvents.push(event);
+        while (this._pendingEvents.length > this._pendingEventLimit) {
+            this._pendingEvents.shift();
+        }
+    }
+
+    private schedulePendingEventDrain(): void {
+        if (this._drainingPendingEvents || this._pendingEvents.length <= 0) {
+            return;
+        }
+        this._drainingPendingEvents = true;
+        Promise.resolve()
+            .then(() => this.drainPendingEvents())
+            .catch((): void => undefined);
+    }
+
+    private drainPendingEvents(): void {
+        try {
+            while (!this._running && !this._isFinishing && this._pendingEvents.length > 0) {
+                const event = this._pendingEvents.shift();
+                if (!event) {
+                    continue;
+                }
+                const flow = this.findEligibleFlow(event);
+                if (!flow) {
+                    continue;
+                }
+                const resultPromise = this.startFlowInternal(flow, false, true, event);
+                resultPromise
+                    .catch((): void => undefined)
+                    .finally(() => this.schedulePendingEventDrain());
+                return;
+            }
+        } finally {
+            this._drainingPendingEvents = false;
+        }
     }
 
     private getSortedFlows(event?: GuideEvent): GuideFlow[] {
@@ -726,8 +918,11 @@ export class GuideModule extends FLFrameworkModule {
     }
 
     private canFlowStartFromEvent(flow: GuideFlow, eventType: string): boolean {
-        const triggerEvents = this.normalizeTriggerEvents(flow.triggerEvents);
-        return triggerEvents.length <= 0 || triggerEvents.includes(eventType);
+        if (flow.triggerEvents !== undefined) {
+            const triggerEvents = this.normalizeTriggerEvents(flow.triggerEvents);
+            return triggerEvents.includes(eventType);
+        }
+        return Boolean(flow.when);
     }
 
     private normalizeTriggerEvents(triggerEvents: readonly string[] | undefined): string[] {
@@ -735,6 +930,174 @@ export class GuideModule extends FLFrameworkModule {
             return [];
         }
         return triggerEvents.map((eventType) => this.normalizeId(eventType, "Guide trigger event type is invalid."));
+    }
+
+    private validateTriggerEvents(
+        triggerEvents: readonly string[] | undefined,
+        flowKey: string | undefined,
+        issues: GuideValidationIssue[],
+        options: GuideValidationOptions
+    ): void {
+        const events = triggerEvents ?? [];
+        if (options.requireTriggerEvents && events.length <= 0) {
+            issues.push({
+                code: "guide-flow-missing-trigger",
+                flowKey,
+                message: "Guide flow should declare triggerEvents in large projects.",
+                severity: "warning"
+            });
+        }
+        for (const eventType of events) {
+            this.validateKnownEvent(eventType, flowKey, undefined, issues, options);
+        }
+    }
+
+    private validateWaitEvents(
+        waitEvent: string | readonly string[] | undefined,
+        flowKey: string | undefined,
+        stepKey: string | undefined,
+        issues: GuideValidationIssue[],
+        options: GuideValidationOptions
+    ): void {
+        const events = !waitEvent ? [] : typeof waitEvent === "string" ? [waitEvent] : waitEvent;
+        for (const eventType of events) {
+            this.validateKnownEvent(eventType, flowKey, stepKey, issues, options);
+        }
+    }
+
+    private validateKnownEvent(
+        eventType: string,
+        flowKey: string | undefined,
+        stepKey: string | undefined,
+        issues: GuideValidationIssue[],
+        options: GuideValidationOptions
+    ): void {
+        const normalizedEvent = this.tryNormalizeText(eventType);
+        if (!normalizedEvent) {
+            issues.push({
+                code: "guide-event-invalid",
+                flowKey,
+                message: "Guide event type is invalid.",
+                severity: "error",
+                stepKey
+            });
+            return;
+        }
+        if (options.knownEventTypes && !options.knownEventTypes.includes(normalizedEvent)) {
+            issues.push({
+                code: "guide-event-unknown",
+                eventType: normalizedEvent,
+                flowKey,
+                message: `Guide event ${normalizedEvent} is not declared in knownEventTypes.`,
+                severity: "error",
+                stepKey
+            });
+        }
+    }
+
+    private validateActions(
+        actions: readonly GuideAction[] | undefined,
+        flowKey: string | undefined,
+        stepKey: string | undefined,
+        issues: GuideValidationIssue[],
+        options: GuideValidationOptions
+    ): void {
+        for (const action of actions ?? []) {
+            const actionType = this.tryNormalizeText(action?.type);
+            if (!actionType) {
+                issues.push({
+                    code: "guide-action-invalid",
+                    flowKey,
+                    message: "Guide action type is invalid.",
+                    severity: "error",
+                    stepKey
+                });
+                continue;
+            }
+            if (options.supportedActionTypes && !options.supportedActionTypes.includes(actionType)) {
+                issues.push({
+                    actionType,
+                    code: "guide-action-unsupported",
+                    flowKey,
+                    message: `Guide action ${actionType} is not supported by host adapter.`,
+                    severity: "error",
+                    stepKey
+                });
+            }
+        }
+    }
+
+    private validateConfigConditionDescriptor(
+        condition: GuideConfigCondition | undefined,
+        flowKey: string | undefined,
+        stepKey: string | undefined,
+        code: string,
+        issues: GuideValidationIssue[],
+        options: GuideValidationOptions
+    ): void {
+        if (condition == null || typeof condition === "function") {
+            return;
+        }
+        const conditionId = typeof condition === "string" ? this.tryNormalizeText(condition) : this.tryNormalizeText(condition.id);
+        if (!conditionId) {
+            issues.push({
+                code: "guide-condition-invalid",
+                flowKey,
+                message: "Guide condition id is invalid.",
+                severity: "error",
+                stepKey
+            });
+            return;
+        }
+        if (options.supportedConditionIds && !options.supportedConditionIds.includes(conditionId)) {
+            issues.push({
+                code,
+                conditionId,
+                flowKey,
+                message: `Guide condition ${conditionId} is not supported by condition resolver.`,
+                severity: "error",
+                stepKey
+            });
+        }
+    }
+
+    private tryResolveConfigKeyId(
+        namespace: string,
+        key: GuideKeyInput | undefined,
+        issues: GuideValidationIssue[],
+        kind: "flow" | "step"
+    ): string | undefined {
+        try {
+            if (isGuideKey(key)) {
+                return key.id;
+            }
+            if (typeof key === "string" || Array.isArray(key)) {
+                return defineGuideKey(namespace, key).id;
+            }
+        } catch {
+            // Fall through to issue below.
+        }
+        issues.push({
+            code: kind === "flow" ? "guide-flow-key-invalid" : "guide-step-key-invalid",
+            message: kind === "flow" ? "Guide flow key is invalid." : "Guide step key is invalid.",
+            severity: "error"
+        });
+        return undefined;
+    }
+
+    private createValidationResult(issues: GuideValidationIssue[]): GuideValidationResult {
+        return Object.freeze({
+            valid: !issues.some((issue) => issue.severity === "error"),
+            issues: Object.freeze(issues.slice())
+        });
+    }
+
+    private tryNormalizeText(value: unknown): string | null {
+        if (typeof value !== "string") {
+            return null;
+        }
+        const text = value.trim();
+        return text.length > 0 ? text : null;
     }
 
     private createRuntimeContext(flow: GuideFlow, step: GuideStep | null, event?: GuideEvent): GuideRuntimeContext {
@@ -763,7 +1126,7 @@ export class GuideModule extends FLFrameworkModule {
 
     private isStepWaitingForEvent(step: GuideStep, type: string): boolean {
         const waitingEvents = this.getWaitingEvents(step);
-        return waitingEvents.length <= 0 || waitingEvents.includes(type);
+        return waitingEvents.length > 0 && waitingEvents.includes(type);
     }
 
     private async safeCallHost(callback: (adapter: GuideHostAdapter, context: GuideRuntimeContext) => void | Promise<void>, context: GuideRuntimeContext): Promise<void> {

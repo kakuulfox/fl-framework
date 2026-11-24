@@ -5,6 +5,7 @@ const rootDir = path.resolve(__dirname, "..");
 const packageJsonPath = path.join(rootDir, "package.json");
 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
 const releaseProfiles = ["core", "unity", "godot", "all", "cocos"];
+const subpathNames = ["mvvm", "protobuf", "profiler", "hot-update", "full"];
 const requireDist = process.argv.includes("--require-dist");
 const failures = [];
 
@@ -36,9 +37,29 @@ function requireFile(relativeFilePath) {
     return stat;
 }
 
+function checkExportEntry(exportKey, expectedRuntime, expectedTypes) {
+    const exportConfig = readExport(exportKey);
+    if (!exportConfig) {
+        fail(`package.json exports missing ${exportKey}`);
+        return;
+    }
+    if (exportConfig.types !== expectedTypes) {
+        fail(`${exportKey} types must be ${expectedTypes}`);
+    }
+    if (exportConfig.import !== expectedRuntime) {
+        fail(`${exportKey} import must be ${expectedRuntime}`);
+    }
+    if (exportConfig.default !== expectedRuntime) {
+        fail(`${exportKey} default must be ${expectedRuntime}`);
+    }
+}
+
 function checkPackageMetadata() {
     if (!hasFileEntry("dist/profiles/**")) {
         fail('package.json files must include "dist/profiles/**"');
+    }
+    if (!hasFileEntry("dist/fl-framework.internal.d.ts")) {
+        fail('package.json files must include "dist/fl-framework.internal.d.ts"');
     }
 
     const manifestExport = readExport("./profiles/manifest.json");
@@ -46,24 +67,28 @@ function checkPackageMetadata() {
         fail('package.json exports must expose "./profiles/manifest.json"');
     }
 
-    for (const profile of releaseProfiles) {
-        const exportKey = `./profiles/${profile}`;
-        const exportConfig = readExport(exportKey);
-        const expectedTypes = `./dist/profiles/${profile}/fl-framework.d.ts`;
-        const expectedRuntime = `./dist/profiles/${profile}/fl-framework.mjs`;
+    for (const subpath of subpathNames) {
+        checkExportEntry(`./${subpath}`, `./dist/${subpath}.mjs`, `./dist/${subpath}.d.ts`);
+        for (const ext of ["mjs", "min.mjs", "d.ts"]) {
+            const rootSubpathFile = `dist/${subpath}.${ext}`;
+            if (!hasFileEntry(rootSubpathFile)) {
+                fail(`package.json files must include "${rootSubpathFile}"`);
+            }
+        }
+    }
 
-        if (!exportConfig) {
-            fail(`package.json exports missing ${exportKey}`);
-            continue;
-        }
-        if (exportConfig.types !== expectedTypes) {
-            fail(`${exportKey} types must be ${expectedTypes}`);
-        }
-        if (exportConfig.import !== expectedRuntime) {
-            fail(`${exportKey} import must be ${expectedRuntime}`);
-        }
-        if (exportConfig.default !== expectedRuntime) {
-            fail(`${exportKey} default must be ${expectedRuntime}`);
+    for (const profile of releaseProfiles) {
+        checkExportEntry(
+            `./profiles/${profile}`,
+            `./dist/profiles/${profile}/fl-framework.mjs`,
+            `./dist/profiles/${profile}/fl-framework.d.ts`
+        );
+        for (const subpath of subpathNames) {
+            checkExportEntry(
+                `./profiles/${profile}/${subpath}`,
+                `./dist/profiles/${profile}/${subpath}.mjs`,
+                `./dist/profiles/${profile}/${subpath}.d.ts`
+            );
         }
     }
 }
@@ -110,8 +135,15 @@ function checkDistArtifacts() {
         const expectedRuntime = `dist/profiles/${profile}/fl-framework.mjs`;
         const expectedRuntimeMin = `dist/profiles/${profile}/fl-framework.min.mjs`;
         const expectedTypes = `dist/profiles/${profile}/fl-framework.d.ts`;
-        for (const relativeFilePath of [expectedRuntime, expectedRuntimeMin, expectedTypes]) {
+        const expectedInternalTypes = `dist/profiles/${profile}/fl-framework.internal.d.ts`;
+        for (const relativeFilePath of [expectedRuntime, expectedRuntimeMin, expectedTypes, expectedInternalTypes]) {
             requireFile(relativeFilePath);
+        }
+
+        for (const subpath of subpathNames) {
+            requireFile(`dist/profiles/${profile}/${subpath}.mjs`);
+            requireFile(`dist/profiles/${profile}/${subpath}.min.mjs`);
+            requireFile(`dist/profiles/${profile}/${subpath}.d.ts`);
         }
 
         if (profileManifest.runtimeEntry !== expectedRuntime) {
@@ -128,9 +160,16 @@ function checkDistArtifacts() {
     for (const relativeFilePath of [
         "dist/fl-framework.mjs",
         "dist/fl-framework.min.mjs",
-        "dist/fl-framework.d.ts"
+        "dist/fl-framework.d.ts",
+        "dist/fl-framework.internal.d.ts"
     ]) {
         requireFile(relativeFilePath);
+    }
+
+    for (const subpath of subpathNames) {
+        requireFile(`dist/${subpath}.mjs`);
+        requireFile(`dist/${subpath}.min.mjs`);
+        requireFile(`dist/${subpath}.d.ts`);
     }
 }
 

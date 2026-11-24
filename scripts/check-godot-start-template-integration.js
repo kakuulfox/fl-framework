@@ -6,10 +6,14 @@ const exampleRel = "examples/godot/godot-start-template";
 const exampleRoot = path.resolve(root, exampleRel);
 const failures = [];
 
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "full"];
 const frameworkArtifacts = [
-    "fl-framework.mjs",
-    "fl-framework.min.mjs",
-    "fl-framework.d.ts",
+    ...BUNDLE_BASE_NAMES.flatMap((name) => [
+        `${name}.mjs`,
+        `${name}.min.mjs`,
+        `${name}.d.ts`
+    ]),
+    "fl-framework.internal.d.ts",
     "package.json"
 ];
 
@@ -206,10 +210,17 @@ function checkFrameworkArtifacts() {
         "bootstrapGodotFramework",
         "GodotUICtrlHelper",
         "GodotEntityHelper",
-        "GodotNetworkChannelHelper",
-        "RuntimeProfilerModule"
+        "GodotNetworkChannelHelper"
+    ]);
+    assertIncludes("libs/fl-framework/profiler.mjs", [
+        "RuntimeProfilerModule",
+        "installRuntimeProfiler"
     ]);
     assertIncludes("libs/fl-framework/fl-framework.d.ts", [
+        "fl-framework.internal.d.ts",
+        "src/entries/fl-framework.godot"
+    ]);
+    assertIncludes("libs/fl-framework/fl-framework.internal.d.ts", [
         "GodotFrameworkBootstrapOptions",
         "pageRoot?: Object",
         "hudRoot?: Object",

@@ -1,7 +1,12 @@
 import { Camera, Canvas, Component, Layers, Node, UITransform, view } from "cc";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { FLLogger } from "../../../src/base/fl-logger";
-import { asset, Entity, FLFrameworkLaunch, net, objectPool, RuntimeProfilerModule, storage, ui } from "../../../src/fl-framework-core";
+import {
+    IBootstrappedRuntimeProfiler,
+    resolveBootstrappedRuntimeProfiler
+} from "../../../src/base/fl-runtime-profiler-trace";
+import { asset, audio, Entity, FLFrameworkLaunch, http, net, objectPool, storage, timer, ui } from "../../../src/fl-framework-core";
+import { CocosAudioBackend, CocosAudioBackendOptions } from "../audio/cocos-audio-backend";
 import { CocosAssetReleaseBackend, CocosAssetReleaseBackendOptions } from "../asset/cocos-asset-release-backend";
 import { CocosAssetScopeComponent } from "../asset/cocos-asset-scope-component";
 import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from "../asset/cocos-asset-helper";
@@ -49,7 +54,9 @@ export interface CocosUICameraOptions {
 /**
  * Cocos 框架启动参数。
  */
-export interface CocosFrameworkBootstrapOptions {
+export interface CocosFrameworkBootstrapOptions<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+> {
     /** 兼容旧版的 UI 根节点，等同于 PageRoot。 */
     uiRoot: Node;
 
@@ -89,6 +96,21 @@ export interface CocosFrameworkBootstrapOptions {
     /** RPC 超时时间，单位毫秒。 */
     networkRpcTimeout?: number;
 
+    /** 网络通道底层传输配置（如小游戏 `wx.connectSocket` 或流式 TCP/KCP 分帧）。 */
+    networkChannelOptions?: net.NetChannelCreateOptions;
+
+    /** 全局默认网络 Socket 工厂。 */
+    networkSocketFactory?: net.NetSocketFactory;
+
+    /** 可选跨宿主 HTTP 传输后端（如小游戏 `wx.request` / `tt.request`）。 */
+    httpTransportBackend?: http.IHttpTransportBackend;
+
+    /**
+     * 可选按需挂载的 RuntimeProfiler 实例或工厂（来自 `fl-framework/profiler`）。
+     * 未传入且未开启全局默认解析器时保持为 `null`，避免把 250KB+ 调试器打入小游戏主包。
+     */
+    profilerModule?: TProfiler | (() => TProfiler | null) | false | null;
+
     /** Bundle 解析函数。 */
     bundleResolver?: CocosBundleResolver;
 
@@ -109,6 +131,15 @@ export interface CocosFrameworkBootstrapOptions {
 
     /** 自定义本地存储后端。未传时使用 Cocos sys.localStorage；传入 null 表示保留模块默认后端。 */
     storageBackend?: storage.IStorageBackend | null;
+
+    /** 自定义音频后端。传入 `null` 表示保留默认 `NullAudioBackend`；未传时默认挂载 `CocosAudioBackend`。 */
+    audioBackend?: audio.IAudioBackend | null;
+
+    /** 默认 `CocosAudioBackend` 创建参数。 */
+    audioBackendOptions?: CocosAudioBackendOptions;
+
+    /** 是否自动将 `AudioModule` 音量/静音设置绑定到 `StorageModule`，默认 `false`。 */
+    bindAudioStorage?: boolean | audio.AudioStorageBindingOptions;
 
     /** 业务侧显式提供的 UI 相机。传入 `null` 表示禁用框架自动接管。 */
     uiCamera?: Camera | null;
@@ -144,7 +175,9 @@ export interface CocosFrameworkBootstrapOptions {
 /**
  * Cocos 框架上下文。
  */
-export interface CocosFrameworkContext {
+export interface CocosFrameworkContext<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+> {
     /** 资源模块实例。 */
     assetModule: asset.FLAssetModule;
 
@@ -166,11 +199,22 @@ export interface CocosFrameworkContext {
     /** 网络模块实例。 */
     networkModule: net.NetworkModule;
 
-    /** 运行时 Profiler 模块实例，用于 FPS、慢帧、内存和移动端日志快照。 */
-    profilerModule: RuntimeProfilerModule;
+    /** HTTP 模块实例。 */
+    httpModule: http.HttpModule;
+
+    /**
+     * 按需挂载的运行时 Profiler 模块实例；未启用 `fl-framework/profiler` 时为 `null`。
+     */
+    profilerModule: TProfiler | null;
 
     /** 分级本地存储模块实例。 */
     storageModule: storage.StorageModule;
+
+    /** 受控帧定时器模块实例。 */
+    timerModule: timer.TimerModule;
+
+    /** 跨引擎音频管理模块实例。 */
+    audioModule: audio.AudioModule;
 }
 
 function tryGetComponent<T>(node: unknown, componentType: new (...args: any[]) => T): T | null {
@@ -221,7 +265,7 @@ function resolveUICameraOrthoHeight(canvas: Canvas, explicitOrthoHeight?: number
     return view.getVisibleSize().height * 0.5;
 }
 
-function createOrBindUICamera(canvas: Canvas | null, options: CocosFrameworkBootstrapOptions): Camera | null {
+function createOrBindUICamera(canvas: Canvas | null, options: CocosFrameworkBootstrapOptions<any>): Camera | null {
     if (Object.prototype.hasOwnProperty.call(options, "uiCamera")) {
         const explicitCamera = options.uiCamera ?? null;
         if (canvas) {
@@ -284,7 +328,7 @@ function createOrBindUICamera(canvas: Canvas | null, options: CocosFrameworkBoot
 /**
  * 从 Cocos 框架上下文中读取 UI 相机。
  */
-export function getCocosFrameworkUICamera(context: CocosFrameworkContext | null | undefined): Camera | null {
+export function getCocosFrameworkUICamera(context: CocosFrameworkContext<any> | null | undefined): Camera | null {
     return context?.uiCamera ?? null;
 }
 
@@ -293,17 +337,25 @@ export function getCocosFrameworkUICamera(context: CocosFrameworkContext | null 
  * @param options 启动参数。
  * @returns 启动后的模块上下文。
  */
-export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions): CocosFrameworkContext {
+export function bootstrapCocosFramework<
+    TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler
+>(options: CocosFrameworkBootstrapOptions<TProfiler>): CocosFrameworkContext<TProfiler> {
     FLLogger.info("[framework][cocos] bootstrap begin");
     const assetModule = FLFrameworkLaunch.getModule(asset.FLAssetModule);
     const objectPoolModule = FLFrameworkLaunch.getModule(objectPool.FLObjectPoolModule);
     const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
     const entityModule = FLFrameworkLaunch.getModule(Entity.EntityModule);
     const networkModule = FLFrameworkLaunch.getModule(net.NetworkModule);
-    const profilerModule = FLFrameworkLaunch.getModule(RuntimeProfilerModule);
+    const httpModule = FLFrameworkLaunch.getModule(http.HttpModule);
     const storageModule = FLFrameworkLaunch.getModule(storage.StorageModule);
-    const profilerSampler = new CocosRuntimeProfilerRenderSampler();
-    profilerModule.setHostAdapter(profilerSampler);
+    const timerModule = FLFrameworkLaunch.getModule(timer.TimerModule);
+    const audioModule = FLFrameworkLaunch.getModule(audio.AudioModule);
+    const profilerModule = resolveBootstrappedRuntimeProfiler<TProfiler>(options.profilerModule);
+    if (profilerModule) {
+        const profilerSampler = new CocosRuntimeProfilerRenderSampler();
+        profilerModule.setHostAdapter(profilerSampler);
+    }
+
     const pageRoot = options.pageRoot ?? options.uiRoot;
     const hudRoot = options.hudRoot ?? pageRoot;
     const popupRoot = options.popupRoot ?? pageRoot;
@@ -357,6 +409,29 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         FLLogger.info("[framework][cocos] storage backend configured");
     }
 
+    if (options.audioBackend !== null) {
+        audioModule.setBackend(options.audioBackend ?? new CocosAudioBackend({
+            hostRoot: options.audioBackendOptions?.hostRoot ?? pageRoot,
+            rootNodeName: options.audioBackendOptions?.rootNodeName,
+            maxIdleSources: options.audioBackendOptions?.maxIdleSources
+        }));
+    }
+
+    if (options.bindAudioStorage) {
+        audioModule.bindStorage(
+            storageModule,
+            typeof options.bindAudioStorage === "object" ? options.bindAudioStorage : undefined
+        );
+    }
+
+    if (options.httpTransportBackend) {
+        httpModule.setTransportBackend(options.httpTransportBackend);
+    }
+
+    if (options.networkSocketFactory) {
+        networkModule.setSocketFactory(options.networkSocketFactory);
+    }
+
     const assetHelper = new CocosAssetHelper({
         bundleResolver: options.bundleResolver,
         addressResolver: options.assetAddressResolver,
@@ -406,7 +481,8 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
     networkModule.createNetChannel(
         networkChannelId,
         new CocosNetworkChannelHelper(options.networkCodec),
-        networkRpcTimeout
+        networkRpcTimeout,
+        options.networkChannelOptions
     );
     CocosAssetScopeComponent.setDefaultAssetHelper(assetHelper);
     FLLogger.info(`[framework][cocos] network channel ready: ${networkChannelId}, rpcTimeout=${networkRpcTimeout}`);
@@ -420,8 +496,11 @@ export function bootstrapCocosFramework(options: CocosFrameworkBootstrapOptions)
         uiCamera,
         entityModule,
         networkModule,
+        httpModule,
         profilerModule,
-        storageModule
+        storageModule,
+        timerModule,
+        audioModule
     };
 }
 
@@ -435,7 +514,9 @@ export class CocosFrameworkDriver extends Component {
      * @param options 启动参数。
      * @returns 启动后的模块上下文。
      */
-    public bootstrap(options: CocosFrameworkBootstrapOptions): CocosFrameworkContext {
+    public bootstrap<TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler>(
+        options: CocosFrameworkBootstrapOptions<TProfiler>
+    ): CocosFrameworkContext<TProfiler> {
         return bootstrapCocosFramework(options);
     }
 

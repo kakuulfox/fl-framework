@@ -115,8 +115,7 @@ export abstract class NetChannelBase implements INetChannel {
      */
     connect(address: string, protocols?: string | string[]): Promise<boolean> {
         if (this.socket) {
-            this.close();
-            this.socket = null;
+            this._cleanupSocketBeforeReconnect();
         }
         return new Promise<boolean>((resolve) => {
             if (!address) {
@@ -131,6 +130,37 @@ export abstract class NetChannelBase implements INetChannel {
             }
 
         });
+    }
+
+    /**
+     * 在发起新一轮连接前静默清理残留 socket，避免误标记为 Manual 关闭从而打断自动重连记录。
+     */
+    protected _cleanupSocketBeforeReconnect(): void {
+        const previousSocket = this.socket;
+        const wasActive = this.active;
+        this.active = false;
+        this.socket = null;
+        if (previousSocket) {
+            try {
+                previousSocket.shutDown();
+            } catch (error) {
+                FLLogger.error("[framework][network] socket shutdown failed", error);
+            }
+            try {
+                previousSocket.close();
+            } catch (error) {
+                FLLogger.error("[framework][network] socket close failed", error);
+            }
+        }
+        this._resetChannelRuntimeState();
+        this._releasePendingSendRequests();
+        this._clearWaitRequests();
+        this._releasePendingReceiveMessages();
+        if (wasActive) {
+            this._lastCloseSource = NetChannelCloseSource.Internal;
+            this.setState(NetChannelState.Disconnected);
+            this.onNetChannelClosed?.(this);
+        }
     }
 
     /**
@@ -667,13 +697,14 @@ export abstract class NetChannelBase implements INetChannel {
         this.ignoreReceiveIds = ignoreReceiveIds;
     }
 
-    destroy(isDestroy?: boolean) {
+    destroy(isDestroy = true) {
         if (this._isDestroyed) {
             return;
         }
         if (isDestroy) {
             this.close();
             this._releasePendingSendRequests();
+            this._networkChannelHelper?.shutDown();
             this._isDestroyed = true;
             this.setState(NetChannelState.Destroyed);
         }
@@ -750,12 +781,19 @@ export abstract class NetChannelBase implements INetChannel {
     }
 
     private _allocateRpcSequence(): number {
-        const sequence = this._nextRpcSequence;
-        this._nextRpcSequence++;
-        if (this._nextRpcSequence <= 0 || this._nextRpcSequence > Number.MAX_SAFE_INTEGER) {
-            this._nextRpcSequence = 1;
+        const maxSequence = 0x7fffffff;
+        const maxAttempts = this._waitRequestMap.size + 2;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            const sequence = this._nextRpcSequence;
+            this._nextRpcSequence++;
+            if (this._nextRpcSequence <= 0 || this._nextRpcSequence > maxSequence) {
+                this._nextRpcSequence = 1;
+            }
+            if (!this._waitRequestMap.has(sequence)) {
+                return sequence;
+            }
         }
-        return sequence;
+        return this._nextRpcSequence++;
     }
 
     private _shouldHandleAsRpcResponse(msg: NetResponseObject): boolean {

@@ -77,6 +77,9 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
         });
         for (let i = 0; i < this._tempFsmList.length; i++) {
             const fsm = this._tempFsmList[i];
+            if (fsm.isDestroyed) {
+                continue;
+            }
             fsm.update(elapseSeconds, realElapseSeconds);
         }
     }
@@ -157,7 +160,9 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
             fsmName = name;
         } else {
             fsmName = ""; // 默认名称为空字符串
-            states.unshift(name);
+            if (name !== undefined) {
+                states.unshift(name);
+            }
         }
 
         const typeNamePair = new TypeNamePair(ownerType, fsmName);
@@ -181,6 +186,9 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      */
     destroyFsm<T>(arg1: Constructor<T> | FsmBase | IFsm<T>, arg2?: string): boolean {
         if (arg1 instanceof FsmBase) {
+            if (arg1.isDestroyed || !arg1.ownerType) {
+                return false;
+            }
             return this.internalDestroyFsm(new TypeNamePair(arg1.ownerType, arg1.name));
         } else if (typeof arg1 === "function" && typeof arg2 === "string") {
             return this.internalDestroyFsm(new TypeNamePair(arg1, arg2));

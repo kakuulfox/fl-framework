@@ -15,18 +15,25 @@ const libsRoot = path.resolve(exampleRoot, "libs");
 const libsFrameworkRoot = path.resolve(libsRoot, "fl-framework");
 const nodeModulesFrameworkRoot = path.resolve(exampleRoot, "node_modules/fl-framework");
 
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "full"];
 const PROFILE_FILES = [
+    ...BUNDLE_BASE_NAMES.flatMap((name) => [
+        {
+            source: `${name}.mjs`,
+            target: `${name}.mjs`
+        },
+        {
+            source: `${name}.min.mjs`,
+            target: `${name}.min.mjs`
+        },
+        {
+            source: `${name}.d.ts`,
+            target: `${name}.d.ts`
+        }
+    ]),
     {
-        source: "fl-framework.mjs",
-        target: "fl-framework.mjs"
-    },
-    {
-        source: "fl-framework.min.mjs",
-        target: "fl-framework.min.mjs"
-    },
-    {
-        source: "fl-framework.d.ts",
-        target: "fl-framework.d.ts"
+        source: "fl-framework.internal.d.ts",
+        target: "fl-framework.internal.d.ts"
     }
 ];
 
@@ -154,7 +161,12 @@ function writeProjectSettings(useImportMap) {
 function writeImportMapFile() {
     writeJson(importMapPath, {
         imports: {
-            "fl-framework": "./assets/framework/lib/fl-framework.mjs"
+            "fl-framework": "./assets/framework/lib/fl-framework.mjs",
+            "fl-framework/mvvm": "./assets/framework/lib/mvvm.mjs",
+            "fl-framework/protobuf": "./assets/framework/lib/protobuf.mjs",
+            "fl-framework/profiler": "./assets/framework/lib/profiler.mjs",
+            "fl-framework/hot-update": "./assets/framework/lib/hot-update.mjs",
+            "fl-framework/full": "./assets/framework/lib/full.mjs"
         }
     });
 }
@@ -162,7 +174,12 @@ function writeImportMapFile() {
 function writeLocalPackageImportMapFile() {
     writeJson(importMapPath, {
         imports: {
-            "fl-framework": "./libs/fl-framework/fl-framework.mjs"
+            "fl-framework": "./libs/fl-framework/fl-framework.mjs",
+            "fl-framework/mvvm": "./libs/fl-framework/mvvm.mjs",
+            "fl-framework/protobuf": "./libs/fl-framework/protobuf.mjs",
+            "fl-framework/profiler": "./libs/fl-framework/profiler.mjs",
+            "fl-framework/hot-update": "./libs/fl-framework/hot-update.mjs",
+            "fl-framework/full": "./libs/fl-framework/full.mjs"
         }
     });
 }
@@ -174,6 +191,10 @@ function writeLocalPackageManifest() {
         version: rootPackage.version,
         description: rootPackage.description,
         type: "module",
+        sideEffects: [
+            "./full.mjs",
+            "./full.min.mjs"
+        ],
         main: "./fl-framework.mjs",
         module: "./fl-framework.mjs",
         types: "./fl-framework.d.ts",
@@ -182,6 +203,31 @@ function writeLocalPackageManifest() {
                 types: "./fl-framework.d.ts",
                 import: "./fl-framework.mjs",
                 default: "./fl-framework.mjs"
+            },
+            "./mvvm": {
+                types: "./mvvm.d.ts",
+                import: "./mvvm.mjs",
+                default: "./mvvm.mjs"
+            },
+            "./protobuf": {
+                types: "./protobuf.d.ts",
+                import: "./protobuf.mjs",
+                default: "./protobuf.mjs"
+            },
+            "./profiler": {
+                types: "./profiler.d.ts",
+                import: "./profiler.mjs",
+                default: "./profiler.mjs"
+            },
+            "./hot-update": {
+                types: "./hot-update.d.ts",
+                import: "./hot-update.mjs",
+                default: "./hot-update.mjs"
+            },
+            "./full": {
+                types: "./full.d.ts",
+                import: "./full.mjs",
+                default: "./full.mjs"
             }
         }
     });

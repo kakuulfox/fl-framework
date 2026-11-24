@@ -1,38 +1,29 @@
-
-
 /*
  * @Author: Feeling
  * @Date: 2025-06-27 16:01:44
- * @LastEditTime: 2025-07-31 14:37:19
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\network\impl\websocket\web-net-socket.ts
- * @Description: 
-*/
+ * @Description: 默认宿主 WebSocket 封装实现
+ */
 
 import { FLAsyncTask } from "../../../base/fl-async-task-queue/fl-async-task";
+import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../../../base/reference-pool/reference-pool";
 import { NetDataType } from "../../enum/net-enum";
 import { INetSocket } from "../../interface/i-net-socket";
+
 export class WebNetSocket implements INetSocket {
-
-
     private _isConnecting: boolean = false;
-
     private _socket: WebSocket;
-
     private _connectTask: FLAsyncTask<boolean>;
-
     private _address: string;
-
     private _protocols: string | string[];
-
     private _isConnected: boolean = false;
-
-    private _binaryType: BinaryType = "blob";
+    private _binaryType: BinaryType = "arraybuffer";
 
     private _onMessage?: (data: any) => void;
     private _onClose?: (data: any) => void;
-
     private _onError?: (data: any) => void;
     private _onOpen?: (data: any) => void;
 
@@ -52,7 +43,6 @@ export class WebNetSocket implements INetSocket {
         if (binaryType) {
             this._binaryType = binaryType;
         }
-
     }
 
     close(): void {
@@ -74,6 +64,7 @@ export class WebNetSocket implements INetSocket {
             this._isConnected = false;
         }
     }
+
     shutDown(): void {
         this._isConnecting = false;
         this._finishConnectTask(false);
@@ -90,35 +81,49 @@ export class WebNetSocket implements INetSocket {
     }
 
     async connectAsync(): Promise<boolean> {
+        const WebSocketCtor = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
+        if (typeof WebSocketCtor !== "function") {
+            throw new FlFrameworkException(
+                "Global WebSocket is not available in current runtime. Configure NetworkModule.setSocketFactory() or pass socketFactory in createNetChannel options."
+            );
+        }
+
         this._isConnecting = true;
         this._connectTask = FLAsyncTask.create<boolean>(false);
-        this._socket = new WebSocket(this._address, this._protocols);
+        this._socket = this._protocols !== undefined
+            ? new WebSocketCtor(this._address, this._protocols)
+            : new WebSocketCtor(this._address);
         this._socket.onopen = this.onOpen.bind(this);
         this._socket.onmessage = this.onMessage.bind(this);
         this._socket.onerror = this.onError.bind(this);
         this._socket.onclose = this.onClose.bind(this);
-        this._socket.binaryType = this._binaryType;
+        try {
+            this._socket.binaryType = this._binaryType;
+        } catch {
+            // Ignore custom socket implementations with read-only binaryType.
+        }
         return this._connectTask.task;
     }
 
-    private onOpen(ev: Event) {
+    private onOpen(ev: Event): void {
         this._isConnecting = false;
         this._isConnected = true;
         this._finishConnectTask(true);
         this._onOpen?.(ev);
-
     }
 
-    private onError(ev: Event) {
+    private onError(ev: Event): void {
         this._isConnecting = false;
         this._isConnected = false;
         this._finishConnectTask(false);
         this._onError?.(ev);
     }
-    private onMessage(ev: MessageEvent) {
+
+    private onMessage(ev: MessageEvent): void {
         this._onMessage?.(ev.data);
     }
-    private onClose(ev: CloseEvent) {
+
+    private onClose(ev: CloseEvent): void {
         const wasConnecting = this._isConnecting;
         this._isConnecting = false;
         this._isConnected = false;
@@ -135,7 +140,7 @@ export class WebNetSocket implements INetSocket {
         this._onClose?.(ev);
     }
 
-    public send(data: NetDataType) {
+    public send(data: NetDataType): void {
         this._socket?.send(data);
     }
 

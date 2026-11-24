@@ -63,6 +63,10 @@ export abstract class TaskBase implements IReference {
         return this._userData;
     }
 
+    public set userData(value: Object) {
+        this._userData = value;
+    }
+
     /**
      * 获取任务用户数据并转换为指定类型。
      * @returns 用户数据。

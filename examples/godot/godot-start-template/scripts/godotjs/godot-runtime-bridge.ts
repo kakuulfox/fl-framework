@@ -1,16 +1,18 @@
 import { Control, Engine, Label, Node, OS, Performance, RenderingServer, ResourceLoader, VBoxContainer, Vector2 } from "godot";
 import type {
+    diagnostics,
     GodotAssetBridge,
     GodotResolvedAssetAddress
 } from "fl-framework";
 import { VirtualListController } from "fl-framework";
-import type { RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
 import type {
     IRuntimeProfilerHostAdapter,
     RuntimeProfilerEnvironmentInfo,
     RuntimeProfilerMemorySamplerContext,
     RuntimeProfilerRenderStats
-} from "src/diagnostics/runtime-profiler-types";
+} from "fl-framework/profiler";
+
+type RuntimeMemorySnapshot = diagnostics.RuntimeMemorySnapshot;
 import type {
     GodotTemplateRuntimeNode,
     GodotTemplateRuntimeRoots
@@ -1346,6 +1348,13 @@ function unregisterPressBindings(node: GodotNodeLike): void {
     pressBindings.delete(node);
     itemListBindings.delete(node);
     virtualListStates.delete(node);
+    nativeScrollListStates.delete(node);
+    if (virtualListDragState?.node === node) {
+        virtualListDragState = null;
+    }
+    if (nativeScrollDragState?.node === node) {
+        nativeScrollDragState = null;
+    }
     const childCount = node.get_child_count?.() ?? 0;
     for (let index = 0; index < childCount; index += 1) {
         const child = node.get_child?.(index);

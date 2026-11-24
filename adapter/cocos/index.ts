@@ -1,4 +1,5 @@
-import { asset, Entity, net, objectPool, storage, ui } from "../../src/fl-framework-core";
+import { asset, audio, Entity, net, objectPool, storage, timer, ui } from "../../src/fl-framework-core";
+import { CocosAudioBackendOptions } from "./audio/cocos-audio-backend";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     CocosAssetReleaseBackend,
@@ -31,19 +32,6 @@ import {
     NetworkCodec
 } from "./network/cocos-network-channel-helper";
 import { CocosLocalStorageBackendOptions } from "./storage/cocos-local-storage-backend";
-import { applyCocosHotUpdateSearchPaths } from "./hot-update/cocos-hot-update-boot";
-import {
-    CocosBootVersionManifestSnapshot,
-    CocosBootVersionManifestSnapshotProvider,
-    CocosHotUpdateBootOptions,
-    CocosHotUpdateBootResult,
-    CocosJsHotUpdateOptions,
-    CocosJsHotUpdateService,
-    CocosNativeHotUpdateOptions,
-    CocosNativeHotUpdateService
-} from "./hot-update/cocos-hot-update-types";
-import { createCocosJsHotUpdateService } from "./hot-update/cocos-js-hot-update-service";
-import { createCocosNativeHotUpdateService } from "./hot-update/cocos-native-hot-update-service";
 import { CocosUICtrl } from "./ui/cocos-ui-ctrl";
 import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "./ui/cocos-ui-close-helper";
 import { CocosUIFreezeBackend, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory } from "./ui/cocos-ui-freeze-backend";
@@ -53,7 +41,7 @@ import { applyMaskVisual, bindMaskClose, ensureMaskNode } from "./ui/cocos-ui-ma
 
 /**
  * Cocos 适配器函数门面。
- * 这里只保留可直接调用的桥接函数。
+ * 这里只保留可直接调用的桥接函数；热更新相关实现已拆分至按需子路径 `fl-framework/hot-update`。
  */
 export const cocosAdapter = {
     bootstrapCocosFramework,
@@ -63,10 +51,7 @@ export const cocosAdapter = {
     closeTopmostResponsiveCocosUI,
     ensureMaskNode,
     applyMaskVisual,
-    bindMaskClose,
-    applyCocosHotUpdateSearchPaths,
-    createCocosJsHotUpdateService,
-    createCocosNativeHotUpdateService
+    bindMaskClose
 };
 
 export { LogicalAssetAddressResolver };
@@ -90,23 +75,18 @@ export type {
     CocosUIFreezeDisplay,
     CocosUIFreezeDisplayFactory,
     CocosLocalStorageBackendOptions,
-    CocosBootVersionManifestSnapshot,
-    CocosBootVersionManifestSnapshotProvider,
-    CocosHotUpdateBootOptions,
-    CocosHotUpdateBootResult,
-    CocosJsHotUpdateOptions,
-    CocosJsHotUpdateService,
-    CocosNativeHotUpdateOptions,
-    CocosNativeHotUpdateService
+    CocosAudioBackendOptions
 };
 
 export {
     asset,
+    audio,
     objectPool,
     ui,
     Entity,
     net,
-    storage
+    storage,
+    timer
 };
 
 export * from "./bootstrap/cocos-framework-bootstrap";
@@ -126,5 +106,5 @@ export * from "./entity/cocos-entity-helper";
 export * from "./entity/cocos-entity-group-helper";
 export * from "./network/cocos-network-channel-helper";
 export * from "./storage/cocos-local-storage-backend";
-export * from "./hot-update/index";
+export * from "./audio/cocos-audio-backend";
 export * from "../common/asset-address-resolver";

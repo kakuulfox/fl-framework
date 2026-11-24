@@ -1,14 +1,6 @@
 import { Constructor } from "../data-struct/type";
 
-/*
- * @Author: Feeling
- * @Date: 2025-04-29 10:59:13
- * @LastEditTime: 2025-04-29 11:02:02
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\singleton\fl-singleton.ts
- * @Description: 
-*/
-export class FLSingleton<T>{
+export class FLSingleton<T> {
     private static _instance: any = undefined;
     private static readonly _instanceMap: Map<Constructor<any>, any> = new Map();
 
@@ -28,5 +20,13 @@ export class FLSingleton<T>{
             return this._instanceMap.get(c);
         }
         return this._instance;
+    }
+
+    /**
+     * 清空全部已缓存的单例实例（在框架 `shutdown()` 时自动调用以保证状态隔离）。
+     */
+    public static clearAll(): void {
+        this._instanceMap.clear();
+        this._instance = undefined;
     }
 }

@@ -1,10 +1,13 @@
-import { FLAssetModule } from "../asset/fl-asset-module";
+import type { IFLAssetModule } from "../asset/i-fl-asset-module";
+import type { IAudioModule } from "../audio/audio-types";
 import { FLFrameworkLaunch } from "../base/fl-framework-launch";
-import { EntityModule } from "../entity/entity-module";
-import { NetworkModule } from "../network/impl/network-module";
-import { FLObjectPoolModule } from "../object-pool/fl-object-pool-module";
-import { ProcedureModule } from "../procedure/procedure-module";
-import { UIModule } from "../ui/ui-module";
+import type { FLFrameworkModule } from "../base/framework/fl-framework-module";
+import type { IEntityModule } from "../entity/interface/i-entity-module";
+import type { INetworkModule } from "../network/interface/i-network-module";
+import type { IObjectPoolModule } from "../object-pool/i-object-pool-module";
+import type { IProcedureModule } from "../procedure/i-procedure-module";
+import type { ITimerModule } from "../timer/timer-types";
+import type { IUIModule } from "../ui/i-ui-module";
 import { IRuntimeDiagnosticsProvider } from "./i-runtime-diagnostics-provider";
 import { RuntimeDiagnosticsCaptureContext, RuntimeDiagnosticsIssue, RuntimeDiagnosticsMetric, RuntimeDiagnosticsSection } from "./runtime-diagnostics-types";
 
@@ -82,9 +85,9 @@ export function createAssetDiagnosticsProvider(): IRuntimeDiagnosticsProvider {
         id: "asset",
         title: "Asset",
         capture(context) {
-            const assetModule = FLFrameworkLaunch.tryGetModule(FLAssetModule);
+            const assetModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & IFLAssetModule>("asset");
             if (!assetModule) {
-                return createMissingModuleSection(context, "asset", "Asset", FLAssetModule.name);
+                return createMissingModuleSection(context, "asset", "Asset", "FLAssetModule");
             }
 
             const snapshot = assetModule.dumpDiagnosticsSnapshot({
@@ -132,9 +135,9 @@ export function createUIDiagnosticsProvider(): IRuntimeDiagnosticsProvider {
         id: "ui",
         title: "UI",
         capture(context) {
-            const uiModule = FLFrameworkLaunch.tryGetModule(UIModule);
+            const uiModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & IUIModule>("ui");
             if (!uiModule) {
-                return createMissingModuleSection(context, "ui", "UI", UIModule.name);
+                return createMissingModuleSection(context, "ui", "UI", "UIModule");
             }
 
             const snapshot = uiModule.dumpDiagnosticsSnapshot();
@@ -165,9 +168,9 @@ export function createEntityDiagnosticsProvider(): IRuntimeDiagnosticsProvider {
         id: "entity",
         title: "Entity",
         capture(context) {
-            const entityModule = FLFrameworkLaunch.tryGetModule(EntityModule);
+            const entityModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & IEntityModule>("entity");
             if (!entityModule) {
-                return createMissingModuleSection(context, "entity", "Entity", EntityModule.name);
+                return createMissingModuleSection(context, "entity", "Entity", "EntityModule");
             }
 
             const snapshot = entityModule.dumpDiagnosticsSnapshot();
@@ -224,9 +227,9 @@ export function createProcedureDiagnosticsProvider(): IRuntimeDiagnosticsProvide
         id: "procedure",
         title: "Procedure",
         capture(context) {
-            const procedureModule = FLFrameworkLaunch.tryGetModule(ProcedureModule);
+            const procedureModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & IProcedureModule>("procedure");
             if (!procedureModule) {
-                return createMissingModuleSection(context, "procedure", "Procedure", ProcedureModule.name);
+                return createMissingModuleSection(context, "procedure", "Procedure", "ProcedureModule");
             }
 
             const snapshot = procedureModule.dumpDiagnosticsSnapshot();
@@ -272,9 +275,9 @@ export function createNetworkDiagnosticsProvider(): IRuntimeDiagnosticsProvider 
         id: "network",
         title: "Network",
         capture(context) {
-            const networkModule = FLFrameworkLaunch.tryGetModule(NetworkModule);
+            const networkModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & INetworkModule>("network");
             if (!networkModule) {
-                return createMissingModuleSection(context, "network", "Network", NetworkModule.name);
+                return createMissingModuleSection(context, "network", "Network", "NetworkModule");
             }
 
             const snapshot = networkModule.dumpDiagnosticsSnapshot();
@@ -334,9 +337,9 @@ export function createObjectPoolDiagnosticsProvider(): IRuntimeDiagnosticsProvid
         id: "objectPool",
         title: "Object Pool",
         capture(context) {
-            const objectPoolModule = FLFrameworkLaunch.tryGetModule(FLObjectPoolModule);
+            const objectPoolModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & IObjectPoolModule>("objectPool");
             if (!objectPoolModule) {
-                return createMissingModuleSection(context, "objectPool", "Object Pool", FLObjectPoolModule.name);
+                return createMissingModuleSection(context, "objectPool", "Object Pool", "FLObjectPoolModule");
             }
 
             const snapshot = objectPoolModule.dumpDiagnosticsSnapshot();
@@ -364,6 +367,48 @@ export function createObjectPoolDiagnosticsProvider(): IRuntimeDiagnosticsProvid
                 { label: "对象总数", name: "objectCount", value: snapshot.objectCount },
                 { label: "可释放对象", name: "canReleaseObjectCount", value: snapshot.canReleaseObjectCount }
             ], snapshot, issues);
+        }
+    };
+}
+
+export function createTimerDiagnosticsProvider(): IRuntimeDiagnosticsProvider {
+    return {
+        id: "timer",
+        title: "Timer",
+        capture(context) {
+            const timerModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & ITimerModule>("timer");
+            if (!timerModule) {
+                return createMissingModuleSection(context, "timer", "Timer", "TimerModule");
+            }
+
+            const snapshot = timerModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "timer", "Timer", [
+                { label: "活动定时器", name: "activeCount", value: snapshot.activeCount },
+                { label: "对象池节点", name: "pooledNodeCount", value: snapshot.pooledNodeCount },
+                { label: "全局暂停", name: "isPaused", value: snapshot.isPaused },
+                { label: "全局倍率", name: "timeScale", value: snapshot.timeScale }
+            ], snapshot);
+        }
+    };
+}
+
+export function createAudioDiagnosticsProvider(): IRuntimeDiagnosticsProvider {
+    return {
+        id: "audio",
+        title: "Audio",
+        capture(context) {
+            const audioModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId<FLFrameworkModule & IAudioModule>("audio");
+            if (!audioModule) {
+                return createMissingModuleSection(context, "audio", "Audio", "AudioModule");
+            }
+
+            const snapshot = audioModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "audio", "Audio", [
+                { label: "后端", name: "backendName", value: snapshot.backendName },
+                { label: "活动实例", name: "activeInstanceCount", value: snapshot.activeInstanceCount },
+                { label: "当前 BGM", name: "activeBgmKey", value: snapshot.activeBgmKey ?? "-" },
+                { label: "BGM 栈深", name: "bgmStackDepth", value: snapshot.bgmStackDepth }
+            ], snapshot);
         }
     };
 }

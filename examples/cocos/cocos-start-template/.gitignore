@@ -1,6 +1,11 @@
 node_modules/
+.creator/
+local/
 library/
 temp/
+build/
+native/
+hot-update-manifests/
 preview-template/
 extensions/seek-miss/
 

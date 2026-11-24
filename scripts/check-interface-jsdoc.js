@@ -10,7 +10,9 @@ const sourceDirs = [
 const exportedApiDocDirs = [
     path.join(rootDir, "src", "storage"),
     path.join(rootDir, "src", "red-dot"),
-    path.join(rootDir, "src", "guide")
+    path.join(rootDir, "src", "guide"),
+    path.join(rootDir, "src", "timer"),
+    path.join(rootDir, "src", "audio")
 ];
 const allowExtensions = new Set([".ts", ".tsx"]);
 const ignoredSuffixes = [".d.ts"];

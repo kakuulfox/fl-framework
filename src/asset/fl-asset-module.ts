@@ -86,8 +86,22 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private _nextDiagnosticsPruneAt = 0;
     private _defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
     private _nextScopeId = 1;
+    private _lifecycleEpoch = 0;
+    private _assetTypeTokenMap: WeakMap<Function, string> = new WeakMap();
+    private readonly _assetTypeNameOwnerMap: Map<string, Function> = new Map();
+    private _nextAssetTypeTokenId = 1;
+
+    constructor() {
+        super();
+        this.priority = 95;
+    }
+
+    public override get diagnosticModuleId(): string {
+        return "asset";
+    }
 
     public override init(): void {
+        this._lifecycleEpoch++;
         this._assetCache.clear();
         this._assetAliasCache.clear();
         this._assetAliasSourceMap.clear();
@@ -99,6 +113,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetReleaseCallbackMap.clear();
         this._bundleReleasePolicyMap.clear();
         this._bundleActiveAssetKeyMap.clear();
+        this._assetTypeTokenMap = new WeakMap();
+        this._assetTypeNameOwnerMap.clear();
+        this._nextAssetTypeTokenId = 1;
         this.resetAssetIdleSweepCursor();
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
@@ -114,6 +131,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     public override destroy(): void {
+        this._lifecycleEpoch++;
         const errorCollector = new FLErrorCollector();
         try {
             for (const scope of Array.from(this._assetScopeMap.values())) {
@@ -144,6 +162,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._assetReleaseCallbackMap.clear();
             this._bundleReleasePolicyMap.clear();
             this._bundleActiveAssetKeyMap.clear();
+            this._assetTypeTokenMap = new WeakMap();
+            this._assetTypeNameOwnerMap.clear();
+            this._nextAssetTypeTokenId = 1;
             this.resetAssetIdleSweepCursor();
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
@@ -299,6 +320,15 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetIdleReleaseSeconds = seconds;
         this._nextAssetIdleSweepAt = 0;
         this.resetAssetIdleSweepCursor();
+        if (seconds <= 0) {
+            for (const record of this._assetRecordMap.values()) {
+                if (record.kind !== "bundle" && record.refCount <= 0 && record.asset && record.isBackendRetained) {
+                    this._releaseBackend.releaseAsset(record.asset);
+                    record.setBackendRetained(false);
+                    this.upsertAssetProfilerAttribution(record);
+                }
+            }
+        }
     }
 
     /**
@@ -635,13 +665,18 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         const assetType = options?.assetType;
+        const typeToken = this.resolveAssetTypeToken(assetType);
         const primaryKey = this.createAssetCacheKey("runtime", "", assetName, assetType);
         const scopedKey = this.createScopedAssetCacheKey("", assetName, assetType);
+        const existingRecord = this._assetRecordMap.get(primaryKey);
+        if (existingRecord?.asset && existingRecord.asset !== runtimeAsset) {
+            this.runAssetReleaseCallbacks(primaryKey);
+        }
 
         this._assetCache.set(primaryKey, runtimeAsset);
         this._assetCache.set(scopedKey, runtimeAsset);
         this.setAliasSource(assetName, scopedKey, runtimeAsset);
-        this.bindAssetRecord(primaryKey, "", assetName, "runtime", assetType?.name || "", runtimeAsset);
+        this.bindAssetRecord(primaryKey, "", assetName, "runtime", typeToken, runtimeAsset);
         this.bindRuntimeAssetParent(primaryKey, options?.parentAssetOrKey ?? null);
         this.bindRuntimeAssetReleaseCallback(primaryKey, options?.onReleased ?? null);
         this.traceAssetCached(primaryKey, "asset.runtime.registered");
@@ -650,31 +685,41 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
     loadAsset<T>(bundleName: string, assetName: string, assetType: Constructor<T>, loadAssetCallback: FLLoadCompleteCallback): void {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper!.loadAsset(bundleName, assetName, assetType, (handle) => {
-            this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
+            }
             loadAssetCallback?.(handle);
         });
     }
 
     async loadAssetAsync<T>(bundleName: string, assetName: string, assetType: Constructor<T>): Promise<FLAssetHandle<T>> {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         const handle = await this._assetHelper!.loadAssetAsync(bundleName, assetName, assetType);
-        this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
+        if (epoch === this._lifecycleEpoch) {
+            this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
+        }
         return handle;
     }
 
     loadRemote<T>(url: string, loadAssetCallback: FLLoadCompleteCallback, ext?: Object): void {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper!.loadRemote(url, (handle) => {
-            this.cacheLoadedHandleAsset("remote", "", url, handle);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("remote", "", url, handle);
+            }
             loadAssetCallback?.(handle);
         }, ext);
     }
 
     async loadRemoteAsync<T>(url: string, ext?: Object): Promise<T> {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         const asset = await this._assetHelper!.loadRemoteAsync<T>(url, ext);
-        if (asset != null) {
+        if (epoch === this._lifecycleEpoch && asset != null) {
             this.cacheLoadedAsset("remote", "", url, asset as Object);
         }
         return asset;
@@ -682,32 +727,42 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
     loadPrefab(bundleName: string, assetName: string, loadAssetCallback: FLLoadCompleteCallback): void {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper!.loadPrefab(bundleName, assetName, (handle) => {
-            this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
+            }
             loadAssetCallback?.(handle);
         });
     }
 
     loadPrefabAsync(bundleName: string, assetName: string): Promise<FLAssetHandle> {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         return this._assetHelper!.loadPrefabAsync(bundleName, assetName).then((handle) => {
-            this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
+            }
             return handle;
         });
     }
 
     loadBundle(bundleName: string, loadAssetCallback: FLLoadCompleteCallback): void {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper!.loadBundle(bundleName, (handle) => {
-            this.cacheLoadedHandleAsset("bundle", "", bundleName, handle);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("bundle", "", bundleName, handle);
+            }
             loadAssetCallback?.(handle);
         });
     }
 
     async loadBundleAsync<T>(bundleName: string): Promise<T> {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         const bundle = await this._assetHelper!.loadBundleAsync<T>(bundleName);
-        if (bundle != null) {
+        if (epoch === this._lifecycleEpoch && bundle != null) {
             this.cacheLoadedAsset("bundle", "", bundleName, bundle as Object);
         }
         return bundle;
@@ -762,7 +817,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this.setAliasSource(assetName, scopedKey, asset);
 
         const recordBundleName = kind === "bundle" ? assetName : bundleName;
-        this.bindAssetRecord(primaryKey, recordBundleName, assetName, kind, assetType?.name || "", asset);
+        this.bindAssetRecord(primaryKey, recordBundleName, assetName, kind, this.resolveAssetTypeToken(assetType), asset);
         this.traceAssetCached(primaryKey, kind === "bundle" ? "asset.bundle.loaded" : "asset.loaded");
     }
 
@@ -840,6 +895,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
         bundleRecord.setPolicy(this.resolveBundleReleasePolicy(normalizedBundleName));
         bundleRecord.addAssetKey(assetKey);
+        if (bundleRecord.refCount > 0 && bundleRecord.bundle && !bundleRecord.isBackendRetained) {
+            this._releaseBackend.retainBundle(bundleRecord.bundleName, bundleRecord.bundle);
+            bundleRecord.setBackendRetained(true);
+        }
     }
 
     private afterRecordRetain(record: FLAssetRecord, refCountBefore: number, refCountAfter: number): void {
@@ -851,9 +910,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         if (refCountBefore === 0 && refCountAfter > 0 && record.asset) {
             const bundleRecord = this._bundleRecordMap.get(record.bundleName || "");
             if (bundleRecord) {
-                const retainResult = bundleRecord.retain();
-                if (retainResult.refCountBefore === 0 && bundleRecord.bundle) {
+                bundleRecord.retain();
+                if (bundleRecord.refCount > 0 && bundleRecord.bundle && !bundleRecord.isBackendRetained) {
                     this._releaseBackend.retainBundle(bundleRecord.bundleName, bundleRecord.bundle);
+                    bundleRecord.setBackendRetained(true);
                 }
             }
         }
@@ -946,17 +1006,45 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         keySet.delete(assetKey);
     }
 
+    private resolveAssetTypeToken(assetType?: Constructor<any>): string {
+        if (!assetType) {
+            return "";
+        }
+
+        const cachedToken = this._assetTypeTokenMap.get(assetType);
+        if (cachedToken !== undefined) {
+            return cachedToken;
+        }
+
+        const rawName = assetType.name || "";
+        let token: string;
+        if (!rawName) {
+            token = `AnonymousType#${this._nextAssetTypeTokenId++}`;
+        } else {
+            const existingOwner = this._assetTypeNameOwnerMap.get(rawName);
+            if (!existingOwner || existingOwner === assetType) {
+                this._assetTypeNameOwnerMap.set(rawName, assetType);
+                token = rawName;
+            } else {
+                token = `${rawName}#${this._nextAssetTypeTokenId++}`;
+            }
+        }
+
+        this._assetTypeTokenMap.set(assetType, token);
+        return token;
+    }
+
     private createAssetCacheKey(kind: AssetCacheKind, bundleName: string, assetName: string, assetType?: Constructor<any>): string {
         const normalizedBundleName = bundleName || "";
         const normalizedAssetName = assetName || "";
-        const typeName = assetType?.name || "";
+        const typeName = this.resolveAssetTypeToken(assetType);
         return `${kind}:${normalizedBundleName}:${normalizedAssetName}:${typeName}`;
     }
 
     private createScopedAssetCacheKey(bundleName: string, assetName: string, assetType?: Constructor<any>): string {
         const normalizedBundleName = bundleName || "";
         const normalizedAssetName = assetName || "";
-        const typeName = assetType?.name || "";
+        const typeName = this.resolveAssetTypeToken(assetType);
         return `scope:${normalizedBundleName}:${normalizedAssetName}:${typeName}`;
     }
 

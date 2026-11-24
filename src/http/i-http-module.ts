@@ -1,23 +1,37 @@
 ﻿/*
  * @Author: Feeling
  * @Date: 2025-06-17 15:14:58
- * @LastEditTime: 2026-03-24 18:10:00
- * @LastEditors: Codex
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\http\i-http-module.ts
- * @Description: Web 请求管理接口，提供兼容旧式空值返回和完整结果返回两套 HTTP API。
+ * @Description: Web 请求管理接口，提供兼容旧式空值返回、完整结果返回与跨宿主传输后端注入。
  */
 
 import { HttpBaseResult } from "./http-base-result";
 import { HttpMethod, HttpRequestHeaders, HttpResponseType } from "./http-enum";
+import { IHttpTransportBackend } from "./i-http-transport-backend";
 
 /**
- * HTTP 模块接口，统一管理请求并支持去重、缓存和完整结果查询。
+ * HTTP 模块接口，统一管理请求并支持去重、缓存、跨引擎传输后端与完整结果查询。
  */
 export interface IHttpModule {
     /**
      * 每个服务端允许的最大并发连接数。
      */
     maxConnectionPerServer: number;
+
+    /**
+     * 注入自定义 HTTP 传输后端（例如 `wx.request`、`tt.request` 或 GodotJS HTTP 桥接）。
+     * 传入 `null` 时回退到默认的 `XhrHttpTransportBackend`。
+     * @param backend 自定义传输后端实例或 `null`。
+     */
+    setTransportBackend(backend: IHttpTransportBackend | null): void;
+
+    /**
+     * 获取当前生效的 HTTP 传输后端实例。
+     * @returns 当前传输后端。
+     */
+    getTransportBackend(): IHttpTransportBackend;
 
     /**
      * 发起 HTTP 请求并返回完整结果对象。
@@ -98,4 +112,15 @@ export interface IHttpModule {
      * @returns 请求成功时返回响应数据，失败时返回 `null`。
      */
     post<T = any>(url: string, responseType?: HttpResponseType, params?: any, headers?: HttpRequestHeaders, timeout?: number, cache?: boolean | number, cacheKey?: string): Promise<T | null>;
+
+    /**
+     * 移除指定缓存键的缓存数据。
+     * @param key 缓存键。
+     */
+    removeCache(key: string): void;
+
+    /**
+     * 清空所有 HTTP 响应缓存。
+     */
+    clearCache(): void;
 }

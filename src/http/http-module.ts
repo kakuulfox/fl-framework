@@ -4,22 +4,31 @@ import { Queue } from "../util/queue";
 import { HttpBaseResult } from "./http-base-result";
 import { HttpCodeEnum, HttpMethod, HttpRequestHeaders, HttpResponseType } from "./http-enum";
 import { IHttpModule } from "./i-http-module";
+import {
+    HttpTransportExecution,
+    HttpTransportResponse,
+    IHttpTransportBackend
+} from "./i-http-transport-backend";
+import { XhrHttpTransportBackend } from "./xhr-http-transport-backend";
 
 type HttpResultSnapshot = {
     data: any;
     expire?: number;
     headers: Record<string, string>;
+    httpStatus?: number;
     status: number;
     statusText: string;
 };
 
 type PendingHttpRequest = {
+    deduped: boolean;
     headers?: HttpRequestHeaders;
     key: string;
     method: HttpMethod;
     params?: any;
     resolve: (result: HttpBaseResult) => void;
     responseType?: HttpResponseType;
+    snapshotPromise?: Promise<HttpResultSnapshot>;
     started: boolean;
     timeout?: number;
     url: string;
@@ -28,14 +37,29 @@ type PendingHttpRequest = {
 export class HttpModule extends FLFrameworkModule implements IHttpModule {
     private readonly _waitingQueue: Queue<PendingHttpRequest> = new Queue();
     private readonly _responseCacheMap: Map<string, HttpResultSnapshot> = new Map();
+    private readonly _customCacheKeyMap: Map<string, Set<string>> = new Map();
     private readonly _pendingRequestMap: Map<string, Promise<HttpResultSnapshot>> = new Map();
-    private readonly _activeRequestSet: Set<XMLHttpRequest> = new Set();
+    private readonly _activeAbortSet: Set<() => void> = new Set();
+    private readonly _defaultTransportBackend: IHttpTransportBackend = new XhrHttpTransportBackend();
 
+    private _transportBackend: IHttpTransportBackend | null = null;
     private _isDestroyed = false;
     private _processingCount = 0;
 
     public maxConnectionPerServer: number = 5;
     public requestTimeout: number;
+
+    public override init(): void {
+        this._isDestroyed = false;
+    }
+
+    public setTransportBackend(backend: IHttpTransportBackend | null): void {
+        this._transportBackend = backend ?? null;
+    }
+
+    public getTransportBackend(): IHttpTransportBackend {
+        return this._transportBackend ?? this._defaultTransportBackend;
+    }
 
     public override update(elapseSeconds: number, realElapseSec: number): void {
         this.processQueue();
@@ -49,12 +73,18 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
                 pending.resolve(this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule destroyed before request started."));
             }
         }
-        for (const xhr of Array.from(this._activeRequestSet)) {
-            xhr.abort();
+        for (const abort of Array.from(this._activeAbortSet)) {
+            try {
+                abort();
+            } catch {
+                // Ignore transport abort failures during module teardown.
+            }
         }
+        this._activeAbortSet.clear();
         this._pendingRequestMap.clear();
         this.clearCache();
         this._processingCount = 0;
+        this._transportBackend = null;
     }
 
     public async requestResult(url: string, method: HttpMethod, responseType?: HttpResponseType, params?: any, headers?: HttpRequestHeaders, timeout?: number, dedupe?: boolean, cache?: boolean | number, cacheKey?: string): Promise<HttpBaseResult> {
@@ -92,10 +122,18 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
 
     public removeCache(key: string): void {
         this._responseCacheMap.delete(key);
+        const mappedKeys = this._customCacheKeyMap.get(key);
+        if (mappedKeys) {
+            for (const requestKey of mappedKeys) {
+                this._responseCacheMap.delete(requestKey);
+            }
+            this._customCacheKeyMap.delete(key);
+        }
     }
 
     public clearCache(): void {
         this._responseCacheMap.clear();
+        this._customCacheKeyMap.clear();
     }
 
     private processQueue(): void {
@@ -119,8 +157,9 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         }
 
         const requestKey = this.generateRequestKey(url, method, responseType, params, headers, cacheKey);
+        const shouldDedupe = Boolean(dedupe);
 
-        if (dedupe && this._pendingRequestMap.has(requestKey)) {
+        if (shouldDedupe && this._pendingRequestMap.has(requestKey)) {
             return this._pendingRequestMap.get(requestKey).then(snapshot => this.snapshotToResult(snapshot));
         }
 
@@ -140,6 +179,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         });
 
         const pending: PendingHttpRequest = {
+            deduped: shouldDedupe,
             headers,
             key: requestKey,
             method,
@@ -158,6 +198,14 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
                     const cacheTime = typeof cache === "number" ? cache : 60000;
                     snapshot.expire = Date.now() + cacheTime;
                     this._responseCacheMap.set(requestKey, snapshot);
+                    if (cacheKey) {
+                        let mappedSet = this._customCacheKeyMap.get(cacheKey);
+                        if (!mappedSet) {
+                            mappedSet = new Set<string>();
+                            this._customCacheKeyMap.set(cacheKey, mappedSet);
+                        }
+                        mappedSet.add(requestKey);
+                    }
                 }
                 return snapshot;
             } finally {
@@ -165,7 +213,8 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
             }
         });
 
-        if (dedupe !== false) {
+        pending.snapshotPromise = sharedSnapshotPromise;
+        if (shouldDedupe) {
             this._pendingRequestMap.set(requestKey, sharedSnapshotPromise);
         }
 
@@ -185,7 +234,9 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
                 error instanceof Error ? error.message : String(error)
             ));
         }).finally(() => {
-            this._pendingRequestMap.delete(pending.key);
+            if (pending.deduped && this._pendingRequestMap.get(pending.key) === pending.snapshotPromise) {
+                this._pendingRequestMap.delete(pending.key);
+            }
             this._processingCount = Math.max(0, this._processingCount - 1);
             if (!this._isDestroyed) {
                 this.processQueue();
@@ -193,126 +244,67 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         });
     }
 
-    private executeRequest(url: string, method: HttpMethod, responseType?: HttpResponseType, params?: any, headers?: HttpRequestHeaders, timeout?: number): Promise<HttpBaseResult> {
-        return new Promise<HttpBaseResult>((resolve) => {
-            let xhr: XMLHttpRequest | null = null;
-            let finished = false;
-            const failRequest = (error: unknown): void => {
-                if (finished) {
-                    return;
+    private async executeRequest(
+        url: string,
+        method: HttpMethod,
+        responseType?: HttpResponseType,
+        params?: any,
+        headers?: HttpRequestHeaders,
+        timeout?: number
+    ): Promise<HttpBaseResult> {
+        const backend = this.getTransportBackend();
+        const requestMethod = method || "GET";
+        const requestResponseType = responseType || "json";
+        const requestHeaders: HttpRequestHeaders = headers ? { ...headers } : {};
+        const timeoutMs = timeout ?? this.requestTimeout ?? 0;
+
+        let abortCallback: (() => void) | undefined;
+        try {
+            const rawExecution = backend.send({
+                url,
+                method: requestMethod,
+                responseType: requestResponseType,
+                body: params,
+                headers: requestHeaders,
+                timeoutMs
+            });
+
+            const execution: HttpTransportExecution = isTransportExecution(rawExecution)
+                ? rawExecution
+                : { promise: rawExecution };
+
+            abortCallback = execution.abort;
+            if (abortCallback) {
+                if (this._isDestroyed) {
+                    abortCallback();
+                    return this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule has been destroyed.");
                 }
-                finished = true;
-                if (xhr) {
-                    this._activeRequestSet.delete(xhr);
-                }
-                resolve(this.createFailureResult(
-                    HttpCodeEnum.ResopnseError,
-                    error instanceof Error ? error.message : String(error)
-                ));
-            };
-            try {
-                xhr = new XMLHttpRequest();
-                this._activeRequestSet.add(xhr);
-                const requestMethod = method || "GET";
-                const requestResponseType = responseType || "json";
-                const requestHeaders = headers || {};
-                const finishRequest = (status: HttpCodeEnum): void => {
-                    if (finished) {
-                        return;
-                    }
-                    try {
-                        const response = this.parseResponse(xhr, requestResponseType);
-                        response.status = status;
-                        this._activeRequestSet.delete(xhr);
-                        finished = true;
-                        resolve(response);
-                    } catch (error) {
-                        failRequest(error);
-                    }
-                };
-
-                xhr.open(requestMethod, url, true);
-                xhr.timeout = timeout ?? this.requestTimeout ?? 0;
-
-                try {
-                    xhr.responseType = requestResponseType === "document" ? "document"
-                        : requestResponseType === "arraybuffer" ? "arraybuffer"
-                            : requestResponseType === "blob" ? "blob" : "text";
-                } catch {
-                    xhr.responseType = "text";
-                }
-
-                for (const key in requestHeaders) {
-                    if (Object.prototype.hasOwnProperty.call(requestHeaders, key)) {
-                        xhr.setRequestHeader(key, requestHeaders[key]);
-                    }
-                }
-
-                xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
-                xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
-                xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
-                xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
-
-                let args = params;
-                if (requestResponseType === "arraybuffer") {
-                    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-                } else if (params != null) {
-                    if (typeof params === "object" && !(params instanceof FormData) && !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
-                        if (!Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                            xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
-                        }
-                        args = JSON.stringify(params);
-                    } else if (typeof params === "string" && !Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                        xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
-                    }
-                }
-
-                xhr.send(args);
-            } catch (error) {
-                failRequest(error);
+                this._activeAbortSet.add(abortCallback);
             }
-        });
+
+            const transportResponse = await execution.promise;
+            return this.transportResponseToResult(transportResponse);
+        } catch (error) {
+            return this.createFailureResult(
+                HttpCodeEnum.ResopnseError,
+                error instanceof Error ? error.message : String(error)
+            );
+        } finally {
+            if (abortCallback) {
+                this._activeAbortSet.delete(abortCallback);
+            }
+        }
     }
 
-    private parseResponse(xhr: XMLHttpRequest, responseType?: HttpResponseType): HttpBaseResult {
-        const res = HttpBaseResult.create(HttpCodeEnum.SUCCESS, xhr.statusText);
-        res.status = xhr.status;
-        res.statusText = xhr.statusText;
-        res.headers = {};
-
-        const headerStr = xhr.getAllResponseHeaders();
-        if (headerStr) {
-            headerStr.split("\n").forEach(line => {
-                const index = line.indexOf(":");
-                if (index > 0) {
-                    res.headers[line.substring(0, index).trim()] = line.substring(index + 1).trim();
-                }
-            });
-        }
-
-        try {
-            switch (responseType) {
-                case "arraybuffer":
-                    res.data = xhr.response;
-                    break;
-                case "blob":
-                    res.data = new Blob([xhr.response], { type: res.headers["content-type"] });
-                    break;
-                case "document":
-                    res.data = xhr.responseXML;
-                    break;
-                case "text":
-                    res.data = xhr.responseText;
-                    break;
-                default:
-                    res.data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-                    break;
-            }
-        } catch {
-            res.data = xhr.response;
-        }
-
-        return res;
+    private transportResponseToResult(response: HttpTransportResponse): HttpBaseResult {
+        const result = HttpBaseResult.create(
+            response.status,
+            response.statusText ?? "",
+            response.data,
+            response.httpStatus
+        );
+        result.headers = response.headers ? { ...response.headers } : {};
+        return result;
     }
 
     private resultToSnapshot(result: HttpBaseResult): HttpResultSnapshot {
@@ -320,20 +312,21 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
             data: result.data,
             expire: result.expire,
             headers: result.headers ? { ...result.headers } : {},
+            httpStatus: result.httpStatus,
             status: result.status,
             statusText: result.statusText
         };
     }
 
     private snapshotToResult(snapshot: HttpResultSnapshot): HttpBaseResult {
-        const result = HttpBaseResult.create(snapshot.status, snapshot.statusText, snapshot.data);
+        const result = HttpBaseResult.create(snapshot.status, snapshot.statusText, snapshot.data, snapshot.httpStatus);
         result.headers = snapshot.headers ? { ...snapshot.headers } : {};
         result.expire = snapshot.expire;
         return result;
     }
 
     private createFailureResult(status: HttpCodeEnum, statusText: string): HttpBaseResult {
-        const result = HttpBaseResult.create(status, statusText, null);
+        const result = HttpBaseResult.create(status, statusText, null, 0);
         result.headers = {};
         return result;
     }
@@ -387,11 +380,12 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         }
 
         if (value instanceof ArrayBuffer) {
-            return `ArrayBuffer:${value.byteLength}`;
+            return `ArrayBuffer:${value.byteLength}:${hashBytes(new Uint8Array(value))}`;
         }
 
         if (ArrayBuffer.isView(value)) {
-            return `${value.constructor.name}:${value.byteLength}`;
+            const viewBytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+            return `${value.constructor.name}:${value.byteOffset}:${value.byteLength}:${hashBytes(viewBytes)}`;
         }
 
         const entries = Object.keys(value as Record<string, unknown>)
@@ -399,4 +393,23 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
             .map((key) => `${JSON.stringify(key)}:${this.serializeKeyPart((value as Record<string, unknown>)[key], seen)}`);
         return `{${entries.join(",")}}`;
     }
+}
+
+function hashBytes(bytes: Uint8Array): string {
+    let hash = 0x811c9dc5;
+    const limit = Math.min(bytes.byteLength, 4096);
+    for (let i = 0; i < limit; i++) {
+        hash ^= bytes[i];
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16);
+}
+
+function isTransportExecution(
+    value: HttpTransportExecution | Promise<HttpTransportResponse>
+): value is HttpTransportExecution {
+    return typeof value === "object"
+        && value !== null
+        && "promise" in value
+        && typeof (value as HttpTransportExecution).promise?.then === "function";
 }

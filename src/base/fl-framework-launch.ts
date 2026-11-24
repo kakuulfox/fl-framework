@@ -14,6 +14,7 @@ import { FlFrameworkException } from "./framework/core/fl-framework-exception";
 import { FLFrameworkLinkedList } from "./framework/core/fl-framework-linkedlist";
 import { FLFrameworkModule } from "./framework/fl-framework-module";
 import { ReferencePool } from "./reference-pool/reference-pool";
+import { FLSingleton } from "./singleton/fl-singleton";
 
 /**
  * 框架模块诊断信息。
@@ -52,6 +53,14 @@ export interface FLFrameworkDiagnosticsSnapshot {
 
 export class FLFrameworkLaunch {
     private static readonly _frameworkModuleList: FLFrameworkLinkedList<FLFrameworkModule> = new FLFrameworkLinkedList<FLFrameworkModule>();
+    private static _isUpdating = false;
+
+    /**
+     * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。
+     */
+    public static get isUpdating(): boolean {
+        return this._isUpdating;
+    }
 
     /**
      * 轮询所有框架模块。
@@ -60,12 +69,17 @@ export class FLFrameworkLaunch {
      */
     public static update(elapseSeconds: number, realElapseSeconds: number): void {
         let updateError: unknown = null;
-        for (const module of this._frameworkModuleList) {
-            try {
-                module.update(elapseSeconds, realElapseSeconds);
-            } catch (error) {
-                updateError ??= error;
+        this._isUpdating = true;
+        try {
+            for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+                try {
+                    current.value.update(elapseSeconds, realElapseSeconds);
+                } catch (error) {
+                    updateError ??= error;
+                }
             }
+        } finally {
+            this._isUpdating = false;
         }
 
         if (updateError != null) {
@@ -90,6 +104,7 @@ export class FLFrameworkLaunch {
         }
         this._frameworkModuleList.clear();
         ReferencePool.clearAll();
+        FLSingleton.clearAll();
 
         // TODO: 后续如需统一注销日志系统，可在这里补充关闭流程。
         if (shutdownError != null) {
@@ -121,9 +136,24 @@ export class FLFrameworkLaunch {
      * @returns 已创建模块实例，不存在时返回 `null`。
      */
     public static tryGetModule<T extends FLFrameworkModule>(type: Constructor<T>): T | null {
-        for (const module of this._frameworkModuleList) {
-            if (module instanceof type) {
-                return module as T;
+        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+            if (current.value instanceof type) {
+                return current.value as T;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 按诊断标识尝试获取已创建模块，不引入具体模块构造函数的静态引用，便于打包摇树优化。
+     * @param diagnosticId 模块诊断标识。
+     * @returns 已创建模块实例，不存在时返回 `null`。
+     */
+    public static tryGetModuleByDiagnosticId<T extends FLFrameworkModule = FLFrameworkModule>(diagnosticId: string): T | null {
+        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+            if (current.value.diagnosticModuleId === diagnosticId) {
+                return current.value as T;
             }
         }
 

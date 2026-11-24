@@ -9,7 +9,7 @@ export abstract class BaseNetworkChannelHelper implements INetChannelHelper {
     protected _channel: INetChannel;
 
     get binaryType(): BinaryType {
-        return "blob";
+        return "arraybuffer";
     }
 
     abstract init(channel: INetChannel): void;
