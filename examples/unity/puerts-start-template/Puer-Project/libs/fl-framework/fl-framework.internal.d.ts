@@ -58,224 +58,6 @@ declare module "src/base/reference-pool/i-reference" {
         reuse?(): void;
     }
 }
-declare module "src/base/fl-logger" {
-    export type FLLogLevel = "debug" | "info" | "warn" | "error" | "group" | "groupEnd";
-    /**
-     * 框架日志分发给运行时工具的标准条目。
-     */
-    export interface FLLogEntry {
-        /** 日志序号，按进程内输出顺序递增。 */
-        readonly sequence: number;
-        /** 日志产生时间戳，单位毫秒。 */
-        readonly timestamp: number;
-        /** 日志等级。 */
-        readonly level: FLLogLevel;
-        /** 原始主消息。 */
-        readonly message?: any;
-        /** 原始附加参数。 */
-        readonly optionalParams: readonly any[];
-        /** 已格式化文本，便于移动端调试面板直接展示或搜索。 */
-        readonly text: string;
-    }
-    /**
-     * 日志旁路接收器。
-     * 用于 Profiler、移动端日志窗口或远程采样，不替换业务自定义 logger。
-     */
-    export interface IFLLogSink {
-        /**
-         * 接收一条日志。
-         * @param entry 日志条目。
-         */
-        log(entry: FLLogEntry): void;
-    }
-    /**
-     * 框架日志接口。
-     * 可由业务层注入自定义实现，以适配不同引擎或运行环境的日志系统。
-     */
-    export interface IFLLogger {
-        /**
-         * 输出调试日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        debug(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 输出信息日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        info(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 输出警告日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        warn(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 输出错误日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        error(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 开始一个日志分组。
-         * @param label 分组标题。
-         * @param optionalParams 附加参数。
-         */
-        group(label?: string, ...optionalParams: any[]): void;
-        /**
-         * 结束当前日志分组。
-         */
-        groupEnd(): void;
-    }
-    /**
-     * 框架日志门面。
-     * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
-     */
-    export class FLLogger {
-        private static _loggerInstance;
-        private static _logSinksCache;
-        private static _logSequence;
-        private static get _logger();
-        private static set _logger(value);
-        private static get _logSinks();
-        /**
-         * 获取当前日志实现。
-         */
-        static get logger(): IFLLogger;
-        /**
-         * 设置日志实现。传入空值时回退到默认控制台实现。
-         * @param logger 日志实现实例。
-         */
-        static setLogger(logger?: IFLLogger | null): void;
-        /**
-         * 注册日志旁路接收器。
-         * @param sink 日志接收器。
-         * @returns 是否新增成功；重复注册返回 false。
-         */
-        static addLogSink(sink: IFLLogSink): boolean;
-        /**
-         * 注销日志旁路接收器。
-         * @param sink 日志接收器。
-         * @returns 是否移除成功。
-         */
-        static removeLogSink(sink: IFLLogSink): boolean;
-        /**
-         * 清空所有日志旁路接收器。
-         */
-        static clearLogSinks(): void;
-        /**
-         * 获取当前日志旁路接收器数量。
-         */
-        static getLogSinkCount(): number;
-        /**
-         * 输出调试日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        static debug(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 输出信息日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        static info(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 输出警告日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        static warn(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 输出错误日志。
-         * @param message 日志主消息。
-         * @param optionalParams 附加参数。
-         */
-        static error(message?: any, ...optionalParams: any[]): void;
-        /**
-         * 开始一个日志分组。
-         * @param label 分组标题。
-         * @param optionalParams 附加参数。
-         */
-        static group(label?: string, ...optionalParams: any[]): void;
-        /**
-         * 结束当前日志分组。
-         */
-        static groupEnd(): void;
-        private static notifyLogSinks;
-        private static formatLogEntryText;
-        private static formatLogValue;
-    }
-}
-declare module "src/util/queue" {
-    export class Queue<T> implements Iterable<T> {
-        private inputStack;
-        private outputStack;
-        constructor(...initialItems: T[]);
-        /**
-         * 入队操作（时间复杂度 O(1)）
-         * @param item
-         */
-        enqueue(item: T): void;
-        /**
-         * 出队操作（均摊时间复杂度 O(1)）
-         * @returns
-         */
-        dequeue(): T | undefined;
-        /**
-         * 查看队首元素（均摊时间复杂度 O(1)）
-         * @returns
-         */
-        peek(): T | undefined;
-        /**
-         * 检查队列是否包含指定元素
-         * 优化版本：避免重复搜索
-         */
-        contains(item: T): boolean;
-        isEmpty(): boolean;
-        get size(): number;
-        clear(): void;
-        /**
-        * 实现迭代器接口，支持 for...of 循环
-        */
-        [Symbol.iterator](): Iterator<T>;
-        print(): void;
-        private prepareOutputStack;
-        /**
-         * 遍历队列中的所有元素（不改变队列结构）
-         * @param callback 对每个元素执行的回调函数
-         */
-        forEach(callback: (item: T, index: number) => void): void;
-        /**
-         * 将队列转换为数组（不改变队列结构）
-         * @returns 队列元素组成的数组
-         */
-        toArray(): T[];
-        /**
-         * 映射队列中的元素到新数组（不改变队列结构）
-         * @param callback 映射函数
-         * @returns 映射后的新数组
-         */
-        map<U>(callback: (item: T, index: number) => U): U[];
-        /**
-         * 过滤队列中的元素（不改变队列结构）
-         * @param predicate 过滤条件函数
-         * @returns 过滤后的新队列
-         */
-        filter(predicate: (item: T, index: number) => boolean): Queue<T>;
-        /**
-         * 批量入队操作
-         * @param items 要入队的元素数组
-         */
-        batchEnqueue(items: T[]): void;
-        /**
-         * 批量出队操作
-         * @param count 要出队的元素数量
-         * @returns 出队的元素数组
-         */
-        batchDequeue(count: number): T[];
-    }
-}
 declare module "src/base/framework/core/fl-framework-exception" {
     export class FlFrameworkException extends Error {
     }
@@ -284,8 +66,8 @@ declare module "src/base/reference-pool/reference-collection" {
     import { Constructor } from "src/base/data-struct/type";
     import { IReference } from "src/base/reference-pool/i-reference";
     export class ReferenceCollection<T extends Constructor<IReference>> {
-        private readonly _referenceQueue;
-        private readonly _pooledSet;
+        private readonly _freeStack;
+        private _nonExtensiblePooledSet;
         private readonly _referenceType;
         private _usingReferenceCount;
         private _acquireReferenceCount;
@@ -557,6 +339,167 @@ declare module "src/base/framework/core/fl-framework-linkedlist" {
         [Symbol.iterator](): Iterator<T, any, any>;
     }
 }
+declare module "src/base/fl-logger" {
+    export type FLLogLevel = "debug" | "info" | "warn" | "error" | "group" | "groupEnd";
+    export type FLMinLogLevel = "debug" | "info" | "warn" | "error" | "silent";
+    /**
+     * 框架日志分发给运行时工具的标准条目。
+     */
+    export interface FLLogEntry {
+        /** 日志序号，按进程内输出顺序递增。 */
+        readonly sequence: number;
+        /** 日志产生时间戳，单位毫秒。 */
+        readonly timestamp: number;
+        /** 日志等级。 */
+        readonly level: FLLogLevel;
+        /** 原始主消息。 */
+        readonly message?: any;
+        /** 原始附加参数。 */
+        readonly optionalParams: readonly any[];
+        /** 已格式化文本，便于移动端调试面板直接展示或搜索。 */
+        readonly text: string;
+    }
+    /**
+     * 日志旁路接收器。
+     * 用于 Profiler、移动端日志窗口或远程采样，不替换业务自定义 logger。
+     */
+    export interface IFLLogSink {
+        /**
+         * 接收一条日志。
+         * @param entry 日志条目。
+         */
+        log(entry: FLLogEntry): void;
+    }
+    /**
+     * 框架日志接口。
+     * 可由业务层注入自定义实现，以适配不同引擎或运行环境的日志系统。
+     */
+    export interface IFLLogger {
+        /**
+         * 输出调试日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        debug(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 输出信息日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        info(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 输出警告日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        warn(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 输出错误日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        error(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 开始一个日志分组。
+         * @param label 分组标题。
+         * @param optionalParams 附加参数。
+         */
+        group(label?: string, ...optionalParams: any[]): void;
+        /**
+         * 结束当前日志分组。
+         */
+        groupEnd(): void;
+    }
+    /**
+     * 框架日志门面。
+     * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
+     */
+    export class FLLogger {
+        private static _loggerInstance;
+        private static _logSinksCache;
+        private static _logSequence;
+        private static _minLevel;
+        private static _minLevelPriority;
+        private static get _logger();
+        private static set _logger(value);
+        private static get _logSinks();
+        /**
+         * 获取当前最低输出日志级别。
+         */
+        static get minLevel(): FLMinLogLevel;
+        /**
+         * 设置最低输出日志级别（低于该级别的日志在进入格式化与控制台前直接短路，零分配）。
+         * @param level 最低输出级别，默认 `"debug"`。
+         */
+        static setMinLevel(level: FLMinLogLevel): void;
+        /**
+         * 获取当前日志实现。
+         */
+        static get logger(): IFLLogger;
+        /**
+         * 设置日志实现。传入空值时回退到默认控制台实现。
+         * @param logger 日志实现实例。
+         */
+        static setLogger(logger?: IFLLogger | null): void;
+        /**
+         * 注册日志旁路接收器。
+         * @param sink 日志接收器。
+         * @returns 是否新增成功；重复注册返回 false。
+         */
+        static addLogSink(sink: IFLLogSink): boolean;
+        /**
+         * 注销日志旁路接收器。
+         * @param sink 日志接收器。
+         * @returns 是否移除成功。
+         */
+        static removeLogSink(sink: IFLLogSink): boolean;
+        /**
+         * 清空所有日志旁路接收器。
+         */
+        static clearLogSinks(): void;
+        /**
+         * 获取当前日志旁路接收器数量。
+         */
+        static getLogSinkCount(): number;
+        /**
+         * 输出调试日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        static debug(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 输出信息日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        static info(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 输出警告日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        static warn(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 输出错误日志。
+         * @param message 日志主消息。
+         * @param optionalParams 附加参数。
+         */
+        static error(message?: any, ...optionalParams: any[]): void;
+        /**
+         * 开始一个日志分组。
+         * @param label 分组标题。
+         * @param optionalParams 附加参数。
+         */
+        static group(label?: string, ...optionalParams: any[]): void;
+        /**
+         * 结束当前日志分组。
+         */
+        static groupEnd(): void;
+        private static notifyLogSinks;
+        private static formatLogEntryText;
+        private static formatLogValue;
+    }
+}
 declare module "src/base/framework/core/fl-error-collector" {
     /**
      * 错误收集器。
@@ -664,8 +607,12 @@ declare module "src/base/fl-framework-launch" {
     }
     export class FLFrameworkLaunch {
         private static _frameworkModuleListCache;
+        private static _moduleByTypeCache;
+        private static _moduleByDiagnosticIdCache;
         private static _isUpdating;
         private static get _frameworkModuleList();
+        private static get _moduleByTypeMap();
+        private static get _moduleByDiagnosticIdMap();
         /**
          * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。
          */
@@ -3027,6 +2974,77 @@ declare module "src/base/index" {
     export * from "src/base/variable/i-variable";
     export * from "src/base/variable/generic-variable";
 }
+declare module "src/util/queue" {
+    export class Queue<T> implements Iterable<T> {
+        private _buffer;
+        private _head;
+        private _tail;
+        private _size;
+        private _mask;
+        constructor(...initialItems: T[]);
+        /**
+         * 入队操作（均摊时间复杂度 O(1)）
+         * @param item 要入队的元素
+         */
+        enqueue(item: T): void;
+        /**
+         * 出队操作（严格时间复杂度 O(1)）
+         * @returns 队首元素，队列为空时返回 `undefined`
+         */
+        dequeue(): T | undefined;
+        /**
+         * 查看队首元素（严格时间复杂度 O(1)）
+         * @returns 队首元素，队列为空时返回 `undefined`
+         */
+        peek(): T | undefined;
+        /**
+         * 检查队列是否包含指定元素（非破坏式环形扫描）
+         */
+        contains(item: T): boolean;
+        isEmpty(): boolean;
+        get size(): number;
+        clear(): void;
+        /**
+         * 非破坏式迭代器接口，支持安全的 `for...of`（中途 `break` 或抛异常不会丢失队列元素）
+         */
+        [Symbol.iterator](): Iterator<T>;
+        print(): void;
+        /**
+         * 遍历队列中的所有元素（非破坏式环形读取，零临时队列分配）
+         * @param callback 对每个元素执行的回调函数
+         */
+        forEach(callback: (item: T, index: number) => void): void;
+        /**
+         * 将队列转换为数组（不改变队列结构）
+         * @returns 队列元素组成的数组
+         */
+        toArray(): T[];
+        /**
+         * 映射队列中的元素到新数组（非破坏式，零临时队列分配）
+         * @param callback 映射函数
+         * @returns 映射后的新数组
+         */
+        map<U>(callback: (item: T, index: number) => U): U[];
+        /**
+         * 过滤队列中的元素（非破坏式，零临时队列分配）
+         * @param predicate 过滤条件函数
+         * @returns 过滤后的新队列
+         */
+        filter(predicate: (item: T, index: number) => boolean): Queue<T>;
+        /**
+         * 批量入队操作
+         * @param items 要入队的元素数组
+         */
+        batchEnqueue(items: T[]): void;
+        /**
+         * 批量出队操作
+         * @param count 要出队的元素数量
+         * @returns 出队的元素数组
+         */
+        batchDequeue(count: number): T[];
+        private grow;
+    }
+}
 declare module "src/util/stack" {
     export class Stack<T> {
         private items;
@@ -3528,6 +3546,7 @@ declare module "src/fsm/fsm-module" {
          */
         destroy(): void;
         private _fsmMap;
+        private readonly _fsmList;
         private readonly _keyIndex;
         private _tempFsmList;
         constructor();
@@ -3724,9 +3743,11 @@ declare module "src/event/i-event-module" {
 declare module "src/base/framework/core/fl-framework-linkedlist-range" {
     import { LinkedListNode } from "src/util/linked-list";
     export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
-        private readonly _first;
+        private _first;
         private readonly _terminal;
         constructor(first: LinkedListNode<T>, terminal: LinkedListNode<T>);
+        /** @internal */
+        _setFirst(first: LinkedListNode<T>): void;
         get isValid(): boolean;
         get first(): LinkedListNode<T>;
         get terminal(): LinkedListNode<T>;
@@ -3737,6 +3758,7 @@ declare module "src/base/framework/core/fl-framework-linkedlist-range" {
     }
 }
 declare module "src/base/framework/core/fl-framework-multi-map" {
+    import { LinkedListNode } from "src/util/linked-list";
     import { FLFrameworkLinkedListRange } from "src/base/framework/core/fl-framework-linkedlist-range";
     export class FLFrameworkMultiMap<T, K> implements Iterable<{
         readonly key: T;
@@ -3749,8 +3771,10 @@ declare module "src/base/framework/core/fl-framework-multi-map" {
         get(key: T): FLFrameworkLinkedListRange<K> | undefined;
         clear(): void;
         contains(key: T, value?: K): boolean;
-        add(key: T, value: K): void;
+        add(key: T, value: K): LinkedListNode<K>;
+        removeNode(key: T, node: LinkedListNode<K>): boolean;
         remove(key: T, value?: K): boolean;
+        forEachRange(callback: (range: FLFrameworkLinkedListRange<K>, key: T) => void): void;
         removeAll(key: T): boolean;
         [Symbol.iterator](): Iterator<{
             readonly key: T;
@@ -3797,8 +3821,9 @@ declare module "src/base/event-pool/event-pool" {
     export class EventPool<T extends BaseEventArgs> {
         private readonly _eventHandlerMap;
         private readonly _eventQueue;
-        private readonly _cacheNodeMap;
-        private readonly _tempNodeMap;
+        private readonly _dispatchIds;
+        private readonly _dispatchNextNodes;
+        private _dispatchDepth;
         private readonly _ownerSubscriptions;
         private _eventPoolModeType;
         private _defaultEventHandler;
@@ -3844,6 +3869,8 @@ declare module "src/base/event-pool/event-pool" {
          * @returns 实际退订的监听器数量。
          */
         unsubscribeByOwner(owner: object | string): number;
+        private unsubscribeNode;
+        private advanceActiveDispatchCursors;
         private removeOwnerSubscriptionRecord;
         private spliceSingleRecord;
         /**
@@ -5180,6 +5207,8 @@ declare module "src/asset/runtime/fl-asset-record" {
         get refCount(): number;
         get isHistoryRecord(): boolean;
         get ownerScopeIds(): string[];
+        hasOwnerScope(scopeId: string): boolean;
+        get singleOwnerScopeId(): string | null;
         get parentAssetKeys(): string[];
         get lastAccessTime(): number;
         get releasedAt(): number | null;
@@ -5213,7 +5242,7 @@ declare module "src/asset/runtime/fl-asset-scope" {
     export class FLAssetScope implements IAssetScope {
         private readonly _onDispose;
         private _isDisposed;
-        private readonly _ownedAssetKeys;
+        private _ownedAssetKeys;
         readonly id: string;
         readonly name: string;
         constructor(id: string, name: string, _onDispose: (scopeId: string) => boolean);
@@ -5295,8 +5324,10 @@ declare module "src/asset/fl-asset-module" {
         private readonly _assetAliasCache;
         private readonly _assetAliasSourceMap;
         private readonly _assetRecordMap;
+        private readonly _releasedHistoryMap;
         private readonly _bundleRecordMap;
         private readonly _assetScopeMap;
+        private readonly _boundDisposeAssetScope;
         private readonly _assetObjectKeyMap;
         private readonly _assetLeaseMap;
         private readonly _assetDependencyMap;
@@ -5489,6 +5520,7 @@ declare module "src/asset/fl-asset-module" {
         private hasActiveNonBundleAssets;
         private addBundleActiveAssetKey;
         private removeBundleActiveAssetKey;
+        private trackReleasedHistoryTransition;
         private pruneReleasedHistoryRecords;
         private resetAssetIdleSweepCursor;
         private shouldRunTimedSweep;
@@ -5497,7 +5529,6 @@ declare module "src/asset/fl-asset-module" {
         private resolveIdleSweepIntervalSeconds;
         private pruneReleasedHistoryByRetentionWindow;
         private pruneReleasedHistoryByMaxCount;
-        private getReleasedHistoryRecords;
         private removeReleasedHistoryRecord;
     }
 }
@@ -5572,9 +5603,14 @@ declare module "src/object-pool/fl-object-base" {
 declare module "src/object-pool/fl-object" {
     import { FLObjectBase } from "src/object-pool/fl-object-base";
     import { IReference } from "src/base/reference-pool/i-reference";
+    import { LinkedListNode } from "src/util/linked-list";
     export class FLObject<T extends FLObjectBase> implements IReference {
         private _object;
         private _spawnedCount;
+        /** @internal */
+        _listNode: LinkedListNode<FLObject<T>> | null;
+        /** @internal */
+        _idleSlotIndex: number;
         constructor();
         get object(): T;
         get spawnedCount(): number;
@@ -6051,6 +6087,7 @@ declare module "src/object-pool/object-pool" {
     export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implements IObjectPool<T> {
         private readonly _objectType;
         private readonly _objectNameMap;
+        private readonly _idleObjectsByName;
         private readonly _objectMap;
         private readonly _defaultReleaseObjectFilterCallback;
         private readonly _cacheCanReleaseObjects;
@@ -6178,6 +6215,8 @@ declare module "src/object-pool/object-pool" {
         getCanReleaseObjects(results: T[]): void;
         defaultReleaseObjectFilterCallback(candidateObjects: T[], toReleaseCount: number, expiredTime: number): T[];
         private normalizeTarget;
+        private pushIdleObject;
+        private removeIdleObject;
     }
 }
 declare module "src/object-pool/fl-object-pool-module" {
@@ -6195,6 +6234,7 @@ declare module "src/object-pool/fl-object-pool-module" {
         private readonly _defaultExpiredTime;
         private readonly _defaultPriority;
         private readonly _objectPoolMap;
+        private readonly _poolList;
         private readonly _keyIndex;
         private readonly _cachedAllObjectPools;
         private _objectPoolSortFunction;
@@ -7939,6 +7979,10 @@ declare module "src/ui/ui-ctrl-info" {
         private _uiCtrl;
         private _paused;
         private _covered;
+        /** @internal */
+        _lastGroupDepth: number;
+        /** @internal */
+        _lastDepthInGroup: number;
         constructor();
         get uiCtrl(): IUICtrl;
         get paused(): boolean;
@@ -8029,6 +8073,8 @@ declare module "src/ui/ui-group" {
         private _pause;
         private readonly _uiGroupHelper;
         private readonly _uiCtrlInfoList;
+        private readonly _ctrlNodeByCtrlMap;
+        private readonly _ctrlNodeByIdMap;
         private _cacheNode;
         /**
          * @description: 构造函数。
@@ -8128,6 +8174,8 @@ declare module "src/ui/ui-group" {
         refresh(): void;
         internalGetUICtrls(uiCtrl: string, outList?: IUICtrl[]): IUICtrl[];
         internalGetAllUICtrls(outList?: IUICtrl[]): IUICtrl[];
+        /** @internal */
+        internalSomeUICtrl(predicate: (uiCtrl: IUICtrl) => boolean): boolean;
         /**
          * @description: 获取界面信息。
          * @param {IUICtrl} uiCtrl 界面。
@@ -8256,6 +8304,8 @@ declare module "src/ui/ui-module" {
     import { UIShowConfig } from "src/ui/ui-show-config";
     export class UIModule extends FLFrameworkModule implements IUIModule {
         private readonly _uiGroupMap;
+        private readonly _uiGroupList;
+        private readonly _loadedUICtrlByIdMap;
         private readonly _uiCtrlBeingLoadedMap;
         private readonly _uiCtrlToReleaseOnLoadMap;
         private readonly _uiCtrlLoadingSerialMap;
@@ -8550,6 +8600,7 @@ declare module "src/ui/ui-module" {
         private isSourceUIIDQueued;
         private isRuntimeUIIDQueued;
         private hasLoadingPopupInLayer;
+        private hasAnyLoadedLayerUICtrl;
         private clearLoadingTrackingForUIID;
         private cancelQueuedPopupByUIID;
         private cancelQueuedPopupEntry;
@@ -8690,12 +8741,26 @@ declare module "src/ui/virtual-list" {
         private _items;
         private _getKey;
         private _dataVersion;
-        private _cachedMeasureKey;
+        private _cachedMeasureVersion;
+        private _cachedMeasureCount;
+        private _cachedMeasureItemSize;
+        private _cachedMeasureRowGap;
+        private _cachedMeasurePaddingStart;
         private _cachedMeasureResolver;
         private _cachedOffsets;
         private _cachedSizes;
         private _cachedContentEnd;
-        private _cachedFrameSignature;
+        private _cachedFrameVersion;
+        private _cachedStartIndex;
+        private _cachedEndIndex;
+        private _cachedTotalSize;
+        private _cachedOffsetBefore;
+        private _cachedItemSize;
+        private _cachedColumns;
+        private _cachedRowGap;
+        private _cachedColumnGap;
+        private _cachedCrossItemSize;
+        private _cachedPaddingStart;
         private _cachedFrameResolver;
         private _cachedFrame;
         /**
@@ -8722,6 +8787,7 @@ declare module "src/ui/virtual-list" {
          * @returns 目标滚动偏移量。
          */
         getScrollOffsetForIndex(index: number, itemSizeOrOptions: number | VirtualListScrollTargetOptions): number;
+        private ensureVariableMeasure;
     }
 }
 declare module "src/ui/index" {
@@ -9579,6 +9645,7 @@ declare module "src/entity/entity-group" {
         private readonly _entityGroupHelper;
         private readonly _instancePool;
         private readonly _entityList;
+        private readonly _entityNodeByIdMap;
         private _cachedNode;
         constructor(groupName: string, instanceAutoReleaseInterval: number, instanceCapacity: number, instanceExpireTime: number, instancePriority: number, entityGroupHelper: IEntityGroupHelper, objectPoolManager: IObjectPoolModule);
         /**
@@ -9752,6 +9819,7 @@ declare module "src/entity/entity-module" {
     export class EntityModule extends FLFrameworkModule implements IEntityModule {
         private readonly _entityInfoMap;
         private readonly _entityGroupMap;
+        private readonly _entityGroupList;
         private readonly _entityBeingLoadedMap;
         private readonly _entityToReleaseOnLoadSet;
         private readonly _entitySessionScopeMap;
@@ -11312,6 +11380,7 @@ declare module "src/network/impl/net-rpc-request" {
          * @returns 本次调用是否成功触发取消。
          */
         cancel(reason?: unknown): boolean;
+        private _finalize;
         private _clearTimer;
     }
 }
@@ -11710,7 +11779,7 @@ declare module "src/network/stream/length-prefixed-packet-framer" {
          * @returns 本次解出的完整业务负载帧列表（无完整帧时返回空数组）。
          */
         push(chunk: NetDataType, outFrames?: Uint8Array[]): Uint8Array[];
-        private readDeclaredLength;
+        private readDeclaredLengthFrom;
         private appendBytes;
     }
 }
@@ -12309,6 +12378,7 @@ declare module "src/network/impl/network-module" {
     import { NetChannelBase } from "src/network/impl/net-channel-base";
     export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         private readonly _channelMap;
+        private readonly _channelList;
         private readonly _pendingReconnectMap;
         private readonly _channelErrorMap;
         private readonly _reconnectGenerationMap;
@@ -14793,14 +14863,12 @@ declare module "src/red-dot/red-dot-module" {
          */
         resolveKey(id: string): RedDotKey | null;
         /**
-         * 立即刷新所有脏红点节点。
+         * 立即刷新所有脏红点节点（按树深度自底向上分层单趟归并，避免祖先节点在同一轮刷新中被重复重算与重复通知）。
          */
         flush(): void;
         private ensureNode;
         private evaluateNodeRules;
         private recomputeNode;
-        private aggregateCounts;
-        private resolveSource;
         private notifyNode;
         private safeNotify;
         private updateSchedules;
@@ -15480,6 +15548,7 @@ declare module "src/timer/timer-module" {
      */
     export class TimerModule extends FLFrameworkModule implements ITimerModule {
         private readonly _activeById;
+        private readonly _nodesByOwner;
         private readonly _groups;
         private readonly _nodePool;
         private _head;
@@ -18829,6 +18898,11 @@ declare module "src/mvvm/mvvm" {
     export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVMInstance<M, T> {
         private config;
         private _trackedModel;
+        private readonly _trackedKeySet;
+        private readonly _applySingleSync;
+        private readonly _applyModelSync;
+        private readonly _flushPendingBatchAction;
+        private readonly _boundFlushBatchTimer;
         private _disposers;
         private _batchQueue;
         private _pendingModelUpdates;
@@ -18837,6 +18911,7 @@ declare module "src/mvvm/mvvm" {
         private _propertySubscriptions;
         private _arrayElementObservers;
         private _valueCache;
+        private _computedIdCounter;
         /**
          * 记录订阅与上下文/属性索引的映射关系。
          * @param key 订阅键。
@@ -18929,6 +19004,7 @@ declare module "src/mvvm/mvvm" {
          * @param updates 要更新的属性
          */
         private _checkUpdateProperties;
+        private _scheduleBatchFlush;
         /**
          * 批量更新处理
          * @private
@@ -19406,6 +19482,7 @@ declare module "src/network/extensions/protobuf/protobuf-network-channel-helper"
         private readonly _lookupMap;
         private readonly _messageNameToCmdMap;
         private readonly _cmdToMessageNameMap;
+        private readonly _cmdMetaMap;
         private _isInit;
         get binaryType(): NetBinaryType;
         init(channel: INetChannel): void;

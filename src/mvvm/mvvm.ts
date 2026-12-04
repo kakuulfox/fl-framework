@@ -7,6 +7,7 @@ import {
     ArrayElementType,
     IReactionDisposer,
     Lambda,
+    action,
     isObservable,
     observable,
     observe,
@@ -26,6 +27,11 @@ const NO_CONTEXT_KEY = Symbol("mvvm.no_context");
  */
 export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVMInstance<M, T>{
     private _trackedModel: Partial<M>;
+    private readonly _trackedKeySet: Set<PropertyKey>;
+    private readonly _applySingleSync: (property: PropertyKey, value: unknown) => void;
+    private readonly _applyModelSync: (updates: Partial<Pick<M, T>>) => void;
+    private readonly _flushPendingBatchAction: () => void;
+    private readonly _boundFlushBatchTimer: () => void;
     private _disposers: Set<IReactionDisposer | Lambda> = new Set();
     private _batchQueue: Map<string, () => void> = new Map();
     private _pendingModelUpdates: Partial<Pick<M, T>> | null = null;
@@ -34,6 +40,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
     private _propertySubscriptions: Map<string, Map<any, Set<IReactionDisposer | Lambda>>> = new Map();
     private _arrayElementObservers: Map<string, Set<Lambda>> = new Map();
     private _valueCache = new WeakMap();
+    private _computedIdCounter = 0;
 
     /**
      * 记录订阅与上下文/属性索引的映射关系。
@@ -137,8 +144,41 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
             ...config
         };
 
-        // 创建追踪模型
-        this._trackedModel = this._createTrackedModel(model);
+        // 创建追踪模型（在进入 MobX Proxy 前一次性采集追踪键集合）
+        const trackedKeys: PropertyKey[] = [];
+        this._trackedModel = this._createTrackedModel(model, trackedKeys);
+        this._trackedKeySet = new Set<PropertyKey>(trackedKeys);
+        this._applySingleSync = action((property: PropertyKey, value: unknown) => {
+            (this._trackedModel as any)[property] = value;
+        });
+        this._applyModelSync = action((updates: Partial<Pick<M, T>>) => {
+            const target = this._trackedModel as Record<PropertyKey, unknown>;
+            for (const key in updates) {
+                if (Object.prototype.hasOwnProperty.call(updates, key)) {
+                    target[key] = (updates as Record<PropertyKey, unknown>)[key];
+                }
+            }
+        });
+        this._flushPendingBatchAction = action(() => {
+            if (this._pendingModelUpdates) {
+                const pendingUpdates = this._pendingModelUpdates as Record<PropertyKey, unknown>;
+                this._pendingModelUpdates = null;
+                const target = this._trackedModel as Record<PropertyKey, unknown>;
+                for (const key in pendingUpdates) {
+                    if (Object.prototype.hasOwnProperty.call(pendingUpdates, key)) {
+                        target[key] = pendingUpdates[key];
+                    }
+                }
+            }
+            if (this._batchQueue.size > 0) {
+                this._batchQueue.forEach((fn) => fn());
+                this._batchQueue.clear();
+            }
+        });
+        this._boundFlushBatchTimer = () => {
+            this._batchTimeout = null;
+            this._flushPendingBatchAction();
+        };
 
         // 自动观察数组元素
         this._autoObserveArrayElements();
@@ -162,31 +202,31 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @param model 原始模型
      * @returns 追踪模型
      */
-    private _createTrackedModel(model: M): Partial<M> {
+    private _createTrackedModel(model: M, outTrackedKeys: PropertyKey[]): Partial<M> {
+        let rawTarget: Partial<M>;
         // 如果没有启用属性追踪优化，返回完整模型
         if (!this.config.optimizePropertyTracking) {
-            return this._makeObservable(model);
-        }
-
-        // 使用 pickProperties 选择属性
-        if (this.config.pickProperties) {
-            const picked = this.config.pickProperties(model);
-            return this._makeObservable(picked);
-        }
-
-        // 使用 filterProperty 过滤属性
-        if (this.config.filterProperty) {
+            rawTarget = model;
+        } else if (this.config.pickProperties) {
+            // 使用 pickProperties 选择属性
+            rawTarget = this.config.pickProperties(model);
+        } else if (this.config.filterProperty) {
+            // 使用 filterProperty 过滤属性
             const filtered: Partial<M> = {};
             for (const key in model) {
                 if (this.config.filterProperty(key, model[key])) {
                     filtered[key] = model[key];
                 }
             }
-            return this._makeObservable(filtered);
+            rawTarget = filtered;
+        } else {
+            rawTarget = model;
         }
-
-        // 默认返回完整模型
-        return this._makeObservable(model);
+        const keys = Object.keys(rawTarget);
+        for (let i = 0; i < keys.length; i++) {
+            outTrackedKeys.push(keys[i]);
+        }
+        return this._makeObservable(rawTarget);
     }
 
     /**
@@ -296,22 +336,15 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         }
 
         if (this.config.batchUpdates) {
-            const merged = Object.assign(this._pendingModelUpdates ?? {}, updates);
-            this._pendingModelUpdates = merged;
-            for (const key of Object.keys(updates)) {
-                this._batchQueue.delete(`updateProperty-${key}`);
-            }
-            this._batchUpdate(() => {
-                if (this._pendingModelUpdates) {
-                    const pendingUpdates = this._pendingModelUpdates;
-                    this._pendingModelUpdates = null;
-                    Object.assign(this._trackedModel, pendingUpdates);
+            const pending = (this._pendingModelUpdates ??= {}) as Record<PropertyKey, unknown>;
+            for (const key in updates) {
+                if (Object.prototype.hasOwnProperty.call(updates, key)) {
+                    pending[key] = (updates as Record<PropertyKey, unknown>)[key];
                 }
-            }, 'updateModel');
+            }
+            this._scheduleBatchFlush();
         } else {
-            runInAction(() => {
-                Object.assign(this._trackedModel, updates);
-            });
+            this._applyModelSync(updates);
         }
     }
 
@@ -328,16 +361,11 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         }
 
         if (this.config.batchUpdates) {
-            if (this._pendingModelUpdates && Object.prototype.hasOwnProperty.call(this._pendingModelUpdates, property)) {
-                delete (this._pendingModelUpdates as Record<PropertyKey, unknown>)[property];
-            }
-            this._batchUpdate(() => {
-                (this._trackedModel as any)[property] = value;
-            }, `updateProperty-${String(property)}`);
+            const pending = (this._pendingModelUpdates ??= {}) as Record<PropertyKey, unknown>;
+            pending[property] = value;
+            this._scheduleBatchFlush();
         } else {
-            runInAction(() => {
-                (this._trackedModel as any)[property] = value;
-            });
+            this._applySingleSync(property, value);
         }
     }
 
@@ -349,10 +377,8 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @param value 属性值
      */
     private _checkSingleProperty<K extends T>(property: K, value: M[K]): void {
-        const trackedKeys = Object.keys(this._trackedModel) as T[];
-
         // 检查属性是否被追踪
-        if (!trackedKeys.includes(property)) {
+        if (!this._trackedKeySet.has(property)) {
             FLLogger.warn(`[MVVM] Attempting to update non-tracked property "${String(property)}". This property is not being tracked and will be ignored.`);
         }
 
@@ -375,12 +401,10 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @param updates 要更新的属性
      */
     private _checkUpdateProperties(updates: Partial<Pick<M, T>>): void {
-        const trackedKeys = Object.keys(this._trackedModel) as T[];
-
         for (const key in updates) {
-            if (updates.hasOwnProperty(key)) {
+            if (Object.prototype.hasOwnProperty.call(updates, key)) {
                 // 检查属性是否被追踪
-                if (!trackedKeys.includes(key as T)) {
+                if (!this._trackedKeySet.has(key)) {
                     FLLogger.warn(`[MVVM] Attempting to update non-tracked property "${key}". This property is not being tracked and will be ignored.`);
                 }
 
@@ -400,6 +424,12 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         }
     }
 
+    private _scheduleBatchFlush(): void {
+        if (!this._batchTimeout) {
+            this._batchTimeout = setTimeout(this._boundFlushBatchTimer, 0);
+        }
+    }
+
     /**
      * 批量更新处理
      * @private
@@ -408,16 +438,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      */
     private _batchUpdate(updateFn: () => void, key: string): void {
         this._batchQueue.set(key, updateFn);
-
-        if (!this._batchTimeout) {
-            this._batchTimeout = setTimeout(() => {
-                runInAction(() => {
-                    this._batchQueue.forEach(fn => fn());
-                    this._batchQueue.clear();
-                });
-                this._batchTimeout = null;
-            }, 0);
-        }
+        this._scheduleBatchFlush();
     }
 
     /**
@@ -557,7 +578,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      */
     private _intelliSenseCheck<K extends T>(property: K): void {
         // 检查属性是否在追踪模型中
-        if (!this._trackedModel.hasOwnProperty(property)) {
+        if (!this._trackedKeySet.has(property) && !Object.prototype.hasOwnProperty.call(this._trackedModel, property)) {
             FLLogger.warn(`[MVVM IntelliSense] Property "${String(property)}" is not being tracked.`);
             return;
         }
@@ -650,8 +671,8 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 
         this._disposers.add(disposer);
 
-        // 存储上下文关联
-        const key = computedFn.toString();
+        // 存储上下文关联（使用递增唯一键，避免同构闭包 toString() 冲突与源码序列化开销）
+        const key = `$computed_${++this._computedIdCounter}`;
         this._trackSubscription(key, disposer, context);
 
         return () => {

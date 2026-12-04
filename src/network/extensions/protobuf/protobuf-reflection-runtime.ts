@@ -28,6 +28,13 @@ type PreparedFieldMeta = {
     readonly tagLengthDelimited: number;
     readonly tagGroupStart: number;
     readonly tagGroupEnd: number;
+    readonly writeVal: ((this: protobuf.Writer, v: any) => protobuf.Writer) | undefined;
+    readonly readVal: ((this: protobuf.Reader) => any) | undefined;
+    readonly writeKey: (this: protobuf.Writer, v: any) => protobuf.Writer;
+    readonly readKey: (this: protobuf.Reader) => any;
+    readonly isLongMapKey: boolean;
+    readonly keyDefault: any;
+    readonly valDefault: any;
 }
 
 const REFLECTION_PATCHED_FLAG = "__flReflectionSetupInstalled";
@@ -91,23 +98,37 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                 }
             }
 
-            const ReflectedMessage = function (this: AnyRecord, properties?: AnyRecord): void {
-                for (let i = 0; i < mapFieldNames.length; i++) {
-                    this[mapFieldNames[i]] = {};
-                }
-                for (let i = 0; i < repeatedFieldNames.length; i++) {
-                    this[repeatedFieldNames[i]] = [];
-                }
-                if (properties) {
-                    const keys = Object.keys(properties);
-                    for (let i = 0; i < keys.length; i++) {
-                        const key = keys[i];
-                        if (properties[key] != null) {
-                            this[key] = properties[key];
+            const hasMaps = mapFieldNames.length > 0;
+            const hasRepeated = repeatedFieldNames.length > 0;
+            const ReflectedMessage = (!hasMaps && !hasRepeated
+                ? function (this: AnyRecord, properties?: AnyRecord): void {
+                    if (properties) {
+                        for (const key in properties) {
+                            if (Object.prototype.hasOwnProperty.call(properties, key) && properties[key] != null) {
+                                this[key] = properties[key];
+                            }
                         }
                     }
                 }
-            } as unknown as protobuf.Constructor<{}>;
+                : function (this: AnyRecord, properties?: AnyRecord): void {
+                    if (hasMaps) {
+                        for (let i = 0; i < mapFieldNames.length; i++) {
+                            this[mapFieldNames[i]] = {};
+                        }
+                    }
+                    if (hasRepeated) {
+                        for (let i = 0; i < repeatedFieldNames.length; i++) {
+                            this[repeatedFieldNames[i]] = [];
+                        }
+                    }
+                    if (properties) {
+                        for (const key in properties) {
+                            if (Object.prototype.hasOwnProperty.call(properties, key) && properties[key] != null) {
+                                this[key] = properties[key];
+                            }
+                        }
+                    }
+                }) as unknown as protobuf.Constructor<{}>;
 
             try {
                 Object.defineProperty(ReflectedMessage, "name", { value: mtype.name, configurable: true });
@@ -132,6 +153,11 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
         const rawFields = this.fieldsArray;
         const sortedFields = rawFields.slice().sort(util.compareFieldsById);
 
+        const writerProto = Writer.prototype as unknown as Record<string, (this: protobuf.Writer, v: any) => protobuf.Writer>;
+        const readerProto = Reader.prototype as unknown as Record<string, (this: protobuf.Reader) => any>;
+        const defaultsTable = types.defaults as Record<string, any>;
+        const longTable = types.long as Record<string, number | undefined>;
+
         const prepareField = (rawField: protobuf.Field): PreparedFieldMeta => {
             const f = rawField.resolve();
             const isEnum = f.resolvedType instanceof Enum;
@@ -141,6 +167,8 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
             const mapField = f as protobuf.Field & { keyType?: string };
             const keyType = mapField.keyType ?? "string";
             const mapKeyWire = (types.mapKey as Record<string, number | undefined>)[keyType] ?? 2;
+            const rawKeyDefault = defaultsTable[keyType];
+            const rawValDefault = defaultsTable[effectiveType];
 
             return {
                 field: f,
@@ -167,11 +195,19 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                 tagWire: wireType !== undefined ? ((f.id << 3) | wireType) >>> 0 : 0,
                 tagLengthDelimited: ((f.id << 3) | 2) >>> 0,
                 tagGroupStart: ((f.id << 3) | 3) >>> 0,
-                tagGroupEnd: ((f.id << 3) | 4) >>> 0
+                tagGroupEnd: ((f.id << 3) | 4) >>> 0,
+                writeVal: wireType !== undefined ? writerProto[effectiveType] : undefined,
+                readVal: wireType !== undefined ? readerProto[effectiveType] : undefined,
+                writeKey: writerProto[keyType],
+                readKey: readerProto[keyType],
+                isLongMapKey: longTable[keyType] !== undefined,
+                keyDefault: rawKeyDefault !== undefined ? rawKeyDefault : null,
+                valDefault: rawValDefault !== undefined ? rawValDefault : null
             };
         };
 
         const orderedMeta = sortedFields.map(prepareField);
+        const denseById: (PreparedFieldMeta | undefined)[] = new Array(257);
         const byIdMeta = new Map<number, PreparedFieldMeta>();
         const requiredMeta: PreparedFieldMeta[] = [];
         const repeatedTopMeta: PreparedFieldMeta[] = [];
@@ -180,7 +216,11 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
 
         for (let i = 0; i < orderedMeta.length; i++) {
             const meta = orderedMeta[i];
-            byIdMeta.set(meta.id, meta);
+            if (meta.id >= 0 && meta.id <= 256) {
+                denseById[meta.id] = meta;
+            } else {
+                byIdMeta.set(meta.id, meta);
+            }
             if (meta.required) {
                 requiredMeta.push(meta);
             }
@@ -204,14 +244,6 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
             }
         };
 
-        const writeScalar = (w: any, typeName: string, val: any): void => {
-            w[typeName](val);
-        };
-
-        const readScalar = (r: any, typeName: string): any => {
-            return r[typeName]();
-        };
-
         this.encode = function encodeMessage(this: protobuf.Type, message: AnyRecord, writer?: protobuf.Writer): protobuf.Writer {
             const w = writer || Writer.create();
             const m = message || {};
@@ -224,36 +256,40 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                     if (val != null && Object.prototype.hasOwnProperty.call(m, meta.name)) {
                         const keys = Object.keys(val);
                         const keyTag = (8 | meta.mapKeyWireType) >>> 0;
+                        const writeKeyFn = meta.writeKey;
+                        const writeValFn = meta.writeVal;
+                        const mapValTag = meta.wireType !== undefined ? ((16 | meta.wireType) >>> 0) : 0;
                         for (let k = 0; k < keys.length; k++) {
                             const mapKey = keys[k];
                             const mapVal = val[mapKey];
                             w.uint32(meta.tagLengthDelimited).fork().uint32(keyTag);
-                            writeScalar(w, meta.keyType, mapKey);
-                            if (meta.wireType === undefined) {
+                            writeKeyFn.call(w, mapKey);
+                            if (writeValFn === undefined) {
                                 meta.messageType!.encode(mapVal, w.uint32(18).fork()).ldelim().ldelim();
                             } else {
-                                w.uint32((16 | meta.wireType) >>> 0);
-                                writeScalar(w, meta.type, mapVal);
+                                w.uint32(mapValTag);
+                                writeValFn.call(w, mapVal);
                                 w.ldelim();
                             }
                         }
                     }
                 } else if (meta.repeated) {
                     if (val != null && val.length) {
-                        if (meta.packed && meta.packedWireType !== undefined) {
+                        const writeValFn = meta.writeVal;
+                        if (meta.packed && meta.packedWireType !== undefined && writeValFn !== undefined) {
                             w.uint32(meta.tagLengthDelimited).fork();
                             for (let j = 0; j < val.length; j++) {
-                                writeScalar(w, meta.type, val[j]);
+                                writeValFn.call(w, val[j]);
                             }
                             w.ldelim();
-                        } else if (meta.wireType === undefined) {
+                        } else if (writeValFn === undefined) {
                             for (let j = 0; j < val.length; j++) {
                                 encodeNestedValue(meta, val[j], w);
                             }
                         } else {
                             for (let j = 0; j < val.length; j++) {
                                 w.uint32(meta.tagWire);
-                                writeScalar(w, meta.type, val[j]);
+                                writeValFn.call(w, val[j]);
                             }
                         }
                     }
@@ -261,11 +297,11 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                     if (meta.optional && !(val != null && Object.prototype.hasOwnProperty.call(m, meta.name))) {
                         continue;
                     }
-                    if (meta.wireType === undefined) {
+                    if (meta.writeVal === undefined) {
                         encodeNestedValue(meta, val, w);
                     } else {
                         w.uint32(meta.tagWire);
-                        writeScalar(w, meta.type, val);
+                        meta.writeVal.call(w, val);
                     }
                 }
             }
@@ -290,7 +326,7 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                 }
                 const fieldId = tag >>> 3;
                 const wire = tag & 7;
-                const meta = byIdMeta.get(fieldId);
+                const meta = fieldId <= 256 ? denseById[fieldId] : byIdMeta.get(fieldId);
 
                 if (!meta) {
                     r.skipType(wire);
@@ -302,21 +338,19 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                         m[meta.name] = {};
                     }
                     const mapEnd = r.uint32() + r.pos;
-                    const keyDefault = (types.defaults as Record<string, any>)[meta.keyType];
-                    const valDefault = (types.defaults as Record<string, any>)[meta.type];
-                    let mapKey: any = keyDefault !== undefined ? keyDefault : null;
-                    let mapValue: any = valDefault !== undefined ? valDefault : null;
+                    let mapKey: any = meta.keyDefault;
+                    let mapValue: any = meta.valDefault;
 
                     while (r.pos < mapEnd) {
                         const tag2 = r.uint32();
                         switch (tag2 >>> 3) {
                             case 1:
-                                mapKey = readScalar(r, meta.keyType);
+                                mapKey = meta.readKey.call(r);
                                 break;
                             case 2:
-                                mapValue = meta.wireType === undefined
+                                mapValue = meta.readVal === undefined
                                     ? meta.messageType!.decode(r, r.uint32())
-                                    : readScalar(r, meta.type);
+                                    : meta.readVal.call(r);
                                 break;
                             default:
                                 r.skipType(tag2 & 7);
@@ -324,35 +358,37 @@ export function installProtobufReflectionRuntime(pb: typeof protobuf = protobuf)
                         }
                     }
 
-                    const normalizedKey = (types.long as Record<string, number | undefined>)[meta.keyType] !== undefined && typeof mapKey === "object" && mapKey !== null
+                    const normalizedKey = meta.isLongMapKey && typeof mapKey === "object" && mapKey !== null
                         ? util.longToHash(mapKey)
                         : mapKey;
                     m[meta.name][normalizedKey] = mapValue;
                 } else if (meta.repeated) {
-                    if (!(m[meta.name] && m[meta.name].length)) {
-                        m[meta.name] = [];
+                    let targetArr = m[meta.name] as any[];
+                    if (!Array.isArray(targetArr)) {
+                        targetArr = [];
+                        m[meta.name] = targetArr;
                     }
-                    const targetArr = m[meta.name] as any[];
-                    if (meta.packedWireType !== undefined && wire === 2) {
+                    const readValFn = meta.readVal;
+                    if (meta.packedWireType !== undefined && wire === 2 && readValFn !== undefined) {
                         const packedEnd = r.uint32() + r.pos;
                         while (r.pos < packedEnd) {
-                            targetArr.push(readScalar(r, meta.type));
+                            targetArr.push(readValFn.call(r));
                         }
-                    } else if (meta.wireType === undefined) {
+                    } else if (readValFn === undefined) {
                         targetArr.push(
                             meta.delimited
-                                ? (meta.messageType!.decode as any)(r, undefined, ((tag & ~7) | 4) >>> 0)
+                                ? (meta.messageType!.decode as any)(r, undefined, meta.tagGroupEnd)
                                 : meta.messageType!.decode(r, r.uint32())
                         );
                     } else {
-                        targetArr.push(readScalar(r, meta.type));
+                        targetArr.push(readValFn.call(r));
                     }
-                } else if (meta.wireType === undefined) {
+                } else if (meta.readVal === undefined) {
                     m[meta.name] = meta.delimited
-                        ? (meta.messageType!.decode as any)(r, undefined, ((tag & ~7) | 4) >>> 0)
+                        ? (meta.messageType!.decode as any)(r, undefined, meta.tagGroupEnd)
                         : meta.messageType!.decode(r, r.uint32());
                 } else {
-                    m[meta.name] = readScalar(r, meta.type);
+                    m[meta.name] = meta.readVal.call(r);
                 }
             }
 

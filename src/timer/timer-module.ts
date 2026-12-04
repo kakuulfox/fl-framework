@@ -148,6 +148,7 @@ const INACTIVE_HANDLE: ITimerHandle = Object.freeze({
  */
 export class TimerModule extends FLFrameworkModule implements ITimerModule {
     private readonly _activeById = new Map<number, TimerNode>();
+    private readonly _nodesByOwner = new Map<object | string, Set<TimerNode>>();
     private readonly _groups = new Map<string, TimerGroupState>();
     private readonly _nodePool: TimerNode[] = [];
 
@@ -530,9 +531,9 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
             };
             node.onCancelInternal = settleCancelled;
             this.linkNode(node);
-            handle = new TimerHandleImpl(this, node.id);
 
             if (signal?.addEventListener) {
+                handle = new TimerHandleImpl(this, node.id);
                 signal.addEventListener("abort", onAbort, { once: true });
             }
         });
@@ -562,15 +563,19 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
             return 0;
         }
 
+        const ownerSet = this._nodesByOwner.get(owner);
+        if (!ownerSet || ownerSet.size === 0) {
+            return 0;
+        }
+
+        const snapshot = Array.from(ownerSet);
         let cancelled = 0;
-        let current: TimerNode | null = this._head;
-        while (current !== null) {
-            const nextNode: TimerNode | null = current.next;
-            if (current.inUse && current.owner === owner) {
-                this.unlinkAndRecycle(current, true);
+        for (let i = 0; i < snapshot.length; i++) {
+            const node = snapshot[i];
+            if (node.inUse && node.owner === owner) {
+                this.unlinkAndRecycle(node, true);
                 cancelled += 1;
             }
-            current = nextNode;
         }
         return cancelled;
     }
@@ -916,6 +921,14 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
         }
 
         this._activeById.set(node.id, node);
+        if (node.owner !== null) {
+            let ownerSet = this._nodesByOwner.get(node.owner);
+            if (!ownerSet) {
+                ownerSet = new Set<TimerNode>();
+                this._nodesByOwner.set(node.owner, ownerSet);
+            }
+            ownerSet.add(node);
+        }
         if (node.groupState) {
             node.groupState.activeCount += 1;
         }
@@ -927,6 +940,7 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
         }
 
         const timerId = node.id;
+        const nodeOwner = node.owner;
         const cancelHook = notifyCancel ? node.onCancelInternal : null;
 
         if (this._cursorNext === node) {
@@ -946,6 +960,15 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
         }
 
         this._activeById.delete(timerId);
+        if (nodeOwner !== null) {
+            const ownerSet = this._nodesByOwner.get(nodeOwner);
+            if (ownerSet) {
+                ownerSet.delete(node);
+                if (ownerSet.size === 0) {
+                    this._nodesByOwner.delete(nodeOwner);
+                }
+            }
+        }
         if (node.groupState && node.groupState.activeCount > 0) {
             node.groupState.activeCount -= 1;
         }

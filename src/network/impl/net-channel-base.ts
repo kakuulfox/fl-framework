@@ -559,13 +559,17 @@ export abstract class NetChannelBase implements INetChannel {
                 }
                 // 执行消息处理器回调。
                 const handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
-                for (let i = 0; i < handlers.length; i++) {
-                    const handler = handlers[i];
-                    try {
-                        handler.func.call(handler.target, msg.messageData);
-                    } catch (error) {
-                        FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
+                try {
+                    for (let i = 0; i < handlers.length; i++) {
+                        const handler = handlers[i];
+                        try {
+                            handler.func.call(handler.target, msg.messageData);
+                        } catch (error) {
+                            FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
+                        }
                     }
+                } finally {
+                    this._messageHandlerList.length = 0;
                 }
 
                 // 执行业务回调。

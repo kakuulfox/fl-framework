@@ -325,34 +325,39 @@ export function syncGodotSiblingOrderBySortDepth(node: GodotHostNodeLike, sortOr
     }
 
     const moveFn = typeof parent.move_child === "function"
-        ? parent.move_child.bind(parent)
+        ? parent.move_child
         : typeof parent.moveChild === "function"
-            ? parent.moveChild.bind(parent)
+            ? parent.moveChild
             : null;
     if (!moveFn) {
         return;
     }
 
     const getCountFn = typeof parent.get_child_count === "function"
-        ? parent.get_child_count.bind(parent)
+        ? parent.get_child_count
         : typeof parent.getChildCount === "function"
-            ? parent.getChildCount.bind(parent)
+            ? parent.getChildCount
             : null;
     const getChildFn = typeof parent.get_child === "function"
-        ? parent.get_child.bind(parent)
+        ? parent.get_child
         : typeof parent.getChild === "function"
-            ? parent.getChild.bind(parent)
+            ? parent.getChild
             : null;
 
     if (getCountFn && getChildFn) {
-        const count = Number(getCountFn());
+        const count = Number(getCountFn.call(parent));
         if (count <= 1) {
             return;
         }
         let targetIndex = 0;
+        let selfIndex = -1;
         for (let i = 0; i < count; i += 1) {
-            const child = getChildFn(i) as { __flSortOrder?: number } | null | undefined;
-            if (!child || child === (node as unknown)) {
+            const child = getChildFn.call(parent, i) as { __flSortOrder?: number } | null | undefined;
+            if (!child) {
+                continue;
+            }
+            if (child === (node as unknown)) {
+                selfIndex = i;
                 continue;
             }
             const childOrder = child.__flSortOrder;
@@ -360,8 +365,11 @@ export function syncGodotSiblingOrderBySortDepth(node: GodotHostNodeLike, sortOr
                 targetIndex += 1;
             }
         }
+        if (selfIndex === targetIndex) {
+            return;
+        }
         try {
-            moveFn(node, targetIndex);
+            moveFn.call(parent, node, targetIndex);
         } catch {
             // Ignore if host parent rejects move_child on internal children.
         }
@@ -369,7 +377,7 @@ export function syncGodotSiblingOrderBySortDepth(node: GodotHostNodeLike, sortOr
     }
 
     try {
-        moveFn(node, -1);
+        moveFn.call(parent, node, -1);
     } catch {
         // Ignore best-effort SceneTree ordering errors.
     }

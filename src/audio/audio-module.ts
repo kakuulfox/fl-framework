@@ -121,24 +121,42 @@ class AudioHandleImpl implements IAudioHandle {
     }
 }
 
+class DroppedAudioHandleImpl implements IAudioHandle {
+    public readonly playId = 0;
+    public readonly isPlaying = false;
+    public readonly isPaused = false;
+
+    constructor(
+        public readonly assetKey: string,
+        public readonly channel: AudioChannelName
+    ) {
+        Object.freeze(this);
+    }
+
+    public stop(): void {}
+    public pause(): void {}
+    public resume(): void {}
+    public setVolume(): void {}
+    public setPitch(): void {}
+}
+
+const DROPPED_HANDLE_CACHE = new Map<string, IAudioHandle>();
+const MAX_DROPPED_HANDLE_CACHE = 128;
+
 function createDroppedHandle(assetKey: string, channel: AudioChannelName): IAudioHandle {
-    return {
-        playId: 0,
-        assetKey,
-        channel,
-        isPlaying: false,
-        isPaused: false,
-        stop(): void {
-        },
-        pause(): void {
-        },
-        resume(): void {
-        },
-        setVolume(): void {
-        },
-        setPitch(): void {
+    const cacheKey = `${channel}:${assetKey}`;
+    let handle = DROPPED_HANDLE_CACHE.get(cacheKey);
+    if (!handle) {
+        if (DROPPED_HANDLE_CACHE.size >= MAX_DROPPED_HANDLE_CACHE) {
+            const firstKey = DROPPED_HANDLE_CACHE.keys().next().value;
+            if (firstKey !== undefined) {
+                DROPPED_HANDLE_CACHE.delete(firstKey);
+            }
         }
-    };
+        handle = new DroppedAudioHandleImpl(assetKey, channel);
+        DROPPED_HANDLE_CACHE.set(cacheKey, handle);
+    }
+    return handle;
 }
 
 function isDirectClipDescriptor(source: AudioAssetSource): source is AudioDirectClipDescriptor {

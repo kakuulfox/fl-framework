@@ -410,29 +410,74 @@ export class RedDotModule extends FLFrameworkModule {
     }
 
     /**
-     * 立即刷新所有脏红点节点。
+     * 立即刷新所有脏红点节点（按树深度自底向上分层单趟归并，避免祖先节点在同一轮刷新中被重复重算与重复通知）。
      */
     flush(): void {
+        if (this._dirtyNodeIds.size === 0) {
+            return;
+        }
         let guard = 0;
         while (this._dirtyNodeIds.size > 0) {
             if (++guard > 10000) {
                 throw new FlFrameworkException("RedDot dirty flush exceeded safety limit.");
             }
 
-            const dirtyIds = Array.from(this._dirtyNodeIds);
-            this._dirtyNodeIds.clear();
-            for (const id of dirtyIds) {
+            const buckets: string[][] = [];
+            let maxDepth = 0;
+            for (const id of this._dirtyNodeIds) {
                 const node = this._nodes.get(id);
                 if (!node) {
                     continue;
                 }
-                this.evaluateNodeRules(node);
-                const result = this.recomputeNode(node);
-                if (result.stateChanged) {
-                    this.notifyNode(node);
+                const depth = node.key.segments.length;
+                if (depth > maxDepth) {
+                    maxDepth = depth;
                 }
-                if (result.semanticChanged && node.parentId) {
-                    this._dirtyNodeIds.add(node.parentId);
+                let bucket = buckets[depth];
+                if (!bucket) {
+                    bucket = [];
+                    buckets[depth] = bucket;
+                }
+                bucket.push(id);
+            }
+            this._dirtyNodeIds.clear();
+
+            const queuedInPass = new Set<string>();
+            for (let depth = maxDepth; depth >= 0; depth--) {
+                const bucket = buckets[depth];
+                if (!bucket) {
+                    continue;
+                }
+                for (let i = 0; i < bucket.length; i++) {
+                    const id = bucket[i];
+                    const node = this._nodes.get(id);
+                    if (!node) {
+                        continue;
+                    }
+                    this.evaluateNodeRules(node);
+                    const result = this.recomputeNode(node);
+                    if (result.stateChanged) {
+                        this.notifyNode(node);
+                    }
+                    if (result.semanticChanged && node.parentId) {
+                        const parentNode = this._nodes.get(node.parentId);
+                        const parentDepth = parentNode ? parentNode.key.segments.length : -1;
+                        if (parentNode && parentDepth >= 0 && parentDepth < depth) {
+                            if (!queuedInPass.has(node.parentId)) {
+                                queuedInPass.add(node.parentId);
+                                let parentBucket = buckets[parentDepth];
+                                if (!parentBucket) {
+                                    parentBucket = [];
+                                    buckets[parentDepth] = parentBucket;
+                                } else if (parentBucket.includes(node.parentId)) {
+                                    continue;
+                                }
+                                parentBucket.push(node.parentId);
+                            }
+                        } else {
+                            this._dirtyNodeIds.add(node.parentId);
+                        }
+                    }
                 }
             }
         }
@@ -500,25 +545,59 @@ export class RedDotModule extends FLFrameworkModule {
     }
 
     private recomputeNode(node: RedDotNodeRecord): RedDotRecomputeResult {
-        const sourceCounts: number[] = [];
+        const mode = node.aggregate;
+        let count = 0;
+        let hasPositive = false;
+
+        const foldCount = (c: number): boolean => {
+            if (c > 0) {
+                hasPositive = true;
+                if (mode === "any") {
+                    count = c;
+                    return true;
+                }
+                if (mode === "max") {
+                    if (c > count) {
+                        count = c;
+                    }
+                    return false;
+                }
+                count += c;
+            }
+            return false;
+        };
+
+        let shortCircuited = false;
         if (node.hasManualValue) {
-            sourceCounts.push(this.toCount(node.manualValue));
+            shortCircuited = foldCount(this.toCount(node.manualValue));
         }
-        for (const value of node.ruleValues.values()) {
-            sourceCounts.push(this.toCount(value));
+        if (!shortCircuited && node.ruleValues.size > 0) {
+            for (const value of node.ruleValues.values()) {
+                if (foldCount(this.toCount(value))) {
+                    shortCircuited = true;
+                    break;
+                }
+            }
         }
-        if (node.aggregate !== "self") {
+        if (!shortCircuited && mode !== "self" && node.children.size > 0) {
             for (const childId of node.children) {
                 const child = this._nodes.get(childId);
-                if (child) {
-                    sourceCounts.push(child.state.count);
+                if (child && foldCount(child.state.count)) {
+                    break;
                 }
             }
         }
 
-        const count = this.aggregateCounts(sourceCounts, node.aggregate);
         const value: RedDotValue = count > 0 ? count : false;
-        const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
+        const source = node.ruleError
+            ? "rule-error"
+            : !hasPositive
+                ? "empty"
+                : node.hasManualValue
+                    ? "manual"
+                    : node.ruleValues.size > 0
+                        ? "rule"
+                        : "children";
         const semanticChanged = node.state.count !== count
             || node.state.active !== (count > 0)
             || node.state.error !== node.ruleError;
@@ -531,45 +610,18 @@ export class RedDotModule extends FLFrameworkModule {
         return { stateChanged, semanticChanged };
     }
 
-    private aggregateCounts(counts: number[], mode: "any" | "sum" | "max" | "self"): number {
-        let result = 0;
-        switch (mode) {
-            case "any":
-                for (const count of counts) {
-                    if (count > 0) {
-                        return count;
-                    }
-                }
-                return 0;
-            case "max":
-                for (const count of counts) {
-                    result = Math.max(result, count);
-                }
-                return result;
-            case "self":
-            case "sum":
-            default:
-                for (const count of counts) {
-                    result += count;
-                }
-                return result;
-        }
-    }
-
-    private resolveSource(node: RedDotNodeRecord, counts: number[]): string {
-        if (counts.every((count) => count <= 0)) {
-            return "empty";
-        }
-        if (node.hasManualValue) {
-            return "manual";
-        }
-        if (node.ruleValues.size > 0) {
-            return "rule";
-        }
-        return "children";
-    }
-
     private notifyNode(node: RedDotNodeRecord): void {
+        const size = node.listeners.size;
+        if (size === 0) {
+            return;
+        }
+        if (size === 1) {
+            const single = node.listeners.values().next().value;
+            if (single) {
+                this.safeNotify(single, node.state);
+            }
+            return;
+        }
         for (const listener of Array.from(node.listeners)) {
             this.safeNotify(listener, node.state);
         }

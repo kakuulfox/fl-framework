@@ -167,14 +167,58 @@ export class LengthPrefixedPacketFramer {
         frames.length = 0;
 
         const incoming = toPayloadBytes(chunk);
-        if (incoming.byteLength === 0) {
+        const incomingLen = incoming.byteLength;
+        if (incomingLen === 0) {
+            return frames;
+        }
+
+        // Fast path: no pending bytes in internal buffer — decode complete frames directly from `incoming`
+        // without copying complete frames into `this._buffer` first.
+        if (this._readOffset === this._writeOffset) {
+            this._readOffset = 0;
+            this._writeOffset = 0;
+            let cursor = 0;
+            while (incomingLen - cursor >= this._headerBytes) {
+                const declaredLength = this.readDeclaredLengthFrom(incoming, cursor);
+                const payloadLength = this._lengthIncludesHeader
+                    ? declaredLength - this._headerBytes
+                    : declaredLength;
+
+                if (payloadLength < 0 || (!this._allowEmptyPayload && payloadLength === 0)) {
+                    this.reset();
+                    throw new FlFrameworkException(
+                        `Invalid incoming frame length: declared=${declaredLength}, payload=${payloadLength}.`
+                    );
+                }
+
+                if (payloadLength > this._maxFrameBytes) {
+                    this.reset();
+                    throw new FlFrameworkException(
+                        `Incoming frame payload (${payloadLength} bytes) exceeds maxFrameBytes (${this._maxFrameBytes}).`
+                    );
+                }
+
+                const totalFrameBytes = this._headerBytes + payloadLength;
+                if (incomingLen - cursor < totalFrameBytes) {
+                    break;
+                }
+
+                const payloadStart = cursor + this._headerBytes;
+                const payloadEnd = payloadStart + payloadLength;
+                frames.push(incoming.slice(payloadStart, payloadEnd));
+                cursor = payloadEnd;
+            }
+
+            if (cursor < incomingLen) {
+                this.appendBytes(cursor === 0 ? incoming : incoming.subarray(cursor));
+            }
             return frames;
         }
 
         this.appendBytes(incoming);
 
         while (this.pendingByteLength >= this._headerBytes) {
-            const declaredLength = this.readDeclaredLength(this._readOffset);
+            const declaredLength = this.readDeclaredLengthFrom(this._buffer, this._readOffset);
             const payloadLength = this._lengthIncludesHeader
                 ? declaredLength - this._headerBytes
                 : declaredLength;
@@ -212,8 +256,7 @@ export class LengthPrefixedPacketFramer {
         return frames;
     }
 
-    private readDeclaredLength(offset: number): number {
-        const b = this._buffer;
+    private readDeclaredLengthFrom(b: Uint8Array, offset: number): number {
         if (this._headerBytes === 2) {
             return this._littleEndian
                 ? (b[offset] | (b[offset + 1] << 8))
@@ -235,7 +278,11 @@ export class LengthPrefixedPacketFramer {
         const tailSpace = this._buffer.byteLength - this._writeOffset;
 
         if (tailSpace < incoming.byteLength) {
-            if (requiredTotal <= this._buffer.byteLength && this._readOffset > 0) {
+            if (
+                requiredTotal <= this._buffer.byteLength &&
+                this._readOffset > 0 &&
+                (unread === 0 || this._readOffset >= (this._buffer.byteLength >>> 1))
+            ) {
                 this._buffer.copyWithin(0, this._readOffset, this._writeOffset);
                 this._readOffset = 0;
                 this._writeOffset = unread;

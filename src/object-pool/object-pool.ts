@@ -3,6 +3,7 @@ import { TypeNamePair } from "../base/data-struct/type-name-pair";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkMultiMap } from "../base/framework/core/fl-framework-multi-map";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
+import { LinkedListNode } from "../util/linked-list";
 import { FLObject } from "./fl-object";
 import { FLObjectBase } from "./fl-object-base";
 import { IObjectPool } from "./i-object-pool";
@@ -21,6 +22,7 @@ import { ReleaseObjectFilterCallback } from "./release-objectFilter-callback";
 export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implements IObjectPool<T> {
     private readonly _objectType: Constructor<T>;
     private readonly _objectNameMap: FLFrameworkMultiMap<string, FLObject<T>>;
+    private readonly _idleObjectsByName: Map<string, FLObject<T>[]>;
     private readonly _objectMap: Map<Object, FLObject<T>>;
     private readonly _defaultReleaseObjectFilterCallback: ReleaseObjectFilterCallback<T>;
     private readonly _cacheCanReleaseObjects: T[];
@@ -45,6 +47,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         super(name);
         this._objectType = objectType;
         this._objectNameMap = new FLFrameworkMultiMap<string, FLObject<T>>();
+        this._idleObjectsByName = new Map<string, FLObject<T>[]>();
         this._objectMap = new Map<T, FLObject<T>>();
         this._defaultReleaseObjectFilterCallback = this.defaultReleaseObjectFilterCallback;
         this._cacheCanReleaseObjects = [];
@@ -161,8 +164,11 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
 
         const internalObject = FLObject.create(object, spawned);
         const normalizedName = object.name || "";
-        this._objectNameMap.add(normalizedName, internalObject);
+        internalObject._listNode = this._objectNameMap.add(normalizedName, internalObject);
         this._objectMap.set(object.target, internalObject);
+        if (!this._allowMultiSpawn && !spawned) {
+            this.pushIdleObject(normalizedName, internalObject);
+        }
         if (this.count > this._capacity) {
             this.release();
         }
@@ -174,15 +180,12 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @returns 要检查的对象是否存在。
     */
     canSpawn(name?: string): boolean {
-        const objRange = this._objectNameMap.get(name || "");
-        if (objRange) {
-            for (const internalObject of objRange) {
-                if (this._allowMultiSpawn || !internalObject.isInUse) {
-                    return true;
-                }
-            }
+        const normalizedName = name || "";
+        if (this._allowMultiSpawn) {
+            return this._objectNameMap.contains(normalizedName);
         }
-        return false;
+        const idleList = this._idleObjectsByName.get(normalizedName);
+        return idleList !== undefined && idleList.length > 0;
     }
 
     /**
@@ -191,18 +194,18 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @returns 对象。
     */
     spawn(name?: string): T | null {
-        if (!name) {
-            name = "";
+        const normalizedName = name || "";
+        if (this._allowMultiSpawn) {
+            const objRange = this._objectNameMap.get(normalizedName);
+            return objRange ? objRange.first.value.spawn() : null;
         }
-        const objRange = this._objectNameMap.get(name);
-        if (objRange) {
-            for (const internalObject of objRange) {
-                if (this._allowMultiSpawn || !internalObject.isInUse) {
-                    return internalObject.spawn();
-                }
-            }
+        const idleList = this._idleObjectsByName.get(normalizedName);
+        if (!idleList || idleList.length === 0) {
+            return null;
         }
-        return null;
+        const internalObject = idleList.pop()!;
+        internalObject._idleSlotIndex = -1;
+        return internalObject.spawn();
     }
 
     /**
@@ -219,6 +222,9 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         const internalObject = this.getObject(target);
         if (internalObject) {
             internalObject.unspawn();
+            if (!this._allowMultiSpawn && !internalObject.isInUse && internalObject._idleSlotIndex < 0) {
+                this.pushIdleObject(internalObject.name || "", internalObject);
+            }
             if (this.count > this._capacity && internalObject.spawnCount <= 0) {
                 this.release();
             }
@@ -277,7 +283,16 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         if (internalObject.isInUse || internalObject.locked || !internalObject.customCanReleaseFlag) {
             return false;
         }
-        this._objectNameMap.remove(internalObject.name, internalObject);
+        const normalizedName = internalObject.name || "";
+        if (!this._allowMultiSpawn && internalObject._idleSlotIndex >= 0) {
+            this.removeIdleObject(normalizedName, internalObject);
+        }
+        if (internalObject._listNode) {
+            this._objectNameMap.removeNode(normalizedName, internalObject._listNode);
+            internalObject._listNode = null;
+        } else {
+            this._objectNameMap.remove(normalizedName, internalObject);
+        }
         this._objectMap.delete(<T>internalObject.peek().target);
         internalObject.release(false);
         ReferencePool.release(internalObject);
@@ -331,15 +346,22 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @returns 所有对象信息。
     */
     override getAllObjectInfos(outList?: FLObjectInfo[]): FLObjectInfo[] {
-        outList = outList || [];
-        outList.length = 0;
-        for (const objectRanges of this._objectNameMap) {
-            for (const internalObject of objectRanges.value) {
-                const internalObjectInfo = new FLObjectInfo(internalObject.name, internalObject.locked, internalObject.customCanReleaseFlag, internalObject.priority, internalObject.lastUseTime, internalObject.spawnCount);
-                outList.push(internalObjectInfo);
+        const targetList = outList || [];
+        targetList.length = 0;
+        this._objectNameMap.forEachRange((range) => {
+            for (let node: LinkedListNode<FLObject<T>> | null = range.first; node != null && node !== range.terminal; node = node.next) {
+                const internalObject = node.value;
+                targetList.push(new FLObjectInfo(
+                    internalObject.name,
+                    internalObject.locked,
+                    internalObject.customCanReleaseFlag,
+                    internalObject.priority,
+                    internalObject.lastUseTime,
+                    internalObject.spawnCount
+                ));
             }
-        }
-        return outList;
+        });
+        return targetList;
     }
 
     /**
@@ -369,6 +391,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
         }
         this._objectMap.clear();
         this._objectNameMap.clear();
+        this._idleObjectsByName.clear();
         this._cacheCanReleaseObjects.length = 0;
         this._cacheToReleaseObjects.length = 0;
     }
@@ -385,15 +408,15 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
             throw new FlFrameworkException("Results is invalid.");
         }
         results.length = 0;
-        for (const objectRanges of this._objectNameMap) {
-            for (const internalObject of objectRanges.value) {
+        this._objectNameMap.forEachRange((range) => {
+            for (let node: LinkedListNode<FLObject<T>> | null = range.first; node != null && node !== range.terminal; node = node.next) {
+                const internalObject = node.value;
                 if (internalObject.isInUse || internalObject.locked || !internalObject.customCanReleaseFlag) {
                     continue;
                 }
                 results.push(internalObject.peek());
             }
-        }
-
+        });
     }
 
     defaultReleaseObjectFilterCallback(candidateObjects: T[], toReleaseCount: number, expiredTime: number): T[] {
@@ -433,6 +456,35 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
 
     private normalizeTarget(target: T | Object): Object {
         return target instanceof FLObjectBase ? target.target : target;
+    }
+
+    private pushIdleObject(normalizedName: string, internalObject: FLObject<T>): void {
+        let idleList = this._idleObjectsByName.get(normalizedName);
+        if (!idleList) {
+            idleList = [];
+            this._idleObjectsByName.set(normalizedName, idleList);
+        }
+        internalObject._idleSlotIndex = idleList.length;
+        idleList.push(internalObject);
+    }
+
+    private removeIdleObject(normalizedName: string, internalObject: FLObject<T>): void {
+        const slotIndex = internalObject._idleSlotIndex;
+        if (slotIndex < 0) {
+            return;
+        }
+        internalObject._idleSlotIndex = -1;
+        const idleList = this._idleObjectsByName.get(normalizedName);
+        if (!idleList || slotIndex >= idleList.length) {
+            return;
+        }
+        const tail = idleList.pop()!;
+        if (slotIndex < idleList.length) {
+            idleList[slotIndex] = tail;
+            tail._idleSlotIndex = slotIndex;
+        } else if (idleList.length === 0) {
+            this._idleObjectsByName.delete(normalizedName);
+        }
     }
 
 }

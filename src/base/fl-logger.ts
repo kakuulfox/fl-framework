@@ -1,4 +1,13 @@
 export type FLLogLevel = "debug" | "info" | "warn" | "error" | "group" | "groupEnd";
+export type FLMinLogLevel = "debug" | "info" | "warn" | "error" | "silent";
+
+const LOG_LEVEL_PRIORITY: Record<FLMinLogLevel, number> = {
+    debug: 0,
+    info: 1,
+    warn: 2,
+    error: 3,
+    silent: 4
+};
 
 /**
  * 框架日志分发给运行时工具的标准条目。
@@ -72,73 +81,53 @@ export interface IFLLogger {
 }
 
 class ConsoleFLLogger implements IFLLogger {
-    private buildLogArgs(message?: any, ...optionalParams: any[]): any[] {
+    private emit(method: "debug" | "info" | "warn" | "error" | "group", message: any, optionalParams: any[]): void {
+        const logger = globalThis.console as any;
+        if (!logger) {
+            return;
+        }
+        const fn = logger[method] ?? (method === "group" ? logger.info ?? logger.log : logger.log);
+        if (!fn) {
+            return;
+        }
         const prefix = `[${new Date().toISOString()}]`;
+        if (optionalParams.length === 0) {
+            if (typeof message === "string") {
+                fn.call(logger, `${prefix} ${message}`);
+            } else if (message === undefined) {
+                fn.call(logger, prefix);
+            } else {
+                fn.call(logger, prefix, message);
+            }
+            return;
+        }
         if (typeof message === "string") {
-            return [`${prefix} ${message}`, ...optionalParams];
+            fn.call(logger, `${prefix} ${message}`, ...optionalParams);
+        } else if (message === undefined) {
+            fn.call(logger, prefix, ...optionalParams);
+        } else {
+            fn.call(logger, prefix, message, ...optionalParams);
         }
-        if (message === undefined) {
-            return [prefix, ...optionalParams];
-        }
-        return [prefix, message, ...optionalParams];
     }
 
     debug(message?: any, ...optionalParams: any[]): void {
-        const logger = globalThis.console as any;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.debug) {
-            logger.debug(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
+        this.emit("debug", message, optionalParams);
     }
 
     info(message?: any, ...optionalParams: any[]): void {
-        const logger = globalThis.console as any;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.info) {
-            logger.info(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
+        this.emit("info", message, optionalParams);
     }
 
     warn(message?: any, ...optionalParams: any[]): void {
-        const logger = globalThis.console as any;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.warn) {
-            logger.warn(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
+        this.emit("warn", message, optionalParams);
     }
 
     error(message?: any, ...optionalParams: any[]): void {
-        const logger = globalThis.console as any;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.error) {
-            logger.error(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
+        this.emit("error", message, optionalParams);
     }
 
     group(label?: string, ...optionalParams: any[]): void {
-        const logger = globalThis.console as any;
-        const args = this.buildLogArgs(label, ...optionalParams);
-        if (logger?.group) {
-            logger.group(...args);
-            return;
-        }
-        this.info(label, ...optionalParams);
+        this.emit("group", label, optionalParams);
     }
 
     groupEnd(): void {
@@ -157,6 +146,8 @@ export class FLLogger {
     private static _loggerInstance: IFLLogger | null = null;
     private static _logSinksCache: Set<IFLLogSink> | null = null;
     private static _logSequence = 0;
+    private static _minLevel: FLMinLogLevel = "debug";
+    private static _minLevelPriority = 0;
 
     private static get _logger(): IFLLogger {
         return (this._loggerInstance ??= new ConsoleFLLogger());
@@ -168,6 +159,25 @@ export class FLLogger {
 
     private static get _logSinks(): Set<IFLLogSink> {
         return (this._logSinksCache ??= new Set<IFLLogSink>());
+    }
+
+    /**
+     * 获取当前最低输出日志级别。
+     */
+    public static get minLevel(): FLMinLogLevel {
+        return this._minLevel;
+    }
+
+    /**
+     * 设置最低输出日志级别（低于该级别的日志在进入格式化与控制台前直接短路，零分配）。
+     * @param level 最低输出级别，默认 `"debug"`。
+     */
+    public static setMinLevel(level: FLMinLogLevel): void {
+        if (!(level in LOG_LEVEL_PRIORITY)) {
+            return;
+        }
+        this._minLevel = level;
+        this._minLevelPriority = LOG_LEVEL_PRIORITY[level];
     }
 
     /**
@@ -228,8 +238,13 @@ export class FLLogger {
      * @param optionalParams 附加参数。
      */
     public static debug(message?: any, ...optionalParams: any[]): void {
+        if (this._minLevelPriority > 0) {
+            return;
+        }
         this._logger.debug(message, ...optionalParams);
-        this.notifyLogSinks("debug", message, optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("debug", message, optionalParams);
+        }
     }
 
     /**
@@ -238,8 +253,13 @@ export class FLLogger {
      * @param optionalParams 附加参数。
      */
     public static info(message?: any, ...optionalParams: any[]): void {
+        if (this._minLevelPriority > 1) {
+            return;
+        }
         this._logger.info(message, ...optionalParams);
-        this.notifyLogSinks("info", message, optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("info", message, optionalParams);
+        }
     }
 
     /**
@@ -248,8 +268,13 @@ export class FLLogger {
      * @param optionalParams 附加参数。
      */
     public static warn(message?: any, ...optionalParams: any[]): void {
+        if (this._minLevelPriority > 2) {
+            return;
+        }
         this._logger.warn(message, ...optionalParams);
-        this.notifyLogSinks("warn", message, optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("warn", message, optionalParams);
+        }
     }
 
     /**
@@ -258,8 +283,13 @@ export class FLLogger {
      * @param optionalParams 附加参数。
      */
     public static error(message?: any, ...optionalParams: any[]): void {
+        if (this._minLevelPriority > 3) {
+            return;
+        }
         this._logger.error(message, ...optionalParams);
-        this.notifyLogSinks("error", message, optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("error", message, optionalParams);
+        }
     }
 
     /**
@@ -268,16 +298,26 @@ export class FLLogger {
      * @param optionalParams 附加参数。
      */
     public static group(label?: string, ...optionalParams: any[]): void {
+        if (this._minLevelPriority > 1) {
+            return;
+        }
         this._logger.group(label, ...optionalParams);
-        this.notifyLogSinks("group", label, optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("group", label, optionalParams);
+        }
     }
 
     /**
      * 结束当前日志分组。
      */
     public static groupEnd(): void {
+        if (this._minLevelPriority > 1) {
+            return;
+        }
         this._logger.groupEnd();
-        this.notifyLogSinks("groupEnd", undefined, []);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("groupEnd", undefined, []);
+        }
     }
 
     private static notifyLogSinks(level: FLLogLevel, message: any, optionalParams: readonly any[]): void {

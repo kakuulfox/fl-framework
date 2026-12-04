@@ -32,16 +32,40 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; re
         return this._keyMap.has(key);
     }
 
-    add(key: T, value: K): void {
+    add(key: T, value: K): LinkedListNode<K> {
         const existingRange = this._keyMap.get(key);
         if (existingRange) {
-            this._linkedList.addBefore(existingRange.terminal, value);
+            return this._linkedList.addBefore(existingRange.terminal, value);
         } else {
             const first = this._linkedList.addLast(value);
             const terminal = this._linkedList.addLast(null as unknown as K);
             const linkedListRange = new FLFrameworkLinkedListRange<K>(first, terminal);
             this._keyMap.set(key, linkedListRange);
+            return first;
         }
+    }
+
+    removeNode(key: T, node: LinkedListNode<K>): boolean {
+        const linkedListRange = this._keyMap.get(key);
+        if (!linkedListRange || !node || node.list == null) {
+            return false;
+        }
+        const isFirst = linkedListRange.first === node;
+        const next = node.next;
+
+        if (linkedListRange.terminal === next && isFirst) {
+            this._linkedList.remove(node);
+            this._linkedList.remove(linkedListRange.terminal);
+            this._keyMap.delete(key);
+            return true;
+        }
+
+        if (isFirst && next) {
+            linkedListRange._setFirst(next);
+        }
+
+        this._linkedList.remove(node);
+        return true;
     }
 
     remove(key: T, value?: K): boolean {
@@ -56,25 +80,14 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; re
 
         for (let current: LinkedListNode<K> | null = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
             if (current.value === value) {
-                const isFirst = linkedListRange.first === current;
-                const next = current.next;
-
-                if (linkedListRange.terminal === next && isFirst) {
-                    this._linkedList.remove(current);
-                    this._linkedList.remove(linkedListRange.terminal);
-                    this._keyMap.delete(key);
-                    return true;
-                }
-
-                if (isFirst && next) {
-                    this._keyMap.set(key, new FLFrameworkLinkedListRange<K>(next, linkedListRange.terminal));
-                }
-
-                this._linkedList.remove(current);
-                return true;
+                return this.removeNode(key, current);
             }
         }
         return false;
+    }
+
+    forEachRange(callback: (range: FLFrameworkLinkedListRange<K>, key: T) => void): void {
+        this._keyMap.forEach(callback);
     }
 
     removeAll(key: T): boolean {

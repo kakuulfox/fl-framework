@@ -53,10 +53,20 @@ export interface FLFrameworkDiagnosticsSnapshot {
 
 export class FLFrameworkLaunch {
     private static _frameworkModuleListCache: FLFrameworkLinkedList<FLFrameworkModule> | null = null;
+    private static _moduleByTypeCache: Map<Function, FLFrameworkModule> | null = null;
+    private static _moduleByDiagnosticIdCache: Map<string, FLFrameworkModule> | null = null;
     private static _isUpdating = false;
 
     private static get _frameworkModuleList(): FLFrameworkLinkedList<FLFrameworkModule> {
         return (this._frameworkModuleListCache ??= new FLFrameworkLinkedList<FLFrameworkModule>());
+    }
+
+    private static get _moduleByTypeMap(): Map<Function, FLFrameworkModule> {
+        return (this._moduleByTypeCache ??= new Map<Function, FLFrameworkModule>());
+    }
+
+    private static get _moduleByDiagnosticIdMap(): Map<string, FLFrameworkModule> {
+        return (this._moduleByDiagnosticIdCache ??= new Map<string, FLFrameworkModule>());
     }
 
     /**
@@ -107,6 +117,8 @@ export class FLFrameworkLaunch {
             }
         }
         this._frameworkModuleList.clear();
+        this._moduleByTypeCache?.clear();
+        this._moduleByDiagnosticIdCache?.clear();
         ReferencePool.clearAll();
         FLSingleton.clearAll();
 
@@ -127,7 +139,6 @@ export class FLFrameworkLaunch {
     public static getModule<T extends FLFrameworkModule>(type: Constructor<T>): T {
         const module = this.tryGetModule(type);
         if (module) {
-            FLLogger.debug(`[framework] reuse module ${type.name}`);
             return module;
         }
         return this.createModule(type);
@@ -140,8 +151,18 @@ export class FLFrameworkLaunch {
      * @returns 已创建模块实例，不存在时返回 `null`。
      */
     public static tryGetModule<T extends FLFrameworkModule>(type: Constructor<T>): T | null {
-        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+        if (this._moduleByTypeCache !== null) {
+            const cached = this._moduleByTypeCache.get(type);
+            if (cached !== undefined) {
+                return cached as T;
+            }
+        }
+        if (this._frameworkModuleListCache === null) {
+            return null;
+        }
+        for (let current = this._frameworkModuleListCache.first; current != null; current = current.next) {
             if (current.value instanceof type) {
+                this._moduleByTypeMap.set(type, current.value);
                 return current.value as T;
             }
         }
@@ -155,8 +176,18 @@ export class FLFrameworkLaunch {
      * @returns 已创建模块实例，不存在时返回 `null`。
      */
     public static tryGetModuleByDiagnosticId<T extends FLFrameworkModule = FLFrameworkModule>(diagnosticId: string): T | null {
-        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+        if (this._moduleByDiagnosticIdCache !== null) {
+            const cached = this._moduleByDiagnosticIdCache.get(diagnosticId);
+            if (cached !== undefined) {
+                return cached as T;
+            }
+        }
+        if (this._frameworkModuleListCache === null) {
+            return null;
+        }
+        for (let current = this._frameworkModuleListCache.first; current != null; current = current.next) {
             if (current.value.diagnosticModuleId === diagnosticId) {
+                this._moduleByDiagnosticIdMap.set(diagnosticId, current.value);
                 return current.value as T;
             }
         }
@@ -227,6 +258,11 @@ export class FLFrameworkLaunch {
 
         try {
             module.init();
+            this._moduleByTypeMap.set(type, module);
+            const diagId = module.diagnosticModuleId;
+            if (diagId) {
+                this._moduleByDiagnosticIdMap.set(diagId, module);
+            }
             FLLogger.info(`[framework] module ${type.name} initialized`);
             return module;
         } catch (error) {

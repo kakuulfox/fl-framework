@@ -13,6 +13,9 @@ const VALID_LANGUAGE_VALUES: ReadonlySet<number> = /*#__PURE__*/ new Set(
     Object.values(LanguageType).filter((value): value is number => typeof value === "number")
 );
 
+const POSITIONAL_PLACEHOLDER_RE = /\{(\d+)\}/g;
+const NAMED_PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
+
 export class LocalizationModule extends FLFrameworkModule implements ILocalizationModule {
     private readonly _textMap: Map<LanguageType, Map<string, string>> = new Map();
     private readonly _languageChangedEventHandler: FCEventHandler<LocalizationLanguageChangedEventArgs> = new FCEventHandler();
@@ -248,18 +251,18 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
     }
 
     private formatText(text: string, args?: LocalizationFormatArgs): string {
-        if (!args) {
+        if (!args || text.indexOf("{") === -1) {
             return text;
         }
 
         if (Array.isArray(args)) {
-            return text.replace(/\{(\d+)\}/g, (match, index) => {
+            return text.replace(POSITIONAL_PLACEHOLDER_RE, (match, index) => {
                 const argIndex = Number(index);
                 return argIndex < args.length ? String(args[argIndex] ?? "") : match;
             });
         }
 
-        return text.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+        return text.replace(NAMED_PLACEHOLDER_RE, (match, key) => {
             return Object.prototype.hasOwnProperty.call(args, key) ? String(args[key] ?? "") : match;
         });
     }
@@ -295,6 +298,14 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
             return false;
         }
 
-        return Object.values(texts).every((value) => value == null || typeof value === "string");
+        for (const key in texts) {
+            if (Object.prototype.hasOwnProperty.call(texts, key)) {
+                const value = texts[key];
+                if (value != null && typeof value !== "string") {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }

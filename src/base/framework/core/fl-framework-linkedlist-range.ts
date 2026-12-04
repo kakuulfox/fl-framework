@@ -2,7 +2,7 @@ import { LinkedListNode } from "../../../util/linked-list";
 import { FlFrameworkException } from "./fl-framework-exception";
 
 export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
-    private readonly _first: LinkedListNode<T>;
+    private _first: LinkedListNode<T>;
     private readonly _terminal: LinkedListNode<T>;
 
     constructor(first: LinkedListNode<T>, terminal: LinkedListNode<T>) {
@@ -11,6 +11,11 @@ export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
         }
         this._first = first;
         this._terminal = terminal;
+    }
+
+    /** @internal */
+    _setFirst(first: LinkedListNode<T>): void {
+        this._first = first;
     }
 
     get isValid(): boolean {

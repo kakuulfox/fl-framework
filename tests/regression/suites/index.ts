@@ -6,6 +6,7 @@ import { createTimerAndAudioRegressionCases } from "./timer-and-audio.suite";
 import { RegressionTestCase } from "./types";
 import { createUtf8AndHttpRegressionCases } from "./utf8-and-http.suite";
 import { createV2OptimizationsRegressionCases } from "./v2-optimizations.suite";
+import { createV3PerformanceHardeningRegressionCases } from "./v3-performance-hardening.suite";
 
 export type { RegressionTestCase } from "./types";
 
@@ -20,6 +21,7 @@ export function createCrossEngineRefactoringRegressionCases(): RegressionTestCas
         ...createSubpathExportsRegressionCases(),
         ...createAuditFixesRegressionCases(),
         ...createTimerAndAudioRegressionCases(),
-        ...createV2OptimizationsRegressionCases()
+        ...createV2OptimizationsRegressionCases(),
+        ...createV3PerformanceHardeningRegressionCases()
     ];
 }

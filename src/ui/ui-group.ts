@@ -23,6 +23,8 @@ export class UIGroup implements IUIGroup {
     private _pause: boolean;
     private readonly _uiGroupHelper: IUIGroupHelper;
     private readonly _uiCtrlInfoList: FLFrameworkLinkedList<UICtrlInfo>;
+    private readonly _ctrlNodeByCtrlMap: Map<IUICtrl, LinkedListNode<UICtrlInfo>>;
+    private readonly _ctrlNodeByIdMap: Map<number, LinkedListNode<UICtrlInfo>>;
     private _cacheNode: LinkedListNode<UICtrlInfo> | null;
 
 
@@ -45,6 +47,8 @@ export class UIGroup implements IUIGroup {
         this._pause = false;
         this._uiGroupHelper = uiGroupHelper;
         this._uiCtrlInfoList = new FLFrameworkLinkedList<UICtrlInfo>();
+        this._ctrlNodeByCtrlMap = new Map<IUICtrl, LinkedListNode<UICtrlInfo>>();
+        this._ctrlNodeByIdMap = new Map<number, LinkedListNode<UICtrlInfo>>();
         this._cacheNode = null;
         this._uiGroupHelper.setDepth(this._depth);
     }
@@ -139,24 +143,23 @@ export class UIGroup implements IUIGroup {
     hasUICtrl(uiAssetName: string): boolean;
     hasUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): boolean;
     hasUICtrl<T extends IUICtrl>(uiCtrl: number | string | Constructor<T>): boolean {
-        if (!uiCtrl) {
+        if (!uiCtrl && typeof uiCtrl !== "number") {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
         if (typeof uiCtrl === "number") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.UIID === uiCtrl) {
-                    return true;
-                }
+            if (!uiCtrl) {
+                throw new FlFrameworkException("UI ctrl asset name is invalid.");
             }
+            return this._ctrlNodeByIdMap.has(uiCtrl);
         } else if (typeof uiCtrl === "string") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
                     return true;
                 }
             }
         } else {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl instanceof uiCtrl) {
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl instanceof uiCtrl) {
                     return true;
                 }
             }
@@ -172,25 +175,24 @@ export class UIGroup implements IUIGroup {
     getUICtrl(uiAssetName: string): IUICtrl | null;
     getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl | null;
     getUICtrl<T extends IUICtrl>(uiCtrl: number | string | Constructor<T>): IUICtrl | null {
-        if (!uiCtrl) {
+        if (!uiCtrl && typeof uiCtrl !== "number") {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
         if (typeof uiCtrl === "number") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.UIID === uiCtrl) {
-                    return uiCtrlInfo.uiCtrl;
-                }
+            if (!uiCtrl) {
+                throw new FlFrameworkException("UI ctrl asset name is invalid.");
             }
+            return this._ctrlNodeByIdMap.get(uiCtrl)?.value.uiCtrl ?? null;
         } else if (typeof uiCtrl === "string") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
-                    return uiCtrlInfo.uiCtrl;
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
+                    return current.value.uiCtrl;
                 }
             }
         } else {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl instanceof uiCtrl) {
-                    return uiCtrlInfo.uiCtrl;
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl instanceof uiCtrl) {
+                    return current.value.uiCtrl;
                 }
             }
         }
@@ -209,15 +211,15 @@ export class UIGroup implements IUIGroup {
         }
         outList = outList || [];
         if (typeof uiCtrl === "string") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
-                    outList.push(uiCtrlInfo.uiCtrl);
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
+                    outList.push(current.value.uiCtrl);
                 }
             }
         } else {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl instanceof uiCtrl) {
-                    outList.push(uiCtrlInfo.uiCtrl);
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl instanceof uiCtrl) {
+                    outList.push(current.value.uiCtrl);
                 }
             }
         }
@@ -231,8 +233,8 @@ export class UIGroup implements IUIGroup {
     getAllUICtrls(outList?: IUICtrl[]): IUICtrl[] {
         outList = outList || [];
         outList.length = 0;
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            outList.push(uiCtrlInfo.uiCtrl);
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            outList.push(current.value.uiCtrl);
         }
         return outList;
     }
@@ -246,7 +248,10 @@ export class UIGroup implements IUIGroup {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }
-        this._uiCtrlInfoList.addFirst(UICtrlInfo.create(uiCtrl));
+        const info = UICtrlInfo.create(uiCtrl);
+        const node = this._uiCtrlInfoList.addFirst(info);
+        this._ctrlNodeByCtrlMap.set(uiCtrl, node);
+        this._ctrlNodeByIdMap.set(uiCtrl.UIID, node);
     }
 
     /**
@@ -258,10 +263,11 @@ export class UIGroup implements IUIGroup {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }
-        let uiCtrlInfo = this.getUICtrlInfo(uiCtrl);
-        if (!uiCtrlInfo) {
+        const node = this._ctrlNodeByCtrlMap.get(uiCtrl);
+        if (!node) {
             throw new FlFrameworkException(`Can not find UI ctrl info for serial id ${uiCtrl.UIID}, UI ctrl asset name is ${uiCtrl.uiCtrlAssetName}.`);
         }
+        const uiCtrlInfo = node.value;
 
         if (!uiCtrlInfo.covered) {
             uiCtrlInfo.covered = true;
@@ -274,7 +280,11 @@ export class UIGroup implements IUIGroup {
         if (this._cacheNode && this._cacheNode.value === uiCtrlInfo) {
             this._cacheNode = this._cacheNode.next;
         }
-        if (!this._uiCtrlInfoList.remove(uiCtrlInfo)) {
+        this._ctrlNodeByCtrlMap.delete(uiCtrl);
+        if (this._ctrlNodeByIdMap.get(uiCtrl.UIID) === node) {
+            this._ctrlNodeByIdMap.delete(uiCtrl.UIID);
+        }
+        if (!this._uiCtrlInfoList.remove(node)) {
             throw new FlFrameworkException(`UI group ${this._name} not exists specified UI ctrl [${uiCtrl.UIID} ${uiCtrl.uiCtrlAssetName}].`);
         }
         ReferencePool.release(uiCtrlInfo);
@@ -288,15 +298,21 @@ export class UIGroup implements IUIGroup {
     */
     activeUICtrl(uiCtrl: IUICtrl, userData?: Object): void {
         void userData;
-        let uiCtrlInfo = this.getUICtrlInfo(uiCtrl);
-        if (!uiCtrlInfo) {
+        const node = this._ctrlNodeByCtrlMap.get(uiCtrl);
+        if (!node) {
             throw new FlFrameworkException(`Can not find UI ctrl info for serial id ${uiCtrl.UIID}, UI ctrl asset name is ${uiCtrl.uiCtrlAssetName}.`);
         }
+        if (this._uiCtrlInfoList.first === node) {
+            return;
+        }
+        const uiCtrlInfo = node.value;
         if (this._cacheNode && this._cacheNode.value === uiCtrlInfo) {
             this._cacheNode = this._cacheNode.next;
         }
-        this._uiCtrlInfoList.remove(uiCtrlInfo);
-        this._uiCtrlInfoList.addFirst(uiCtrlInfo);
+        this._uiCtrlInfoList.remove(node);
+        const newNode = this._uiCtrlInfoList.addFirst(uiCtrlInfo);
+        this._ctrlNodeByCtrlMap.set(uiCtrl, newNode);
+        this._ctrlNodeByIdMap.set(uiCtrl.UIID, newNode);
     }
 
     /**
@@ -306,9 +322,16 @@ export class UIGroup implements IUIGroup {
     refresh(): void {
         let bottomCursor = this._uiCtrlInfoList.last;
         let ascendingDepth = 1;
+        const groupDepth = this.depth;
         while (bottomCursor && bottomCursor.value) {
+            const info = bottomCursor.value;
             const nextTowardTop = bottomCursor.prev;
-            bottomCursor.value.uiCtrl.onDepthChanged(this.depth, ascendingDepth++);
+            const depthInGroup = ascendingDepth++;
+            if (info._lastGroupDepth !== groupDepth || info._lastDepthInGroup !== depthInGroup) {
+                info._lastGroupDepth = groupDepth;
+                info._lastDepthInGroup = depthInGroup;
+                info.uiCtrl.onDepthChanged(groupDepth, depthInGroup);
+            }
             bottomCursor = nextTowardTop;
         }
 
@@ -369,9 +392,9 @@ export class UIGroup implements IUIGroup {
 
     public internalGetUICtrls(uiCtrl: string, outList?: IUICtrl[]) {
         outList = outList || [];
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
-                outList.push(uiCtrlInfo.uiCtrl);
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
+                outList.push(current.value.uiCtrl);
             }
         }
         return outList;
@@ -379,10 +402,20 @@ export class UIGroup implements IUIGroup {
 
     internalGetAllUICtrls(outList?: IUICtrl[]): IUICtrl[] {
         outList = outList || [];
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            outList.push(uiCtrlInfo.uiCtrl);
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            outList.push(current.value.uiCtrl);
         }
         return outList;
+    }
+
+    /** @internal */
+    public internalSomeUICtrl(predicate: (uiCtrl: IUICtrl) => boolean): boolean {
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            if (predicate(current.value.uiCtrl)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -394,11 +427,6 @@ export class UIGroup implements IUIGroup {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            if (uiCtrlInfo.uiCtrl === uiCtrl) {
-                return uiCtrlInfo;
-            }
-        }
-        return null;
+        return this._ctrlNodeByCtrlMap.get(uiCtrl)?.value ?? null;
     }
 }

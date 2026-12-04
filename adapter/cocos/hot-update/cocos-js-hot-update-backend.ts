@@ -358,39 +358,70 @@ export class CocosJsHotUpdateBackend implements hotUpdate.HotUpdateBackend {
         };
 
         emitProgress();
-        await this.runWithConcurrency(snapshot.plan.assets, this.resolveMaxConcurrentTask(), async (planAsset) => {
-            currentAssetId = planAsset.id;
-            const targetPath = joinPath(tempRoot, planAsset.relativePath);
-            if (completedAssets.has(planAsset.id) && this.isFileValid(targetPath, planAsset.asset)) {
-                downloadedFiles++;
-                downloadedBytes += planAsset.size;
-                emitProgress();
-                return;
-            }
-            if (this.isFileValid(targetPath, planAsset.asset)) {
-                completedAssets.add(planAsset.id);
-                downloadedFiles++;
-                downloadedBytes += planAsset.size;
+        const verifiedAssets = new Set<string>();
+        let dirtyCheckpointCount = 0;
+        let lastCheckpointAt = this.now();
+        const maybeCheckpointState = (): void => {
+            dirtyCheckpointCount++;
+            const currentNow = this.now();
+            if (dirtyCheckpointCount >= 16 || currentNow - lastCheckpointAt >= 500) {
                 this.writeDownloadState(tempRoot, versionId, snapshot, completedAssets, false);
-                emitProgress();
-                return;
+                dirtyCheckpointCount = 0;
+                lastCheckpointAt = currentNow;
             }
+        };
 
-            const retryCount = await this.downloadPlanAsset(planAsset, targetPath, failedAssets, inFlightBytes, emitProgress);
-            retryCountMax = Math.max(retryCountMax, retryCount);
-            completedAssets.add(planAsset.id);
-            downloadedFiles++;
-            downloadedBytes += planAsset.size;
-            this.writeDownloadState(tempRoot, versionId, snapshot, completedAssets, false);
-            emitProgress();
-        });
+        try {
+            await this.runWithConcurrency(snapshot.plan.assets, this.resolveMaxConcurrentTask(), async (planAsset) => {
+                currentAssetId = planAsset.id;
+                const targetPath = joinPath(tempRoot, planAsset.relativePath);
+                if (completedAssets.has(planAsset.id) && this.isFileValid(targetPath, planAsset.asset)) {
+                    verifiedAssets.add(planAsset.id);
+                    downloadedFiles++;
+                    downloadedBytes += planAsset.size;
+                    emitProgress();
+                    return;
+                }
+                if (this.isFileValid(targetPath, planAsset.asset)) {
+                    completedAssets.add(planAsset.id);
+                    verifiedAssets.add(planAsset.id);
+                    downloadedFiles++;
+                    downloadedBytes += planAsset.size;
+                    maybeCheckpointState();
+                    emitProgress();
+                    return;
+                }
+
+                const retryCount = await this.downloadPlanAsset(planAsset, targetPath, failedAssets, inFlightBytes, emitProgress);
+                retryCountMax = Math.max(retryCountMax, retryCount);
+                completedAssets.add(planAsset.id);
+                verifiedAssets.add(planAsset.id);
+                downloadedFiles++;
+                downloadedBytes += planAsset.size;
+                maybeCheckpointState();
+                emitProgress();
+            });
+        } catch (error) {
+            if (dirtyCheckpointCount > 0) {
+                this.writeDownloadState(tempRoot, versionId, snapshot, completedAssets, false);
+                dirtyCheckpointCount = 0;
+            }
+            throw error;
+        }
 
         if (failedAssets.size > 0) {
+            if (dirtyCheckpointCount > 0) {
+                this.writeDownloadState(tempRoot, versionId, snapshot, completedAssets, false);
+                dirtyCheckpointCount = 0;
+            }
             emitProgress("retry_failed_assets");
             throw new Error(`Cocos JS hot update download failed assets: ${Array.from(failedAssets).join(", ")}`);
         }
 
         for (const planAsset of snapshot.plan.assets) {
+            if (verifiedAssets.has(planAsset.id)) {
+                continue;
+            }
             const targetPath = joinPath(tempRoot, planAsset.relativePath);
             if (!this.isFileValid(targetPath, planAsset.asset)) {
                 throw new Error(`Cocos JS hot update asset verification failed after download: ${planAsset.id}`);
@@ -457,9 +488,12 @@ export class CocosJsHotUpdateBackend implements hotUpdate.HotUpdateBackend {
                 });
                 inFlightBytes.delete(planAsset.id);
                 if (!response.writtenToFile) {
-                    this.writeFileData(targetPath, response.data);
-                }
-                if (!this.isFileValid(targetPath, planAsset.asset)) {
+                    const memoryBytes = toBytes(response.data);
+                    if (!this.isBytesValid(memoryBytes, planAsset.asset)) {
+                        throw new Error(`Asset md5/size mismatch: ${planAsset.id}`);
+                    }
+                    this.writeFileData(targetPath, memoryBytes);
+                } else if (!this.isFileValid(targetPath, planAsset.asset)) {
                     this._fileUtils.removeFile(targetPath);
                     throw new Error(`Asset md5/size mismatch: ${planAsset.id}`);
                 }
@@ -954,7 +988,7 @@ export class CocosJsHotUpdateBackend implements hotUpdate.HotUpdateBackend {
             updatedAt: this.now(),
             version: snapshot.projectManifest.version ?? versionId,
             versionId
-        } satisfies CocosJsHotUpdateDownloadState, null, 2));
+        } satisfies CocosJsHotUpdateDownloadState));
     }
 
     private async repairInterruptedSlots(): Promise<void> {
@@ -1117,6 +1151,10 @@ export class CocosJsHotUpdateBackend implements hotUpdate.HotUpdateBackend {
         }
 
         const bytes = toBytes(this.readFileData(filePath));
+        return this.isBytesValid(bytes, asset);
+    }
+
+    private isBytesValid(bytes: Uint8Array, asset: CocosHotUpdateManifestAsset): boolean {
         if (typeof asset.size === "number" && bytes.length !== asset.size) {
             return false;
         }
@@ -1806,6 +1844,19 @@ function bytesToBinaryString(bytes: Uint8Array): string {
     return result;
 }
 
+const MD5_SHIFTS = new Uint8Array([
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+]);
+
+const MD5_CONSTANTS = Uint32Array.from({ length: 64 }, (_value, index) =>
+    Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) >>> 0
+);
+
+const MD5_WORDS = new Uint32Array(16);
+
 function md5(input: string | Uint8Array): string {
     const bytes = typeof input === "string" ? utf8Encode(input) : input;
     const originalLength = bytes.length;
@@ -1822,20 +1873,11 @@ function md5(input: string | Uint8Array): string {
     let b0 = 0xefcdab89;
     let c0 = 0x98badcfe;
     let d0 = 0x10325476;
-    const shifts = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
-    ];
-    const constants = Array.from({ length: 64 }, (_value, index) =>
-        Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) >>> 0
-    );
+    const words = MD5_WORDS;
 
     for (let offset = 0; offset < padded.length; offset += 64) {
-        const words = new Array<number>(16);
         for (let index = 0; index < 16; index++) {
-            words[index] = readUint32LE(padded, offset + index * 4);
+            words[index] = readUint32LE(padded, offset + (index << 2));
         }
 
         let a = a0;
@@ -1851,20 +1893,20 @@ function md5(input: string | Uint8Array): string {
                 g = index;
             } else if (index < 32) {
                 f = (d & b) | (~d & c);
-                g = (5 * index + 1) % 16;
+                g = (5 * index + 1) & 15;
             } else if (index < 48) {
                 f = b ^ c ^ d;
-                g = (3 * index + 5) % 16;
+                g = (3 * index + 5) & 15;
             } else {
                 f = c ^ (b | ~d);
-                g = (7 * index) % 16;
+                g = (7 * index) & 15;
             }
 
             const temp = d;
             d = c;
             c = b;
-            const sum = (a + f + constants[index] + words[g]) >>> 0;
-            b = (b + rotateLeft(sum, shifts[index])) >>> 0;
+            const sum = (a + f + MD5_CONSTANTS[index] + words[g]) >>> 0;
+            b = (b + rotateLeft(sum, MD5_SHIFTS[index])) >>> 0;
             a = temp;
         }
 
@@ -1874,7 +1916,7 @@ function md5(input: string | Uint8Array): string {
         d0 = (d0 + d) >>> 0;
     }
 
-    return [a0, b0, c0, d0].map(toHexLittleEndian).join("");
+    return `${toHexLittleEndian(a0)}${toHexLittleEndian(b0)}${toHexLittleEndian(c0)}${toHexLittleEndian(d0)}`;
 }
 
 function rotateLeft(value: number, shift: number): number {

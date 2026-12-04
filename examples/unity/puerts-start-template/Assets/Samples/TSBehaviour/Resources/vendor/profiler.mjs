@@ -375,6 +375,24 @@ const LOG_LEVEL_WEIGHT = {
     warn: 2,
     error: 3
 };
+const REDACTION_REGEX_CACHE = new Map();
+function getOrCompileRedactionRegExp(pattern) {
+    if (REDACTION_REGEX_CACHE.has(pattern)) {
+        return REDACTION_REGEX_CACHE.get(pattern) ?? null;
+    }
+    let compiled = null;
+    try {
+        compiled = new RegExp(pattern, "gi");
+    }
+    catch {
+        compiled = null;
+    }
+    if (REDACTION_REGEX_CACHE.size >= 256) {
+        REDACTION_REGEX_CACHE.clear();
+    }
+    REDACTION_REGEX_CACHE.set(pattern, compiled);
+    return compiled;
+}
 /**
  * 运行时 Profiler 模块。
  * 聚合帧时间采样、慢帧统计、内存摘要、诊断快照和移动端日志缓冲。
@@ -1974,12 +1992,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         let result = text;
         for (const pattern of this._settings.monitor.logRedactionPatterns) {
-            try {
-                result = result.replace(new RegExp(pattern, "gi"), "[redacted]");
-            }
-            catch {
+            const compiled = getOrCompileRedactionRegExp(pattern);
+            if (!compiled) {
                 continue;
             }
+            compiled.lastIndex = 0;
+            result = result.replace(compiled, "[redacted]");
         }
         return result;
     }
@@ -2021,12 +2039,12 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             return result;
         }
         for (const pattern of DIAGNOSTIC_BUNDLE_REDACTION_PATTERNS) {
-            try {
-                result = result.replace(new RegExp(pattern, "gi"), "[redacted]");
-            }
-            catch {
+            const compiled = getOrCompileRedactionRegExp(pattern);
+            if (!compiled) {
                 continue;
             }
+            compiled.lastIndex = 0;
+            result = result.replace(compiled, "[redacted]");
         }
         return result;
     }

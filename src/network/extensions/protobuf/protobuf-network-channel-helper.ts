@@ -17,6 +17,14 @@ installProtobufReflectionRuntime(protobufjs);
 
 type ProtobufLookup = protobufjs.Type | protobufjs.Enum;
 
+type CachedCmdProtocolMeta = {
+    readonly isPush: boolean;
+    readonly reqName: string;
+    readonly resName: string;
+    readonly reqType: protobufjs.Type | null;
+    readonly resType: protobufjs.Type | null;
+};
+
 /**
  * Protobuf 网络通道辅助器。
  * 负责在 protobuf 消息定义和框架网络通道之间建立命令号、消息类型与消息体的映射关系。
@@ -28,6 +36,7 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     private readonly _lookupMap: Record<string, ProtobufLookup> = {};
     private readonly _messageNameToCmdMap: Record<string, number> = {};
     private readonly _cmdToMessageNameMap: Record<number, string> = {};
+    private readonly _cmdMetaMap: Map<number, CachedCmdProtocolMeta> = new Map();
     private _isInit = false;
 
     override get binaryType(): NetBinaryType {
@@ -51,9 +60,14 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     initProtocol(pbJson: protobufjs.INamespace): void {
         const root = protobufjs.Root.fromJSON(pbJson);
         const nestedKeys = Object.keys(pbJson.nested || {});
+        this._cmdMetaMap.clear();
 
         for (const key of nestedKeys) {
-            this._lookupMap[key] = root.lookup(key) as ProtobufLookup;
+            const resolved = root.lookup(key) as ProtobufLookup;
+            if (resolved instanceof protobufjs.Type) {
+                resolved.setup();
+            }
+            this._lookupMap[key] = resolved;
         }
 
         const messageEnum = this._lookupMap["MessageEnum"] as protobufjs.Enum | undefined;
@@ -61,6 +75,17 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
             for (const [name, value] of Object.entries(messageEnum.values) as Array<[string, number]>) {
                 this._messageNameToCmdMap[name] = value;
                 this._cmdToMessageNameMap[value] = name;
+                const reqName = this.getMessageNameByCmdEnum(name, false);
+                const resName = this.getMessageNameByCmdEnum(name, true);
+                const reqLookup = reqName ? this._lookupMap[reqName] : undefined;
+                const resLookup = resName ? this._lookupMap[resName] : undefined;
+                this._cmdMetaMap.set(value, {
+                    isPush: this.isPushMessageEnum(name),
+                    reqName,
+                    resName,
+                    reqType: reqLookup instanceof protobufjs.Type ? reqLookup : null,
+                    resType: resLookup instanceof protobufjs.Type ? resLookup : null
+                });
             }
         }
 
@@ -69,7 +94,8 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
 
     override serializeMessage(sendStream: NetSendStream, request: NetRequestObject): boolean {
         const cmd = Number(request.messageId);
-        const messageType = this.getMessageType(this.getMessageNameByCmd(cmd));
+        const meta = this._cmdMetaMap.get(cmd);
+        const messageType = meta?.reqType ?? this.getMessageType(meta ? meta.reqName : this.getMessageNameByCmd(cmd));
         const buffer = messageType.encode(request.message as unknown as Record<string, unknown>).finish();
         sendStream.setNetData(buffer);
         return this._channel?.messageSendHandler?.handler(sendStream, request) ?? false;
@@ -88,7 +114,9 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
 
     override deserializeMessageBody(data: NetDataType, responseObject: NetResponseObject): boolean {
         const bodyData = this.toUint8Array(data);
-        const messageType = this.getMessageType(this.getMessageNameByCmd(Number(responseObject.messageId), true));
+        const cmd = Number(responseObject.messageId);
+        const meta = this._cmdMetaMap.get(cmd);
+        const messageType = meta?.resType ?? this.getMessageType(meta ? meta.resName : this.getMessageNameByCmd(cmd, true));
         const decoded = messageType.decode(bodyData);
         const message = messageType.toObject(decoded, {
             longs: String,
@@ -123,6 +151,10 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     getMessageNameByCmd(cmd: number, isResponse = false): string {
         if (!this._isInit) {
             return "";
+        }
+        const meta = this._cmdMetaMap.get(cmd);
+        if (meta) {
+            return isResponse ? meta.resName : meta.reqName;
         }
 
         const enumName = this.getMessageEnumNameByCmd(cmd);
@@ -191,8 +223,8 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
      * @returns 推导后的消息语义类型。
      */
     resolveReceiveMessageType(cmd: number, sequence: number): NetMessageType {
-        const enumName = this.getMessageEnumNameByCmd(cmd);
-        if (this.isPushMessageEnum(enumName)) {
+        const meta = this._cmdMetaMap.get(cmd);
+        if (meta ? meta.isPush : this.isPushMessageEnum(this.getMessageEnumNameByCmd(cmd))) {
             return NetMessageType.Push;
         }
 

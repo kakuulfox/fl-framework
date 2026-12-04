@@ -327,7 +327,17 @@ async function testLinkedListPoolingDestroyDuringConnectFramerShrinkAndNoEvalPro
     largePayload[0] = 0x5a;
     largePayload[511] = 0xa5;
     const encodedFrame = framer.encodeFrame(largePayload);
-    const decodedFrames = framer.push(encodedFrame);
+    // Complete single-chunk frame bypasses internal buffer expansion via zero-copy fast path
+    const decodedSingleShot = framer.push(encodedFrame);
+    assert.equal(decodedSingleShot.length, 1);
+    assert.equal(decodedSingleShot[0].byteLength, 512);
+    assert.equal(decodedSingleShot[0][0], 0x5a);
+    assert.equal(decodedSingleShot[0][511], 0xa5);
+    assert.equal((framer as any)._buffer.byteLength, 64);
+
+    // Fragmented two-chunk large frame expands internal buffer, and reset() shrinks it back to 64
+    assert.equal(framer.push(encodedFrame.subarray(0, 300)).length, 0);
+    const decodedFrames = framer.push(encodedFrame.subarray(300));
     assert.equal(decodedFrames.length, 1);
     assert.equal(decodedFrames[0].byteLength, 512);
     assert.equal(decodedFrames[0][0], 0x5a);

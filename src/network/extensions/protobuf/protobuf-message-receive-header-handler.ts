@@ -18,14 +18,13 @@ export class ProtobufMessageReceiveHeaderHandler extends BaseMessageReceiveHeade
             return false;
         }
 
-        const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-        this.isCompressed = view.getUint8(0) === 1;
-        this.msgLength = view.getInt32(1, false);
-        this.id = view.getUint16(5, false);
-        this.sequence = view.getInt32(7, false);
+        this.isCompressed = buffer[0] === 1;
+        this.msgLength = (buffer[1] << 24) | (buffer[2] << 16) | (buffer[3] << 8) | buffer[4];
+        this.id = (buffer[5] << 8) | buffer[6];
+        this.sequence = (buffer[7] << 24) | (buffer[8] << 16) | (buffer[9] << 8) | buffer[10];
         this.rpcCallId = this.sequence;
         this.messageType = NetMessageType.Unknown;
-        this.errorCode = view.getInt32(11, false);
+        this.errorCode = (buffer[11] << 24) | (buffer[12] << 16) | (buffer[13] << 8) | buffer[14];
         this.errorMessage = null;
 
         const bodyEnd = PROTOBUF_HEADER_LENGTH + this.msgLength;
@@ -34,7 +33,7 @@ export class ProtobufMessageReceiveHeaderHandler extends BaseMessageReceiveHeade
             return false;
         }
 
-        this.bodyData = buffer.slice(PROTOBUF_HEADER_LENGTH, bodyEnd);
+        this.bodyData = buffer.subarray(PROTOBUF_HEADER_LENGTH, bodyEnd);
         return true;
     }
 

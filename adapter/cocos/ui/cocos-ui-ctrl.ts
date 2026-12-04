@@ -200,9 +200,11 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
         const siblings = parent?.children;
         if (Array.isArray(siblings) && siblings.length > 1) {
             let targetIndex = 0;
+            let selfIndex = -1;
             for (let i = 0; i < siblings.length; i += 1) {
                 const sibling = siblings[i];
                 if (sibling === (this.node as unknown)) {
+                    selfIndex = i;
                     continue;
                 }
                 const siblingOrder = sibling.__flSortOrder;
@@ -212,7 +214,9 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
                     targetIndex += 1;
                 }
             }
-            this.node.setSiblingIndex(targetIndex);
+            if (selfIndex !== targetIndex) {
+                this.node.setSiblingIndex(targetIndex);
+            }
             return;
         }
 

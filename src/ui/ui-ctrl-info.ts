@@ -7,6 +7,10 @@ export class UICtrlInfo implements IReference {
     private _uiCtrl: IUICtrl = null!;
     private _paused: boolean = false;
     private _covered: boolean = false;
+    /** @internal */
+    public _lastGroupDepth: number = Number.NaN;
+    /** @internal */
+    public _lastDepthInGroup: number = -1;
 
     constructor() {
         this.clear();
@@ -38,6 +42,8 @@ export class UICtrlInfo implements IReference {
         uiCtrlInfo._uiCtrl = uiCtrl;
         uiCtrlInfo._paused = true;
         uiCtrlInfo._covered = true;
+        uiCtrlInfo._lastGroupDepth = Number.NaN;
+        uiCtrlInfo._lastDepthInGroup = -1;
         return uiCtrlInfo;
     }
 
@@ -45,5 +51,7 @@ export class UICtrlInfo implements IReference {
         this._uiCtrl = null!;
         this._paused = false;
         this._covered = false;
+        this._lastGroupDepth = Number.NaN;
+        this._lastDepthInGroup = -1;
     }
 }

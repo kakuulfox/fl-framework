@@ -145,7 +145,8 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
             ?? this.readFiniteNumber(device?.memoryStatus?.textureSize);
         const bufferMemoryBytes = this.readNamedProfilerMemoryBytes(stats, ["bufferMemory", "bufferSize"])
             ?? this.readFiniteNumber(device?.memoryStatus?.bufferSize);
-        const nodeCount = this.countSceneNodes();
+        const statsNodeCount = this.readNamedCounter(stats, ["nodes"]);
+        const sampledSceneNodeCount = statsNodeCount == null ? this.countSceneNodes() : undefined;
         if (stats) {
             notes.push("渲染计数来自 cc.profiler.stats，与 Cocos 内置 Profiler 口径保持一致。");
         } else {
@@ -154,7 +155,7 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
         if (vertices != null && this.readNamedCounter(stats, ["vertices", "vertex"]) == null) {
             notes.push("当前 Cocos Profiler 只暴露三角面时，顶点数按 triangles * 3 估算。");
         }
-        if (nodeCount != null) {
+        if (sampledSceneNodeCount != null) {
             notes.push("节点数量通过遍历当前 Cocos 场景树采样。");
         }
 
@@ -175,7 +176,7 @@ export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAd
             gpuFrameMs: this.readNamedCounter(stats, ["gpu"]),
             instances: this.readCounter(stats?.instances) ?? this.readFiniteNumber(device?.numInstances),
             materialCount: this.readNamedCounter(stats, ["materials", "material"]),
-            nodeCount: this.readNamedCounter(stats, ["nodes"]) ?? nodeCount,
+            nodeCount: statsNodeCount ?? sampledSceneNodeCount,
             renderer: this.readText(device?.renderer),
             shaderCount: this.readNamedCounter(stats, ["shaders", "shader"]),
             source: stats ? "cocos-profiler-stats" : "cocos-gfx-device",

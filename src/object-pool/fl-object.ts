@@ -2,6 +2,7 @@ import { FLObjectBase } from "./fl-object-base";
 import { IReference } from "../base/reference-pool/i-reference";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
+import { LinkedListNode } from "../util/linked-list";
 
 /*
  * @Author: Feeling
@@ -14,10 +15,16 @@ import { ReferencePool } from "../base/reference-pool/reference-pool";
 export class FLObject<T extends FLObjectBase> implements IReference {
     private _object: T;
     private _spawnedCount: number;
+    /** @internal */
+    public _listNode: LinkedListNode<FLObject<T>> | null;
+    /** @internal */
+    public _idleSlotIndex: number;
 
     constructor() {
         this._object = null!;
         this._spawnedCount = 0;
+        this._listNode = null;
+        this._idleSlotIndex = -1;
     }
 
     public get object(): T {
@@ -90,6 +97,8 @@ export class FLObject<T extends FLObjectBase> implements IReference {
         let flObject = ReferencePool.acquire(FLObject<T>);
         flObject._object = object;
         flObject._spawnedCount = spawned ? 1 : 0;
+        flObject._listNode = null;
+        flObject._idleSlotIndex = -1;
         if (spawned) {
             object.onSpawn();
         }
@@ -99,6 +108,8 @@ export class FLObject<T extends FLObjectBase> implements IReference {
     clear(): void {
         this._object = null!;
         this._spawnedCount = 0;
+        this._listNode = null;
+        this._idleSlotIndex = -1;
     }
 
     /**

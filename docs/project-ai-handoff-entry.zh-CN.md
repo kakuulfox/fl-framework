@@ -1,5 +1,5 @@
 # FL-Framework AI 中文接手入口
-> 更新时间：2026-12-04（对应版本 `v1.3.0`）
+> 更新时间：2026-12-04（对应版本 `v1.3.1`）
 > 用途：给新的 AI、新电脑或新的维护者在最短路径内准确理解 `fl-framework` 当前封版状态与工程边界
 
 ## 1. 建议在新对话里先发的话
@@ -20,7 +20,7 @@
 3. [build-profiles.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/build-profiles.zh-CN.md) — 5 套构建 Profile、模块化 `esm/` 摇树与示例同步命令
 4. [README.md](/E:/project/cocos/workspace/godmud/fl-framework/README.md) — 仓库总览与全量门禁脚本速查
 
-## 4. 当前仓库的关键事实（v1.3.0 封版基线）
+## 4. 当前仓库的关键事实（v1.3.1 封版基线）
 
 - **远端仓库与 CI**：已迁移至 CNB（`https://cnb.cool/godmud-2026/fl-framework`），根目录 [.cnb.yml](/E:/project/cocos/workspace/godmud/fl-framework/.cnb.yml) 已覆盖 `master` 分支 `push` / `pull_request` 及 `v*` 标签发版流水线。
 - **核心模块完备（19 个）**：`base`、`event`（支持返回幂等 `dispose` 与 `unsubscribeByOwner`）、`fsm`、`procedure`、`task`/`taskInfra`、`timer`（帧驱动、倍速、暂停、倒计时）、`audio`（5 总线混音、BGM 压栈淡入淡出、人声闪避）、`asset`（`O(1)` 引用计数、作用域自动释放、低内存清理）、`objectPool`、`ui`（五层语义栈、弹窗队列、冻结协调器、多列网格与不定高虚拟列表）、`Entity`、`net`（WebSocket + 字节流拆包帧器 + `sequence` RPC + 自动重连）、`http`（去重、重试、FIFO 容量上限缓存）、`storage`（多级作用域持久化）、`database`（只读配置表索引查询）、`redDot`（脏标记红点树）、`guide`（步骤化新手引导）、`localization`、`diagnostics`。

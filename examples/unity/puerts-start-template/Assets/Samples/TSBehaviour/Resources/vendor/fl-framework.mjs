@@ -57,447 +57,6 @@ class Identifiable {
     }
 }
 
-class ConsoleFLLogger {
-    buildLogArgs(message, ...optionalParams) {
-        const prefix = `[${new Date().toISOString()}]`;
-        if (typeof message === "string") {
-            return [`${prefix} ${message}`, ...optionalParams];
-        }
-        if (message === undefined) {
-            return [prefix, ...optionalParams];
-        }
-        return [prefix, message, ...optionalParams];
-    }
-    debug(message, ...optionalParams) {
-        const logger = globalThis.console;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.debug) {
-            logger.debug(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
-    }
-    info(message, ...optionalParams) {
-        const logger = globalThis.console;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.info) {
-            logger.info(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
-    }
-    warn(message, ...optionalParams) {
-        const logger = globalThis.console;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.warn) {
-            logger.warn(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
-    }
-    error(message, ...optionalParams) {
-        const logger = globalThis.console;
-        const args = this.buildLogArgs(message, ...optionalParams);
-        if (logger?.error) {
-            logger.error(...args);
-            return;
-        }
-        if (logger?.log) {
-            logger.log(...args);
-        }
-    }
-    group(label, ...optionalParams) {
-        const logger = globalThis.console;
-        const args = this.buildLogArgs(label, ...optionalParams);
-        if (logger?.group) {
-            logger.group(...args);
-            return;
-        }
-        this.info(label, ...optionalParams);
-    }
-    groupEnd() {
-        const logger = globalThis.console;
-        if (logger?.groupEnd) {
-            logger.groupEnd();
-        }
-    }
-}
-/**
- * 框架日志门面。
- * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
- */
-class FLLogger {
-    static _loggerInstance = null;
-    static _logSinksCache = null;
-    static _logSequence = 0;
-    static get _logger() {
-        return (this._loggerInstance ??= new ConsoleFLLogger());
-    }
-    static set _logger(value) {
-        this._loggerInstance = value;
-    }
-    static get _logSinks() {
-        return (this._logSinksCache ??= new Set());
-    }
-    /**
-     * 获取当前日志实现。
-     */
-    static get logger() {
-        return this._logger;
-    }
-    /**
-     * 设置日志实现。传入空值时回退到默认控制台实现。
-     * @param logger 日志实现实例。
-     */
-    static setLogger(logger) {
-        this._logger = logger ?? new ConsoleFLLogger();
-    }
-    /**
-     * 注册日志旁路接收器。
-     * @param sink 日志接收器。
-     * @returns 是否新增成功；重复注册返回 false。
-     */
-    static addLogSink(sink) {
-        if (!sink || this._logSinks.has(sink)) {
-            return false;
-        }
-        this._logSinks.add(sink);
-        return true;
-    }
-    /**
-     * 注销日志旁路接收器。
-     * @param sink 日志接收器。
-     * @returns 是否移除成功。
-     */
-    static removeLogSink(sink) {
-        return this._logSinks.delete(sink);
-    }
-    /**
-     * 清空所有日志旁路接收器。
-     */
-    static clearLogSinks() {
-        this._logSinks.clear();
-    }
-    /**
-     * 获取当前日志旁路接收器数量。
-     */
-    static getLogSinkCount() {
-        return this._logSinks.size;
-    }
-    /**
-     * 输出调试日志。
-     * @param message 日志主消息。
-     * @param optionalParams 附加参数。
-     */
-    static debug(message, ...optionalParams) {
-        this._logger.debug(message, ...optionalParams);
-        this.notifyLogSinks("debug", message, optionalParams);
-    }
-    /**
-     * 输出信息日志。
-     * @param message 日志主消息。
-     * @param optionalParams 附加参数。
-     */
-    static info(message, ...optionalParams) {
-        this._logger.info(message, ...optionalParams);
-        this.notifyLogSinks("info", message, optionalParams);
-    }
-    /**
-     * 输出警告日志。
-     * @param message 日志主消息。
-     * @param optionalParams 附加参数。
-     */
-    static warn(message, ...optionalParams) {
-        this._logger.warn(message, ...optionalParams);
-        this.notifyLogSinks("warn", message, optionalParams);
-    }
-    /**
-     * 输出错误日志。
-     * @param message 日志主消息。
-     * @param optionalParams 附加参数。
-     */
-    static error(message, ...optionalParams) {
-        this._logger.error(message, ...optionalParams);
-        this.notifyLogSinks("error", message, optionalParams);
-    }
-    /**
-     * 开始一个日志分组。
-     * @param label 分组标题。
-     * @param optionalParams 附加参数。
-     */
-    static group(label, ...optionalParams) {
-        this._logger.group(label, ...optionalParams);
-        this.notifyLogSinks("group", label, optionalParams);
-    }
-    /**
-     * 结束当前日志分组。
-     */
-    static groupEnd() {
-        this._logger.groupEnd();
-        this.notifyLogSinks("groupEnd", undefined, []);
-    }
-    static notifyLogSinks(level, message, optionalParams) {
-        if (this._logSinks.size === 0) {
-            return;
-        }
-        const entry = {
-            level,
-            message,
-            optionalParams: [...optionalParams],
-            sequence: ++this._logSequence,
-            text: this.formatLogEntryText(level, message, optionalParams),
-            timestamp: Date.now()
-        };
-        for (const sink of this._logSinks) {
-            try {
-                sink.log(entry);
-            }
-            catch (error) {
-                const logger = console;
-                logger?.warn?.("[framework] log sink failed", error);
-            }
-        }
-    }
-    static formatLogEntryText(level, message, optionalParams) {
-        const parts = [
-            level === "groupEnd" ? "groupEnd" : this.formatLogValue(message),
-            ...optionalParams.map((item) => this.formatLogValue(item))
-        ].filter((item) => item.length > 0);
-        return parts.join(" ");
-    }
-    static formatLogValue(value) {
-        if (value == null) {
-            return "";
-        }
-        if (typeof value === "string") {
-            return value;
-        }
-        if (value instanceof Error) {
-            return value.stack || value.message;
-        }
-        if (typeof value === "object") {
-            try {
-                return JSON.stringify(value);
-            }
-            catch {
-                return String(value);
-            }
-        }
-        return String(value);
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-03-13 10:07:16
- * @LastEditTime: 2025-10-27 10:12:02
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\util\queue.ts
- * @Description:
- */
-class Queue {
-    // 入队栈（用于接收新元素）
-    inputStack = [];
-    // 出队栈（用于提供队列顺序）
-    outputStack = [];
-    constructor(...initialItems) {
-        initialItems.forEach(item => this.enqueue(item));
-    }
-    /**
-     * 入队操作（时间复杂度 O(1)）
-     * @param item
-     */
-    enqueue(item) {
-        this.inputStack.push(item);
-    }
-    /**
-     * 出队操作（均摊时间复杂度 O(1)）
-     * @returns
-     */
-    dequeue() {
-        this.prepareOutputStack();
-        return this.outputStack.pop();
-    }
-    /**
-     * 查看队首元素（均摊时间复杂度 O(1)）
-     * @returns
-     */
-    peek() {
-        this.prepareOutputStack();
-        return this.outputStack[this.outputStack.length - 1];
-    }
-    /**
-     * 检查队列是否包含指定元素
-     * 优化版本：避免重复搜索
-     */
-    contains(item) {
-        // 先检查输出栈
-        for (let i = this.outputStack.length - 1; i >= 0; i--) {
-            if (this.outputStack[i] === item) {
-                return true;
-            }
-        }
-        // 再检查输入栈
-        for (let i = 0; i < this.inputStack.length; i++) {
-            if (this.inputStack[i] === item) {
-                return true;
-            }
-        }
-        return false;
-    }
-    // 判断队列是否为空
-    isEmpty() {
-        return this.inputStack.length === 0 && this.outputStack.length === 0;
-    }
-    // 获取队列元素总数
-    get size() {
-        return this.inputStack.length + this.outputStack.length;
-    }
-    // 清空队列
-    clear() {
-        this.inputStack = [];
-        this.outputStack = [];
-    }
-    /**
-    * 实现迭代器接口，支持 for...of 循环
-    */
-    [Symbol.iterator]() {
-        // 创建一个包含所有元素的临时数组
-        const elements = [];
-        const tempQueue = new Queue();
-        // 将元素移到临时数组和临时队列
-        while (!this.isEmpty()) {
-            const item = this.dequeue();
-            elements.push(item);
-            tempQueue.enqueue(item);
-        }
-        // 将元素移回原队列
-        while (!tempQueue.isEmpty()) {
-            this.enqueue(tempQueue.dequeue());
-        }
-        // 返回迭代器
-        let index = 0;
-        return {
-            next: () => {
-                if (index < elements.length) {
-                    return { value: elements[index++], done: false };
-                }
-                else {
-                    return { value: undefined, done: true };
-                }
-            }
-        };
-    }
-    // 打印队列内容（调试用）
-    print() {
-        const combined = [...this.outputStack].reverse().concat(this.inputStack);
-        FLLogger.info(combined.toString());
-    }
-    // 私有方法：当输出栈为空时转移元素
-    prepareOutputStack() {
-        if (this.outputStack.length === 0) {
-            while (this.inputStack.length > 0) {
-                this.outputStack.push(this.inputStack.pop());
-            }
-        }
-    }
-    /**
-     * 遍历队列中的所有元素（不改变队列结构）
-     * @param callback 对每个元素执行的回调函数
-     */
-    forEach(callback) {
-        const tempQueue = new Queue();
-        let index = 0;
-        // 遍历并重新入队
-        while (!this.isEmpty()) {
-            const item = this.dequeue();
-            callback(item, index++);
-            tempQueue.enqueue(item);
-        }
-        // 将元素移回原队列
-        while (!tempQueue.isEmpty()) {
-            this.enqueue(tempQueue.dequeue());
-        }
-    }
-    /**
-     * 将队列转换为数组（不改变队列结构）
-     * @returns 队列元素组成的数组
-     */
-    toArray() {
-        const result = [];
-        this.forEach(item => result.push(item));
-        return result;
-    }
-    /**
-     * 映射队列中的元素到新数组（不改变队列结构）
-     * @param callback 映射函数
-     * @returns 映射后的新数组
-     */
-    map(callback) {
-        const result = [];
-        let index = 0;
-        const tempQueue = new Queue();
-        while (!this.isEmpty()) {
-            const item = this.dequeue();
-            result.push(callback(item, index++));
-            tempQueue.enqueue(item);
-        }
-        while (!tempQueue.isEmpty()) {
-            this.enqueue(tempQueue.dequeue());
-        }
-        return result;
-    }
-    /**
-     * 过滤队列中的元素（不改变队列结构）
-     * @param predicate 过滤条件函数
-     * @returns 过滤后的新队列
-     */
-    filter(predicate) {
-        const result = new Queue();
-        const tempQueue = new Queue();
-        let index = 0;
-        while (!this.isEmpty()) {
-            const item = this.dequeue();
-            tempQueue.enqueue(item);
-            if (predicate(item, index++)) {
-                result.enqueue(item);
-            }
-        }
-        while (!tempQueue.isEmpty()) {
-            this.enqueue(tempQueue.dequeue());
-        }
-        return result;
-    }
-    /**
-     * 批量入队操作
-     * @param items 要入队的元素数组
-     */
-    batchEnqueue(items) {
-        for (const item of items) {
-            this.enqueue(item);
-        }
-    }
-    /**
-     * 批量出队操作
-     * @param count 要出队的元素数量
-     * @returns 出队的元素数组
-     */
-    batchDequeue(count) {
-        const result = [];
-        const actualCount = Math.min(count, this.size);
-        for (let i = 0; i < actualCount; i++) {
-            result.push(this.dequeue());
-        }
-        return result;
-    }
-}
-
 /*
  * @Author: Feeling
  * @Date: 2025-03-18 17:56:08
@@ -509,9 +68,43 @@ class Queue {
 class FlFrameworkException extends Error {
 }
 
+const POOLED_MARK = Symbol("fl.reference.pooled");
+function markReferencePooledState(reference, isPooled, fallbackSet) {
+    const markable = reference;
+    if (POOLED_MARK in markable) {
+        markable[POOLED_MARK] = isPooled;
+        return fallbackSet;
+    }
+    if (Object.isExtensible(reference)) {
+        Object.defineProperty(reference, POOLED_MARK, {
+            value: isPooled,
+            writable: true,
+            enumerable: false,
+            configurable: true
+        });
+        return fallbackSet;
+    }
+    if (isPooled) {
+        const set = fallbackSet ?? new Set();
+        set.add(reference);
+        return set;
+    }
+    fallbackSet?.delete(reference);
+    return fallbackSet;
+}
+function isReferencePooled(reference, fallbackSet) {
+    if (!reference) {
+        return false;
+    }
+    const markable = reference;
+    if (markable[POOLED_MARK] === true) {
+        return true;
+    }
+    return fallbackSet !== null && fallbackSet.has(reference);
+}
 class ReferenceCollection {
-    _referenceQueue;
-    _pooledSet;
+    _freeStack;
+    _nonExtensiblePooledSet;
     _referenceType;
     _usingReferenceCount;
     _acquireReferenceCount;
@@ -519,8 +112,8 @@ class ReferenceCollection {
     _addReferenceCount;
     _removeReferenceCount;
     constructor(referenceType) {
-        this._referenceQueue = new Queue();
-        this._pooledSet = new Set();
+        this._freeStack = [];
+        this._nonExtensiblePooledSet = null;
         this._referenceType = referenceType;
         this._usingReferenceCount = 0;
         this._acquireReferenceCount = 0;
@@ -544,7 +137,7 @@ class ReferenceCollection {
         return this._removeReferenceCount;
     }
     get size() {
-        return this._referenceQueue.size;
+        return this._freeStack.length;
     }
     get referenceType() {
         return this._referenceType;
@@ -561,17 +154,19 @@ class ReferenceCollection {
         }
         this._usingReferenceCount++;
         this._acquireReferenceCount++;
-        if (this._referenceQueue.size > 0) {
-            const reference = this._referenceQueue.dequeue();
-            this._pooledSet.delete(reference);
+        if (this._freeStack.length > 0) {
+            const reference = this._freeStack.pop();
+            this._nonExtensiblePooledSet = markReferencePooledState(reference, false, this._nonExtensiblePooledSet);
             reference.reuse?.();
             return reference;
         }
         this._addReferenceCount++;
-        return new type();
+        const created = new type();
+        this._nonExtensiblePooledSet = markReferencePooledState(created, false, this._nonExtensiblePooledSet);
+        return created;
     }
     release(reference, enableStrictCheck) {
-        if (this._pooledSet.has(reference)) {
+        if (isReferencePooled(reference, this._nonExtensiblePooledSet)) {
             if (enableStrictCheck) {
                 throw new FlFrameworkException("The reference has been repeat released.");
             }
@@ -591,9 +186,9 @@ class ReferenceCollection {
         if (releaseError != null) {
             throw releaseError;
         }
-        if (this._referenceQueue && reference) {
-            this._referenceQueue.enqueue(reference);
-            this._pooledSet.add(reference);
+        if (reference) {
+            this._freeStack.push(reference);
+            this._nonExtensiblePooledSet = markReferencePooledState(reference, true, this._nonExtensiblePooledSet);
         }
     }
     add(count, type) {
@@ -609,28 +204,33 @@ class ReferenceCollection {
         this._addReferenceCount += count;
         while (count-- > 0) {
             const instance = new type();
-            this._referenceQueue.enqueue(instance);
-            this._pooledSet.add(instance);
+            this._freeStack.push(instance);
+            this._nonExtensiblePooledSet = markReferencePooledState(instance, true, this._nonExtensiblePooledSet);
         }
     }
     remove(count) {
-        if (count > this._referenceQueue.size) {
-            count = this._referenceQueue.size;
+        if (count > this._freeStack.length) {
+            count = this._freeStack.length;
         }
         this._removeReferenceCount += count;
         while (count-- > 0) {
-            if (this._referenceQueue.size > 0) {
-                const removed = this._referenceQueue.dequeue();
-                if (removed) {
-                    this._pooledSet.delete(removed);
-                }
+            const removed = this._freeStack.pop();
+            if (removed) {
+                this._nonExtensiblePooledSet = markReferencePooledState(removed, false, this._nonExtensiblePooledSet);
             }
         }
     }
     removeAll() {
-        this._removeReferenceCount += this._referenceQueue.size;
-        this._referenceQueue.clear();
-        this._pooledSet.clear();
+        const len = this._freeStack.length;
+        this._removeReferenceCount += len;
+        for (let i = 0; i < len; i++) {
+            const item = this._freeStack[i];
+            if (item) {
+                this._nonExtensiblePooledSet = markReferencePooledState(item, false, this._nonExtensiblePooledSet);
+            }
+        }
+        this._freeStack.length = 0;
+        this._nonExtensiblePooledSet?.clear();
     }
 }
 
@@ -1152,7 +752,7 @@ class FLFrameworkLinkedList {
     _cachedNodes;
     constructor() {
         this._linkedList = new LinkedList();
-        this._cachedNodes = new Queue();
+        this._cachedNodes = [];
     }
     /**
      * 链表长度。
@@ -1164,7 +764,7 @@ class FLFrameworkLinkedList {
      * 缓存的节点数量。
      */
     get cacheNodeCount() {
-        return this._cachedNodes.size;
+        return this._cachedNodes.length;
     }
     /**
      * 获取链表第一个节点。
@@ -1238,7 +838,7 @@ class FLFrameworkLinkedList {
         this._linkedList.clear();
     }
     clearCacheNodes() {
-        this._cachedNodes.clear();
+        this._cachedNodes.length = 0;
     }
     contains(value) {
         return this._linkedList.contains(value);
@@ -1286,8 +886,8 @@ class FLFrameworkLinkedList {
         return this._linkedList[Symbol.iterator]();
     }
     acquireNode(value) {
-        if (this._cachedNodes.size > 0) {
-            const cachedNode = this._cachedNodes.dequeue();
+        if (this._cachedNodes.length > 0) {
+            const cachedNode = this._cachedNodes.pop();
             cachedNode.value = value;
             cachedNode.list = null;
             cachedNode.next = null;
@@ -1301,7 +901,7 @@ class FLFrameworkLinkedList {
         node.list = null;
         node.next = null;
         node.prev = null;
-        this._cachedNodes.enqueue(node);
+        this._cachedNodes.push(node);
     }
     add(value) {
         if (value instanceof LinkedListNode) {
@@ -1313,6 +913,282 @@ class FLFrameworkLinkedList {
     }
     [Symbol.iterator]() {
         return this._linkedList[Symbol.iterator]();
+    }
+}
+
+const LOG_LEVEL_PRIORITY = {
+    debug: 0,
+    info: 1,
+    warn: 2,
+    error: 3,
+    silent: 4
+};
+class ConsoleFLLogger {
+    emit(method, message, optionalParams) {
+        const logger = globalThis.console;
+        if (!logger) {
+            return;
+        }
+        const fn = logger[method] ?? (method === "group" ? logger.info ?? logger.log : logger.log);
+        if (!fn) {
+            return;
+        }
+        const prefix = `[${new Date().toISOString()}]`;
+        if (optionalParams.length === 0) {
+            if (typeof message === "string") {
+                fn.call(logger, `${prefix} ${message}`);
+            }
+            else if (message === undefined) {
+                fn.call(logger, prefix);
+            }
+            else {
+                fn.call(logger, prefix, message);
+            }
+            return;
+        }
+        if (typeof message === "string") {
+            fn.call(logger, `${prefix} ${message}`, ...optionalParams);
+        }
+        else if (message === undefined) {
+            fn.call(logger, prefix, ...optionalParams);
+        }
+        else {
+            fn.call(logger, prefix, message, ...optionalParams);
+        }
+    }
+    debug(message, ...optionalParams) {
+        this.emit("debug", message, optionalParams);
+    }
+    info(message, ...optionalParams) {
+        this.emit("info", message, optionalParams);
+    }
+    warn(message, ...optionalParams) {
+        this.emit("warn", message, optionalParams);
+    }
+    error(message, ...optionalParams) {
+        this.emit("error", message, optionalParams);
+    }
+    group(label, ...optionalParams) {
+        this.emit("group", label, optionalParams);
+    }
+    groupEnd() {
+        const logger = globalThis.console;
+        if (logger?.groupEnd) {
+            logger.groupEnd();
+        }
+    }
+}
+/**
+ * 框架日志门面。
+ * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
+ */
+class FLLogger {
+    static _loggerInstance = null;
+    static _logSinksCache = null;
+    static _logSequence = 0;
+    static _minLevel = "debug";
+    static _minLevelPriority = 0;
+    static get _logger() {
+        return (this._loggerInstance ??= new ConsoleFLLogger());
+    }
+    static set _logger(value) {
+        this._loggerInstance = value;
+    }
+    static get _logSinks() {
+        return (this._logSinksCache ??= new Set());
+    }
+    /**
+     * 获取当前最低输出日志级别。
+     */
+    static get minLevel() {
+        return this._minLevel;
+    }
+    /**
+     * 设置最低输出日志级别（低于该级别的日志在进入格式化与控制台前直接短路，零分配）。
+     * @param level 最低输出级别，默认 `"debug"`。
+     */
+    static setMinLevel(level) {
+        if (!(level in LOG_LEVEL_PRIORITY)) {
+            return;
+        }
+        this._minLevel = level;
+        this._minLevelPriority = LOG_LEVEL_PRIORITY[level];
+    }
+    /**
+     * 获取当前日志实现。
+     */
+    static get logger() {
+        return this._logger;
+    }
+    /**
+     * 设置日志实现。传入空值时回退到默认控制台实现。
+     * @param logger 日志实现实例。
+     */
+    static setLogger(logger) {
+        this._logger = logger ?? new ConsoleFLLogger();
+    }
+    /**
+     * 注册日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否新增成功；重复注册返回 false。
+     */
+    static addLogSink(sink) {
+        if (!sink || this._logSinks.has(sink)) {
+            return false;
+        }
+        this._logSinks.add(sink);
+        return true;
+    }
+    /**
+     * 注销日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否移除成功。
+     */
+    static removeLogSink(sink) {
+        return this._logSinks.delete(sink);
+    }
+    /**
+     * 清空所有日志旁路接收器。
+     */
+    static clearLogSinks() {
+        this._logSinks.clear();
+    }
+    /**
+     * 获取当前日志旁路接收器数量。
+     */
+    static getLogSinkCount() {
+        return this._logSinks.size;
+    }
+    /**
+     * 输出调试日志。
+     * @param message 日志主消息。
+     * @param optionalParams 附加参数。
+     */
+    static debug(message, ...optionalParams) {
+        if (this._minLevelPriority > 0) {
+            return;
+        }
+        this._logger.debug(message, ...optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("debug", message, optionalParams);
+        }
+    }
+    /**
+     * 输出信息日志。
+     * @param message 日志主消息。
+     * @param optionalParams 附加参数。
+     */
+    static info(message, ...optionalParams) {
+        if (this._minLevelPriority > 1) {
+            return;
+        }
+        this._logger.info(message, ...optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("info", message, optionalParams);
+        }
+    }
+    /**
+     * 输出警告日志。
+     * @param message 日志主消息。
+     * @param optionalParams 附加参数。
+     */
+    static warn(message, ...optionalParams) {
+        if (this._minLevelPriority > 2) {
+            return;
+        }
+        this._logger.warn(message, ...optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("warn", message, optionalParams);
+        }
+    }
+    /**
+     * 输出错误日志。
+     * @param message 日志主消息。
+     * @param optionalParams 附加参数。
+     */
+    static error(message, ...optionalParams) {
+        if (this._minLevelPriority > 3) {
+            return;
+        }
+        this._logger.error(message, ...optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("error", message, optionalParams);
+        }
+    }
+    /**
+     * 开始一个日志分组。
+     * @param label 分组标题。
+     * @param optionalParams 附加参数。
+     */
+    static group(label, ...optionalParams) {
+        if (this._minLevelPriority > 1) {
+            return;
+        }
+        this._logger.group(label, ...optionalParams);
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("group", label, optionalParams);
+        }
+    }
+    /**
+     * 结束当前日志分组。
+     */
+    static groupEnd() {
+        if (this._minLevelPriority > 1) {
+            return;
+        }
+        this._logger.groupEnd();
+        if (this._logSinksCache !== null && this._logSinksCache.size > 0) {
+            this.notifyLogSinks("groupEnd", undefined, []);
+        }
+    }
+    static notifyLogSinks(level, message, optionalParams) {
+        if (this._logSinks.size === 0) {
+            return;
+        }
+        const entry = {
+            level,
+            message,
+            optionalParams: [...optionalParams],
+            sequence: ++this._logSequence,
+            text: this.formatLogEntryText(level, message, optionalParams),
+            timestamp: Date.now()
+        };
+        for (const sink of this._logSinks) {
+            try {
+                sink.log(entry);
+            }
+            catch (error) {
+                const logger = console;
+                logger?.warn?.("[framework] log sink failed", error);
+            }
+        }
+    }
+    static formatLogEntryText(level, message, optionalParams) {
+        const parts = [
+            level === "groupEnd" ? "groupEnd" : this.formatLogValue(message),
+            ...optionalParams.map((item) => this.formatLogValue(item))
+        ].filter((item) => item.length > 0);
+        return parts.join(" ");
+    }
+    static formatLogValue(value) {
+        if (value == null) {
+            return "";
+        }
+        if (typeof value === "string") {
+            return value;
+        }
+        if (value instanceof Error) {
+            return value.stack || value.message;
+        }
+        if (typeof value === "object") {
+            try {
+                return JSON.stringify(value);
+            }
+            catch {
+                return String(value);
+            }
+        }
+        return String(value);
     }
 }
 
@@ -1437,9 +1313,17 @@ class FLSingleton {
  */
 class FLFrameworkLaunch {
     static _frameworkModuleListCache = null;
+    static _moduleByTypeCache = null;
+    static _moduleByDiagnosticIdCache = null;
     static _isUpdating = false;
     static get _frameworkModuleList() {
         return (this._frameworkModuleListCache ??= new FLFrameworkLinkedList());
+    }
+    static get _moduleByTypeMap() {
+        return (this._moduleByTypeCache ??= new Map());
+    }
+    static get _moduleByDiagnosticIdMap() {
+        return (this._moduleByDiagnosticIdCache ??= new Map());
     }
     /**
      * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。
@@ -1489,6 +1373,8 @@ class FLFrameworkLaunch {
             }
         }
         this._frameworkModuleList.clear();
+        this._moduleByTypeCache?.clear();
+        this._moduleByDiagnosticIdCache?.clear();
         ReferencePool.clearAll();
         FLSingleton.clearAll();
         // TODO: 后续如需统一注销日志系统，可在这里补充关闭流程。
@@ -1506,7 +1392,6 @@ class FLFrameworkLaunch {
     static getModule(type) {
         const module = this.tryGetModule(type);
         if (module) {
-            FLLogger.debug(`[framework] reuse module ${type.name}`);
             return module;
         }
         return this.createModule(type);
@@ -1518,8 +1403,18 @@ class FLFrameworkLaunch {
      * @returns 已创建模块实例，不存在时返回 `null`。
      */
     static tryGetModule(type) {
-        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+        if (this._moduleByTypeCache !== null) {
+            const cached = this._moduleByTypeCache.get(type);
+            if (cached !== undefined) {
+                return cached;
+            }
+        }
+        if (this._frameworkModuleListCache === null) {
+            return null;
+        }
+        for (let current = this._frameworkModuleListCache.first; current != null; current = current.next) {
             if (current.value instanceof type) {
+                this._moduleByTypeMap.set(type, current.value);
                 return current.value;
             }
         }
@@ -1531,8 +1426,18 @@ class FLFrameworkLaunch {
      * @returns 已创建模块实例，不存在时返回 `null`。
      */
     static tryGetModuleByDiagnosticId(diagnosticId) {
-        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+        if (this._moduleByDiagnosticIdCache !== null) {
+            const cached = this._moduleByDiagnosticIdCache.get(diagnosticId);
+            if (cached !== undefined) {
+                return cached;
+            }
+        }
+        if (this._frameworkModuleListCache === null) {
+            return null;
+        }
+        for (let current = this._frameworkModuleListCache.first; current != null; current = current.next) {
             if (current.value.diagnosticModuleId === diagnosticId) {
+                this._moduleByDiagnosticIdMap.set(diagnosticId, current.value);
                 return current.value;
             }
         }
@@ -1596,6 +1501,11 @@ class FLFrameworkLaunch {
         }
         try {
             module.init();
+            this._moduleByTypeMap.set(type, module);
+            const diagId = module.diagnosticModuleId;
+            if (diagId) {
+                this._moduleByDiagnosticIdMap.set(diagId, module);
+            }
             FLLogger.info(`[framework] module ${type.name} initialized`);
             return module;
         }
@@ -3103,6 +3013,250 @@ class Variable extends IVariable {
 
 /*
  * @Author: Feeling
+ * @Date: 2025-03-13 10:07:16
+ * @LastEditTime: 2026-12-04 00:00:00
+ * @LastEditors: Antigravity
+ * @FilePath: \fl-framework\src\util\queue.ts
+ * @Description: 环形缓冲区队列（非破坏式遍历，O(1) 入队/出队）
+ */
+const INITIAL_CAPACITY = 16;
+const MAX_RETAINED_CLEAR_CAPACITY = 64;
+function nextPowerOfTwo(n) {
+    let cap = INITIAL_CAPACITY;
+    while (cap < n) {
+        cap <<= 1;
+    }
+    return cap;
+}
+class Queue {
+    _buffer;
+    _head = 0;
+    _tail = 0;
+    _size = 0;
+    _mask;
+    constructor(...initialItems) {
+        const cap = initialItems.length > INITIAL_CAPACITY ? nextPowerOfTwo(initialItems.length) : INITIAL_CAPACITY;
+        this._buffer = new Array(cap);
+        this._mask = cap - 1;
+        for (let i = 0; i < initialItems.length; i++) {
+            this._buffer[i] = initialItems[i];
+        }
+        this._size = initialItems.length;
+        this._tail = initialItems.length & this._mask;
+    }
+    /**
+     * 入队操作（均摊时间复杂度 O(1)）
+     * @param item 要入队的元素
+     */
+    enqueue(item) {
+        if (this._size === this._buffer.length) {
+            this.grow(this._buffer.length << 1);
+        }
+        this._buffer[this._tail] = item;
+        this._tail = (this._tail + 1) & this._mask;
+        this._size++;
+    }
+    /**
+     * 出队操作（严格时间复杂度 O(1)）
+     * @returns 队首元素，队列为空时返回 `undefined`
+     */
+    dequeue() {
+        if (this._size === 0) {
+            return undefined;
+        }
+        const head = this._head;
+        const item = this._buffer[head];
+        this._buffer[head] = undefined;
+        this._head = (head + 1) & this._mask;
+        this._size--;
+        return item;
+    }
+    /**
+     * 查看队首元素（严格时间复杂度 O(1)）
+     * @returns 队首元素，队列为空时返回 `undefined`
+     */
+    peek() {
+        return this._size === 0 ? undefined : this._buffer[this._head];
+    }
+    /**
+     * 检查队列是否包含指定元素（非破坏式环形扫描）
+     */
+    contains(item) {
+        const buf = this._buffer;
+        const mask = this._mask;
+        const head = this._head;
+        const size = this._size;
+        for (let i = 0; i < size; i++) {
+            if (buf[(head + i) & mask] === item) {
+                return true;
+            }
+        }
+        return false;
+    }
+    isEmpty() {
+        return this._size === 0;
+    }
+    get size() {
+        return this._size;
+    }
+    clear() {
+        if (this._size > 0) {
+            if (this._buffer.length > MAX_RETAINED_CLEAR_CAPACITY) {
+                this._buffer = new Array(INITIAL_CAPACITY);
+                this._mask = INITIAL_CAPACITY - 1;
+            }
+            else {
+                const buf = this._buffer;
+                const mask = this._mask;
+                const head = this._head;
+                const size = this._size;
+                for (let i = 0; i < size; i++) {
+                    buf[(head + i) & mask] = undefined;
+                }
+            }
+            this._head = 0;
+            this._tail = 0;
+            this._size = 0;
+        }
+    }
+    /**
+     * 非破坏式迭代器接口，支持安全的 `for...of`（中途 `break` 或抛异常不会丢失队列元素）
+     */
+    [Symbol.iterator]() {
+        const snapshot = this.toArray();
+        let index = 0;
+        return {
+            next: () => {
+                if (index < snapshot.length) {
+                    return { value: snapshot[index++], done: false };
+                }
+                return { value: undefined, done: true };
+            }
+        };
+    }
+    print() {
+        FLLogger.info(this.toArray().toString());
+    }
+    /**
+     * 遍历队列中的所有元素（非破坏式环形读取，零临时队列分配）
+     * @param callback 对每个元素执行的回调函数
+     */
+    forEach(callback) {
+        const buf = this._buffer;
+        const mask = this._mask;
+        const head = this._head;
+        const size = this._size;
+        for (let i = 0; i < size; i++) {
+            callback(buf[(head + i) & mask], i);
+        }
+    }
+    /**
+     * 将队列转换为数组（不改变队列结构）
+     * @returns 队列元素组成的数组
+     */
+    toArray() {
+        const size = this._size;
+        const result = new Array(size);
+        const buf = this._buffer;
+        const mask = this._mask;
+        const head = this._head;
+        for (let i = 0; i < size; i++) {
+            result[i] = buf[(head + i) & mask];
+        }
+        return result;
+    }
+    /**
+     * 映射队列中的元素到新数组（非破坏式，零临时队列分配）
+     * @param callback 映射函数
+     * @returns 映射后的新数组
+     */
+    map(callback) {
+        const size = this._size;
+        const result = new Array(size);
+        const buf = this._buffer;
+        const mask = this._mask;
+        const head = this._head;
+        for (let i = 0; i < size; i++) {
+            result[i] = callback(buf[(head + i) & mask], i);
+        }
+        return result;
+    }
+    /**
+     * 过滤队列中的元素（非破坏式，零临时队列分配）
+     * @param predicate 过滤条件函数
+     * @returns 过滤后的新队列
+     */
+    filter(predicate) {
+        const result = new Queue();
+        const buf = this._buffer;
+        const mask = this._mask;
+        const head = this._head;
+        const size = this._size;
+        for (let i = 0; i < size; i++) {
+            const item = buf[(head + i) & mask];
+            if (predicate(item, i)) {
+                result.enqueue(item);
+            }
+        }
+        return result;
+    }
+    /**
+     * 批量入队操作
+     * @param items 要入队的元素数组
+     */
+    batchEnqueue(items) {
+        const needed = this._size + items.length;
+        if (needed > this._buffer.length) {
+            this.grow(nextPowerOfTwo(needed));
+        }
+        const buf = this._buffer;
+        const mask = this._mask;
+        let tail = this._tail;
+        for (let i = 0; i < items.length; i++) {
+            buf[tail] = items[i];
+            tail = (tail + 1) & mask;
+        }
+        this._tail = tail;
+        this._size = needed;
+    }
+    /**
+     * 批量出队操作
+     * @param count 要出队的元素数量
+     * @returns 出队的元素数组
+     */
+    batchDequeue(count) {
+        const actualCount = count <= 0 ? 0 : Math.min(count, this._size);
+        const result = new Array(actualCount);
+        const buf = this._buffer;
+        const mask = this._mask;
+        let head = this._head;
+        for (let i = 0; i < actualCount; i++) {
+            result[i] = buf[head];
+            buf[head] = undefined;
+            head = (head + 1) & mask;
+        }
+        this._head = head;
+        this._size -= actualCount;
+        return result;
+    }
+    grow(newCapacity) {
+        const nextBuf = new Array(newCapacity);
+        const oldBuf = this._buffer;
+        const oldMask = this._mask;
+        const head = this._head;
+        const size = this._size;
+        for (let i = 0; i < size; i++) {
+            nextBuf[i] = oldBuf[(head + i) & oldMask];
+        }
+        this._buffer = nextBuf;
+        this._head = 0;
+        this._tail = size;
+        this._mask = newCapacity - 1;
+    }
+}
+
+/*
+ * @Author: Feeling
  * @Date: 2025-03-13 10:03:48
  * @LastEditTime: 2025-03-20 10:11:50
  * @LastEditors: Feeling
@@ -3881,11 +4035,13 @@ class FsmModule extends FLFrameworkModule {
         this.shutdown();
     }
     _fsmMap;
+    _fsmList;
     _keyIndex;
     _tempFsmList;
     constructor() {
         super();
         this._fsmMap = new Map();
+        this._fsmList = [];
         this._keyIndex = new Map();
         this._tempFsmList = [];
     }
@@ -3910,35 +4066,39 @@ class FsmModule extends FLFrameworkModule {
      * @param realElapseSeconds 真实流逝时间，以秒为单位。
      */
     update(elapseSeconds, realElapseSeconds) {
-        this._tempFsmList.length = 0;
-        if (this._fsmMap.size <= 0) {
+        const len = this._fsmList.length;
+        if (len <= 0) {
             return;
         }
-        for (const fsm of this._fsmMap.values()) {
-            this._tempFsmList.push(fsm);
+        const tempList = this._tempFsmList;
+        tempList.length = len;
+        for (let i = 0; i < len; i++) {
+            tempList[i] = this._fsmList[i];
         }
-        for (let i = 0; i < this._tempFsmList.length; i++) {
-            const fsm = this._tempFsmList[i];
+        for (let i = 0; i < len; i++) {
+            const fsm = tempList[i];
             if (fsm.isDestroyed) {
                 continue;
             }
             fsm.update(elapseSeconds, realElapseSeconds);
         }
+        tempList.length = 0;
     }
     /**
      * 关闭有限状态机管理器。
      */
     shutdown() {
         let shutdownError = null;
-        for (const fsm of this._fsmMap.values()) {
+        for (let i = 0; i < this._fsmList.length; i++) {
             try {
-                fsm.shutdown();
+                this._fsmList[i].shutdown();
             }
             catch (error) {
                 shutdownError ??= error;
             }
         }
         this._fsmMap.clear();
+        this._fsmList.length = 0;
         this._keyIndex.clear();
         this._tempFsmList.length = 0;
         if (shutdownError != null) {
@@ -4013,6 +4173,7 @@ class FsmModule extends FLFrameworkModule {
         const typeNamePair = new TypeNamePair(ownerType, fsmName);
         const fsm = Fsm.create(fsmName, owner, ...states);
         this._fsmMap.set(typeNamePair, fsm);
+        this._fsmList.push(fsm);
         this.registerIndexedKey(ownerType, fsmName, typeNamePair);
         return fsm;
     }
@@ -4115,6 +4276,10 @@ class FsmModule extends FLFrameworkModule {
             destroyError = error;
         }
         const deleted = this._fsmMap.delete(fsmKey);
+        const idx = this._fsmList.indexOf(fsm);
+        if (idx >= 0) {
+            this._fsmList.splice(idx, 1);
+        }
         this.unregisterIndexedKey(fsmKey);
         if (destroyError != null) {
             throw destroyError;
@@ -4172,6 +4337,10 @@ class FLFrameworkLinkedListRange {
         }
         this._first = first;
         this._terminal = terminal;
+    }
+    /** @internal */
+    _setFirst(first) {
+        this._first = first;
     }
     get isValid() {
         return !!this._first && !!this._terminal && this._first !== this._terminal;
@@ -4281,14 +4450,34 @@ class FLFrameworkMultiMap {
     add(key, value) {
         const existingRange = this._keyMap.get(key);
         if (existingRange) {
-            this._linkedList.addBefore(existingRange.terminal, value);
+            return this._linkedList.addBefore(existingRange.terminal, value);
         }
         else {
             const first = this._linkedList.addLast(value);
             const terminal = this._linkedList.addLast(null);
             const linkedListRange = new FLFrameworkLinkedListRange(first, terminal);
             this._keyMap.set(key, linkedListRange);
+            return first;
         }
+    }
+    removeNode(key, node) {
+        const linkedListRange = this._keyMap.get(key);
+        if (!linkedListRange || !node || node.list == null) {
+            return false;
+        }
+        const isFirst = linkedListRange.first === node;
+        const next = node.next;
+        if (linkedListRange.terminal === next && isFirst) {
+            this._linkedList.remove(node);
+            this._linkedList.remove(linkedListRange.terminal);
+            this._keyMap.delete(key);
+            return true;
+        }
+        if (isFirst && next) {
+            linkedListRange._setFirst(next);
+        }
+        this._linkedList.remove(node);
+        return true;
     }
     remove(key, value) {
         if (arguments.length < 2 || value === undefined) {
@@ -4300,22 +4489,13 @@ class FLFrameworkMultiMap {
         }
         for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
             if (current.value === value) {
-                const isFirst = linkedListRange.first === current;
-                const next = current.next;
-                if (linkedListRange.terminal === next && isFirst) {
-                    this._linkedList.remove(current);
-                    this._linkedList.remove(linkedListRange.terminal);
-                    this._keyMap.delete(key);
-                    return true;
-                }
-                if (isFirst && next) {
-                    this._keyMap.set(key, new FLFrameworkLinkedListRange(next, linkedListRange.terminal));
-                }
-                this._linkedList.remove(current);
-                return true;
+                return this.removeNode(key, current);
             }
         }
         return false;
+    }
+    forEachRange(callback) {
+        this._keyMap.forEach(callback);
     }
     removeAll(key) {
         const linkedListRange = this._keyMap.get(key);
@@ -4374,24 +4554,26 @@ class FLEvent {
 /*
  * @Author: Feeling
  * @Date: 2025-03-19 14:22:22
- * @LastEditTime: 2025-03-19 23:17:26
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-12-04 00:00:00
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\base\event-pool\event-pool.ts
  * @Description:
  */
 class EventPool {
     _eventHandlerMap;
     _eventQueue;
-    _cacheNodeMap;
-    _tempNodeMap;
+    _dispatchIds;
+    _dispatchNextNodes;
+    _dispatchDepth;
     _ownerSubscriptions;
     _eventPoolModeType;
     _defaultEventHandler;
     constructor(eventPoolModeType) {
         this._eventHandlerMap = new FLFrameworkMultiMap();
         this._eventQueue = new Queue();
-        this._cacheNodeMap = new Map();
-        this._tempNodeMap = new Map();
+        this._dispatchIds = [];
+        this._dispatchNextNodes = [];
+        this._dispatchDepth = 0;
         this._ownerSubscriptions = new Map();
         this._eventPoolModeType = eventPoolModeType;
         this._defaultEventHandler = null;
@@ -4434,8 +4616,9 @@ class EventPool {
     shutDown() {
         this.clear();
         this._eventHandlerMap.clear();
-        this._cacheNodeMap.clear();
-        this._tempNodeMap.clear();
+        this._dispatchIds.length = 0;
+        this._dispatchNextNodes.length = 0;
+        this._dispatchDepth = 0;
         this._ownerSubscriptions.clear();
         this._defaultEventHandler = null;
     }
@@ -4472,8 +4655,9 @@ class EventPool {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
+        let addedNode;
         if (!this._eventHandlerMap.contains(id)) {
-            this._eventHandlerMap.add(id, handler);
+            addedNode = this._eventHandlerMap.add(id, handler);
         }
         else if ((this._eventPoolModeType & 2 /* EventPoolModeType.AllowMultiHandler */) !== 2 /* EventPoolModeType.AllowMultiHandler */) {
             throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow multi handler.`);
@@ -4482,7 +4666,7 @@ class EventPool {
             throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow duplicate handler.`);
         }
         else {
-            this._eventHandlerMap.add(id, handler);
+            addedNode = this._eventHandlerMap.add(id, handler);
         }
         if (owner != null) {
             let list = this._ownerSubscriptions.get(owner);
@@ -4490,7 +4674,7 @@ class EventPool {
                 list = [];
                 this._ownerSubscriptions.set(owner, list);
             }
-            list.push({ id, handler });
+            list.push({ id, handler, node: addedNode });
         }
         let unsubscribed = false;
         return () => {
@@ -4498,7 +4682,7 @@ class EventPool {
                 return;
             }
             unsubscribed = true;
-            this.tryUnsubscribe(id, handler, owner);
+            this.unsubscribeNode(id, handler, addedNode, owner, false);
         };
     }
     /**
@@ -4512,24 +4696,16 @@ class EventPool {
         if (!handler) {
             return false;
         }
-        if (this._cacheNodeMap.size > 0) {
-            for (const [key, node] of this._cacheNodeMap) {
-                if (node && key?.id === id && node.value === handler) {
-                    this._tempNodeMap.set(key, node.next);
-                }
-            }
-            if (this._tempNodeMap.size > 0) {
-                for (const [key, node] of this._tempNodeMap) {
-                    this._cacheNodeMap.set(key, node);
-                }
-                this._tempNodeMap.clear();
+        const range = this._eventHandlerMap.get(id);
+        if (!range) {
+            return false;
+        }
+        for (let current = range.first; current != null && current !== range.terminal; current = current.next) {
+            if (current.value === handler) {
+                return this.unsubscribeNode(id, handler, current, owner, false);
             }
         }
-        const removed = this._eventHandlerMap.remove(id, handler);
-        if (removed) {
-            this.removeOwnerSubscriptionRecord(id, handler, owner);
-        }
-        return removed;
+        return false;
     }
     /**
      * 取消订阅事件处理函数（未找到时抛出异常）。
@@ -4562,19 +4738,37 @@ class EventPool {
         let removedCount = 0;
         for (let i = 0; i < records.length; i++) {
             const record = records[i];
-            if (this.tryUnsubscribe(record.id, record.handler)) {
+            if (this.unsubscribeNode(record.id, record.handler, record.node, undefined, true)) {
                 removedCount++;
             }
         }
         return removedCount;
     }
-    removeOwnerSubscriptionRecord(id, handler, ownerHint) {
+    unsubscribeNode(id, handler, node, ownerHint, skipOwnerRecordRemoval) {
+        if (!node || node.list == null) {
+            return false;
+        }
+        this.advanceActiveDispatchCursors(id, node);
+        const removed = this._eventHandlerMap.removeNode(id, node);
+        if (removed && !skipOwnerRecordRemoval) {
+            this.removeOwnerSubscriptionRecord(id, handler, node, ownerHint);
+        }
+        return removed;
+    }
+    advanceActiveDispatchCursors(id, removingNode) {
+        for (let i = 0; i < this._dispatchDepth; i++) {
+            if (this._dispatchIds[i] === id && this._dispatchNextNodes[i] === removingNode) {
+                this._dispatchNextNodes[i] = removingNode.next;
+            }
+        }
+    }
+    removeOwnerSubscriptionRecord(id, handler, node, ownerHint) {
         if (this._ownerSubscriptions.size === 0) {
             return;
         }
         if (ownerHint != null) {
             const list = this._ownerSubscriptions.get(ownerHint);
-            if (list && this.spliceSingleRecord(list, id, handler)) {
+            if (list && this.spliceSingleRecord(list, id, handler, node)) {
                 if (list.length === 0) {
                     this._ownerSubscriptions.delete(ownerHint);
                 }
@@ -4582,7 +4776,7 @@ class EventPool {
             }
         }
         for (const [owner, list] of this._ownerSubscriptions) {
-            if (this.spliceSingleRecord(list, id, handler)) {
+            if (this.spliceSingleRecord(list, id, handler, node)) {
                 if (list.length === 0) {
                     this._ownerSubscriptions.delete(owner);
                 }
@@ -4590,9 +4784,10 @@ class EventPool {
             }
         }
     }
-    spliceSingleRecord(list, id, handler) {
+    spliceSingleRecord(list, id, handler, node) {
         for (let i = 0; i < list.length; i++) {
-            if (list[i].id === id && list[i].handler === handler) {
+            const item = list[i];
+            if (item.node === node || (item.id === id && item.handler === handler)) {
                 list.splice(i, 1);
                 return true;
             }
@@ -4634,30 +4829,40 @@ class EventPool {
     }
     handleEvent(sender, eventArgs) {
         let noHandlerException = false;
+        const eventId = eventArgs.id;
         try {
-            const range = this._eventHandlerMap.get(eventArgs.id);
+            const range = this._eventHandlerMap.get(eventId);
             if (range) {
-                let current = range.first;
-                while (current != null && current != range.terminal) {
-                    this._cacheNodeMap.set(eventArgs, current !== range.terminal ? current.next : null);
-                    if (current.value) {
-                        try {
-                            current.value(sender, eventArgs);
+                const slot = this._dispatchDepth++;
+                this._dispatchIds[slot] = eventId;
+                try {
+                    let current = range.first;
+                    const terminal = range.terminal;
+                    while (current != null && current !== terminal) {
+                        this._dispatchNextNodes[slot] = current.next;
+                        if (current.value) {
+                            try {
+                                current.value(sender, eventArgs);
+                            }
+                            catch (error) {
+                                FLLogger.error(`Event handler execution failed: ${eventId.description ?? "unknown-event"}`, error);
+                            }
                         }
-                        catch (error) {
-                            FLLogger.error(`Event handler execution failed: ${eventArgs.id.description ?? "unknown-event"}`, error);
-                        }
+                        current = this._dispatchNextNodes[slot];
                     }
-                    current = this._cacheNodeMap.get(eventArgs);
                 }
-                this._cacheNodeMap.delete(eventArgs);
+                finally {
+                    this._dispatchIds[slot] = null;
+                    this._dispatchNextNodes[slot] = null;
+                    this._dispatchDepth--;
+                }
             }
             else if (this._defaultEventHandler) {
                 try {
                     this._defaultEventHandler(sender, eventArgs);
                 }
                 catch (error) {
-                    FLLogger.error(`Default event handler execution failed: ${eventArgs.id.description ?? "unknown-event"}`, error);
+                    FLLogger.error(`Default event handler execution failed: ${eventId.description ?? "unknown-event"}`, error);
                 }
             }
             else if ((this._eventPoolModeType & 1 /* EventPoolModeType.AllowNoHandler */) === 0) {
@@ -4918,6 +5123,15 @@ class FLAssetRecord {
     get ownerScopeIds() {
         return Array.from(this._ownerRefCounts.keys());
     }
+    hasOwnerScope(scopeId) {
+        return (this._ownerRefCounts.get(scopeId) ?? 0) > 0;
+    }
+    get singleOwnerScopeId() {
+        if (this._ownerRefCounts.size !== 1) {
+            return null;
+        }
+        return this._ownerRefCounts.keys().next().value ?? null;
+    }
     get parentAssetKeys() {
         return Array.from(this._parentAssetKeys.values());
     }
@@ -5050,10 +5264,11 @@ class FLAssetRecord {
     }
 }
 
+const EMPTY_ASSET_KEYS = new Set();
 class FLAssetScope {
     _onDispose;
     _isDisposed = false;
-    _ownedAssetKeys = new Set();
+    _ownedAssetKeys = null;
     id;
     name;
     constructor(id, name, _onDispose) {
@@ -5065,18 +5280,18 @@ class FLAssetScope {
         return this._isDisposed;
     }
     get ownedAssetKeys() {
-        return this._ownedAssetKeys;
+        return this._ownedAssetKeys ?? EMPTY_ASSET_KEYS;
     }
     addAssetKey(assetKey) {
         if (assetKey) {
-            this._ownedAssetKeys.add(assetKey);
+            (this._ownedAssetKeys ??= new Set()).add(assetKey);
         }
     }
     removeAssetKey(assetKey) {
-        this._ownedAssetKeys.delete(assetKey);
+        this._ownedAssetKeys?.delete(assetKey);
     }
     clearAssetKeys() {
-        this._ownedAssetKeys.clear();
+        this._ownedAssetKeys?.clear();
     }
     markDisposed() {
         this._isDisposed = true;
@@ -5214,8 +5429,10 @@ class FLAssetModule extends FLFrameworkModule {
     _assetAliasCache = new Map();
     _assetAliasSourceMap = new Map();
     _assetRecordMap = new Map();
+    _releasedHistoryMap = new Map();
     _bundleRecordMap = new Map();
     _assetScopeMap = new Map();
+    _boundDisposeAssetScope = (scopeId) => this.disposeAssetScope(scopeId);
     _assetObjectKeyMap = new WeakMap();
     _assetLeaseMap = new Map();
     _assetDependencyMap = new Map();
@@ -5253,6 +5470,7 @@ class FLAssetModule extends FLFrameworkModule {
         this._assetAliasCache.clear();
         this._assetAliasSourceMap.clear();
         this._assetRecordMap.clear();
+        this._releasedHistoryMap.clear();
         this._bundleRecordMap.clear();
         this._assetScopeMap.clear();
         this._assetLeaseMap.clear();
@@ -5299,6 +5517,7 @@ class FLAssetModule extends FLFrameworkModule {
             this._assetAliasCache.clear();
             this._assetAliasSourceMap.clear();
             this._assetRecordMap.clear();
+            this._releasedHistoryMap.clear();
             this._bundleRecordMap.clear();
             this._assetScopeMap.clear();
             this._assetLeaseMap.clear();
@@ -5538,6 +5757,11 @@ class FLAssetModule extends FLFrameworkModule {
         return releasedBundleNames;
     }
     update(_elapseSeconds, _realElapseSec) {
+        const retentionConfig = this._diagnosticsRetentionConfig;
+        const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
+        if (this._assetIdleReleaseSeconds <= 0 && this._bundleIdleReleaseSeconds <= 0 && !hasRetentionRule) {
+            return;
+        }
         const now = Date.now();
         if (this.shouldRunTimedSweep(now, this._nextAssetIdleSweepAt, this._assetIdleReleaseSeconds)) {
             this._nextAssetIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._assetIdleReleaseSeconds, this._assetIdleSweepIntervalSeconds));
@@ -5557,7 +5781,7 @@ class FLAssetModule extends FLFrameworkModule {
             throw new FlFrameworkException("Asset scope name is invalid.");
         }
         const scopeId = `asset-scope-${this._nextScopeId++}`;
-        const scope = new FLAssetScope(scopeId, name, this.disposeAssetScope.bind(this));
+        const scope = new FLAssetScope(scopeId, name, this._boundDisposeAssetScope);
         this._assetScopeMap.set(scopeId, scope);
         return scope;
     }
@@ -5682,7 +5906,7 @@ class FLAssetModule extends FLFrameworkModule {
         const assetKeys = [];
         for (const assetKey of scope.ownedAssetKeys) {
             const record = this._assetRecordMap.get(assetKey);
-            if (record && record.ownerScopeIds.includes(scopeId)) {
+            if (record && record.hasOwnerScope(scopeId)) {
                 assetKeys.push(assetKey);
             }
         }
@@ -5877,6 +6101,7 @@ class FLAssetModule extends FLFrameworkModule {
                 }
                 this.removeBundleActiveAssetKey(record);
                 record.updateAsset(null);
+                this.trackReleasedHistoryTransition(record);
                 this.removeAssetProfilerAttribution(record.assetKey);
                 this.traceAssetEvent("asset.unloaded", record, "info");
                 this.cleanupReleasedAssetRecord(record.assetKey, record);
@@ -5906,6 +6131,7 @@ class FLAssetModule extends FLFrameworkModule {
                 this._releaseBackend.retainAsset(asset);
             }
             record.updateAsset(asset);
+            this.trackReleasedHistoryTransition(record);
         }
         this.registerAssetObjectKey(asset, assetKey);
         this.addBundleActiveAssetKey(record);
@@ -5997,6 +6223,7 @@ class FLAssetModule extends FLFrameworkModule {
         });
         if (refCountAfter <= 0 && record.state === FLAssetRecordState.Idle && !record.asset) {
             record.markReleased();
+            this.trackReleasedHistoryTransition(record);
             this.cleanupReleasedAssetRecord(record.assetKey, record);
         }
     }
@@ -6027,7 +6254,7 @@ class FLAssetModule extends FLFrameworkModule {
         return scopeOrId.id ?? null;
     }
     tryResolveSingleOwnerScopeId(record) {
-        return record.ownerScopeIds.length === 1 ? record.ownerScopeIds[0] : null;
+        return record.singleOwnerScopeId;
     }
     registerAssetObjectKey(asset, assetKey) {
         let keySet = this._assetObjectKeyMap.get(asset);
@@ -6253,6 +6480,7 @@ class FLAssetModule extends FLFrameworkModule {
         this.removeAliasSource(record.assetName, scopedKey);
         this.removeBundleActiveAssetKey(record);
         record.updateAsset(null);
+        this.trackReleasedHistoryTransition(record);
         this.removeAssetProfilerAttribution(assetKey);
         this.traceAssetEvent("asset.unloaded", record, "info", {
             reason: "idle-or-low-memory"
@@ -6301,6 +6529,7 @@ class FLAssetModule extends FLFrameworkModule {
         if (bundleRecordInfo?.asset) {
             this.unregisterAssetObjectKey(bundleRecordInfo.asset, bundleAssetKey);
             bundleRecordInfo.updateAsset(null);
+            this.trackReleasedHistoryTransition(bundleRecordInfo);
         }
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
@@ -6540,8 +6769,32 @@ class FLAssetModule extends FLFrameworkModule {
         return "ok";
     }
     buildDiagnosticsHistorySummary() {
-        const historyRecords = this.getReleasedHistoryRecords();
-        if (historyRecords.length <= 0) {
+        if (this._releasedHistoryMap.size <= 0) {
+            return {
+                newestReleasedAt: null,
+                oldestReleasedAt: null,
+                recordCount: 0
+            };
+        }
+        let oldestReleasedAt = null;
+        let newestReleasedAt = null;
+        let recordCount = 0;
+        for (const record of this._releasedHistoryMap.values()) {
+            if (!record.isHistoryRecord) {
+                continue;
+            }
+            recordCount++;
+            const releasedAt = record.releasedAt;
+            if (releasedAt != null) {
+                if (oldestReleasedAt === null || releasedAt < oldestReleasedAt) {
+                    oldestReleasedAt = releasedAt;
+                }
+                if (newestReleasedAt === null || releasedAt > newestReleasedAt) {
+                    newestReleasedAt = releasedAt;
+                }
+            }
+        }
+        if (recordCount <= 0) {
             return {
                 newestReleasedAt: null,
                 oldestReleasedAt: null,
@@ -6549,9 +6802,9 @@ class FLAssetModule extends FLFrameworkModule {
             };
         }
         return {
-            newestReleasedAt: historyRecords[historyRecords.length - 1].releasedAt ?? null,
-            oldestReleasedAt: historyRecords[0].releasedAt ?? null,
-            recordCount: historyRecords.length
+            newestReleasedAt,
+            oldestReleasedAt,
+            recordCount
         };
     }
     static createDefaultDiagnosticsRetentionConfig() {
@@ -6593,9 +6846,32 @@ class FLAssetModule extends FLFrameworkModule {
             this._bundleActiveAssetKeyMap.delete(record.bundleName);
         }
     }
-    pruneReleasedHistoryRecords(now = Date.now()) {
-        this.pruneReleasedHistoryByRetentionWindow(now);
-        this.pruneReleasedHistoryByMaxCount();
+    trackReleasedHistoryTransition(record) {
+        if (record.isHistoryRecord) {
+            this._releasedHistoryMap.delete(record.assetKey);
+            this._releasedHistoryMap.set(record.assetKey, record);
+        }
+        else {
+            this._releasedHistoryMap.delete(record.assetKey);
+        }
+    }
+    pruneReleasedHistoryRecords(now) {
+        const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
+        const maxReleasedHistoryCount = this._diagnosticsRetentionConfig.maxReleasedHistoryCount;
+        const hasWindow = retentionSeconds != null && retentionSeconds >= 0;
+        const hasMaxCount = maxReleasedHistoryCount != null && maxReleasedHistoryCount >= 0;
+        if (!hasWindow && !hasMaxCount) {
+            return;
+        }
+        if (this._releasedHistoryMap.size === 0) {
+            return;
+        }
+        if (hasWindow) {
+            this.pruneReleasedHistoryByRetentionWindow(now ?? Date.now());
+        }
+        if (hasMaxCount) {
+            this.pruneReleasedHistoryByMaxCount();
+        }
     }
     resetAssetIdleSweepCursor() {
         this._assetIdleSweepIterator = null;
@@ -6606,7 +6882,7 @@ class FLAssetModule extends FLFrameworkModule {
     shouldRunDiagnosticsPrune(now) {
         const retentionConfig = this._diagnosticsRetentionConfig;
         const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
-        return hasRetentionRule && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
+        return hasRetentionRule && this._releasedHistoryMap.size > 0 && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
     }
     resolveNextSweepAt(now, intervalSeconds) {
         return now + Math.max(intervalSeconds, 0) * 1000;
@@ -6616,16 +6892,20 @@ class FLAssetModule extends FLFrameworkModule {
     }
     pruneReleasedHistoryByRetentionWindow(now) {
         const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
-        if (retentionSeconds == null || retentionSeconds < 0) {
+        if (retentionSeconds == null || retentionSeconds < 0 || this._releasedHistoryMap.size === 0) {
             return;
         }
         const retentionWindowMs = retentionSeconds * 1000;
-        for (const record of this.getReleasedHistoryRecords()) {
+        for (const record of this._releasedHistoryMap.values()) {
+            if (!record.isHistoryRecord || record.asset || record.refCount > 0) {
+                this._releasedHistoryMap.delete(record.assetKey);
+                continue;
+            }
             if (record.releasedAt == null) {
                 continue;
             }
             if (now - record.releasedAt < retentionWindowMs) {
-                continue;
+                break;
             }
             this.removeReleasedHistoryRecord(record);
         }
@@ -6635,24 +6915,47 @@ class FLAssetModule extends FLFrameworkModule {
         if (maxReleasedHistoryCount == null || maxReleasedHistoryCount < 0) {
             return;
         }
-        const releasedHistoryRecords = this.getReleasedHistoryRecords();
-        const removeCount = releasedHistoryRecords.length - maxReleasedHistoryCount;
-        if (removeCount <= 0) {
+        if (this._releasedHistoryMap.size <= maxReleasedHistoryCount) {
             return;
         }
-        for (let i = 0; i < removeCount; i++) {
-            this.removeReleasedHistoryRecord(releasedHistoryRecords[i]);
+        if (maxReleasedHistoryCount === 0) {
+            for (const record of Array.from(this._releasedHistoryMap.values())) {
+                this.removeReleasedHistoryRecord(record);
+            }
+            return;
+        }
+        while (this._releasedHistoryMap.size > maxReleasedHistoryCount) {
+            const iter = this._releasedHistoryMap.values();
+            const firstResult = iter.next();
+            if (firstResult.done) {
+                break;
+            }
+            let oldest = firstResult.value;
+            if (!oldest.isHistoryRecord || oldest.asset || oldest.refCount > 0) {
+                this._releasedHistoryMap.delete(oldest.assetKey);
+                continue;
+            }
+            const oldestTime = oldest.releasedAt ?? 0;
+            // Tie-break identical-millisecond records lexicographically for deterministic eviction.
+            let nextResult = iter.next();
+            while (!nextResult.done) {
+                const candidate = nextResult.value;
+                const candidateTime = candidate.releasedAt ?? 0;
+                if (candidateTime > oldestTime) {
+                    break;
+                }
+                if (candidate.isHistoryRecord && !candidate.asset && candidate.refCount <= 0) {
+                    if (candidateTime < oldestTime || candidate.assetKey.localeCompare(oldest.assetKey) < 0) {
+                        oldest = candidate;
+                    }
+                }
+                nextResult = iter.next();
+            }
+            this.removeReleasedHistoryRecord(oldest);
         }
     }
-    getReleasedHistoryRecords() {
-        return Array.from(this._assetRecordMap.values())
-            .filter((record) => record.isHistoryRecord)
-            .sort((a, b) => {
-            const timeDelta = (a.releasedAt ?? 0) - (b.releasedAt ?? 0);
-            return timeDelta !== 0 ? timeDelta : a.assetKey.localeCompare(b.assetKey);
-        });
-    }
     removeReleasedHistoryRecord(record) {
+        this._releasedHistoryMap.delete(record.assetKey);
         if (!record.isHistoryRecord || record.asset || record.refCount > 0) {
             return;
         }
@@ -6999,9 +7302,15 @@ class FLObjectBase {
 class FLObject {
     _object;
     _spawnedCount;
+    /** @internal */
+    _listNode;
+    /** @internal */
+    _idleSlotIndex;
     constructor() {
         this._object = null;
         this._spawnedCount = 0;
+        this._listNode = null;
+        this._idleSlotIndex = -1;
     }
     get object() {
         return this._object;
@@ -7064,6 +7373,8 @@ class FLObject {
         let flObject = ReferencePool.acquire((FLObject));
         flObject._object = object;
         flObject._spawnedCount = spawned ? 1 : 0;
+        flObject._listNode = null;
+        flObject._idleSlotIndex = -1;
         if (spawned) {
             object.onSpawn();
         }
@@ -7072,6 +7383,8 @@ class FLObject {
     clear() {
         this._object = null;
         this._spawnedCount = 0;
+        this._listNode = null;
+        this._idleSlotIndex = -1;
     }
     /**
      * 查看对象但不改变生成次数。
@@ -7219,6 +7532,7 @@ class ObjectPoolBase {
 class ObjectPool extends ObjectPoolBase {
     _objectType;
     _objectNameMap;
+    _idleObjectsByName;
     _objectMap;
     _defaultReleaseObjectFilterCallback;
     _cacheCanReleaseObjects;
@@ -7242,6 +7556,7 @@ class ObjectPool extends ObjectPoolBase {
         super(name);
         this._objectType = objectType;
         this._objectNameMap = new FLFrameworkMultiMap();
+        this._idleObjectsByName = new Map();
         this._objectMap = new Map();
         this._defaultReleaseObjectFilterCallback = this.defaultReleaseObjectFilterCallback;
         this._cacheCanReleaseObjects = [];
@@ -7343,8 +7658,11 @@ class ObjectPool extends ObjectPoolBase {
         }
         const internalObject = FLObject.create(object, spawned);
         const normalizedName = object.name || "";
-        this._objectNameMap.add(normalizedName, internalObject);
+        internalObject._listNode = this._objectNameMap.add(normalizedName, internalObject);
         this._objectMap.set(object.target, internalObject);
+        if (!this._allowMultiSpawn && !spawned) {
+            this.pushIdleObject(normalizedName, internalObject);
+        }
         if (this.count > this._capacity) {
             this.release();
         }
@@ -7355,15 +7673,12 @@ class ObjectPool extends ObjectPoolBase {
      * @returns 要检查的对象是否存在。
     */
     canSpawn(name) {
-        const objRange = this._objectNameMap.get(name || "");
-        if (objRange) {
-            for (const internalObject of objRange) {
-                if (this._allowMultiSpawn || !internalObject.isInUse) {
-                    return true;
-                }
-            }
+        const normalizedName = name || "";
+        if (this._allowMultiSpawn) {
+            return this._objectNameMap.contains(normalizedName);
         }
-        return false;
+        const idleList = this._idleObjectsByName.get(normalizedName);
+        return idleList !== undefined && idleList.length > 0;
     }
     /**
      * 获取对象。
@@ -7371,18 +7686,18 @@ class ObjectPool extends ObjectPoolBase {
      * @returns 对象。
     */
     spawn(name) {
-        if (!name) {
-            name = "";
+        const normalizedName = name || "";
+        if (this._allowMultiSpawn) {
+            const objRange = this._objectNameMap.get(normalizedName);
+            return objRange ? objRange.first.value.spawn() : null;
         }
-        const objRange = this._objectNameMap.get(name);
-        if (objRange) {
-            for (const internalObject of objRange) {
-                if (this._allowMultiSpawn || !internalObject.isInUse) {
-                    return internalObject.spawn();
-                }
-            }
+        const idleList = this._idleObjectsByName.get(normalizedName);
+        if (!idleList || idleList.length === 0) {
+            return null;
         }
-        return null;
+        const internalObject = idleList.pop();
+        internalObject._idleSlotIndex = -1;
+        return internalObject.spawn();
     }
     /**
      * 释放对象。
@@ -7398,6 +7713,9 @@ class ObjectPool extends ObjectPoolBase {
         const internalObject = this.getObject(target);
         if (internalObject) {
             internalObject.unspawn();
+            if (!this._allowMultiSpawn && !internalObject.isInUse && internalObject._idleSlotIndex < 0) {
+                this.pushIdleObject(internalObject.name || "", internalObject);
+            }
             if (this.count > this._capacity && internalObject.spawnCount <= 0) {
                 this.release();
             }
@@ -7456,7 +7774,17 @@ class ObjectPool extends ObjectPoolBase {
         if (internalObject.isInUse || internalObject.locked || !internalObject.customCanReleaseFlag) {
             return false;
         }
-        this._objectNameMap.remove(internalObject.name, internalObject);
+        const normalizedName = internalObject.name || "";
+        if (!this._allowMultiSpawn && internalObject._idleSlotIndex >= 0) {
+            this.removeIdleObject(normalizedName, internalObject);
+        }
+        if (internalObject._listNode) {
+            this._objectNameMap.removeNode(normalizedName, internalObject._listNode);
+            internalObject._listNode = null;
+        }
+        else {
+            this._objectNameMap.remove(normalizedName, internalObject);
+        }
         this._objectMap.delete(internalObject.peek().target);
         internalObject.release(false);
         ReferencePool.release(internalObject);
@@ -7507,15 +7835,15 @@ class ObjectPool extends ObjectPoolBase {
      * @returns 所有对象信息。
     */
     getAllObjectInfos(outList) {
-        outList = outList || [];
-        outList.length = 0;
-        for (const objectRanges of this._objectNameMap) {
-            for (const internalObject of objectRanges.value) {
-                const internalObjectInfo = new FLObjectInfo(internalObject.name, internalObject.locked, internalObject.customCanReleaseFlag, internalObject.priority, internalObject.lastUseTime, internalObject.spawnCount);
-                outList.push(internalObjectInfo);
+        const targetList = outList || [];
+        targetList.length = 0;
+        this._objectNameMap.forEachRange((range) => {
+            for (let node = range.first; node != null && node !== range.terminal; node = node.next) {
+                const internalObject = node.value;
+                targetList.push(new FLObjectInfo(internalObject.name, internalObject.locked, internalObject.customCanReleaseFlag, internalObject.priority, internalObject.lastUseTime, internalObject.spawnCount));
             }
-        }
-        return outList;
+        });
+        return targetList;
     }
     /**
      *
@@ -7542,6 +7870,7 @@ class ObjectPool extends ObjectPoolBase {
         }
         this._objectMap.clear();
         this._objectNameMap.clear();
+        this._idleObjectsByName.clear();
         this._cacheCanReleaseObjects.length = 0;
         this._cacheToReleaseObjects.length = 0;
     }
@@ -7556,14 +7885,15 @@ class ObjectPool extends ObjectPoolBase {
             throw new FlFrameworkException("Results is invalid.");
         }
         results.length = 0;
-        for (const objectRanges of this._objectNameMap) {
-            for (const internalObject of objectRanges.value) {
+        this._objectNameMap.forEachRange((range) => {
+            for (let node = range.first; node != null && node !== range.terminal; node = node.next) {
+                const internalObject = node.value;
                 if (internalObject.isInUse || internalObject.locked || !internalObject.customCanReleaseFlag) {
                     continue;
                 }
                 results.push(internalObject.peek());
             }
-        }
+        });
     }
     defaultReleaseObjectFilterCallback(candidateObjects, toReleaseCount, expiredTime) {
         this._cacheToReleaseObjects.length = 0;
@@ -7599,6 +7929,34 @@ class ObjectPool extends ObjectPoolBase {
     normalizeTarget(target) {
         return target instanceof FLObjectBase ? target.target : target;
     }
+    pushIdleObject(normalizedName, internalObject) {
+        let idleList = this._idleObjectsByName.get(normalizedName);
+        if (!idleList) {
+            idleList = [];
+            this._idleObjectsByName.set(normalizedName, idleList);
+        }
+        internalObject._idleSlotIndex = idleList.length;
+        idleList.push(internalObject);
+    }
+    removeIdleObject(normalizedName, internalObject) {
+        const slotIndex = internalObject._idleSlotIndex;
+        if (slotIndex < 0) {
+            return;
+        }
+        internalObject._idleSlotIndex = -1;
+        const idleList = this._idleObjectsByName.get(normalizedName);
+        if (!idleList || slotIndex >= idleList.length) {
+            return;
+        }
+        const tail = idleList.pop();
+        if (slotIndex < idleList.length) {
+            idleList[slotIndex] = tail;
+            tail._idleSlotIndex = slotIndex;
+        }
+        else if (idleList.length === 0) {
+            this._idleObjectsByName.delete(normalizedName);
+        }
+    }
 }
 
 /*
@@ -7615,12 +7973,14 @@ class FLObjectPoolModule extends FLFrameworkModule {
     _defaultExpiredTime = Number.MAX_SAFE_INTEGER;
     _defaultPriority = 0;
     _objectPoolMap;
+    _poolList;
     _keyIndex;
     _cachedAllObjectPools;
     _objectPoolSortFunction;
     constructor() {
         super();
         this._objectPoolMap = new Map();
+        this._poolList = [];
         this._keyIndex = new Map();
         this._cachedAllObjectPools = [];
         this._objectPoolSortFunction = this.defaultObjectPoolSortFunction;
@@ -7647,18 +8007,20 @@ class FLObjectPoolModule extends FLFrameworkModule {
      * @param realElapseSec 真实流逝时间，以秒为单位
      */
     update(elapseSeconds, realElapseSec) {
-        for (const objectPool of this._objectPoolMap.values()) {
-            objectPool.update(elapseSeconds, realElapseSec);
+        const pools = this._poolList;
+        for (let i = 0; i < pools.length; i++) {
+            pools[i].update(elapseSeconds, realElapseSec);
         }
     }
     /**
      * 销毁并清理对象池管理器
      */
     destroy() {
-        for (const objectPool of this._objectPoolMap.values()) {
-            objectPool.shutdown();
+        for (let i = 0; i < this._poolList.length; i++) {
+            this._poolList[i].shutdown();
         }
         this._objectPoolMap.clear();
+        this._poolList.length = 0;
         this._keyIndex.clear();
         this._cachedAllObjectPools.length = 0;
     }
@@ -7821,6 +8183,10 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (objectPool) {
             objectPool.shutdown();
             const removed = this._objectPoolMap.delete(objectPoolKey);
+            const idx = this._poolList.indexOf(objectPool);
+            if (idx >= 0) {
+                this._poolList.splice(idx, 1);
+            }
             this.unregisterIndexedKey(objectPoolKey);
             if (removed) {
                 this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
@@ -7840,6 +8206,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
         const key = new TypeNamePair(type, poolName);
         const objectPool = new ObjectPool(type, poolName, Boolean(allowMultiSpawn), autoReleaseInterval ?? this._defaultAutoReleaseInterval, capacity ?? this._defaultCapacity, expiredTime ?? this._defaultExpiredTime, priority ?? this._defaultPriority);
         this._objectPoolMap.set(key, objectPool);
+        this._poolList.push(objectPool);
         this.registerIndexedKey(type, poolName, key);
         this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;
@@ -8388,6 +8755,10 @@ class UICtrlInfo {
     _uiCtrl = null;
     _paused = false;
     _covered = false;
+    /** @internal */
+    _lastGroupDepth = Number.NaN;
+    /** @internal */
+    _lastDepthInGroup = -1;
     constructor() {
         this.clear();
     }
@@ -8414,12 +8785,16 @@ class UICtrlInfo {
         uiCtrlInfo._uiCtrl = uiCtrl;
         uiCtrlInfo._paused = true;
         uiCtrlInfo._covered = true;
+        uiCtrlInfo._lastGroupDepth = Number.NaN;
+        uiCtrlInfo._lastDepthInGroup = -1;
         return uiCtrlInfo;
     }
     clear() {
         this._uiCtrl = null;
         this._paused = false;
         this._covered = false;
+        this._lastGroupDepth = Number.NaN;
+        this._lastDepthInGroup = -1;
     }
 }
 
@@ -8876,6 +9251,8 @@ class UIGroup {
     _pause;
     _uiGroupHelper;
     _uiCtrlInfoList;
+    _ctrlNodeByCtrlMap;
+    _ctrlNodeByIdMap;
     _cacheNode;
     /**
      * @description: 构造函数。
@@ -8896,6 +9273,8 @@ class UIGroup {
         this._pause = false;
         this._uiGroupHelper = uiGroupHelper;
         this._uiCtrlInfoList = new FLFrameworkLinkedList();
+        this._ctrlNodeByCtrlMap = new Map();
+        this._ctrlNodeByIdMap = new Map();
         this._cacheNode = null;
         this._uiGroupHelper.setDepth(this._depth);
     }
@@ -8974,26 +9353,25 @@ class UIGroup {
         }
     }
     hasUICtrl(uiCtrl) {
-        if (!uiCtrl) {
+        if (!uiCtrl && typeof uiCtrl !== "number") {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
         if (typeof uiCtrl === "number") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.UIID === uiCtrl) {
-                    return true;
-                }
+            if (!uiCtrl) {
+                throw new FlFrameworkException("UI ctrl asset name is invalid.");
             }
+            return this._ctrlNodeByIdMap.has(uiCtrl);
         }
         else if (typeof uiCtrl === "string") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
                     return true;
                 }
             }
         }
         else {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl instanceof uiCtrl) {
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl instanceof uiCtrl) {
                     return true;
                 }
             }
@@ -9001,27 +9379,26 @@ class UIGroup {
         return false;
     }
     getUICtrl(uiCtrl) {
-        if (!uiCtrl) {
+        if (!uiCtrl && typeof uiCtrl !== "number") {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
         if (typeof uiCtrl === "number") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.UIID === uiCtrl) {
-                    return uiCtrlInfo.uiCtrl;
-                }
+            if (!uiCtrl) {
+                throw new FlFrameworkException("UI ctrl asset name is invalid.");
             }
+            return this._ctrlNodeByIdMap.get(uiCtrl)?.value.uiCtrl ?? null;
         }
         else if (typeof uiCtrl === "string") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
-                    return uiCtrlInfo.uiCtrl;
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
+                    return current.value.uiCtrl;
                 }
             }
         }
         else {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl instanceof uiCtrl) {
-                    return uiCtrlInfo.uiCtrl;
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl instanceof uiCtrl) {
+                    return current.value.uiCtrl;
                 }
             }
         }
@@ -9033,16 +9410,16 @@ class UIGroup {
         }
         outList = outList || [];
         if (typeof uiCtrl === "string") {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
-                    outList.push(uiCtrlInfo.uiCtrl);
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
+                    outList.push(current.value.uiCtrl);
                 }
             }
         }
         else {
-            for (const uiCtrlInfo of this._uiCtrlInfoList) {
-                if (uiCtrlInfo.uiCtrl instanceof uiCtrl) {
-                    outList.push(uiCtrlInfo.uiCtrl);
+            for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+                if (current.value.uiCtrl instanceof uiCtrl) {
+                    outList.push(current.value.uiCtrl);
                 }
             }
         }
@@ -9055,8 +9432,8 @@ class UIGroup {
     getAllUICtrls(outList) {
         outList = outList || [];
         outList.length = 0;
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            outList.push(uiCtrlInfo.uiCtrl);
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            outList.push(current.value.uiCtrl);
         }
         return outList;
     }
@@ -9069,7 +9446,10 @@ class UIGroup {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }
-        this._uiCtrlInfoList.addFirst(UICtrlInfo.create(uiCtrl));
+        const info = UICtrlInfo.create(uiCtrl);
+        const node = this._uiCtrlInfoList.addFirst(info);
+        this._ctrlNodeByCtrlMap.set(uiCtrl, node);
+        this._ctrlNodeByIdMap.set(uiCtrl.UIID, node);
     }
     /**
      * @description: 移除界面。
@@ -9080,10 +9460,11 @@ class UIGroup {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }
-        let uiCtrlInfo = this.getUICtrlInfo(uiCtrl);
-        if (!uiCtrlInfo) {
+        const node = this._ctrlNodeByCtrlMap.get(uiCtrl);
+        if (!node) {
             throw new FlFrameworkException(`Can not find UI ctrl info for serial id ${uiCtrl.UIID}, UI ctrl asset name is ${uiCtrl.uiCtrlAssetName}.`);
         }
+        const uiCtrlInfo = node.value;
         if (!uiCtrlInfo.covered) {
             uiCtrlInfo.covered = true;
             uiCtrl.onCover();
@@ -9095,7 +9476,11 @@ class UIGroup {
         if (this._cacheNode && this._cacheNode.value === uiCtrlInfo) {
             this._cacheNode = this._cacheNode.next;
         }
-        if (!this._uiCtrlInfoList.remove(uiCtrlInfo)) {
+        this._ctrlNodeByCtrlMap.delete(uiCtrl);
+        if (this._ctrlNodeByIdMap.get(uiCtrl.UIID) === node) {
+            this._ctrlNodeByIdMap.delete(uiCtrl.UIID);
+        }
+        if (!this._uiCtrlInfoList.remove(node)) {
             throw new FlFrameworkException(`UI group ${this._name} not exists specified UI ctrl [${uiCtrl.UIID} ${uiCtrl.uiCtrlAssetName}].`);
         }
         ReferencePool.release(uiCtrlInfo);
@@ -9107,15 +9492,21 @@ class UIGroup {
      * @return {void}
     */
     activeUICtrl(uiCtrl, userData) {
-        let uiCtrlInfo = this.getUICtrlInfo(uiCtrl);
-        if (!uiCtrlInfo) {
+        const node = this._ctrlNodeByCtrlMap.get(uiCtrl);
+        if (!node) {
             throw new FlFrameworkException(`Can not find UI ctrl info for serial id ${uiCtrl.UIID}, UI ctrl asset name is ${uiCtrl.uiCtrlAssetName}.`);
         }
+        if (this._uiCtrlInfoList.first === node) {
+            return;
+        }
+        const uiCtrlInfo = node.value;
         if (this._cacheNode && this._cacheNode.value === uiCtrlInfo) {
             this._cacheNode = this._cacheNode.next;
         }
-        this._uiCtrlInfoList.remove(uiCtrlInfo);
-        this._uiCtrlInfoList.addFirst(uiCtrlInfo);
+        this._uiCtrlInfoList.remove(node);
+        const newNode = this._uiCtrlInfoList.addFirst(uiCtrlInfo);
+        this._ctrlNodeByCtrlMap.set(uiCtrl, newNode);
+        this._ctrlNodeByIdMap.set(uiCtrl.UIID, newNode);
     }
     /**
      * @description: 刷新界面组。
@@ -9124,9 +9515,16 @@ class UIGroup {
     refresh() {
         let bottomCursor = this._uiCtrlInfoList.last;
         let ascendingDepth = 1;
+        const groupDepth = this.depth;
         while (bottomCursor && bottomCursor.value) {
+            const info = bottomCursor.value;
             const nextTowardTop = bottomCursor.prev;
-            bottomCursor.value.uiCtrl.onDepthChanged(this.depth, ascendingDepth++);
+            const depthInGroup = ascendingDepth++;
+            if (info._lastGroupDepth !== groupDepth || info._lastDepthInGroup !== depthInGroup) {
+                info._lastGroupDepth = groupDepth;
+                info._lastDepthInGroup = depthInGroup;
+                info.uiCtrl.onDepthChanged(groupDepth, depthInGroup);
+            }
             bottomCursor = nextTowardTop;
         }
         let current = this._uiCtrlInfoList.first;
@@ -9186,19 +9584,28 @@ class UIGroup {
     }
     internalGetUICtrls(uiCtrl, outList) {
         outList = outList || [];
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            if (uiCtrlInfo.uiCtrl.uiCtrlAssetName === uiCtrl) {
-                outList.push(uiCtrlInfo.uiCtrl);
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            if (current.value.uiCtrl.uiCtrlAssetName === uiCtrl) {
+                outList.push(current.value.uiCtrl);
             }
         }
         return outList;
     }
     internalGetAllUICtrls(outList) {
         outList = outList || [];
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            outList.push(uiCtrlInfo.uiCtrl);
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            outList.push(current.value.uiCtrl);
         }
         return outList;
+    }
+    /** @internal */
+    internalSomeUICtrl(predicate) {
+        for (let current = this._uiCtrlInfoList.first; current != null; current = current.next) {
+            if (predicate(current.value.uiCtrl)) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * @description: 获取界面信息。
@@ -9209,12 +9616,7 @@ class UIGroup {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }
-        for (const uiCtrlInfo of this._uiCtrlInfoList) {
-            if (uiCtrlInfo.uiCtrl === uiCtrl) {
-                return uiCtrlInfo;
-            }
-        }
-        return null;
+        return this._ctrlNodeByCtrlMap.get(uiCtrl)?.value ?? null;
     }
 }
 
@@ -9240,6 +9642,9 @@ class UIFreezeCoordinator {
      * @param backend 当前注入的 freeze 后端。
      */
     reconcile(uiCtrls, layerStateMap, resolveShowConfig, backend) {
+        if (!backend && this._activeSessionMap.size === 0) {
+            return;
+        }
         const aliveUICtrlSet = new Set();
         const desiredRequestMap = new Map();
         for (const uiCtrl of uiCtrls) {
@@ -9523,6 +9928,8 @@ class UIModalCoordinator {
  */
 class UIModule extends FLFrameworkModule {
     _uiGroupMap;
+    _uiGroupList;
+    _loadedUICtrlByIdMap;
     _uiCtrlBeingLoadedMap;
     _uiCtrlToReleaseOnLoadMap;
     _uiCtrlLoadingSerialMap;
@@ -9562,6 +9969,8 @@ class UIModule extends FLFrameworkModule {
         super();
         this.priority = 10;
         this._uiGroupMap = new Map();
+        this._uiGroupList = [];
+        this._loadedUICtrlByIdMap = new Map();
         this._uiCtrlBeingLoadedMap = new Map();
         this._uiCtrlToReleaseOnLoadMap = new Map();
         this._uiCtrlLoadingSerialMap = new Map();
@@ -9700,10 +10109,13 @@ class UIModule extends FLFrameworkModule {
     */
     update(elapseSeconds, realElapseSec) {
         this.drainRecycleQueue();
-        this.dropExpiredPopupQueueEntries();
-        this.processPopupQueue();
-        for (const uiGroup of this._uiGroupMap.values()) {
-            uiGroup.update(elapseSeconds, realElapseSec);
+        if (this._popupQueue.length > 0) {
+            this.dropExpiredPopupQueueEntries();
+            this.processPopupQueue();
+        }
+        const groups = this._uiGroupList;
+        for (let i = 0; i < groups.length; i++) {
+            groups[i].update(elapseSeconds, realElapseSec);
         }
     }
     destroy() {
@@ -9726,6 +10138,8 @@ class UIModule extends FLFrameworkModule {
             this._openUICtrlDependencyAssetEventHandler.clear();
             this._closeUICtrlCompleteEventHandler.clear();
             this._uiGroupMap.clear();
+            this._uiGroupList.length = 0;
+            this._loadedUICtrlByIdMap.clear();
             this._uiCtrlBeingLoadedMap.clear();
             this._uiCtrlToReleaseOnLoadMap.clear();
             this._uiCtrlLoadingSerialMap.clear();
@@ -9845,11 +10259,15 @@ class UIModule extends FLFrameworkModule {
         if (this.hasUIGroup(uiGroupName)) {
             return false;
         }
-        this._uiGroupMap.set(uiGroupName, new UIGroup(uiGroupName, uiGroupDepth, uiGroupHelper));
-        this.traceUIEvent("ui.group.added", {
-            depth: uiGroupDepth,
-            groupName: uiGroupName
-        });
+        const createdGroup = new UIGroup(uiGroupName, uiGroupDepth, uiGroupHelper);
+        this._uiGroupMap.set(uiGroupName, createdGroup);
+        this._uiGroupList.push(createdGroup);
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceUIEvent("ui.group.added", {
+                depth: uiGroupDepth,
+                groupName: uiGroupName
+            });
+        }
         return true;
     }
     /**
@@ -9860,39 +10278,48 @@ class UIModule extends FLFrameworkModule {
     getAllUIGroups(outList) {
         outList = outList || [];
         outList.length = 0;
-        outList.push(...this._uiGroupMap.values());
+        for (let i = 0; i < this._uiGroupList.length; i++) {
+            outList.push(this._uiGroupList[i]);
+        }
         return outList;
     }
     hasUICtrl(UIID) {
-        if (typeof UIID === "string" && !UIID) {
+        if (typeof UIID === "number") {
+            if (!UIID) {
+                if (this._uiGroupList.length > 0) {
+                    throw new FlFrameworkException("UI ctrl asset name is invalid.");
+                }
+                return false;
+            }
+            return this._loadedUICtrlByIdMap.has(UIID);
+        }
+        if (!UIID) {
             throw new FlFrameworkException("uiCtrlAssetName is invalid.");
         }
-        for (const [_, uiGroup] of this._uiGroupMap) {
-            if (typeof UIID === "string" && uiGroup.hasUICtrl(UIID)) {
-                return true;
-            }
-            else if (typeof UIID === "number" && uiGroup.hasUICtrl(UIID)) {
+        for (let i = 0; i < this._uiGroupList.length; i++) {
+            if (this._uiGroupList[i].hasUICtrl(UIID)) {
                 return true;
             }
         }
         return false;
     }
     getUICtrl(UIID) {
-        if (typeof UIID === "string" && !UIID) {
+        if (typeof UIID === "number") {
+            if (!UIID) {
+                if (this._uiGroupList.length > 0) {
+                    throw new FlFrameworkException("UI ctrl asset name is invalid.");
+                }
+                return null;
+            }
+            return this._loadedUICtrlByIdMap.get(UIID) ?? null;
+        }
+        if (!UIID) {
             throw new FlFrameworkException("uiCtrlAssetName is invalid.");
         }
-        for (const [_, uiGroup] of this._uiGroupMap) {
-            if (typeof UIID === "string") {
-                const uiCtrl = uiGroup.getUICtrl(UIID);
-                if (uiCtrl) {
-                    return uiCtrl;
-                }
-            }
-            else if (typeof UIID === "number") {
-                const uiCtrl = uiGroup.getUICtrl(UIID);
-                if (uiCtrl) {
-                    return uiCtrl;
-                }
+        for (let i = 0; i < this._uiGroupList.length; i++) {
+            const uiCtrl = this._uiGroupList[i].getUICtrl(UIID);
+            if (uiCtrl) {
+                return uiCtrl;
             }
         }
         return null;
@@ -9908,8 +10335,8 @@ class UIModule extends FLFrameworkModule {
         }
         outList = outList || [];
         outList.length = 0;
-        for (const [_, uiGroup] of this._uiGroupMap) {
-            uiGroup.getUICtrls(uiCtrlAssetName, outList);
+        for (let i = 0; i < this._uiGroupList.length; i++) {
+            this._uiGroupList[i].getUICtrls(uiCtrlAssetName, outList);
         }
         return outList;
     }
@@ -9921,8 +10348,8 @@ class UIModule extends FLFrameworkModule {
     getAllLoadedUICtrls(outList) {
         outList = outList || [];
         outList.length = 0;
-        for (const [_, uiGroup] of this._uiGroupMap) {
-            uiGroup.internalGetAllUICtrls(outList);
+        for (let i = 0; i < this._uiGroupList.length; i++) {
+            this._uiGroupList[i].internalGetAllUICtrls(outList);
         }
         return outList;
     }
@@ -10199,6 +10626,9 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException(`UI group is not exist.`);
         }
         uiGroup.removeUICtrl(uiCtrl);
+        if (this._loadedUICtrlByIdMap.get(uiCtrl.UIID) === uiCtrl) {
+            this._loadedUICtrlByIdMap.delete(uiCtrl.UIID);
+        }
         this._freezeCoordinator.releaseForUICtrl(uiCtrl);
         let closeError = null;
         try {
@@ -10221,12 +10651,14 @@ class UIModule extends FLFrameworkModule {
                 this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
                 ReferencePool.release(closeUICtrlCompleteEventArgs);
             }
-            this.traceUIEvent("ui.close.complete", {
-                assetName: uiCtrl.uiCtrlAssetName,
-                groupName: uiGroup.name,
-                shutdown: this._isShutdown,
-                uiId: uiCtrl.UIID
-            });
+            if (hasRuntimeProfilerTraceSinks()) {
+                this.traceUIEvent("ui.close.complete", {
+                    assetName: uiCtrl.uiCtrlAssetName,
+                    groupName: uiGroup.name,
+                    shutdown: this._isShutdown,
+                    uiId: uiCtrl.UIID
+                });
+            }
             this._recycleQueue.enqueue(uiCtrl);
             this.processPopupQueue();
         }
@@ -10464,12 +10896,12 @@ class UIModule extends FLFrameworkModule {
             if (sessionScope) {
                 this._uiCtrlSessionScopeMap.set(uiCtrl, sessionScope);
             }
-            const runtimeShowConfig = {
-                ...normalizeUIShowConfig(showConfig ?? contextToShowConfig(context), {
+            const runtimeShowConfig = showConfig
+                ? (showConfig.pauseCovered === pauseCoveredUICtrl ? showConfig : { ...showConfig, pauseCovered: pauseCoveredUICtrl })
+                : {
+                    ...contextToShowConfig(context),
                     pauseCovered: pauseCoveredUICtrl
-                }),
-                pauseCovered: pauseCoveredUICtrl
-            };
+                };
             this._uiCtrlRuntimeConfigMap.set(uiCtrl, runtimeShowConfig);
             this._uiCtrlSourceUIIDMap.set(uiCtrl, sourceUIID);
             const queueMeta = this._uiCtrlPendingPopupQueueMap.get(UIID) ?? null;
@@ -10477,6 +10909,7 @@ class UIModule extends FLFrameworkModule {
             this._uiNavigationEntryMap.set(uiCtrl, this.createRuntimeNavigationEntry(sourceUIID, runtimeShowConfig.navigationPolicy, queueMeta));
             uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUICtrl, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
+            this._loadedUICtrlByIdMap.set(uiCtrl.UIID, uiCtrl);
             uiCtrl.onShow(userData ?? undefined);
             uiGroup.refresh();
             this.refreshModalState();
@@ -10485,20 +10918,25 @@ class UIModule extends FLFrameworkModule {
                 this._openUICtrlSuccessEventHandler.fire(this, openUICtrlSuccessEventArgs);
                 ReferencePool.release(openUICtrlSuccessEventArgs);
             }
-            this.traceUIEvent("ui.open.success", {
-                assetName: uiFormAssetName,
-                durationMs: duration,
-                groupName: uiGroup.name,
-                isNewInstance,
-                pauseCoveredUICtrl,
-                uiId: UIID
-            });
+            if (hasRuntimeProfilerTraceSinks()) {
+                this.traceUIEvent("ui.open.success", {
+                    assetName: uiFormAssetName,
+                    durationMs: duration,
+                    groupName: uiGroup.name,
+                    isNewInstance,
+                    pauseCoveredUICtrl,
+                    uiId: UIID
+                });
+            }
             return uiCtrl;
         }
         catch (error) {
             this._uiCtrlPendingPopupQueueMap.delete(UIID);
             this.disposeUICtrlSessionScope(uiCtrl, sessionScope);
             if (uiCtrl) {
+                if (this._loadedUICtrlByIdMap.get(uiCtrl.UIID) === uiCtrl) {
+                    this._loadedUICtrlByIdMap.delete(uiCtrl.UIID);
+                }
                 this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
                 this._uiCtrlSourceUIIDMap.delete(uiCtrl);
                 this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
@@ -10703,20 +11141,19 @@ class UIModule extends FLFrameworkModule {
     }
     buildUICtrlCreateContext(UIID, sourceUIID, uiFormAssetName, showConfig) {
         if (showConfig) {
-            const resolvedShowConfig = normalizeUIShowConfig(showConfig);
             return {
                 UIID,
                 sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
-                bundleName: resolvedShowConfig.bundleName || "resources",
-                prefabPath: resolvedShowConfig.prefabPath || uiFormAssetName,
-                uiKind: resolvedShowConfig.uiKind,
-                layer: resolveUILayerName(resolvedShowConfig.layer, resolvedShowConfig.uiKind),
-                maskPolicy: cloneMaskPolicy(resolvedShowConfig.maskPolicy),
-                modalPolicy: cloneModalPolicy(resolvedShowConfig.modalPolicy),
-                closePolicy: cloneClosePolicy(resolvedShowConfig.closePolicy),
-                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
-                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig.navigationPolicy)
+                bundleName: showConfig.bundleName || "resources",
+                prefabPath: showConfig.prefabPath || uiFormAssetName,
+                uiKind: showConfig.uiKind,
+                layer: resolveUILayerName(showConfig.layer, showConfig.uiKind),
+                maskPolicy: cloneMaskPolicy(showConfig.maskPolicy),
+                modalPolicy: cloneModalPolicy(showConfig.modalPolicy),
+                closePolicy: cloneClosePolicy(showConfig.closePolicy),
+                runtimeFeatures: showConfig.runtimeFeatures ? { ...showConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(showConfig.navigationPolicy)
             };
         }
         try {
@@ -11135,8 +11572,28 @@ class UIModule extends FLFrameworkModule {
         return this._popupQueue.some((entry) => entry.runtimeUIID === runtimeUIID);
     }
     hasLoadingPopupInLayer() {
+        if (this._uiCtrlLoadingLayerMap.size <= 0) {
+            return false;
+        }
         for (const layer of this._uiCtrlLoadingLayerMap.values()) {
             if (layer === UILayerName.Popup) {
+                return true;
+            }
+        }
+        return false;
+    }
+    hasAnyLoadedLayerUICtrl(layer) {
+        const groups = this._uiGroupList;
+        for (let i = 0; i < groups.length; i++) {
+            const group = groups[i];
+            if (group.uiCtrlCount <= 0) {
+                continue;
+            }
+            const top = group.currentUICtrl;
+            if (top && this.getUICtrlLayer(top) === layer) {
+                return true;
+            }
+            if (group.uiCtrlCount > 1 && group.internalSomeUICtrl((ctrl) => this.getUICtrlLayer(ctrl) === layer)) {
                 return true;
             }
         }
@@ -11169,13 +11626,18 @@ class UIModule extends FLFrameworkModule {
         if (len <= 0) {
             return;
         }
-        const now = Date.now();
+        let now = -1;
         let hasExpired = false;
         for (let i = 0; i < len; i += 1) {
             const exp = this._popupQueue[i].expiresAt;
-            if (exp != null && exp <= now) {
-                hasExpired = true;
-                break;
+            if (exp != null) {
+                if (now < 0) {
+                    now = Date.now();
+                }
+                if (exp <= now) {
+                    hasExpired = true;
+                    break;
+                }
             }
         }
         if (!hasExpired) {
@@ -11197,7 +11659,7 @@ class UIModule extends FLFrameworkModule {
         if (this._isShutdown || this._isProcessingPopupQueue || this._isInterruptingPopup || this._popupQueue.length <= 0) {
             return;
         }
-        if (this.getTopmostLayerUICtrl(UILayerName.Popup) || this.hasLoadingPopupInLayer()) {
+        if (this.hasAnyLoadedLayerUICtrl(UILayerName.Popup) || this.hasLoadingPopupInLayer()) {
             return;
         }
         this.dropExpiredPopupQueueEntries();
@@ -11463,16 +11925,28 @@ class UIModule extends FLFrameworkModule {
         if (this._recycleQueue.size <= 0) {
             return;
         }
-        const errorCollector = new FLErrorCollector();
+        let firstError = null;
         while (this._recycleQueue.size > 0) {
             const uiCtrl = this._recycleQueue.dequeue();
             if (!uiCtrl) {
                 continue;
             }
-            errorCollector.run(() => uiCtrl.onRecycle());
-            errorCollector.run(() => this._instancePool?.unspawn(uiCtrl.uiHandler));
+            try {
+                uiCtrl.onRecycle();
+            }
+            catch (error) {
+                firstError ??= error;
+            }
+            try {
+                this._instancePool?.unspawn(uiCtrl.uiHandler);
+            }
+            catch (error) {
+                firstError ??= error;
+            }
         }
-        errorCollector.throwIfAny();
+        if (firstError !== null) {
+            throw firstError;
+        }
     }
     createAssetScopeSafely(name) {
         const assetManager = this._assetManager;
@@ -11698,12 +12172,26 @@ class VirtualListController {
     _items = [];
     _getKey = (_, index) => index;
     _dataVersion = 0;
-    _cachedMeasureKey = "";
+    _cachedMeasureVersion = -1;
+    _cachedMeasureCount = -1;
+    _cachedMeasureItemSize = -1;
+    _cachedMeasureRowGap = -1;
+    _cachedMeasurePaddingStart = -1;
     _cachedMeasureResolver;
     _cachedOffsets = null;
     _cachedSizes = null;
     _cachedContentEnd = 0;
-    _cachedFrameSignature = "";
+    _cachedFrameVersion = -1;
+    _cachedStartIndex = -1;
+    _cachedEndIndex = -2;
+    _cachedTotalSize = -1;
+    _cachedOffsetBefore = -1;
+    _cachedItemSize = -1;
+    _cachedColumns = -1;
+    _cachedRowGap = -1;
+    _cachedColumnGap = -1;
+    _cachedCrossItemSize = -1;
+    _cachedPaddingStart = -1;
     _cachedFrameResolver;
     _cachedFrame = null;
     /**
@@ -11734,77 +12222,92 @@ class VirtualListController {
      * @returns 可见范围与条目描述。
      */
     render(viewport) {
-        const layout = normalizeLayout({
-            ...viewport,
-            itemCount: this._items.length
-        });
-        let range;
+        const itemCount = this._items.length;
+        const itemSize = normalizePositiveSize(viewport.itemSize, 1);
+        const viewportSize = normalizeNonNegative(viewport.viewportSize);
+        const scrollOffset = normalizeNonNegative(viewport.scrollOffset);
+        const rawOverscan = Number.isFinite(viewport.overscan) ? viewport.overscan : 1;
+        const overscan = Math.max(0, Math.floor(rawOverscan));
+        const rawColumns = Number.isFinite(viewport.columns) ? viewport.columns : 1;
+        const columns = Math.max(1, Math.floor(rawColumns));
+        const rowGap = normalizeNonNegative(viewport.rowGap);
+        const columnGap = normalizeNonNegative(viewport.columnGap);
+        const crossItemSize = normalizeNonNegative(viewport.crossItemSize);
+        const paddingStart = normalizeNonNegative(viewport.paddingStart);
+        const paddingEnd = normalizeNonNegative(viewport.paddingEnd);
+        const itemSizeResolver = typeof viewport.itemSizeResolver === "function" ? viewport.itemSizeResolver : undefined;
+        let startIndex = 0;
+        let endIndex = -1;
+        let totalSize = paddingStart + paddingEnd;
+        let offsetBefore = 0;
         let varOffsets = null;
         let varSizes = null;
-        if (layout.columns === 1 && layout.itemSizeResolver && layout.itemCount > 0) {
-            const measureKey = `${this._dataVersion}|${layout.itemCount}|${layout.itemSize}|${layout.rowGap}|${layout.paddingStart}`;
-            if (this._cachedOffsets &&
-                this._cachedSizes &&
-                this._cachedMeasureKey === measureKey &&
-                this._cachedMeasureResolver === layout.itemSizeResolver) {
-                varOffsets = this._cachedOffsets;
-                varSizes = this._cachedSizes;
+        if (itemCount > 0) {
+            if (columns === 1 && itemSizeResolver) {
+                const resolved = this.ensureVariableMeasure(itemCount, itemSize, rowGap, paddingStart, itemSizeResolver);
+                varOffsets = resolved.offsets;
+                varSizes = resolved.sizes;
+                totalSize = this._cachedContentEnd + paddingEnd;
+                if (viewportSize > 0) {
+                    const firstRaw = findFirstVisibleVariableIndex(varOffsets, varSizes, scrollOffset);
+                    const lastRaw = findLastVisibleVariableIndex(varOffsets, scrollOffset + viewportSize, firstRaw);
+                    startIndex = Math.max(0, firstRaw - overscan);
+                    endIndex = Math.min(itemCount - 1, lastRaw + overscan);
+                    offsetBefore = varOffsets[startIndex];
+                }
             }
             else {
-                const built = buildVariableOffsets(layout.itemCount, layout.itemSize, layout.rowGap, layout.paddingStart, layout.itemSizeResolver);
-                varOffsets = built.offsets;
-                varSizes = built.sizes;
-                this._cachedOffsets = varOffsets;
-                this._cachedSizes = varSizes;
-                this._cachedContentEnd = built.contentEnd;
-                this._cachedMeasureKey = measureKey;
-                this._cachedMeasureResolver = layout.itemSizeResolver;
-            }
-            const totalSize = this._cachedContentEnd + layout.paddingEnd;
-            if (layout.viewportSize === 0) {
-                range = {
-                    startIndex: 0,
-                    endIndex: -1,
-                    visibleCount: 0,
-                    totalSize,
-                    offsetBefore: 0
-                };
-            }
-            else {
-                const firstRaw = findFirstVisibleVariableIndex(varOffsets, varSizes, layout.scrollOffset);
-                const lastRaw = findLastVisibleVariableIndex(varOffsets, layout.scrollOffset + layout.viewportSize, firstRaw);
-                const startIndex = Math.max(0, firstRaw - layout.overscan);
-                const endIndex = Math.min(layout.itemCount - 1, lastRaw + layout.overscan);
-                range = {
-                    startIndex,
-                    endIndex,
-                    visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
-                    totalSize,
-                    offsetBefore: varOffsets[startIndex]
-                };
+                const rowCount = Math.ceil(itemCount / columns);
+                const rowStride = itemSize + rowGap;
+                totalSize = paddingStart + rowCount * itemSize + Math.max(0, rowCount - 1) * rowGap + paddingEnd;
+                if (viewportSize > 0) {
+                    const adjustedScroll = Math.max(0, scrollOffset - paddingStart);
+                    const rawStartRow = Math.min(rowCount - 1, Math.floor(adjustedScroll / rowStride));
+                    const viewportEnd = Math.max(0, scrollOffset + viewportSize - paddingStart);
+                    const rawEndRow = Math.min(rowCount - 1, Math.max(rawStartRow, Math.floor(viewportEnd / rowStride)));
+                    const startRow = Math.max(0, rawStartRow - overscan);
+                    const endRow = Math.min(rowCount - 1, rawEndRow + overscan);
+                    startIndex = startRow * columns;
+                    endIndex = Math.min(itemCount - 1, (endRow + 1) * columns - 1);
+                    offsetBefore = startRow === 0 && paddingStart === 0 ? 0 : paddingStart + startRow * rowStride;
+                }
             }
         }
-        else {
-            range = calculateVirtualListRange(layout);
-        }
-        const frameSignature = `${this._dataVersion}|${range.startIndex}|${range.endIndex}|${range.totalSize}|${range.offsetBefore}|${layout.itemSize}|${layout.columns}|${layout.rowGap}|${layout.columnGap}|${layout.crossItemSize}|${layout.paddingStart}`;
-        if (this._cachedFrame &&
-            this._cachedFrameSignature === frameSignature &&
-            this._cachedFrameResolver === layout.itemSizeResolver) {
+        if (this._cachedFrame !== null &&
+            this._cachedFrameVersion === this._dataVersion &&
+            this._cachedStartIndex === startIndex &&
+            this._cachedEndIndex === endIndex &&
+            this._cachedTotalSize === totalSize &&
+            this._cachedOffsetBefore === offsetBefore &&
+            this._cachedItemSize === itemSize &&
+            this._cachedColumns === columns &&
+            this._cachedRowGap === rowGap &&
+            this._cachedColumnGap === columnGap &&
+            this._cachedCrossItemSize === crossItemSize &&
+            this._cachedPaddingStart === paddingStart &&
+            this._cachedFrameResolver === itemSizeResolver) {
             return this._cachedFrame;
         }
+        const visibleCount = endIndex >= startIndex ? endIndex - startIndex + 1 : 0;
+        const range = {
+            startIndex,
+            endIndex,
+            visibleCount,
+            totalSize,
+            offsetBefore
+        };
         const views = [];
-        const rowStride = layout.itemSize + layout.rowGap;
-        const colStride = layout.crossItemSize + layout.columnGap;
-        for (let index = range.startIndex; index <= range.endIndex; index += 1) {
+        const rowStride = itemSize + rowGap;
+        const colStride = crossItemSize + columnGap;
+        for (let index = startIndex; index <= endIndex; index += 1) {
             const item = this._items[index];
             if (item === undefined) {
                 continue;
             }
-            const rowIndex = layout.columns === 1 ? index : Math.floor(index / layout.columns);
-            const columnIndex = layout.columns === 1 ? 0 : index % layout.columns;
-            const offset = varOffsets ? varOffsets[index] : layout.paddingStart + rowIndex * rowStride;
-            const size = varSizes ? varSizes[index] : layout.itemSize;
+            const rowIndex = columns === 1 ? index : Math.floor(index / columns);
+            const columnIndex = columns === 1 ? 0 : index % columns;
+            const offset = varOffsets ? varOffsets[index] : paddingStart + rowIndex * rowStride;
+            const size = varSizes ? varSizes[index] : itemSize;
             const crossOffset = columnIndex === 0 ? 0 : columnIndex * colStride;
             views.push({
                 index,
@@ -11821,8 +12324,18 @@ class VirtualListController {
             range,
             items: views
         };
-        this._cachedFrameSignature = frameSignature;
-        this._cachedFrameResolver = layout.itemSizeResolver;
+        this._cachedFrameVersion = this._dataVersion;
+        this._cachedStartIndex = startIndex;
+        this._cachedEndIndex = endIndex;
+        this._cachedTotalSize = totalSize;
+        this._cachedOffsetBefore = offsetBefore;
+        this._cachedItemSize = itemSize;
+        this._cachedColumns = columns;
+        this._cachedRowGap = rowGap;
+        this._cachedColumnGap = columnGap;
+        this._cachedCrossItemSize = crossItemSize;
+        this._cachedPaddingStart = paddingStart;
+        this._cachedFrameResolver = itemSizeResolver;
         this._cachedFrame = frame;
         return frame;
     }
@@ -11833,27 +12346,51 @@ class VirtualListController {
      * @returns 目标滚动偏移量。
      */
     getScrollOffsetForIndex(index, itemSizeOrOptions) {
-        if (this._items.length === 0) {
+        const itemCount = this._items.length;
+        if (itemCount === 0) {
             return 0;
         }
         const safeIndex = Number.isFinite(index) ? Math.floor(index) : 0;
-        const normalizedIndex = Math.min(Math.max(0, safeIndex), this._items.length - 1);
+        const normalizedIndex = Math.min(Math.max(0, safeIndex), itemCount - 1);
         if (typeof itemSizeOrOptions === "number") {
             const safeItemSize = normalizePositiveSize(itemSizeOrOptions, 1);
             return normalizedIndex * safeItemSize;
         }
-        const layout = normalizeLayout({
-            ...itemSizeOrOptions,
-            itemCount: this._items.length,
-            scrollOffset: 0,
-            viewportSize: 1
-        });
-        if (layout.columns === 1 && layout.itemSizeResolver) {
-            const { offsets } = buildVariableOffsets(layout.itemCount, layout.itemSize, layout.rowGap, layout.paddingStart, layout.itemSizeResolver);
+        const itemSize = normalizePositiveSize(itemSizeOrOptions.itemSize, 1);
+        const rawColumns = Number.isFinite(itemSizeOrOptions.columns) ? itemSizeOrOptions.columns : 1;
+        const columns = Math.max(1, Math.floor(rawColumns));
+        const rowGap = normalizeNonNegative(itemSizeOrOptions.rowGap);
+        const paddingStart = normalizeNonNegative(itemSizeOrOptions.paddingStart);
+        const itemSizeResolver = typeof itemSizeOrOptions.itemSizeResolver === "function" ? itemSizeOrOptions.itemSizeResolver : undefined;
+        if (columns === 1 && itemSizeResolver) {
+            const { offsets } = this.ensureVariableMeasure(itemCount, itemSize, rowGap, paddingStart, itemSizeResolver);
             return offsets[normalizedIndex];
         }
-        const rowIndex = Math.floor(normalizedIndex / layout.columns);
-        return layout.paddingStart + rowIndex * (layout.itemSize + layout.rowGap);
+        const rowIndex = Math.floor(normalizedIndex / columns);
+        return paddingStart + rowIndex * (itemSize + rowGap);
+    }
+    ensureVariableMeasure(itemCount, itemSize, rowGap, paddingStart, resolver) {
+        if (this._cachedOffsets !== null &&
+            this._cachedSizes !== null &&
+            this._cachedMeasureVersion === this._dataVersion &&
+            this._cachedMeasureCount === itemCount &&
+            this._cachedMeasureItemSize === itemSize &&
+            this._cachedMeasureRowGap === rowGap &&
+            this._cachedMeasurePaddingStart === paddingStart &&
+            this._cachedMeasureResolver === resolver) {
+            return { offsets: this._cachedOffsets, sizes: this._cachedSizes };
+        }
+        const built = buildVariableOffsets(itemCount, itemSize, rowGap, paddingStart, resolver);
+        this._cachedOffsets = built.offsets;
+        this._cachedSizes = built.sizes;
+        this._cachedContentEnd = built.contentEnd;
+        this._cachedMeasureVersion = this._dataVersion;
+        this._cachedMeasureCount = itemCount;
+        this._cachedMeasureItemSize = itemSize;
+        this._cachedMeasureRowGap = rowGap;
+        this._cachedMeasurePaddingStart = paddingStart;
+        this._cachedMeasureResolver = resolver;
+        return { offsets: built.offsets, sizes: built.sizes };
     }
 }
 
@@ -11953,6 +12490,7 @@ class EntityGroup {
     _entityGroupHelper;
     _instancePool;
     _entityList;
+    _entityNodeByIdMap;
     _cachedNode;
     constructor(groupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, objectPoolManager) {
         if (!groupName) {
@@ -11968,6 +12506,7 @@ class EntityGroup {
             ? objectPoolManager.getObjectPool(EntityInstanceObject, poolName)
             : objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, poolName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
         this._entityList = new FLFrameworkLinkedList();
+        this._entityNodeByIdMap = new Map();
         this._cachedNode = null;
     }
     /**
@@ -12037,34 +12576,22 @@ class EntityGroup {
     }
     hasEntity(entityId) {
         if (typeof entityId === "number") {
-            for (const entity of this._entityList) {
-                if (entity.id === entityId) {
-                    return true;
-                }
-            }
+            return this._entityNodeByIdMap.has(entityId);
         }
-        else {
-            for (const entity of this._entityList) {
-                if (entity.entityAssetName === entityId) {
-                    return true;
-                }
+        for (let current = this._entityList.first; current != null; current = current.next) {
+            if (current.value.entityAssetName === entityId) {
+                return true;
             }
         }
         return false;
     }
     getEntity(entityId) {
         if (typeof entityId === "number") {
-            for (const entity of this._entityList) {
-                if (entity.id === entityId) {
-                    return entity;
-                }
-            }
+            return this._entityNodeByIdMap.get(entityId)?.value ?? null;
         }
-        else {
-            for (const entity of this._entityList) {
-                if (entity.entityAssetName === entityId) {
-                    return entity;
-                }
+        for (let current = this._entityList.first; current != null; current = current.next) {
+            if (current.value.entityAssetName === entityId) {
+                return current.value;
             }
         }
         return null;
@@ -12073,16 +12600,15 @@ class EntityGroup {
         outList = outList || [];
         outList.length = 0;
         if (typeof entityId === "number") {
-            for (const entity of this._entityList) {
-                if (entity.id === entityId) {
-                    outList.push(entity);
-                }
+            const node = this._entityNodeByIdMap.get(entityId);
+            if (node) {
+                outList.push(node.value);
             }
         }
         else {
-            for (const entity of this._entityList) {
-                if (entity.entityAssetName === entityId) {
-                    outList.push(entity);
+            for (let current = this._entityList.first; current != null; current = current.next) {
+                if (current.value.entityAssetName === entityId) {
+                    outList.push(current.value);
                 }
             }
         }
@@ -12091,7 +12617,9 @@ class EntityGroup {
     getAllEntities(outList) {
         outList = outList || [];
         outList.length = 0;
-        outList.push(...this._entityList);
+        for (let current = this._entityList.first; current != null; current = current.next) {
+            outList.push(current.value);
+        }
         return outList;
     }
     /**
@@ -12102,7 +12630,8 @@ class EntityGroup {
         if (!entity) {
             throw new FlFrameworkException(`Entity is invalid.`);
         }
-        this._entityList.addLast(entity);
+        const node = this._entityList.addLast(entity);
+        this._entityNodeByIdMap.set(entity.id, node);
     }
     /**
      * 从实体组移除实体。
@@ -12111,6 +12640,12 @@ class EntityGroup {
     removeEntity(entity) {
         if (this._cachedNode && this._cachedNode.value === entity) {
             this._cachedNode = this._cachedNode.next;
+        }
+        const indexedNode = this._entityNodeByIdMap.get(entity.id);
+        if (indexedNode && indexedNode.value === entity) {
+            this._entityNodeByIdMap.delete(entity.id);
+            this._entityList.remove(indexedNode);
+            return;
         }
         if (!this._entityList.remove(entity)) {
             throw new FlFrameworkException(`Entity group ${this._name} not exists specified entity ${entity.id} ${entity.entityAssetName}.`);
@@ -12574,6 +13109,7 @@ class ShowEntityInfo {
 class EntityModule extends FLFrameworkModule {
     _entityInfoMap;
     _entityGroupMap;
+    _entityGroupList;
     _entityBeingLoadedMap;
     _entityToReleaseOnLoadSet;
     _entitySessionScopeMap;
@@ -12594,6 +13130,7 @@ class EntityModule extends FLFrameworkModule {
         this.priority = 20;
         this._entityInfoMap = new Map();
         this._entityGroupMap = new Map();
+        this._entityGroupList = [];
         this._entityBeingLoadedMap = new Map();
         this._entityToReleaseOnLoadSet = new Set();
         this._entitySessionScopeMap = new Map();
@@ -12669,8 +13206,9 @@ class EntityModule extends FLFrameworkModule {
     */
     update(elapseSeconds, realElapseSec) {
         this.drainRecycleQueue();
-        for (const entityGroup of this._entityGroupMap.values()) {
-            entityGroup.update(elapseSeconds, realElapseSec);
+        const groups = this._entityGroupList;
+        for (let i = 0; i < groups.length; i++) {
+            groups[i].update(elapseSeconds, realElapseSec);
         }
     }
     /**
@@ -12695,6 +13233,7 @@ class EntityModule extends FLFrameworkModule {
             this._showEntityDependencyAssetEventHandler.clear();
             this._hideEntityCompleteEventHandler.clear();
             this._entityGroupMap.clear();
+            this._entityGroupList.length = 0;
             this._entityInfoMap.clear();
             this._entityBeingLoadedMap.clear();
             this._entityToReleaseOnLoadSet.clear();
@@ -12763,7 +13302,9 @@ class EntityModule extends FLFrameworkModule {
         if (this.hasEntityGroup(entityGroupName)) {
             return false;
         }
-        this._entityGroupMap.set(entityGroupName, new EntityGroup(entityGroupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, this._objectPoolManager));
+        const createdGroup = new EntityGroup(entityGroupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, this._objectPoolManager);
+        this._entityGroupMap.set(entityGroupName, createdGroup);
+        this._entityGroupList.push(createdGroup);
         this.traceEntityEvent("entity.group.added", {
             entityGroupName,
             instanceAutoReleaseInterval,
@@ -12907,13 +13448,15 @@ class EntityModule extends FLFrameworkModule {
         const loadBundleName = prefabLoadConfig?.bundleName ?? null;
         const loadPrefabPath = prefabLoadConfig?.prefabPath ?? entityAssetName;
         const entityCacheAssetName = this.createEntityAssetCacheName(loadBundleName, loadPrefabPath);
-        this.traceEntityEvent("entity.show.request", {
-            bundleName: loadBundleName || "resources",
-            entityAssetName,
-            entityGroupName,
-            entityId,
-            prefabPath: loadPrefabPath
-        });
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceEntityEvent("entity.show.request", {
+                bundleName: loadBundleName || "resources",
+                entityAssetName,
+                entityGroupName,
+                entityId,
+                prefabPath: loadPrefabPath
+            });
+        }
         const entityInstanceObject = entityGroup.spawnEntityInstanceObject(entityCacheAssetName);
         if (!entityInstanceObject) {
             //池子里没有，走资源加载逻辑
@@ -13193,13 +13736,15 @@ class EntityModule extends FLFrameworkModule {
                 ReferencePool.release(showEntitySuccessEventArgs);
             }
             this.resolveShowEntityAsyncPending(entityId, entity);
-            this.traceEntityEvent("entity.show.success", {
-                durationMs: duration,
-                entityAssetName,
-                entityGroupName: entityGroup.name,
-                entityId,
-                isNewInstance
-            });
+            if (hasRuntimeProfilerTraceSinks()) {
+                this.traceEntityEvent("entity.show.success", {
+                    durationMs: duration,
+                    entityAssetName,
+                    entityGroupName: entityGroup.name,
+                    entityId,
+                    isNewInstance
+                });
+            }
         }
         catch (error) {
             this.disposeEntitySessionScope(entity, sessionScope);
@@ -13276,12 +13821,14 @@ class EntityModule extends FLFrameworkModule {
                 this._hideEntityCompleteEventHandler.fire(this, hideEntityCompleteEventArgs);
                 ReferencePool.release(hideEntityCompleteEventArgs);
             }
-            this.traceEntityEvent("entity.hide.complete", {
-                entityAssetName: entity.entityAssetName,
-                entityGroupName: entityGroup.name,
-                entityId: entity.id,
-                shutdown: this._isShutdown
-            });
+            if (hasRuntimeProfilerTraceSinks()) {
+                this.traceEntityEvent("entity.hide.complete", {
+                    entityAssetName: entity.entityAssetName,
+                    entityGroupName: entityGroup.name,
+                    entityId: entity.id,
+                    shutdown: this._isShutdown
+                });
+            }
             this._recycleQueue.enqueue(entityInfo);
         }
         if (hideError != null) {
@@ -13433,7 +13980,7 @@ class EntityModule extends FLFrameworkModule {
         if (this._recycleQueue.size <= 0) {
             return;
         }
-        const errorCollector = new FLErrorCollector();
+        let firstError = null;
         while (this._recycleQueue.size > 0) {
             const entityInfo = this._recycleQueue.dequeue();
             if (!entityInfo) {
@@ -13446,12 +13993,24 @@ class EntityModule extends FLFrameworkModule {
                 continue;
             }
             entityInfo.status = 7 /* EntityStatus.WillRecycle */;
-            errorCollector.run(() => entity.onRecycle());
+            try {
+                entity.onRecycle();
+            }
+            catch (error) {
+                firstError ??= error;
+            }
             entityInfo.status = 8 /* EntityStatus.Recycled */;
-            errorCollector.run(() => entityGroup.unspawnEntity(entity));
+            try {
+                entityGroup.unspawnEntity(entity);
+            }
+            catch (error) {
+                firstError ??= error;
+            }
             ReferencePool.release(entityInfo);
         }
-        errorCollector.throwIfAny();
+        if (firstError !== null) {
+            throw firstError;
+        }
     }
     buildEntityCreateContext(entityAssetName, prefabLoadConfig) {
         const loadConfig = prefabLoadConfig ?? this._entityHelper.getConfigByAssetName?.(entityAssetName) ?? null;
@@ -15047,12 +15606,6 @@ class NetRpcRequest {
         this._task = new Promise((resolve, reject) => {
             this._resolve = resolve;
             this._reject = reject;
-        }).finally(() => {
-            this._clearTimer();
-            this._cleanup?.();
-            this._cleanup = null;
-            this._resolve = null;
-            this._reject = null;
         });
         if (timeout > 0 && typeof globalThis.setTimeout === "function") {
             this._timeoutTimer = globalThis.setTimeout(() => {
@@ -15092,8 +15645,9 @@ class NetRpcRequest {
             return false;
         }
         this._isCompleted = true;
-        this._clearTimer();
-        this._resolve?.(data);
+        const resolveFn = this._resolve;
+        this._finalize();
+        resolveFn?.(data);
         return true;
     }
     /**
@@ -15106,8 +15660,9 @@ class NetRpcRequest {
             return false;
         }
         this._isCompleted = true;
-        this._clearTimer();
-        this._reject?.(reason ?? new Error("Async task failed."));
+        const rejectFn = this._reject;
+        this._finalize();
+        rejectFn?.(reason ?? new Error("Async task failed."));
         return true;
     }
     /**
@@ -15121,6 +15676,14 @@ class NetRpcRequest {
         }
         this._isCancelled = true;
         return this.reject(reason ?? new FlFrameworkException("RPC request cancelled."));
+    }
+    _finalize() {
+        this._clearTimer();
+        const cleanupFn = this._cleanup;
+        this._cleanup = null;
+        this._resolve = null;
+        this._reject = null;
+        cleanupFn?.();
     }
     _clearTimer() {
         if (this._timeoutTimer && typeof globalThis.clearTimeout === "function") {
@@ -15722,14 +16285,19 @@ class NetChannelBase {
                 }
                 // 执行消息处理器回调。
                 const handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
-                for (let i = 0; i < handlers.length; i++) {
-                    const handler = handlers[i];
-                    try {
-                        handler.func.call(handler.target, msg.messageData);
+                try {
+                    for (let i = 0; i < handlers.length; i++) {
+                        const handler = handlers[i];
+                        try {
+                            handler.func.call(handler.target, msg.messageData);
+                        }
+                        catch (error) {
+                            FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
+                        }
                     }
-                    catch (error) {
-                        FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
-                    }
+                }
+                finally {
+                    this._messageHandlerList.length = 0;
                 }
                 // 执行业务回调。
                 // 已支持同步调用，这里不再额外提供回调包装形式，避免频繁创建匿名函数。
@@ -16178,12 +16746,46 @@ class LengthPrefixedPacketFramer {
         const frames = outFrames ?? [];
         frames.length = 0;
         const incoming = toPayloadBytes(chunk);
-        if (incoming.byteLength === 0) {
+        const incomingLen = incoming.byteLength;
+        if (incomingLen === 0) {
+            return frames;
+        }
+        // Fast path: no pending bytes in internal buffer — decode complete frames directly from `incoming`
+        // without copying complete frames into `this._buffer` first.
+        if (this._readOffset === this._writeOffset) {
+            this._readOffset = 0;
+            this._writeOffset = 0;
+            let cursor = 0;
+            while (incomingLen - cursor >= this._headerBytes) {
+                const declaredLength = this.readDeclaredLengthFrom(incoming, cursor);
+                const payloadLength = this._lengthIncludesHeader
+                    ? declaredLength - this._headerBytes
+                    : declaredLength;
+                if (payloadLength < 0 || (!this._allowEmptyPayload && payloadLength === 0)) {
+                    this.reset();
+                    throw new FlFrameworkException(`Invalid incoming frame length: declared=${declaredLength}, payload=${payloadLength}.`);
+                }
+                if (payloadLength > this._maxFrameBytes) {
+                    this.reset();
+                    throw new FlFrameworkException(`Incoming frame payload (${payloadLength} bytes) exceeds maxFrameBytes (${this._maxFrameBytes}).`);
+                }
+                const totalFrameBytes = this._headerBytes + payloadLength;
+                if (incomingLen - cursor < totalFrameBytes) {
+                    break;
+                }
+                const payloadStart = cursor + this._headerBytes;
+                const payloadEnd = payloadStart + payloadLength;
+                frames.push(incoming.slice(payloadStart, payloadEnd));
+                cursor = payloadEnd;
+            }
+            if (cursor < incomingLen) {
+                this.appendBytes(cursor === 0 ? incoming : incoming.subarray(cursor));
+            }
             return frames;
         }
         this.appendBytes(incoming);
         while (this.pendingByteLength >= this._headerBytes) {
-            const declaredLength = this.readDeclaredLength(this._readOffset);
+            const declaredLength = this.readDeclaredLengthFrom(this._buffer, this._readOffset);
             const payloadLength = this._lengthIncludesHeader
                 ? declaredLength - this._headerBytes
                 : declaredLength;
@@ -16210,8 +16812,7 @@ class LengthPrefixedPacketFramer {
         }
         return frames;
     }
-    readDeclaredLength(offset) {
-        const b = this._buffer;
+    readDeclaredLengthFrom(b, offset) {
         if (this._headerBytes === 2) {
             return this._littleEndian
                 ? (b[offset] | (b[offset + 1] << 8))
@@ -16230,7 +16831,9 @@ class LengthPrefixedPacketFramer {
         const requiredTotal = unread + incoming.byteLength;
         const tailSpace = this._buffer.byteLength - this._writeOffset;
         if (tailSpace < incoming.byteLength) {
-            if (requiredTotal <= this._buffer.byteLength && this._readOffset > 0) {
+            if (requiredTotal <= this._buffer.byteLength &&
+                this._readOffset > 0 &&
+                (unread === 0 || this._readOffset >= (this._buffer.byteLength >>> 1))) {
                 this._buffer.copyWithin(0, this._readOffset, this._writeOffset);
                 this._readOffset = 0;
                 this._writeOffset = unread;
@@ -16941,6 +17544,7 @@ var index$d = /*#__PURE__*/Object.freeze({
  */
 class NetworkModule extends FLFrameworkModule {
     _channelMap = new Map();
+    _channelList = [];
     _pendingReconnectMap = new Map();
     _channelErrorMap = new Map();
     _reconnectGenerationMap = new Map();
@@ -17011,16 +17615,20 @@ class NetworkModule extends FLFrameworkModule {
         }
     };
     update(elapseSeconds, realElapseSec) {
-        for (const channel of this._channelMap.values()) {
-            channel.update(elapseSeconds, realElapseSec);
+        const channels = this._channelList;
+        for (let i = 0; i < channels.length; i++) {
+            channels[i].update(elapseSeconds, realElapseSec);
         }
-        this._updateReconnects(realElapseSec);
+        if (this._pendingReconnectMap.size > 0) {
+            this._updateReconnects(realElapseSec);
+        }
     }
     destroy() {
         this.shutdown();
     }
     shutdown() {
-        for (const channel of this._channelMap.values()) {
+        for (let i = 0; i < this._channelList.length; i++) {
+            const channel = this._channelList[i];
             channel.onNetChannelConnected = undefined;
             channel.onNetChannelClosed = undefined;
             channel.onNetChannelMissedHeartBeat = undefined;
@@ -17028,6 +17636,7 @@ class NetworkModule extends FLFrameworkModule {
             channel.destroy(true);
         }
         this._channelMap.clear();
+        this._channelList.length = 0;
         this._pendingReconnectMap.clear();
         this._channelErrorMap.clear();
         this._reconnectGenerationMap.clear();
@@ -17121,6 +17730,10 @@ class NetworkModule extends FLFrameworkModule {
             channel.onNetChannelMissedHeartBeat = undefined;
             channel.onNetChannelError = undefined;
             channel.destroy(true);
+            const idx = this._channelList.indexOf(channel);
+            if (idx >= 0) {
+                this._channelList.splice(idx, 1);
+            }
         }
         this._pendingReconnectMap.delete(channelId);
         this._channelErrorMap.delete(channelId);
@@ -17149,6 +17762,7 @@ class NetworkModule extends FLFrameworkModule {
         channel.onNetChannelMissedHeartBeat = this._onNetChannelMissedHeartBeat.bind(this);
         channel.onNetChannelError = this._onNetChannelError.bind(this);
         this._channelMap.set(channelId, channel);
+        this._channelList.push(channel);
         this.traceNetworkEvent("network.channel.created", {
             channelId,
             rpcTimeout,
@@ -17585,6 +18199,8 @@ class LocalizationLanguageChangedEventArgs extends FlFrameworkEventArgs {
 }
 
 const VALID_LANGUAGE_VALUES = /*#__PURE__*/ new Set(Object.values(LanguageType).filter((value) => typeof value === "number"));
+const POSITIONAL_PLACEHOLDER_RE = /\{(\d+)\}/g;
+const NAMED_PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
 class LocalizationModule extends FLFrameworkModule {
     _textMap = new Map();
     _languageChangedEventHandler = new FCEventHandler();
@@ -17787,16 +18403,16 @@ class LocalizationModule extends FLFrameworkModule {
         return textMap;
     }
     formatText(text, args) {
-        if (!args) {
+        if (!args || text.indexOf("{") === -1) {
             return text;
         }
         if (Array.isArray(args)) {
-            return text.replace(/\{(\d+)\}/g, (match, index) => {
+            return text.replace(POSITIONAL_PLACEHOLDER_RE, (match, index) => {
                 const argIndex = Number(index);
                 return argIndex < args.length ? String(args[argIndex] ?? "") : match;
             });
         }
-        return text.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+        return text.replace(NAMED_PLACEHOLDER_RE, (match, key) => {
             return Object.prototype.hasOwnProperty.call(args, key) ? String(args[key] ?? "") : match;
         });
     }
@@ -17825,7 +18441,15 @@ class LocalizationModule extends FLFrameworkModule {
         if (typeof texts !== "object" || texts == null || Array.isArray(texts)) {
             return false;
         }
-        return Object.values(texts).every((value) => value == null || typeof value === "string");
+        for (const key in texts) {
+            if (Object.prototype.hasOwnProperty.call(texts, key)) {
+                const value = texts[key];
+                if (value != null && typeof value !== "string") {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 }
 
@@ -19442,28 +20066,74 @@ class RedDotModule extends FLFrameworkModule {
         return this._nodes.get(this.normalizeId(id, "RedDot id is invalid."))?.key ?? null;
     }
     /**
-     * 立即刷新所有脏红点节点。
+     * 立即刷新所有脏红点节点（按树深度自底向上分层单趟归并，避免祖先节点在同一轮刷新中被重复重算与重复通知）。
      */
     flush() {
+        if (this._dirtyNodeIds.size === 0) {
+            return;
+        }
         let guard = 0;
         while (this._dirtyNodeIds.size > 0) {
             if (++guard > 10000) {
                 throw new FlFrameworkException("RedDot dirty flush exceeded safety limit.");
             }
-            const dirtyIds = Array.from(this._dirtyNodeIds);
-            this._dirtyNodeIds.clear();
-            for (const id of dirtyIds) {
+            const buckets = [];
+            let maxDepth = 0;
+            for (const id of this._dirtyNodeIds) {
                 const node = this._nodes.get(id);
                 if (!node) {
                     continue;
                 }
-                this.evaluateNodeRules(node);
-                const result = this.recomputeNode(node);
-                if (result.stateChanged) {
-                    this.notifyNode(node);
+                const depth = node.key.segments.length;
+                if (depth > maxDepth) {
+                    maxDepth = depth;
                 }
-                if (result.semanticChanged && node.parentId) {
-                    this._dirtyNodeIds.add(node.parentId);
+                let bucket = buckets[depth];
+                if (!bucket) {
+                    bucket = [];
+                    buckets[depth] = bucket;
+                }
+                bucket.push(id);
+            }
+            this._dirtyNodeIds.clear();
+            const queuedInPass = new Set();
+            for (let depth = maxDepth; depth >= 0; depth--) {
+                const bucket = buckets[depth];
+                if (!bucket) {
+                    continue;
+                }
+                for (let i = 0; i < bucket.length; i++) {
+                    const id = bucket[i];
+                    const node = this._nodes.get(id);
+                    if (!node) {
+                        continue;
+                    }
+                    this.evaluateNodeRules(node);
+                    const result = this.recomputeNode(node);
+                    if (result.stateChanged) {
+                        this.notifyNode(node);
+                    }
+                    if (result.semanticChanged && node.parentId) {
+                        const parentNode = this._nodes.get(node.parentId);
+                        const parentDepth = parentNode ? parentNode.key.segments.length : -1;
+                        if (parentNode && parentDepth >= 0 && parentDepth < depth) {
+                            if (!queuedInPass.has(node.parentId)) {
+                                queuedInPass.add(node.parentId);
+                                let parentBucket = buckets[parentDepth];
+                                if (!parentBucket) {
+                                    parentBucket = [];
+                                    buckets[parentDepth] = parentBucket;
+                                }
+                                else if (parentBucket.includes(node.parentId)) {
+                                    continue;
+                                }
+                                parentBucket.push(node.parentId);
+                            }
+                        }
+                        else {
+                            this._dirtyNodeIds.add(node.parentId);
+                        }
+                    }
                 }
             }
         }
@@ -19527,24 +20197,56 @@ class RedDotModule extends FLFrameworkModule {
         node.ruleError = ruleError;
     }
     recomputeNode(node) {
-        const sourceCounts = [];
+        const mode = node.aggregate;
+        let count = 0;
+        let hasPositive = false;
+        const foldCount = (c) => {
+            if (c > 0) {
+                hasPositive = true;
+                if (mode === "any") {
+                    count = c;
+                    return true;
+                }
+                if (mode === "max") {
+                    if (c > count) {
+                        count = c;
+                    }
+                    return false;
+                }
+                count += c;
+            }
+            return false;
+        };
+        let shortCircuited = false;
         if (node.hasManualValue) {
-            sourceCounts.push(this.toCount(node.manualValue));
+            shortCircuited = foldCount(this.toCount(node.manualValue));
         }
-        for (const value of node.ruleValues.values()) {
-            sourceCounts.push(this.toCount(value));
-        }
-        if (node.aggregate !== "self") {
-            for (const childId of node.children) {
-                const child = this._nodes.get(childId);
-                if (child) {
-                    sourceCounts.push(child.state.count);
+        if (!shortCircuited && node.ruleValues.size > 0) {
+            for (const value of node.ruleValues.values()) {
+                if (foldCount(this.toCount(value))) {
+                    shortCircuited = true;
+                    break;
                 }
             }
         }
-        const count = this.aggregateCounts(sourceCounts, node.aggregate);
+        if (!shortCircuited && mode !== "self" && node.children.size > 0) {
+            for (const childId of node.children) {
+                const child = this._nodes.get(childId);
+                if (child && foldCount(child.state.count)) {
+                    break;
+                }
+            }
+        }
         const value = count > 0 ? count : false;
-        const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
+        const source = node.ruleError
+            ? "rule-error"
+            : !hasPositive
+                ? "empty"
+                : node.hasManualValue
+                    ? "manual"
+                    : node.ruleValues.size > 0
+                        ? "rule"
+                        : "children";
         const semanticChanged = node.state.count !== count
             || node.state.active !== (count > 0)
             || node.state.error !== node.ruleError;
@@ -19556,43 +20258,18 @@ class RedDotModule extends FLFrameworkModule {
         }
         return { stateChanged, semanticChanged };
     }
-    aggregateCounts(counts, mode) {
-        let result = 0;
-        switch (mode) {
-            case "any":
-                for (const count of counts) {
-                    if (count > 0) {
-                        return count;
-                    }
-                }
-                return 0;
-            case "max":
-                for (const count of counts) {
-                    result = Math.max(result, count);
-                }
-                return result;
-            case "self":
-            case "sum":
-            default:
-                for (const count of counts) {
-                    result += count;
-                }
-                return result;
-        }
-    }
-    resolveSource(node, counts) {
-        if (counts.every((count) => count <= 0)) {
-            return "empty";
-        }
-        if (node.hasManualValue) {
-            return "manual";
-        }
-        if (node.ruleValues.size > 0) {
-            return "rule";
-        }
-        return "children";
-    }
     notifyNode(node) {
+        const size = node.listeners.size;
+        if (size === 0) {
+            return;
+        }
+        if (size === 1) {
+            const single = node.listeners.values().next().value;
+            if (single) {
+                this.safeNotify(single, node.state);
+            }
+            return;
+        }
         for (const listener of Array.from(node.listeners)) {
             this.safeNotify(listener, node.state);
         }
@@ -21008,6 +21685,7 @@ const INACTIVE_HANDLE = /*#__PURE__*/ Object.freeze({
  */
 class TimerModule extends FLFrameworkModule {
     _activeById = new Map();
+    _nodesByOwner = new Map();
     _groups = new Map();
     _nodePool = [];
     _head = null;
@@ -21343,8 +22021,8 @@ class TimerModule extends FLFrameworkModule {
             };
             node.onCancelInternal = settleCancelled;
             this.linkNode(node);
-            handle = new TimerHandleImpl(this, node.id);
             if (signal?.addEventListener) {
+                handle = new TimerHandleImpl(this, node.id);
                 signal.addEventListener("abort", onAbort, { once: true });
             }
         });
@@ -21371,15 +22049,18 @@ class TimerModule extends FLFrameworkModule {
         if (owner == null || this._head === null) {
             return 0;
         }
+        const ownerSet = this._nodesByOwner.get(owner);
+        if (!ownerSet || ownerSet.size === 0) {
+            return 0;
+        }
+        const snapshot = Array.from(ownerSet);
         let cancelled = 0;
-        let current = this._head;
-        while (current !== null) {
-            const nextNode = current.next;
-            if (current.inUse && current.owner === owner) {
-                this.unlinkAndRecycle(current, true);
+        for (let i = 0; i < snapshot.length; i++) {
+            const node = snapshot[i];
+            if (node.inUse && node.owner === owner) {
+                this.unlinkAndRecycle(node, true);
                 cancelled += 1;
             }
-            current = nextNode;
         }
         return cancelled;
     }
@@ -21696,6 +22377,14 @@ class TimerModule extends FLFrameworkModule {
             this._tail = node;
         }
         this._activeById.set(node.id, node);
+        if (node.owner !== null) {
+            let ownerSet = this._nodesByOwner.get(node.owner);
+            if (!ownerSet) {
+                ownerSet = new Set();
+                this._nodesByOwner.set(node.owner, ownerSet);
+            }
+            ownerSet.add(node);
+        }
         if (node.groupState) {
             node.groupState.activeCount += 1;
         }
@@ -21705,6 +22394,7 @@ class TimerModule extends FLFrameworkModule {
             return;
         }
         const timerId = node.id;
+        const nodeOwner = node.owner;
         const cancelHook = notifyCancel ? node.onCancelInternal : null;
         if (this._cursorNext === node) {
             this._cursorNext = node.next;
@@ -21722,6 +22412,15 @@ class TimerModule extends FLFrameworkModule {
             this._tail = node.prev;
         }
         this._activeById.delete(timerId);
+        if (nodeOwner !== null) {
+            const ownerSet = this._nodesByOwner.get(nodeOwner);
+            if (ownerSet) {
+                ownerSet.delete(node);
+                if (ownerSet.size === 0) {
+                    this._nodesByOwner.delete(nodeOwner);
+                }
+            }
+        }
         if (node.groupState && node.groupState.activeCount > 0) {
             node.groupState.activeCount -= 1;
         }
@@ -22093,24 +22792,38 @@ class AudioHandleImpl {
         this._module.setInstancePitch(this.playId, pitch);
     }
 }
+class DroppedAudioHandleImpl {
+    assetKey;
+    channel;
+    playId = 0;
+    isPlaying = false;
+    isPaused = false;
+    constructor(assetKey, channel) {
+        this.assetKey = assetKey;
+        this.channel = channel;
+    }
+    stop() { }
+    pause() { }
+    resume() { }
+    setVolume() { }
+    setPitch() { }
+}
+const DROPPED_HANDLE_CACHE = new Map();
+const MAX_DROPPED_HANDLE_CACHE = 128;
 function createDroppedHandle(assetKey, channel) {
-    return {
-        playId: 0,
-        assetKey,
-        channel,
-        isPlaying: false,
-        isPaused: false,
-        stop() {
-        },
-        pause() {
-        },
-        resume() {
-        },
-        setVolume() {
-        },
-        setPitch() {
+    const cacheKey = `${channel}:${assetKey}`;
+    let handle = DROPPED_HANDLE_CACHE.get(cacheKey);
+    if (!handle) {
+        if (DROPPED_HANDLE_CACHE.size >= MAX_DROPPED_HANDLE_CACHE) {
+            const firstKey = DROPPED_HANDLE_CACHE.keys().next().value;
+            if (firstKey !== undefined) {
+                DROPPED_HANDLE_CACHE.delete(firstKey);
+            }
         }
-    };
+        handle = new DroppedAudioHandleImpl(assetKey, channel);
+        DROPPED_HANDLE_CACHE.set(cacheKey, handle);
+    }
+    return handle;
 }
 function isDirectClipDescriptor(source) {
     return typeof source === "object" && source !== null && "clip" in source && source.clip != null;

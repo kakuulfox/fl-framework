@@ -538,10 +538,16 @@ export function resolveGodotAudioPlayerFactory<TPlayer extends { name?: string |
     );
 }
 
+let cachedRequiredGodotNamespace: Record<string, unknown> | null | undefined;
+
 function resolveAmbientGodotNamespace(): Record<string, unknown> | null {
     const globalObj = globalThis as Record<string, unknown>;
     if (globalObj.godot && typeof globalObj.godot === "object") {
         return globalObj.godot as Record<string, unknown>;
+    }
+
+    if (cachedRequiredGodotNamespace !== undefined) {
+        return cachedRequiredGodotNamespace;
     }
 
     const godotModuleId = "godot";
@@ -549,12 +555,14 @@ function resolveAmbientGodotNamespace(): Record<string, unknown> | null {
         try {
             const loaded = require(godotModuleId);
             if (loaded && typeof loaded === "object") {
-                return loaded as Record<string, unknown>;
+                cachedRequiredGodotNamespace = loaded as Record<string, unknown>;
+                return cachedRequiredGodotNamespace;
             }
         } catch {
             // Ignore when "godot" module is absent in pure ESM / custom JS VMs.
         }
     }
 
+    cachedRequiredGodotNamespace = null;
     return null;
 }

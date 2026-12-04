@@ -1,4 +1,4 @@
-# fl-framework (v1.3.0)
+# fl-framework (v1.3.1)
 
 Engine-agnostic TypeScript game framework core with commercial-grade adapters for **Cocos Creator**, **Godot (GodotJS)**, **Unity (PuerTS)**, and **MiniGame** hosts (WeChat / Douyin / Alipay / QuickGame).
 

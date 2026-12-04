@@ -22,6 +22,7 @@ export class EntityGroup implements IEntityGroup {
     private readonly _entityGroupHelper: IEntityGroupHelper;
     private readonly _instancePool: IObjectPool<EntityInstanceObject>;
     private readonly _entityList: FLFrameworkLinkedList<IEntity>;
+    private readonly _entityNodeByIdMap: Map<number, LinkedListNode<IEntity>>;
     private _cachedNode: LinkedListNode<IEntity> | null;
 
     constructor(groupName: string, instanceAutoReleaseInterval: number, instanceCapacity: number, instanceExpireTime: number, instancePriority: number, entityGroupHelper: IEntityGroupHelper, objectPoolManager: IObjectPoolModule) {
@@ -38,6 +39,7 @@ export class EntityGroup implements IEntityGroup {
             ? objectPoolManager.getObjectPool(EntityInstanceObject, poolName)!
             : objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, poolName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
         this._entityList = new FLFrameworkLinkedList<IEntity>();
+        this._entityNodeByIdMap = new Map<number, LinkedListNode<IEntity>>();
         this._cachedNode = null;
     }
 
@@ -116,16 +118,11 @@ export class EntityGroup implements IEntityGroup {
     hasEntity(entityAssetName: string): boolean;
     hasEntity(entityId: number | string): boolean {
         if (typeof entityId === "number") {
-            for (const entity of this._entityList) {
-                if (entity.id === entityId) {
-                    return true;
-                }
-            }
-        } else {
-            for (const entity of this._entityList) {
-                if (entity.entityAssetName === entityId) {
-                    return true;
-                }
+            return this._entityNodeByIdMap.has(entityId);
+        }
+        for (let current = this._entityList.first; current != null; current = current.next) {
+            if (current.value.entityAssetName === entityId) {
+                return true;
             }
         }
         return false;
@@ -134,16 +131,11 @@ export class EntityGroup implements IEntityGroup {
     getEntity(entityAssetName: string): IEntity | null;
     getEntity(entityId: number | string): IEntity | null {
         if (typeof entityId === "number") {
-            for (const entity of this._entityList) {
-                if (entity.id === entityId) {
-                    return entity;
-                }
-            }
-        } else {
-            for (const entity of this._entityList) {
-                if (entity.entityAssetName === entityId) {
-                    return entity;
-                }
+            return this._entityNodeByIdMap.get(entityId)?.value ?? null;
+        }
+        for (let current = this._entityList.first; current != null; current = current.next) {
+            if (current.value.entityAssetName === entityId) {
+                return current.value;
             }
         }
         return null;
@@ -154,15 +146,14 @@ export class EntityGroup implements IEntityGroup {
         outList = outList || [];
         outList.length = 0;
         if (typeof entityId === "number") {
-            for (const entity of this._entityList) {
-                if (entity.id === entityId) {
-                    outList.push(entity);
-                }
+            const node = this._entityNodeByIdMap.get(entityId);
+            if (node) {
+                outList.push(node.value);
             }
         } else {
-            for (const entity of this._entityList) {
-                if (entity.entityAssetName === entityId) {
-                    outList.push(entity);
+            for (let current = this._entityList.first; current != null; current = current.next) {
+                if (current.value.entityAssetName === entityId) {
+                    outList.push(current.value);
                 }
             }
         }
@@ -171,7 +162,9 @@ export class EntityGroup implements IEntityGroup {
     getAllEntities(outList?: IEntity[]): IEntity[] {
         outList = outList || [];
         outList.length = 0;
-        outList.push(...this._entityList);
+        for (let current = this._entityList.first; current != null; current = current.next) {
+            outList.push(current.value);
+        }
         return outList;
     }
 
@@ -183,7 +176,8 @@ export class EntityGroup implements IEntityGroup {
         if (!entity) {
             throw new FlFrameworkException(`Entity is invalid.`);
         }
-        this._entityList.addLast(entity);
+        const node = this._entityList.addLast(entity);
+        this._entityNodeByIdMap.set(entity.id, node);
     }
 
     /**
@@ -193,6 +187,12 @@ export class EntityGroup implements IEntityGroup {
     removeEntity(entity: IEntity): void {
         if (this._cachedNode && this._cachedNode.value === entity) {
             this._cachedNode = this._cachedNode.next;
+        }
+        const indexedNode = this._entityNodeByIdMap.get(entity.id);
+        if (indexedNode && indexedNode.value === entity) {
+            this._entityNodeByIdMap.delete(entity.id);
+            this._entityList.remove(indexedNode);
+            return;
         }
         if (!this._entityList.remove(entity)) {
             throw new FlFrameworkException(`Entity group ${this._name} not exists specified entity ${entity.id} ${entity.entityAssetName}.`);

@@ -1,5 +1,5 @@
 # FL-Framework 架构总览与交接文档
-> 更新时间：2026-12-04（对应版本 `v1.3.0`）
+> 更新时间：2026-12-04（对应版本 `v1.3.1`）
 > 适用场景：给维护者、业务接入负责人及协作 AI 提供完整的架构全景与演进结论
 
 ## 1. 一句话定位
@@ -16,7 +16,8 @@
 
 ### 2.2 通用业务运行时模块层（零引擎依赖）
 - 目录：`src/event`、`src/fsm`、`src/procedure`、`src/task`、`src/timer`、`src/audio`、`src/asset`、`src/object-pool`、`src/ui`、`src/entity`、`src/network`、`src/http`、`src/storage`、`src/database`、`src/red-dot`、`src/guide`、`src/localization`
-- 关键演进结论（`v1.3.0`）：
+- 关键演进结论（`v1.3.1`）：
+  - **内核热路径硬化**：环形缓冲 `Queue`、LIFO `ReferenceCollection`（`Symbol` 槽位去重，`0 B/op` 池化归还）、对象池按名 LIFO 空闲栈 + 链表节点缓存（`spawn`/`unspawn` 严格 `O(1)`）、`EventPool` 按宿主 `O(K)` 解绑与零 Map 操作重入游标栈、`FLFrameworkLaunch.getModule` 构造函数缓存（`O(1)`）。
   - **UI 系统**：五层语义栈（`Page` / `HUD` / `Popup` / `Overlay` / `Toast`）、`StackNew` 多实例页面栈导航、并发异步加载 `FocusExisting` 合并、跨层 `UIFreezeCoordinator` 冻结会话管理；`VirtualListController` 原生支持单列、多列 Grid、小数世界坐标与 `Float64Array` 二分查找不定高列表。
   - **网络与协议**：同时支持 `WebSocketChannel` 与面向 TCP/KCP 字节流的 `StreamNetChannel`（含位运算 `LengthPrefixedPacketFramer` 与峰值缓冲自动收缩）；统一 `Notify / Request / Response / Push` 四类消息与 `sequence` RPC 语义；`fl-framework/protobuf` 采用 `protobufjs/light` + 纯闭包反射编解码，**0 `eval` / 0 `Function`**，体积缩减至 `74.3 KB` minified。
   - **资源与对象池**：`FLAssetRecord` `O(1)` 引用计数、`FLAssetScope` `O(scopeAssets)` 定向释放、UI/Entity/Audio 全链路归还 `FLAssetHandle` 至引用池。

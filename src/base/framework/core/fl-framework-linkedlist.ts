@@ -1,5 +1,4 @@
 import { LinkedList, LinkedListNode } from "../../../util/linked-list";
-import { Queue } from "../../../util/queue";
 
 /*
  * @Author: Feeling
@@ -12,11 +11,11 @@ import { Queue } from "../../../util/queue";
 export class FLFrameworkLinkedList<T> implements Iterable<T> {
 
     private readonly _linkedList: LinkedList<T>;
-    private readonly _cachedNodes: Queue<LinkedListNode<T>>;
+    private readonly _cachedNodes: LinkedListNode<T>[];
 
     constructor() {
         this._linkedList = new LinkedList<T>();
-        this._cachedNodes = new Queue<LinkedListNode<T>>();
+        this._cachedNodes = [];
     }
 
     /**
@@ -30,7 +29,7 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
      * 缓存的节点数量。
      */
     get cacheNodeCount() {
-        return this._cachedNodes.size;
+        return this._cachedNodes.length;
     }
 
     /**
@@ -115,7 +114,7 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
     }
 
     clearCacheNodes(){
-        this._cachedNodes.clear();
+        this._cachedNodes.length = 0;
     }
 
     contains(value: T): boolean {
@@ -173,9 +172,8 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
 
 
     acquireNode(value: T): LinkedListNode<T> {
-
-        if (this._cachedNodes.size > 0) {
-            const cachedNode = this._cachedNodes.dequeue()!;
+        if (this._cachedNodes.length > 0) {
+            const cachedNode = this._cachedNodes.pop()!;
             cachedNode.value = value;
             cachedNode.list = null;
             cachedNode.next = null;
@@ -190,7 +188,7 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
         node.list = null;
         node.next = null;
         node.prev = null;
-        this._cachedNodes.enqueue(node);
+        this._cachedNodes.push(node);
     }
 
     add(value: T | LinkedListNode<T>) {

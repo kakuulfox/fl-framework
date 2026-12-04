@@ -1,11 +1,51 @@
-import { Queue } from "../../util/queue";
 import { Constructor } from "../data-struct/type";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { IReference } from "./i-reference";
 
+const POOLED_MARK = Symbol("fl.reference.pooled");
+
+type MarkableReference = IReference & {
+    [POOLED_MARK]?: boolean;
+};
+
+function markReferencePooledState(reference: IReference, isPooled: boolean, fallbackSet: Set<IReference> | null): Set<IReference> | null {
+    const markable = reference as MarkableReference;
+    if (POOLED_MARK in markable) {
+        markable[POOLED_MARK] = isPooled;
+        return fallbackSet;
+    }
+    if (Object.isExtensible(reference)) {
+        Object.defineProperty(reference, POOLED_MARK, {
+            value: isPooled,
+            writable: true,
+            enumerable: false,
+            configurable: true
+        });
+        return fallbackSet;
+    }
+    if (isPooled) {
+        const set = fallbackSet ?? new Set<IReference>();
+        set.add(reference);
+        return set;
+    }
+    fallbackSet?.delete(reference);
+    return fallbackSet;
+}
+
+function isReferencePooled(reference: IReference, fallbackSet: Set<IReference> | null): boolean {
+    if (!reference) {
+        return false;
+    }
+    const markable = reference as MarkableReference;
+    if (markable[POOLED_MARK] === true) {
+        return true;
+    }
+    return fallbackSet !== null && fallbackSet.has(reference);
+}
+
 export class ReferenceCollection<T extends Constructor<IReference>> {
-    private readonly _referenceQueue: Queue<IReference>;
-    private readonly _pooledSet: Set<IReference>;
+    private readonly _freeStack: IReference[];
+    private _nonExtensiblePooledSet: Set<IReference> | null;
     private readonly _referenceType: T;
     private _usingReferenceCount: number;
     private _acquireReferenceCount: number;
@@ -14,8 +54,8 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
     private _removeReferenceCount: number;
 
     constructor(referenceType: T) {
-        this._referenceQueue = new Queue<IReference>();
-        this._pooledSet = new Set<IReference>();
+        this._freeStack = [];
+        this._nonExtensiblePooledSet = null;
         this._referenceType = referenceType;
         this._usingReferenceCount = 0;
         this._acquireReferenceCount = 0;
@@ -45,7 +85,7 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
     }
 
     get size(): number {
-        return this._referenceQueue.size;
+        return this._freeStack.length;
     }
 
     get referenceType(): T {
@@ -63,18 +103,20 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
         }
         this._usingReferenceCount++;
         this._acquireReferenceCount++;
-        if (this._referenceQueue.size > 0) {
-            const reference = this._referenceQueue.dequeue() as InstanceType<T>;
-            this._pooledSet.delete(reference);
+        if (this._freeStack.length > 0) {
+            const reference = this._freeStack.pop() as InstanceType<T>;
+            this._nonExtensiblePooledSet = markReferencePooledState(reference, false, this._nonExtensiblePooledSet);
             reference.reuse?.();
             return reference;
         }
         this._addReferenceCount++;
-        return new type() as InstanceType<T>;
+        const created = new type() as InstanceType<T>;
+        this._nonExtensiblePooledSet = markReferencePooledState(created, false, this._nonExtensiblePooledSet);
+        return created;
     }
 
     release(reference: IReference, enableStrictCheck?: boolean): void {
-        if (this._pooledSet.has(reference)) {
+        if (isReferencePooled(reference, this._nonExtensiblePooledSet)) {
             if (enableStrictCheck) {
                 throw new FlFrameworkException("The reference has been repeat released.");
             }
@@ -97,9 +139,9 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
             throw releaseError;
         }
 
-        if (this._referenceQueue && reference) {
-            this._referenceQueue.enqueue(reference);
-            this._pooledSet.add(reference);
+        if (reference) {
+            this._freeStack.push(reference);
+            this._nonExtensiblePooledSet = markReferencePooledState(reference, true, this._nonExtensiblePooledSet);
         }
     }
 
@@ -116,29 +158,34 @@ export class ReferenceCollection<T extends Constructor<IReference>> {
         this._addReferenceCount += count;
         while (count-- > 0) {
             const instance = new type() as InstanceType<T>;
-            this._referenceQueue.enqueue(instance);
-            this._pooledSet.add(instance);
+            this._freeStack.push(instance);
+            this._nonExtensiblePooledSet = markReferencePooledState(instance, true, this._nonExtensiblePooledSet);
         }
     }
 
     remove(count: number): void {
-        if (count > this._referenceQueue.size) {
-            count = this._referenceQueue.size;
+        if (count > this._freeStack.length) {
+            count = this._freeStack.length;
         }
         this._removeReferenceCount += count;
         while (count-- > 0) {
-            if (this._referenceQueue.size > 0) {
-                const removed = this._referenceQueue.dequeue();
-                if (removed) {
-                    this._pooledSet.delete(removed);
-                }
+            const removed = this._freeStack.pop();
+            if (removed) {
+                this._nonExtensiblePooledSet = markReferencePooledState(removed, false, this._nonExtensiblePooledSet);
             }
         }
     }
 
     removeAll(): void {
-        this._removeReferenceCount += this._referenceQueue.size;
-        this._referenceQueue.clear();
-        this._pooledSet.clear();
+        const len = this._freeStack.length;
+        this._removeReferenceCount += len;
+        for (let i = 0; i < len; i++) {
+            const item = this._freeStack[i];
+            if (item) {
+                this._nonExtensiblePooledSet = markReferencePooledState(item, false, this._nonExtensiblePooledSet);
+            }
+        }
+        this._freeStack.length = 0;
+        this._nonExtensiblePooledSet?.clear();
     }
 }

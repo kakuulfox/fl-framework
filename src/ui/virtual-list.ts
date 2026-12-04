@@ -280,13 +280,27 @@ export class VirtualListController<T> {
     private _getKey: (item: T, index: number) => VirtualListItemKey = (_, index) => index;
     private _dataVersion = 0;
 
-    private _cachedMeasureKey = "";
+    private _cachedMeasureVersion = -1;
+    private _cachedMeasureCount = -1;
+    private _cachedMeasureItemSize = -1;
+    private _cachedMeasureRowGap = -1;
+    private _cachedMeasurePaddingStart = -1;
     private _cachedMeasureResolver: ((index: number) => number) | undefined;
     private _cachedOffsets: Float64Array | null = null;
     private _cachedSizes: Float64Array | null = null;
     private _cachedContentEnd = 0;
 
-    private _cachedFrameSignature = "";
+    private _cachedFrameVersion = -1;
+    private _cachedStartIndex = -1;
+    private _cachedEndIndex = -2;
+    private _cachedTotalSize = -1;
+    private _cachedOffsetBefore = -1;
+    private _cachedItemSize = -1;
+    private _cachedColumns = -1;
+    private _cachedRowGap = -1;
+    private _cachedColumnGap = -1;
+    private _cachedCrossItemSize = -1;
+    private _cachedPaddingStart = -1;
     private _cachedFrameResolver: ((index: number) => number) | undefined;
     private _cachedFrame: VirtualListRenderFrame<T> | null = null;
 
@@ -321,90 +335,102 @@ export class VirtualListController<T> {
      * @returns 可见范围与条目描述。
      */
     render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T> {
-        const layout = normalizeLayout({
-            ...viewport,
-            itemCount: this._items.length
-        });
+        const itemCount = this._items.length;
+        const itemSize = normalizePositiveSize(viewport.itemSize, 1);
+        const viewportSize = normalizeNonNegative(viewport.viewportSize);
+        const scrollOffset = normalizeNonNegative(viewport.scrollOffset);
+        const rawOverscan = Number.isFinite(viewport.overscan) ? (viewport.overscan as number) : 1;
+        const overscan = Math.max(0, Math.floor(rawOverscan));
+        const rawColumns = Number.isFinite(viewport.columns) ? (viewport.columns as number) : 1;
+        const columns = Math.max(1, Math.floor(rawColumns));
+        const rowGap = normalizeNonNegative(viewport.rowGap);
+        const columnGap = normalizeNonNegative(viewport.columnGap);
+        const crossItemSize = normalizeNonNegative(viewport.crossItemSize);
+        const paddingStart = normalizeNonNegative(viewport.paddingStart);
+        const paddingEnd = normalizeNonNegative(viewport.paddingEnd);
+        const itemSizeResolver = typeof viewport.itemSizeResolver === "function" ? viewport.itemSizeResolver : undefined;
 
-        let range: VirtualListRange;
+        let startIndex = 0;
+        let endIndex = -1;
+        let totalSize = paddingStart + paddingEnd;
+        let offsetBefore = 0;
         let varOffsets: Float64Array | null = null;
         let varSizes: Float64Array | null = null;
 
-        if (layout.columns === 1 && layout.itemSizeResolver && layout.itemCount > 0) {
-            const measureKey = `${this._dataVersion}|${layout.itemCount}|${layout.itemSize}|${layout.rowGap}|${layout.paddingStart}`;
-            if (
-                this._cachedOffsets &&
-                this._cachedSizes &&
-                this._cachedMeasureKey === measureKey &&
-                this._cachedMeasureResolver === layout.itemSizeResolver
-            ) {
-                varOffsets = this._cachedOffsets;
-                varSizes = this._cachedSizes;
+        if (itemCount > 0) {
+            if (columns === 1 && itemSizeResolver) {
+                const resolved = this.ensureVariableMeasure(itemCount, itemSize, rowGap, paddingStart, itemSizeResolver);
+                varOffsets = resolved.offsets;
+                varSizes = resolved.sizes;
+                totalSize = this._cachedContentEnd + paddingEnd;
+                if (viewportSize > 0) {
+                    const firstRaw = findFirstVisibleVariableIndex(varOffsets, varSizes, scrollOffset);
+                    const lastRaw = findLastVisibleVariableIndex(varOffsets, scrollOffset + viewportSize, firstRaw);
+                    startIndex = Math.max(0, firstRaw - overscan);
+                    endIndex = Math.min(itemCount - 1, lastRaw + overscan);
+                    offsetBefore = varOffsets[startIndex];
+                }
             } else {
-                const built = buildVariableOffsets(
-                    layout.itemCount,
-                    layout.itemSize,
-                    layout.rowGap,
-                    layout.paddingStart,
-                    layout.itemSizeResolver
-                );
-                varOffsets = built.offsets;
-                varSizes = built.sizes;
-                this._cachedOffsets = varOffsets;
-                this._cachedSizes = varSizes;
-                this._cachedContentEnd = built.contentEnd;
-                this._cachedMeasureKey = measureKey;
-                this._cachedMeasureResolver = layout.itemSizeResolver;
+                const rowCount = Math.ceil(itemCount / columns);
+                const rowStride = itemSize + rowGap;
+                totalSize = paddingStart + rowCount * itemSize + Math.max(0, rowCount - 1) * rowGap + paddingEnd;
+                if (viewportSize > 0) {
+                    const adjustedScroll = Math.max(0, scrollOffset - paddingStart);
+                    const rawStartRow = Math.min(rowCount - 1, Math.floor(adjustedScroll / rowStride));
+                    const viewportEnd = Math.max(0, scrollOffset + viewportSize - paddingStart);
+                    const rawEndRow = Math.min(
+                        rowCount - 1,
+                        Math.max(rawStartRow, Math.floor(viewportEnd / rowStride))
+                    );
+                    const startRow = Math.max(0, rawStartRow - overscan);
+                    const endRow = Math.min(rowCount - 1, rawEndRow + overscan);
+                    startIndex = startRow * columns;
+                    endIndex = Math.min(itemCount - 1, (endRow + 1) * columns - 1);
+                    offsetBefore = startRow === 0 && paddingStart === 0 ? 0 : paddingStart + startRow * rowStride;
+                }
             }
-
-            const totalSize = this._cachedContentEnd + layout.paddingEnd;
-            if (layout.viewportSize === 0) {
-                range = {
-                    startIndex: 0,
-                    endIndex: -1,
-                    visibleCount: 0,
-                    totalSize,
-                    offsetBefore: 0
-                };
-            } else {
-                const firstRaw = findFirstVisibleVariableIndex(varOffsets, varSizes, layout.scrollOffset);
-                const lastRaw = findLastVisibleVariableIndex(varOffsets, layout.scrollOffset + layout.viewportSize, firstRaw);
-                const startIndex = Math.max(0, firstRaw - layout.overscan);
-                const endIndex = Math.min(layout.itemCount - 1, lastRaw + layout.overscan);
-                range = {
-                    startIndex,
-                    endIndex,
-                    visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
-                    totalSize,
-                    offsetBefore: varOffsets[startIndex]
-                };
-            }
-        } else {
-            range = calculateVirtualListRange(layout);
         }
 
-        const frameSignature = `${this._dataVersion}|${range.startIndex}|${range.endIndex}|${range.totalSize}|${range.offsetBefore}|${layout.itemSize}|${layout.columns}|${layout.rowGap}|${layout.columnGap}|${layout.crossItemSize}|${layout.paddingStart}`;
         if (
-            this._cachedFrame &&
-            this._cachedFrameSignature === frameSignature &&
-            this._cachedFrameResolver === layout.itemSizeResolver
+            this._cachedFrame !== null &&
+            this._cachedFrameVersion === this._dataVersion &&
+            this._cachedStartIndex === startIndex &&
+            this._cachedEndIndex === endIndex &&
+            this._cachedTotalSize === totalSize &&
+            this._cachedOffsetBefore === offsetBefore &&
+            this._cachedItemSize === itemSize &&
+            this._cachedColumns === columns &&
+            this._cachedRowGap === rowGap &&
+            this._cachedColumnGap === columnGap &&
+            this._cachedCrossItemSize === crossItemSize &&
+            this._cachedPaddingStart === paddingStart &&
+            this._cachedFrameResolver === itemSizeResolver
         ) {
             return this._cachedFrame;
         }
 
-        const views: VirtualListItemView<T>[] = [];
-        const rowStride = layout.itemSize + layout.rowGap;
-        const colStride = layout.crossItemSize + layout.columnGap;
+        const visibleCount = endIndex >= startIndex ? endIndex - startIndex + 1 : 0;
+        const range: VirtualListRange = {
+            startIndex,
+            endIndex,
+            visibleCount,
+            totalSize,
+            offsetBefore
+        };
 
-        for (let index = range.startIndex; index <= range.endIndex; index += 1) {
+        const views: VirtualListItemView<T>[] = [];
+        const rowStride = itemSize + rowGap;
+        const colStride = crossItemSize + columnGap;
+
+        for (let index = startIndex; index <= endIndex; index += 1) {
             const item = this._items[index];
             if (item === undefined) {
                 continue;
             }
-            const rowIndex = layout.columns === 1 ? index : Math.floor(index / layout.columns);
-            const columnIndex = layout.columns === 1 ? 0 : index % layout.columns;
-            const offset = varOffsets ? varOffsets[index] : layout.paddingStart + rowIndex * rowStride;
-            const size = varSizes ? varSizes[index] : layout.itemSize;
+            const rowIndex = columns === 1 ? index : Math.floor(index / columns);
+            const columnIndex = columns === 1 ? 0 : index % columns;
+            const offset = varOffsets ? varOffsets[index] : paddingStart + rowIndex * rowStride;
+            const size = varSizes ? varSizes[index] : itemSize;
             const crossOffset = columnIndex === 0 ? 0 : columnIndex * colStride;
 
             views.push({
@@ -423,8 +449,18 @@ export class VirtualListController<T> {
             range,
             items: views
         };
-        this._cachedFrameSignature = frameSignature;
-        this._cachedFrameResolver = layout.itemSizeResolver;
+        this._cachedFrameVersion = this._dataVersion;
+        this._cachedStartIndex = startIndex;
+        this._cachedEndIndex = endIndex;
+        this._cachedTotalSize = totalSize;
+        this._cachedOffsetBefore = offsetBefore;
+        this._cachedItemSize = itemSize;
+        this._cachedColumns = columns;
+        this._cachedRowGap = rowGap;
+        this._cachedColumnGap = columnGap;
+        this._cachedCrossItemSize = crossItemSize;
+        this._cachedPaddingStart = paddingStart;
+        this._cachedFrameResolver = itemSizeResolver;
         this._cachedFrame = frame;
         return frame;
     }
@@ -436,36 +472,63 @@ export class VirtualListController<T> {
      * @returns 目标滚动偏移量。
      */
     getScrollOffsetForIndex(index: number, itemSizeOrOptions: number | VirtualListScrollTargetOptions): number {
-        if (this._items.length === 0) {
+        const itemCount = this._items.length;
+        if (itemCount === 0) {
             return 0;
         }
         const safeIndex = Number.isFinite(index) ? Math.floor(index) : 0;
-        const normalizedIndex = Math.min(Math.max(0, safeIndex), this._items.length - 1);
+        const normalizedIndex = Math.min(Math.max(0, safeIndex), itemCount - 1);
 
         if (typeof itemSizeOrOptions === "number") {
             const safeItemSize = normalizePositiveSize(itemSizeOrOptions, 1);
             return normalizedIndex * safeItemSize;
         }
 
-        const layout = normalizeLayout({
-            ...itemSizeOrOptions,
-            itemCount: this._items.length,
-            scrollOffset: 0,
-            viewportSize: 1
-        });
+        const itemSize = normalizePositiveSize(itemSizeOrOptions.itemSize, 1);
+        const rawColumns = Number.isFinite(itemSizeOrOptions.columns) ? (itemSizeOrOptions.columns as number) : 1;
+        const columns = Math.max(1, Math.floor(rawColumns));
+        const rowGap = normalizeNonNegative(itemSizeOrOptions.rowGap);
+        const paddingStart = normalizeNonNegative(itemSizeOrOptions.paddingStart);
+        const itemSizeResolver = typeof itemSizeOrOptions.itemSizeResolver === "function" ? itemSizeOrOptions.itemSizeResolver : undefined;
 
-        if (layout.columns === 1 && layout.itemSizeResolver) {
-            const { offsets } = buildVariableOffsets(
-                layout.itemCount,
-                layout.itemSize,
-                layout.rowGap,
-                layout.paddingStart,
-                layout.itemSizeResolver
-            );
+        if (columns === 1 && itemSizeResolver) {
+            const { offsets } = this.ensureVariableMeasure(itemCount, itemSize, rowGap, paddingStart, itemSizeResolver);
             return offsets[normalizedIndex];
         }
 
-        const rowIndex = Math.floor(normalizedIndex / layout.columns);
-        return layout.paddingStart + rowIndex * (layout.itemSize + layout.rowGap);
+        const rowIndex = Math.floor(normalizedIndex / columns);
+        return paddingStart + rowIndex * (itemSize + rowGap);
+    }
+
+    private ensureVariableMeasure(
+        itemCount: number,
+        itemSize: number,
+        rowGap: number,
+        paddingStart: number,
+        resolver: (index: number) => number
+    ): { offsets: Float64Array; sizes: Float64Array } {
+        if (
+            this._cachedOffsets !== null &&
+            this._cachedSizes !== null &&
+            this._cachedMeasureVersion === this._dataVersion &&
+            this._cachedMeasureCount === itemCount &&
+            this._cachedMeasureItemSize === itemSize &&
+            this._cachedMeasureRowGap === rowGap &&
+            this._cachedMeasurePaddingStart === paddingStart &&
+            this._cachedMeasureResolver === resolver
+        ) {
+            return { offsets: this._cachedOffsets, sizes: this._cachedSizes };
+        }
+        const built = buildVariableOffsets(itemCount, itemSize, rowGap, paddingStart, resolver);
+        this._cachedOffsets = built.offsets;
+        this._cachedSizes = built.sizes;
+        this._cachedContentEnd = built.contentEnd;
+        this._cachedMeasureVersion = this._dataVersion;
+        this._cachedMeasureCount = itemCount;
+        this._cachedMeasureItemSize = itemSize;
+        this._cachedMeasureRowGap = rowGap;
+        this._cachedMeasurePaddingStart = paddingStart;
+        this._cachedMeasureResolver = resolver;
+        return { offsets: built.offsets, sizes: built.sizes };
     }
 }

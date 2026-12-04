@@ -127,7 +127,7 @@ function syncUnityFrameworkVendor() {
             path.join(sourceRoot, "fl-framework.internal.d.ts"),
             path.join(localLibsFrameworkRoot, "fl-framework.internal.d.ts")
         );
-        let version = "1.3.0";
+        let version = "1.3.1";
         if (fs.existsSync(rootPackageJsonPath)) {
             try {
                 version = JSON.parse(fs.readFileSync(rootPackageJsonPath, "utf8")).version || version;

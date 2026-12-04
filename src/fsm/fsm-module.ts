@@ -37,12 +37,14 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
     }
 
     private _fsmMap: Map<TypeNamePair, FsmBase>;
+    private readonly _fsmList: FsmBase[];
     private readonly _keyIndex: Map<Function, Map<string, TypeNamePair>>;
     private _tempFsmList: FsmBase[];
 
     constructor() {
         super();
         this._fsmMap = new Map();
+        this._fsmList = [];
         this._keyIndex = new Map();
         this._tempFsmList = [];
     }
@@ -70,20 +72,23 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      * @param realElapseSeconds 真实流逝时间，以秒为单位。
      */
     update(elapseSeconds: number, realElapseSeconds: number): void {
-        this._tempFsmList.length = 0;
-        if (this._fsmMap.size <= 0) {
+        const len = this._fsmList.length;
+        if (len <= 0) {
             return;
         }
-        for (const fsm of this._fsmMap.values()) {
-            this._tempFsmList.push(fsm);
+        const tempList = this._tempFsmList;
+        tempList.length = len;
+        for (let i = 0; i < len; i++) {
+            tempList[i] = this._fsmList[i];
         }
-        for (let i = 0; i < this._tempFsmList.length; i++) {
-            const fsm = this._tempFsmList[i];
+        for (let i = 0; i < len; i++) {
+            const fsm = tempList[i];
             if (fsm.isDestroyed) {
                 continue;
             }
             fsm.update(elapseSeconds, realElapseSeconds);
         }
+        tempList.length = 0;
     }
 
     /**
@@ -91,14 +96,15 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      */
     shutdown(): void {
         let shutdownError: unknown = null;
-        for (const fsm of this._fsmMap.values()) {
+        for (let i = 0; i < this._fsmList.length; i++) {
             try {
-                fsm.shutdown();
+                this._fsmList[i].shutdown();
             } catch (error) {
                 shutdownError ??= error;
             }
         }
         this._fsmMap.clear();
+        this._fsmList.length = 0;
         this._keyIndex.clear();
         this._tempFsmList.length = 0;
 
@@ -182,6 +188,7 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
         const typeNamePair = new TypeNamePair(ownerType, fsmName);
         const fsm = Fsm.create<T>(fsmName, owner, ...states);
         this._fsmMap.set(typeNamePair, fsm);
+        this._fsmList.push(fsm);
         this.registerIndexedKey(ownerType, fsmName, typeNamePair);
         return fsm;
     }
@@ -297,6 +304,10 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
         }
 
         const deleted = this._fsmMap.delete(fsmKey);
+        const idx = this._fsmList.indexOf(fsm);
+        if (idx >= 0) {
+            this._fsmList.splice(idx, 1);
+        }
         this.unregisterIndexedKey(fsmKey);
         if (destroyError != null) {
             throw destroyError;

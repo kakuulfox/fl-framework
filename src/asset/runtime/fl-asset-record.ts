@@ -50,6 +50,17 @@ export class FLAssetRecord {
         return Array.from(this._ownerRefCounts.keys());
     }
 
+    hasOwnerScope(scopeId: string): boolean {
+        return (this._ownerRefCounts.get(scopeId) ?? 0) > 0;
+    }
+
+    get singleOwnerScopeId(): string | null {
+        if (this._ownerRefCounts.size !== 1) {
+            return null;
+        }
+        return this._ownerRefCounts.keys().next().value ?? null;
+    }
+
     get parentAssetKeys(): string[] {
         return Array.from(this._parentAssetKeys.values());
     }

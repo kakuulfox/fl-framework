@@ -130,7 +130,13 @@ export abstract class MVVMDataBase {
      */
     patch(updates: Partial<MVVMDataFields<this>>): void {
         const mvvm = this.ensureMVVM();
-        Object.assign(this, updates);
+        const selfRecord = this as Record<string, unknown>;
+        const updateRecord = updates as Record<string, unknown>;
+        for (const key in updateRecord) {
+            if (Object.prototype.hasOwnProperty.call(updateRecord, key)) {
+                selfRecord[key] = updateRecord[key];
+            }
+        }
         mvvm.updateModel(updates);
     }
 

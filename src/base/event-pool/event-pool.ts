@@ -12,21 +12,23 @@ import { EventPoolModeType } from "./event-pool-mode-type";
 type OwnedEventRecord<T extends BaseEventArgs> = {
     id: EventKey;
     handler: FLEventHandler<T>;
+    node: LinkedListNode<FLEventHandler<T>>;
 };
 
 /*
  * @Author: Feeling
  * @Date: 2025-03-19 14:22:22
- * @LastEditTime: 2025-03-19 23:17:26
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-12-04 00:00:00
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\base\event-pool\event-pool.ts
  * @Description: 
  */
 export class EventPool<T extends BaseEventArgs> {
     private readonly _eventHandlerMap: FLFrameworkMultiMap<EventKey, FLEventHandler<T>>;
     private readonly _eventQueue: Queue<FLEvent<T>>;
-    private readonly _cacheNodeMap: Map<Object, LinkedListNode<FLEventHandler<T>> | null>;
-    private readonly _tempNodeMap: Map<Object, LinkedListNode<FLEventHandler<T>> | null>;
+    private readonly _dispatchIds: (EventKey | null)[];
+    private readonly _dispatchNextNodes: (LinkedListNode<FLEventHandler<T>> | null)[];
+    private _dispatchDepth: number;
     private readonly _ownerSubscriptions: Map<object | string, OwnedEventRecord<T>[]>;
     private _eventPoolModeType: EventPoolModeType;
     private _defaultEventHandler: FLEventHandler<T> | null;
@@ -34,8 +36,9 @@ export class EventPool<T extends BaseEventArgs> {
     constructor(eventPoolModeType: EventPoolModeType) {
         this._eventHandlerMap = new FLFrameworkMultiMap();
         this._eventQueue = new Queue<FLEvent<T>>();
-        this._cacheNodeMap = new Map<Object, LinkedListNode<FLEventHandler<T>> | null>();
-        this._tempNodeMap = new Map<Object, LinkedListNode<FLEventHandler<T>> | null>();
+        this._dispatchIds = [];
+        this._dispatchNextNodes = [];
+        this._dispatchDepth = 0;
         this._ownerSubscriptions = new Map<object | string, OwnedEventRecord<T>[]>();
         this._eventPoolModeType = eventPoolModeType;
         this._defaultEventHandler = null;
@@ -81,8 +84,9 @@ export class EventPool<T extends BaseEventArgs> {
     shutDown() {
         this.clear();
         this._eventHandlerMap.clear();
-        this._cacheNodeMap.clear();
-        this._tempNodeMap.clear();
+        this._dispatchIds.length = 0;
+        this._dispatchNextNodes.length = 0;
+        this._dispatchDepth = 0;
         this._ownerSubscriptions.clear();
         this._defaultEventHandler = null;
     }
@@ -123,14 +127,15 @@ export class EventPool<T extends BaseEventArgs> {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
+        let addedNode: LinkedListNode<FLEventHandler<T>>;
         if (!this._eventHandlerMap.contains(id)) {
-            this._eventHandlerMap.add(id, handler);
+            addedNode = this._eventHandlerMap.add(id, handler);
         } else if ((this._eventPoolModeType & EventPoolModeType.AllowMultiHandler) !== EventPoolModeType.AllowMultiHandler) {
             throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow multi handler.`);
         } else if ((this._eventPoolModeType & EventPoolModeType.AllowDuplicateHandler) !== EventPoolModeType.AllowDuplicateHandler && this.check(id, handler)) {
             throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow duplicate handler.`);
         } else {
-            this._eventHandlerMap.add(id, handler);
+            addedNode = this._eventHandlerMap.add(id, handler);
         }
 
         if (owner != null) {
@@ -139,7 +144,7 @@ export class EventPool<T extends BaseEventArgs> {
                 list = [];
                 this._ownerSubscriptions.set(owner, list);
             }
-            list.push({ id, handler });
+            list.push({ id, handler, node: addedNode });
         }
 
         let unsubscribed = false;
@@ -148,7 +153,7 @@ export class EventPool<T extends BaseEventArgs> {
                 return;
             }
             unsubscribed = true;
-            this.tryUnsubscribe(id, handler, owner);
+            this.unsubscribeNode(id, handler, addedNode, owner, false);
         };
     }
 
@@ -163,25 +168,16 @@ export class EventPool<T extends BaseEventArgs> {
         if (!handler) {
             return false;
         }
-        if (this._cacheNodeMap.size > 0) {
-            for (const [key, node] of this._cacheNodeMap) {
-                if (node && (key as T | null)?.id === id && node.value === handler) {
-                    this._tempNodeMap.set(key, node.next);
-                }
-            }
-
-            if (this._tempNodeMap.size > 0) {
-                for (const [key, node] of this._tempNodeMap) {
-                    this._cacheNodeMap.set(key, node);
-                }
-                this._tempNodeMap.clear();
+        const range = this._eventHandlerMap.get(id);
+        if (!range) {
+            return false;
+        }
+        for (let current: LinkedListNode<FLEventHandler<T>> | null = range.first; current != null && current !== range.terminal; current = current.next) {
+            if (current.value === handler) {
+                return this.unsubscribeNode(id, handler, current, owner, false);
             }
         }
-        const removed = this._eventHandlerMap.remove(id, handler);
-        if (removed) {
-            this.removeOwnerSubscriptionRecord(id, handler, owner);
-        }
-        return removed;
+        return false;
     }
 
     /**
@@ -216,20 +212,51 @@ export class EventPool<T extends BaseEventArgs> {
         let removedCount = 0;
         for (let i = 0; i < records.length; i++) {
             const record = records[i];
-            if (this.tryUnsubscribe(record.id, record.handler)) {
+            if (this.unsubscribeNode(record.id, record.handler, record.node, undefined, true)) {
                 removedCount++;
             }
         }
         return removedCount;
     }
 
-    private removeOwnerSubscriptionRecord(id: EventKey, handler: FLEventHandler<T>, ownerHint?: object | string): void {
+    private unsubscribeNode(
+        id: EventKey,
+        handler: FLEventHandler<T>,
+        node: LinkedListNode<FLEventHandler<T>>,
+        ownerHint: object | string | undefined,
+        skipOwnerRecordRemoval: boolean
+    ): boolean {
+        if (!node || node.list == null) {
+            return false;
+        }
+        this.advanceActiveDispatchCursors(id, node);
+        const removed = this._eventHandlerMap.removeNode(id, node);
+        if (removed && !skipOwnerRecordRemoval) {
+            this.removeOwnerSubscriptionRecord(id, handler, node, ownerHint);
+        }
+        return removed;
+    }
+
+    private advanceActiveDispatchCursors(id: EventKey, removingNode: LinkedListNode<FLEventHandler<T>>): void {
+        for (let i = 0; i < this._dispatchDepth; i++) {
+            if (this._dispatchIds[i] === id && this._dispatchNextNodes[i] === removingNode) {
+                this._dispatchNextNodes[i] = removingNode.next;
+            }
+        }
+    }
+
+    private removeOwnerSubscriptionRecord(
+        id: EventKey,
+        handler: FLEventHandler<T>,
+        node: LinkedListNode<FLEventHandler<T>>,
+        ownerHint?: object | string
+    ): void {
         if (this._ownerSubscriptions.size === 0) {
             return;
         }
         if (ownerHint != null) {
             const list = this._ownerSubscriptions.get(ownerHint);
-            if (list && this.spliceSingleRecord(list, id, handler)) {
+            if (list && this.spliceSingleRecord(list, id, handler, node)) {
                 if (list.length === 0) {
                     this._ownerSubscriptions.delete(ownerHint);
                 }
@@ -237,7 +264,7 @@ export class EventPool<T extends BaseEventArgs> {
             }
         }
         for (const [owner, list] of this._ownerSubscriptions) {
-            if (this.spliceSingleRecord(list, id, handler)) {
+            if (this.spliceSingleRecord(list, id, handler, node)) {
                 if (list.length === 0) {
                     this._ownerSubscriptions.delete(owner);
                 }
@@ -246,9 +273,15 @@ export class EventPool<T extends BaseEventArgs> {
         }
     }
 
-    private spliceSingleRecord(list: OwnedEventRecord<T>[], id: EventKey, handler: FLEventHandler<T>): boolean {
+    private spliceSingleRecord(
+        list: OwnedEventRecord<T>[],
+        id: EventKey,
+        handler: FLEventHandler<T>,
+        node: LinkedListNode<FLEventHandler<T>>
+    ): boolean {
         for (let i = 0; i < list.length; i++) {
-            if (list[i].id === id && list[i].handler === handler) {
+            const item = list[i];
+            if (item.node === node || (item.id === id && item.handler === handler)) {
                 list.splice(i, 1);
                 return true;
             }
@@ -295,27 +328,36 @@ export class EventPool<T extends BaseEventArgs> {
 
     handleEvent(sender: Object, eventArgs: T) {
         let noHandlerException = false;
+        const eventId = eventArgs.id;
         try {
-            const range = this._eventHandlerMap.get(eventArgs.id);
+            const range = this._eventHandlerMap.get(eventId);
             if (range) {
-                let current: LinkedListNode<FLEventHandler<T>> | null | undefined = range.first;
-                while (current != null && current != range.terminal) {
-                    this._cacheNodeMap.set(eventArgs, current !== range.terminal ? current.next : null);
-                    if (current.value) {
-                        try {
-                            current.value(sender, eventArgs);
-                        } catch (error) {
-                            FLLogger.error(`Event handler execution failed: ${eventArgs.id.description ?? "unknown-event"}`, error);
+                const slot = this._dispatchDepth++;
+                this._dispatchIds[slot] = eventId;
+                try {
+                    let current: LinkedListNode<FLEventHandler<T>> | null | undefined = range.first;
+                    const terminal = range.terminal;
+                    while (current != null && current !== terminal) {
+                        this._dispatchNextNodes[slot] = current.next;
+                        if (current.value) {
+                            try {
+                                current.value(sender, eventArgs);
+                            } catch (error) {
+                                FLLogger.error(`Event handler execution failed: ${eventId.description ?? "unknown-event"}`, error);
+                            }
                         }
+                        current = this._dispatchNextNodes[slot];
                     }
-                    current = this._cacheNodeMap.get(eventArgs);
+                } finally {
+                    this._dispatchIds[slot] = null;
+                    this._dispatchNextNodes[slot] = null;
+                    this._dispatchDepth--;
                 }
-                this._cacheNodeMap.delete(eventArgs);
             } else if (this._defaultEventHandler) {
                 try {
                     this._defaultEventHandler(sender, eventArgs);
                 } catch (error) {
-                    FLLogger.error(`Default event handler execution failed: ${eventArgs.id.description ?? "unknown-event"}`, error);
+                    FLLogger.error(`Default event handler execution failed: ${eventId.description ?? "unknown-event"}`, error);
                 }
             } else if ((this._eventPoolModeType & EventPoolModeType.AllowNoHandler) === 0) {
                 noHandlerException = true;

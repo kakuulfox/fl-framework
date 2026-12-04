@@ -26,6 +26,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
     private readonly _defaultExpiredTime: number = Number.MAX_SAFE_INTEGER;
     private readonly _defaultPriority: number = 0;
     private readonly _objectPoolMap: Map<TypeNamePair, ObjectPoolBase>;
+    private readonly _poolList: ObjectPoolBase[];
     private readonly _keyIndex: Map<Function, Map<string, TypeNamePair>>;
     private readonly _cachedAllObjectPools: ObjectPoolBase[];
     private _objectPoolSortFunction: ObjectPoolSortFunction;
@@ -33,6 +34,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
     constructor() {
         super();
         this._objectPoolMap = new Map<TypeNamePair, ObjectPoolBase>();
+        this._poolList = [];
         this._keyIndex = new Map<Function, Map<string, TypeNamePair>>();
         this._cachedAllObjectPools = [];
         this._objectPoolSortFunction = this.defaultObjectPoolSortFunction;
@@ -63,8 +65,9 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
      * @param realElapseSec 真实流逝时间，以秒为单位
      */
     public override update(elapseSeconds: number, realElapseSec: number): void {
-        for (const objectPool of this._objectPoolMap.values()) {
-            objectPool.update(elapseSeconds, realElapseSec);
+        const pools = this._poolList;
+        for (let i = 0; i < pools.length; i++) {
+            pools[i].update(elapseSeconds, realElapseSec);
         }
     }
 
@@ -72,10 +75,11 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
      * 销毁并清理对象池管理器
      */
     public override destroy(): void {
-        for (const objectPool of this._objectPoolMap.values()) {
-            objectPool.shutdown();
+        for (let i = 0; i < this._poolList.length; i++) {
+            this._poolList[i].shutdown();
         }
         this._objectPoolMap.clear();
+        this._poolList.length = 0;
         this._keyIndex.clear();
         this._cachedAllObjectPools.length = 0;
     }
@@ -262,6 +266,10 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         if (objectPool) {
             objectPool.shutdown();
             const removed = this._objectPoolMap.delete(objectPoolKey);
+            const idx = this._poolList.indexOf(objectPool);
+            if (idx >= 0) {
+                this._poolList.splice(idx, 1);
+            }
             this.unregisterIndexedKey(objectPoolKey);
             if (removed) {
                 this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
@@ -290,6 +298,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
             priority ?? this._defaultPriority
         );
         this._objectPoolMap.set(key, objectPool);
+        this._poolList.push(objectPool);
         this.registerIndexedKey(type, poolName, key);
         this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;

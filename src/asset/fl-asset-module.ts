@@ -65,8 +65,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private readonly _assetAliasCache: Map<string, Object> = new Map();
     private readonly _assetAliasSourceMap: Map<string, Map<string, Object>> = new Map();
     private readonly _assetRecordMap: Map<string, FLAssetRecord> = new Map();
+    private readonly _releasedHistoryMap: Map<string, FLAssetRecord> = new Map();
     private readonly _bundleRecordMap: Map<string, FLBundleRecord> = new Map();
     private readonly _assetScopeMap: Map<string, FLAssetScope> = new Map();
+    private readonly _boundDisposeAssetScope: (scopeId: string) => boolean = (scopeId) => this.disposeAssetScope(scopeId);
     private readonly _assetObjectKeyMap: WeakMap<Object, Set<string>> = new WeakMap();
     private readonly _assetLeaseMap: Map<string, Set<FLAssetLease<any>>> = new Map();
     private readonly _assetDependencyMap: Map<string, RuntimeDependencyBinding> = new Map();
@@ -107,6 +109,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetAliasCache.clear();
         this._assetAliasSourceMap.clear();
         this._assetRecordMap.clear();
+        this._releasedHistoryMap.clear();
         this._bundleRecordMap.clear();
         this._assetScopeMap.clear();
         this._assetLeaseMap.clear();
@@ -156,6 +159,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this._assetAliasCache.clear();
             this._assetAliasSourceMap.clear();
             this._assetRecordMap.clear();
+            this._releasedHistoryMap.clear();
             this._bundleRecordMap.clear();
             this._assetScopeMap.clear();
             this._assetLeaseMap.clear();
@@ -429,6 +433,11 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     public override update(_elapseSeconds: number, _realElapseSec: number): void {
+        const retentionConfig = this._diagnosticsRetentionConfig;
+        const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
+        if (this._assetIdleReleaseSeconds <= 0 && this._bundleIdleReleaseSeconds <= 0 && !hasRetentionRule) {
+            return;
+        }
         const now = Date.now();
         if (this.shouldRunTimedSweep(now, this._nextAssetIdleSweepAt, this._assetIdleReleaseSeconds)) {
             this._nextAssetIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._assetIdleReleaseSeconds, this._assetIdleSweepIntervalSeconds));
@@ -450,7 +459,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         const scopeId = `asset-scope-${this._nextScopeId++}`;
-        const scope = new FLAssetScope(scopeId, name, this.disposeAssetScope.bind(this));
+        const scope = new FLAssetScope(scopeId, name, this._boundDisposeAssetScope);
         this._assetScopeMap.set(scopeId, scope);
         return scope;
     }
@@ -606,7 +615,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         const assetKeys: string[] = [];
         for (const assetKey of scope.ownedAssetKeys) {
             const record = this._assetRecordMap.get(assetKey);
-            if (record && record.ownerScopeIds.includes(scopeId)) {
+            if (record && record.hasOwnerScope(scopeId)) {
                 assetKeys.push(assetKey);
             }
         }
@@ -823,6 +832,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                 }
                 this.removeBundleActiveAssetKey(record);
                 record.updateAsset(null);
+                this.trackReleasedHistoryTransition(record);
                 this.removeAssetProfilerAttribution(record.assetKey);
                 this.traceAssetEvent("asset.unloaded", record, "info");
                 this.cleanupReleasedAssetRecord(record.assetKey, record);
@@ -854,6 +864,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
                 this._releaseBackend.retainAsset(asset);
             }
             record.updateAsset(asset);
+            this.trackReleasedHistoryTransition(record);
         }
 
         this.registerAssetObjectKey(asset, assetKey);
@@ -963,6 +974,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
         if (refCountAfter <= 0 && record.state === FLAssetRecordState.Idle && !record.asset) {
             record.markReleased();
+            this.trackReleasedHistoryTransition(record);
             this.cleanupReleasedAssetRecord(record.assetKey, record);
         }
     }
@@ -1002,7 +1014,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     private tryResolveSingleOwnerScopeId(record: FLAssetRecord): string | null {
-        return record.ownerScopeIds.length === 1 ? record.ownerScopeIds[0] : null;
+        return record.singleOwnerScopeId;
     }
 
     private registerAssetObjectKey(asset: Object, assetKey: string): void {
@@ -1274,6 +1286,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this.removeAliasSource(record.assetName, scopedKey);
         this.removeBundleActiveAssetKey(record);
         record.updateAsset(null);
+        this.trackReleasedHistoryTransition(record);
         this.removeAssetProfilerAttribution(assetKey);
         this.traceAssetEvent("asset.unloaded", record, "info", {
             reason: "idle-or-low-memory"
@@ -1332,6 +1345,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         if (bundleRecordInfo?.asset) {
             this.unregisterAssetObjectKey(bundleRecordInfo.asset, bundleAssetKey);
             bundleRecordInfo.updateAsset(null);
+            this.trackReleasedHistoryTransition(bundleRecordInfo);
         }
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
@@ -1628,8 +1642,33 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     private buildDiagnosticsHistorySummary(): { newestReleasedAt: number | null; oldestReleasedAt: number | null; recordCount: number } {
-        const historyRecords = this.getReleasedHistoryRecords();
-        if (historyRecords.length <= 0) {
+        if (this._releasedHistoryMap.size <= 0) {
+            return {
+                newestReleasedAt: null,
+                oldestReleasedAt: null,
+                recordCount: 0
+            };
+        }
+
+        let oldestReleasedAt: number | null = null;
+        let newestReleasedAt: number | null = null;
+        let recordCount = 0;
+        for (const record of this._releasedHistoryMap.values()) {
+            if (!record.isHistoryRecord) {
+                continue;
+            }
+            recordCount++;
+            const releasedAt = record.releasedAt;
+            if (releasedAt != null) {
+                if (oldestReleasedAt === null || releasedAt < oldestReleasedAt) {
+                    oldestReleasedAt = releasedAt;
+                }
+                if (newestReleasedAt === null || releasedAt > newestReleasedAt) {
+                    newestReleasedAt = releasedAt;
+                }
+            }
+        }
+        if (recordCount <= 0) {
             return {
                 newestReleasedAt: null,
                 oldestReleasedAt: null,
@@ -1638,9 +1677,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         return {
-            newestReleasedAt: historyRecords[historyRecords.length - 1].releasedAt ?? null,
-            oldestReleasedAt: historyRecords[0].releasedAt ?? null,
-            recordCount: historyRecords.length
+            newestReleasedAt,
+            oldestReleasedAt,
+            recordCount
         };
     }
 
@@ -1691,9 +1730,32 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
     }
 
-    private pruneReleasedHistoryRecords(now = Date.now()): void {
-        this.pruneReleasedHistoryByRetentionWindow(now);
-        this.pruneReleasedHistoryByMaxCount();
+    private trackReleasedHistoryTransition(record: FLAssetRecord): void {
+        if (record.isHistoryRecord) {
+            this._releasedHistoryMap.delete(record.assetKey);
+            this._releasedHistoryMap.set(record.assetKey, record);
+        } else {
+            this._releasedHistoryMap.delete(record.assetKey);
+        }
+    }
+
+    private pruneReleasedHistoryRecords(now?: number): void {
+        const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
+        const maxReleasedHistoryCount = this._diagnosticsRetentionConfig.maxReleasedHistoryCount;
+        const hasWindow = retentionSeconds != null && retentionSeconds >= 0;
+        const hasMaxCount = maxReleasedHistoryCount != null && maxReleasedHistoryCount >= 0;
+        if (!hasWindow && !hasMaxCount) {
+            return;
+        }
+        if (this._releasedHistoryMap.size === 0) {
+            return;
+        }
+        if (hasWindow) {
+            this.pruneReleasedHistoryByRetentionWindow(now ?? Date.now());
+        }
+        if (hasMaxCount) {
+            this.pruneReleasedHistoryByMaxCount();
+        }
     }
 
     private resetAssetIdleSweepCursor(): void {
@@ -1707,7 +1769,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     private shouldRunDiagnosticsPrune(now: number): boolean {
         const retentionConfig = this._diagnosticsRetentionConfig;
         const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
-        return hasRetentionRule && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
+        return hasRetentionRule && this._releasedHistoryMap.size > 0 && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
     }
 
     private resolveNextSweepAt(now: number, intervalSeconds: number): number {
@@ -1720,20 +1782,22 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
     private pruneReleasedHistoryByRetentionWindow(now: number): void {
         const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
-        if (retentionSeconds == null || retentionSeconds < 0) {
+        if (retentionSeconds == null || retentionSeconds < 0 || this._releasedHistoryMap.size === 0) {
             return;
         }
 
         const retentionWindowMs = retentionSeconds * 1000;
-        for (const record of this.getReleasedHistoryRecords()) {
+        for (const record of this._releasedHistoryMap.values()) {
+            if (!record.isHistoryRecord || record.asset || record.refCount > 0) {
+                this._releasedHistoryMap.delete(record.assetKey);
+                continue;
+            }
             if (record.releasedAt == null) {
                 continue;
             }
-
             if (now - record.releasedAt < retentionWindowMs) {
-                continue;
+                break;
             }
-
             this.removeReleasedHistoryRecord(record);
         }
     }
@@ -1743,28 +1807,49 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         if (maxReleasedHistoryCount == null || maxReleasedHistoryCount < 0) {
             return;
         }
-
-        const releasedHistoryRecords = this.getReleasedHistoryRecords();
-        const removeCount = releasedHistoryRecords.length - maxReleasedHistoryCount;
-        if (removeCount <= 0) {
+        if (this._releasedHistoryMap.size <= maxReleasedHistoryCount) {
+            return;
+        }
+        if (maxReleasedHistoryCount === 0) {
+            for (const record of Array.from(this._releasedHistoryMap.values())) {
+                this.removeReleasedHistoryRecord(record);
+            }
             return;
         }
 
-        for (let i = 0; i < removeCount; i++) {
-            this.removeReleasedHistoryRecord(releasedHistoryRecords[i]);
+        while (this._releasedHistoryMap.size > maxReleasedHistoryCount) {
+            const iter = this._releasedHistoryMap.values();
+            const firstResult = iter.next();
+            if (firstResult.done) {
+                break;
+            }
+            let oldest = firstResult.value;
+            if (!oldest.isHistoryRecord || oldest.asset || oldest.refCount > 0) {
+                this._releasedHistoryMap.delete(oldest.assetKey);
+                continue;
+            }
+            const oldestTime = oldest.releasedAt ?? 0;
+            // Tie-break identical-millisecond records lexicographically for deterministic eviction.
+            let nextResult = iter.next();
+            while (!nextResult.done) {
+                const candidate = nextResult.value;
+                const candidateTime = candidate.releasedAt ?? 0;
+                if (candidateTime > oldestTime) {
+                    break;
+                }
+                if (candidate.isHistoryRecord && !candidate.asset && candidate.refCount <= 0) {
+                    if (candidateTime < oldestTime || candidate.assetKey.localeCompare(oldest.assetKey) < 0) {
+                        oldest = candidate;
+                    }
+                }
+                nextResult = iter.next();
+            }
+            this.removeReleasedHistoryRecord(oldest);
         }
     }
 
-    private getReleasedHistoryRecords(): FLAssetRecord[] {
-        return Array.from(this._assetRecordMap.values())
-            .filter((record) => record.isHistoryRecord)
-            .sort((a, b) => {
-                const timeDelta = (a.releasedAt ?? 0) - (b.releasedAt ?? 0);
-                return timeDelta !== 0 ? timeDelta : a.assetKey.localeCompare(b.assetKey);
-            });
-    }
-
     private removeReleasedHistoryRecord(record: FLAssetRecord): void {
+        this._releasedHistoryMap.delete(record.assetKey);
         if (!record.isHistoryRecord || record.asset || record.refCount > 0) {
             return;
         }

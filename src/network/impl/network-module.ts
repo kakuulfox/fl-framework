@@ -45,6 +45,7 @@ type ChannelErrorSnapshot = {
 
 export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     private readonly _channelMap: Map<number, NetChannelBase> = new Map();
+    private readonly _channelList: NetChannelBase[] = [];
     private readonly _pendingReconnectMap: Map<number, PendingReconnectRecord> = new Map();
     private readonly _channelErrorMap: Map<number, ChannelErrorSnapshot> = new Map();
     private readonly _reconnectGenerationMap: Map<number, number> = new Map();
@@ -125,10 +126,13 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     };
 
     public override update(elapseSeconds: number, realElapseSec: number): void {
-        for (const channel of this._channelMap.values()) {
-            channel.update(elapseSeconds, realElapseSec);
+        const channels = this._channelList;
+        for (let i = 0; i < channels.length; i++) {
+            channels[i].update(elapseSeconds, realElapseSec);
         }
-        this._updateReconnects(realElapseSec);
+        if (this._pendingReconnectMap.size > 0) {
+            this._updateReconnects(realElapseSec);
+        }
     }
 
     public override destroy(): void {
@@ -136,7 +140,8 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     }
 
     shutdown(): void {
-        for (const channel of this._channelMap.values()) {
+        for (let i = 0; i < this._channelList.length; i++) {
+            const channel = this._channelList[i];
             channel.onNetChannelConnected = undefined;
             channel.onNetChannelClosed = undefined;
             channel.onNetChannelMissedHeartBeat = undefined;
@@ -144,6 +149,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             channel.destroy(true);
         }
         this._channelMap.clear();
+        this._channelList.length = 0;
         this._pendingReconnectMap.clear();
         this._channelErrorMap.clear();
         this._reconnectGenerationMap.clear();
@@ -246,6 +252,10 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             channel.onNetChannelMissedHeartBeat = undefined;
             channel.onNetChannelError = undefined;
             channel.destroy(true);
+            const idx = this._channelList.indexOf(channel);
+            if (idx >= 0) {
+                this._channelList.splice(idx, 1);
+            }
         }
         this._pendingReconnectMap.delete(channelId);
         this._channelErrorMap.delete(channelId);
@@ -281,6 +291,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         channel.onNetChannelMissedHeartBeat = this._onNetChannelMissedHeartBeat.bind(this);
         channel.onNetChannelError = this._onNetChannelError.bind(this);
         this._channelMap.set(channelId, channel);
+        this._channelList.push(channel);
         this.traceNetworkEvent("network.channel.created", {
             channelId,
             rpcTimeout,

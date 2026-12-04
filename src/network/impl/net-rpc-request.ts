@@ -25,12 +25,6 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
         this._task = new Promise<TResult>((resolve, reject) => {
             this._resolve = resolve;
             this._reject = reject;
-        }).finally(() => {
-            this._clearTimer();
-            this._cleanup?.();
-            this._cleanup = null;
-            this._resolve = null;
-            this._reject = null;
         });
 
         if (timeout > 0 && typeof globalThis.setTimeout === "function") {
@@ -76,8 +70,9 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
         }
 
         this._isCompleted = true;
-        this._clearTimer();
-        this._resolve?.(data);
+        const resolveFn = this._resolve;
+        this._finalize();
+        resolveFn?.(data);
         return true;
     }
 
@@ -92,8 +87,9 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
         }
 
         this._isCompleted = true;
-        this._clearTimer();
-        this._reject?.(reason ?? new Error("Async task failed."));
+        const rejectFn = this._reject;
+        this._finalize();
+        rejectFn?.(reason ?? new Error("Async task failed."));
         return true;
     }
 
@@ -109,6 +105,15 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
 
         this._isCancelled = true;
         return this.reject(reason ?? new FlFrameworkException("RPC request cancelled."));
+    }
+
+    private _finalize(): void {
+        this._clearTimer();
+        const cleanupFn = this._cleanup;
+        this._cleanup = null;
+        this._resolve = null;
+        this._reject = null;
+        cleanupFn?.();
     }
 
     private _clearTimer(): void {

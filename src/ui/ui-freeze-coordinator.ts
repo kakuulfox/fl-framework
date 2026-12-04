@@ -58,6 +58,9 @@ export class UIFreezeCoordinator {
         resolveShowConfig: (uiCtrl: IUICtrl) => UIShowConfig | null,
         backend: IUIFreezeBackend | null
     ): void {
+        if (!backend && this._activeSessionMap.size === 0) {
+            return;
+        }
         const aliveUICtrlSet = new Set<IUICtrl>();
         const desiredRequestMap = new Map<IUICtrl, UIFreezeRequest>();
 
