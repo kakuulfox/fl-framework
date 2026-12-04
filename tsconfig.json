@@ -11,6 +11,7 @@
         "noFallthroughCasesInSwitch": true,
         "noImplicitAny": true,
         "noImplicitOverride": true,
+        "strictNullChecks": true,
         "sourceMap": true,
         "outDir": "dist",
         "allowJs": true
@@ -21,10 +22,12 @@
         "./adapter/cocos/**/*",
         "./adapter/unity/**/*",
         "./adapter/godot/**/*",
+        "./adapter/minigame/**/*",
         "lib"
     ],
     "exclude": [
         "./_test_/**/*",
+        "./adapter/godot/types/**/*",
         "node_modules"
     ]
 }

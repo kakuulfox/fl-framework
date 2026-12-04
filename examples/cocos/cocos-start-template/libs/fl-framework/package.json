@@ -36,6 +36,11 @@
       "import": "./hot-update.mjs",
       "default": "./hot-update.mjs"
     },
+    "./minigame": {
+      "types": "./minigame.d.ts",
+      "import": "./minigame.mjs",
+      "default": "./minigame.mjs"
+    },
     "./full": {
       "types": "./full.d.ts",
       "import": "./full.mjs",

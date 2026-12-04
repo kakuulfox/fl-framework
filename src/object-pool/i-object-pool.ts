@@ -116,9 +116,9 @@ export interface IObjectPool<T extends FLObjectBase> {
     /**
      * 从对象池生成对象。
      * @param name 对象名称。
-     * @returns 对象实例。
+     * @returns 对象实例，无可用实例时返回 `null`。
      */
-    spawn(name?: string): T;
+    spawn(name?: string): T | null;
 
     /**
      * 回收对象到对象池。

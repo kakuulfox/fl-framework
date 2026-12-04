@@ -11,13 +11,13 @@ import { NetDataType } from "../enum/net-enum";
 
 export class NetSendStream {
 
-    private _netData: NetDataType = null;
+    private _netData: NetDataType | null = null;
 
-    setNetData(netData: NetDataType): void {
+    setNetData(netData: NetDataType | null): void {
         this._netData = netData;
     }
 
-    getNetData(): NetDataType {
+    getNetData(): NetDataType | null {
         return this._netData;
     }
 

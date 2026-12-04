@@ -19,6 +19,7 @@ export * as event from "./event/index";
 export * as asset from "./asset/index";
 export * as objectPool from "./object-pool/index";
 export * as ui from "./ui/index";
+export * as entity from "./entity/index";
 export * as Entity from "./entity/index";
 export * as procedure from "./procedure/index";
 export * as http from "./http/index";
@@ -62,5 +63,6 @@ export type {
     VirtualListItemView,
     VirtualListRange,
     VirtualListRenderFrame,
+    VirtualListScrollTargetOptions,
     VirtualListViewport
 } from "./ui/virtual-list";

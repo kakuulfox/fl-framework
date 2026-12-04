@@ -13,7 +13,7 @@ import { NetMessageType } from "../enum/net-message-type";
 import { IMessage } from "../index";
 
 export class NetRequestObject implements IReference {
-    private _message: IMessage = null;
+    private _message: IMessage = null!;
     private _sequence = 0;
     private _messageId: number | string = 0;
     private _messageType: NetMessageType = NetMessageType.Unknown;
@@ -75,7 +75,7 @@ export class NetRequestObject implements IReference {
     }
 
     clear(): void {
-        this._message = null;
+        this._message = null!;
         this._sequence = 0;
         this._messageId = 0;
         this._messageType = NetMessageType.Unknown;

@@ -299,12 +299,14 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     const uiModule = fl.FLFrameworkLaunch.getModule(fl.ui.UIModule);
     const entityModule = fl.FLFrameworkLaunch.getModule(fl.Entity.EntityModule);
     const objectPoolModule = fl.FLFrameworkLaunch.getModule(fl.objectPool.FLObjectPoolModule);
-    const localizationModule = fl.FLFrameworkLaunch.getModule(fl.localization.LocalizationModule);
-    const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
-    const httpModule = fl.FLFrameworkLaunch.getModule(fl.http.HttpModule);
-    const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
 
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
+    const maybeBindableAssetHelper = options.assetHelper as unknown as {
+        bindAssetModule?: (mod: fl.asset.IFLAssetModule) => void;
+    };
+    if (typeof maybeBindableAssetHelper.bindAssetModule === "function") {
+        maybeBindableAssetHelper.bindAssetModule(assetModule);
+    }
     if (options.assetReleaseBackend !== undefined) {
         assetModule.setReleaseBackend(options.assetReleaseBackend);
     } else {
@@ -320,10 +322,12 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     entityModule.setEntityHelper(options.entityHelper);
 
     if (options.localizationHelper) {
+        const localizationModule = fl.FLFrameworkLaunch.getModule(fl.localization.LocalizationModule);
         localizationModule.setLocalizationHelper(options.localizationHelper);
     }
 
     if (options.storageBackend) {
+        const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
         storageModule.setBackend(options.storageBackend);
     }
 
@@ -333,6 +337,7 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     }
 
     if (options.bindAudioStorage) {
+        const storageModule = fl.FLFrameworkLaunch.getModule(fl.storage.StorageModule);
         const audioModule = fl.FLFrameworkLaunch.getModule(fl.audio.AudioModule);
         audioModule.bindStorage(
             storageModule,
@@ -341,10 +346,12 @@ export function bindGodotFrameworkAdapters(options: GodotFrameworkAdapterOptions
     }
 
     if (options.httpTransportBackend) {
+        const httpModule = fl.FLFrameworkLaunch.getModule(fl.http.HttpModule);
         httpModule.setTransportBackend(options.httpTransportBackend);
     }
 
     if (options.networkSocketFactory) {
+        const networkModule = fl.FLFrameworkLaunch.getModule(fl.net.NetworkModule);
         networkModule.setSocketFactory(options.networkSocketFactory);
     }
 }

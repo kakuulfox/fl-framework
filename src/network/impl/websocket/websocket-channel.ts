@@ -11,7 +11,7 @@ import { FlFrameworkException } from "../../../base/framework/core/fl-framework-
 import { ReferencePool } from "../../../base/reference-pool/reference-pool";
 import { NetChannelCloseSource } from "../../enum/net-channel-close-source";
 import { NetChannelState } from "../../enum/net-channel-state";
-import { NetDataType } from "../../enum/net-enum";
+import { NetCloseEventLike, NetDataType } from "../../enum/net-enum";
 import { NetworkErrorCodeEnum } from "../../enum/network-error-code-enum";
 import { INetChannelHelper } from "../../interface/i-net-channel-helper";
 import { INetSocket, NetSocketFactory } from "../../interface/i-net-socket";
@@ -49,6 +49,10 @@ export class WebSocketChannel extends NetChannelBase {
         }
         this.isConnecting = true;
         const canConnect = await super.connect(address, protocols);
+        if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+            this.isConnecting = false;
+            return false;
+        }
         if (!canConnect) {
             this.isConnecting = false;
             this.setState(NetChannelState.Disconnected);
@@ -80,7 +84,7 @@ export class WebSocketChannel extends NetChannelBase {
         }
 
         this.socket.initBinaryType(this._networkChannelHelper.binaryType);
-        this.socket.initHandler?.(null, this._onMessage.bind(this), this._onClose.bind(this));
+        this.socket.initHandler?.(undefined, this._onMessage.bind(this), this._onClose.bind(this));
         this._networkChannelHelper.prepareConnect();
         return this._connectAsync();
     }
@@ -91,9 +95,26 @@ export class WebSocketChannel extends NetChannelBase {
      * @returns 连接是否成功。
      */
     private async _connectAsync(userData?: Object): Promise<boolean> {
-        const socket: INetSocket = this.socket;
+        const socket = this.socket!;
         try {
             const connected = await socket.connectAsync();
+            if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+                this.isConnecting = false;
+                if (socket) {
+                    try {
+                        socket.shutDown();
+                    } catch {
+                    }
+                    try {
+                        socket.close();
+                    } catch {
+                    }
+                }
+                if (this.socket === socket) {
+                    this.socket = null;
+                }
+                return false;
+            }
             if (!connected) {
                 this.isConnecting = false;
                 this.setState(NetChannelState.Disconnected);
@@ -115,8 +136,10 @@ export class WebSocketChannel extends NetChannelBase {
             return this._onConnected(userData);
         } catch (error) {
             this.isConnecting = false;
-            this.setState(NetChannelState.Disconnected);
-            if (this.socket === socket && socket) {
+            if (!this._isDestroyed && this.state !== NetChannelState.Destroyed) {
+                this.setState(NetChannelState.Disconnected);
+            }
+            if (socket && (this.socket === socket || this._isDestroyed || this.state === NetChannelState.Destroyed)) {
                 try {
                     socket.shutDown();
                 } catch {
@@ -125,7 +148,12 @@ export class WebSocketChannel extends NetChannelBase {
                     socket.close();
                 } catch {
                 }
-                this.socket = null;
+                if (this.socket === socket) {
+                    this.socket = null;
+                }
+            }
+            if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+                return false;
             }
             if (this.onNetChannelError) {
                 this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error instanceof Error ? error.message : String(error));
@@ -142,7 +170,7 @@ export class WebSocketChannel extends NetChannelBase {
      */
     protected _onConnected(userData?: Object): boolean {
         this.isConnecting = false;
-        const socket: INetSocket = this.socket;
+        const socket = this.socket;
         if (!socket || !socket.isConnected) {
             this.active = false;
             this.setState(NetChannelState.Disconnected);
@@ -176,8 +204,8 @@ export class WebSocketChannel extends NetChannelBase {
             if (!serializeResult) {
                 throw new FlFrameworkException("serialize message error");
             }
-            const data = this._transformOutgoingPacket(this._sendStream.getNetData());
-            this.socket.send(data);
+            const data = this._transformOutgoingPacket(this._sendStream.getNetData()!);
+            this.socket!.send(data);
             return serializeResult;
         } finally {
             this._sendStream.reset();
@@ -206,16 +234,17 @@ export class WebSocketChannel extends NetChannelBase {
      * @param data 完整数据包字节或文本。
      */
     protected _dispatchCompletePacket(data: NetDataType): void {
-        let messageObject: NetResponseObject = null;
+        let messageObject: NetResponseObject | null = null;
         let enqueued = false;
         try {
             this.receiveMsgCount++;
             let processSuccess = this._networkChannelHelper.deserializeMessageHeader(data);
             if (processSuccess) {
+                let payloadData: NetDataType | null = data;
                 if (this.messageReceiveHeaderHandler) {
-                    data = this.messageReceiveHeaderHandler.bodyData;
+                    payloadData = this.messageReceiveHeaderHandler.bodyData;
                     if (!this.messageReceiveHeaderHandler.errorCode && this.messageReceiveHeaderHandler.isCompressed && this.messageDecompressHandler) {
-                        data = this.messageDecompressHandler.handler(data);
+                        payloadData = this.messageDecompressHandler.handler(payloadData as NetDataType);
                     }
                 }
 
@@ -231,7 +260,7 @@ export class WebSocketChannel extends NetChannelBase {
                 }
                 messageObject.messageId = cmd;
                 if (!messageObject.getErrorCode()) {
-                    processSuccess = this._networkChannelHelper.deserializeMessageBody(data, messageObject);
+                    processSuccess = this._networkChannelHelper.deserializeMessageBody(payloadData as NetDataType, messageObject);
                     if (!processSuccess) {
                         this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
                         ReferencePool.release(messageObject);
@@ -255,7 +284,7 @@ export class WebSocketChannel extends NetChannelBase {
      * 处理底层连接关闭事件。
      * @param ev 关闭事件对象。
      */
-    protected _onClose(ev?: { reason?: string } | CloseEvent): void {
+    protected _onClose(ev?: NetCloseEventLike): void {
         const wasConnecting = this.isConnecting;
         const wasActive = this.active;
         const closeReason = ev?.reason || (wasConnecting ? "Connection closed before connect completed." : "Network channel closed.");

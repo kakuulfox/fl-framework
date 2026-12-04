@@ -1,4 +1,4 @@
-import { NetDataType } from "../enum/net-enum";
+import { NetBinaryType, NetDataType } from "../enum/net-enum";
 import { NetRequestObject } from "../impl/net-request-object";
 import { NetResponseObject } from "../impl/net-response-object";
 import { INetChannel } from "../interface/i-net-channel";
@@ -6,9 +6,9 @@ import { INetChannelHelper } from "../interface/i-net-channel-helper";
 import { NetSendStream } from "../stream/net-send-stream";
 
 export abstract class BaseNetworkChannelHelper implements INetChannelHelper {
-    protected _channel: INetChannel;
+    protected _channel: INetChannel | null = null;
 
-    get binaryType(): BinaryType {
+    get binaryType(): NetBinaryType {
         return "arraybuffer";
     }
 
@@ -31,11 +31,11 @@ export abstract class BaseNetworkChannelHelper implements INetChannelHelper {
         return this._channel.messageReceiveHeaderHandler.handler(data);
     }
 
-    deserializeMessageBody(data: NetDataType, messageObject: NetResponseObject): any {
+    deserializeMessageBody(data: NetDataType | null, messageObject: NetResponseObject): any {
         if (!this._channel?.messageReceiveBodyHandler) {
             return false;
         }
-        return this._channel.messageReceiveBodyHandler.handler(data, messageObject);
+        return this._channel.messageReceiveBodyHandler.handler(data as NetDataType, messageObject);
     }
 
     serializeMessage(sendStream: NetSendStream, request: NetRequestObject): boolean {

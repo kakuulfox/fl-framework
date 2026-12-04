@@ -13,13 +13,13 @@ import { UIGroup } from "./ui-group";
  */
 export class OpenUICtrlInfo implements IReference {
 
-    private _uiid: number;
-    private _sourceUIID: number;
-    private _loadSerialId: number;
-    private _uiGroup: UIGroup;
-    private _pauseCoveredUICtrl: boolean;
-    private _userData: Object;
-    private _showConfig: UIShowConfig | null;
+    private _uiid: number = 0;
+    private _sourceUIID: number = 0;
+    private _loadSerialId: number = 0;
+    private _uiGroup: UIGroup = null!;
+    private _pauseCoveredUICtrl: boolean = false;
+    private _userData: Object | null = null;
+    private _showConfig: UIShowConfig | null = null;
 
     constructor() {
         this.clear();
@@ -46,7 +46,7 @@ export class OpenUICtrlInfo implements IReference {
         return this._pauseCoveredUICtrl;
     }
 
-    get userData(): Object {
+    get userData(): Object | null {
         return this._userData;
     }
 
@@ -54,14 +54,14 @@ export class OpenUICtrlInfo implements IReference {
         return this._showConfig;
     }
 
-    static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData: Object, showConfig?: UIShowConfig | null, sourceUIID?: number, loadSerialId = 0): OpenUICtrlInfo {
+    static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData?: Object | null, showConfig?: UIShowConfig | null, sourceUIID?: number, loadSerialId = 0): OpenUICtrlInfo {
         let openUICtrlInfo = ReferencePool.acquire(OpenUICtrlInfo);
         openUICtrlInfo._uiid = serialId;
         openUICtrlInfo._sourceUIID = sourceUIID ?? serialId;
         openUICtrlInfo._loadSerialId = loadSerialId;
         openUICtrlInfo._uiGroup = uiGroup;
         openUICtrlInfo._pauseCoveredUICtrl = pauseCoveredUICtrl;
-        openUICtrlInfo._userData = userData;
+        openUICtrlInfo._userData = userData ?? null;
         openUICtrlInfo._showConfig = showConfig ?? null;
         return openUICtrlInfo;
     }
@@ -70,7 +70,7 @@ export class OpenUICtrlInfo implements IReference {
         this._uiid = 0;
         this._sourceUIID = 0;
         this._loadSerialId = 0;
-        this._uiGroup = null;
+        this._uiGroup = null!;
         this._pauseCoveredUICtrl = false;
         this._userData = null;
         this._showConfig = null;

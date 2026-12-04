@@ -10,7 +10,7 @@ export abstract class FLObjectBase implements IReference {
 
     constructor() {
         this._name = "";
-        this._target = null;
+        this._target = null!;
         this._locked = false;
         this._priority = 0;
         this._lastUseTime = 0;
@@ -73,7 +73,7 @@ export abstract class FLObjectBase implements IReference {
     }
 
     clear(): void {
-        this._target = null;
+        this._target = null!;
         this._name = "";
         this._locked = false;
         this._priority = 0;

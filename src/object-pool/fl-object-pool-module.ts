@@ -1,6 +1,6 @@
 import { Constructor, Predicate } from "../base/data-struct/type";
 import { TypeNamePair } from "../base/data-struct/type-name-pair";
-import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
+import { hasRuntimeProfilerTraceSinks, recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
 import { FLObjectBase } from "./fl-object-base";
@@ -26,12 +26,14 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
     private readonly _defaultExpiredTime: number = Number.MAX_SAFE_INTEGER;
     private readonly _defaultPriority: number = 0;
     private readonly _objectPoolMap: Map<TypeNamePair, ObjectPoolBase>;
+    private readonly _keyIndex: Map<Function, Map<string, TypeNamePair>>;
     private readonly _cachedAllObjectPools: ObjectPoolBase[];
     private _objectPoolSortFunction: ObjectPoolSortFunction;
 
     constructor() {
         super();
         this._objectPoolMap = new Map<TypeNamePair, ObjectPoolBase>();
+        this._keyIndex = new Map<Function, Map<string, TypeNamePair>>();
         this._cachedAllObjectPools = [];
         this._objectPoolSortFunction = this.defaultObjectPoolSortFunction;
     }
@@ -74,6 +76,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
             objectPool.shutdown();
         }
         this._objectPoolMap.clear();
+        this._keyIndex.clear();
         this._cachedAllObjectPools.length = 0;
     }
 
@@ -91,9 +94,7 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
             throw new FlFrameworkException("type is null");
         }
         if (typeof type === 'function' && type.prototype && type.prototype.constructor === type) {
-            // 处理 Constructor<T> 的情况
-            const typeNamePair = new TypeNamePair(<Constructor<T>>type, name);
-            return this.internalHasObjectPool(typeNamePair);
+            return this.findIndexedKey(type, name) != null;
         } else if (typeof type === 'function') {
             // 处理 Predicate<T> 的情况
             for (const objectPool of this._objectPoolMap.values()) {
@@ -112,16 +113,15 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
      * @returns 如果存在指定类型或符合条件的对象池，则返回该对象池；否则返回 null。
      * @throws 如果传入的 type 为 null，则抛出 FlFrameworkException 异常。
     */
-    getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T>;
-    getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase;
-    getObjectPool<T extends FLObjectBase>(type: Constructor<T> | Predicate<ObjectPoolBase>, name?: string): IObjectPool<T> | ObjectPoolBase {
+    getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T> | null;
+    getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase | null;
+    getObjectPool<T extends FLObjectBase>(type: Constructor<T> | Predicate<ObjectPoolBase>, name?: string): IObjectPool<T> | ObjectPoolBase | null {
         if (!type) {
             throw new FlFrameworkException("type is null");
         }
         if (typeof type === 'function' && type.prototype && type.prototype.constructor === type) {
-            // 处理 Constructor<T> 的情况
-            const typeNamePair = new TypeNamePair(<Constructor<T>>type, name);
-            return this.internalGetObjectPool(typeNamePair) as unknown as IObjectPool<T>;
+            const key = this.findIndexedKey(type, name);
+            return (key ? (this._objectPoolMap.get(key) ?? null) : null) as IObjectPool<T> | null;
         } else if (typeof type === 'function') {
             // 处理 Predicate<T> 的情况
             for (const objectPool of this._objectPoolMap.values()) {
@@ -237,14 +237,13 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         if (!objectType) {
             throw new FlFrameworkException("objectType is null");
         }
-        let typeNamePair: TypeNamePair;
-        if (objectType instanceof ObjectPoolBase) {
-            typeNamePair = new TypeNamePair(objectType.objectType, objectType.name);
-        } else {
-            typeNamePair = new TypeNamePair(objectType, name);
+        const resolvedKey = objectType instanceof ObjectPoolBase
+            ? this.findIndexedKey(objectType.objectType, objectType.name)
+            : this.findIndexedKey(objectType, name);
+        if (!resolvedKey) {
+            return false;
         }
-        return this.internalDestroyObjectPool(typeNamePair);
-
+        return this.destroyByResolvedKey(resolvedKey);
     }
 
     internalDestroyObjectPool(typeNamePair: TypeNamePair): boolean {
@@ -255,10 +254,15 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         if (!objectPoolKey) {
             return false;
         }
+        return this.destroyByResolvedKey(objectPoolKey);
+    }
+
+    private destroyByResolvedKey(objectPoolKey: TypeNamePair): boolean {
         const objectPool = this._objectPoolMap.get(objectPoolKey);
         if (objectPool) {
             objectPool.shutdown();
             const removed = this._objectPoolMap.delete(objectPoolKey);
+            this.unregisterIndexedKey(objectPoolKey);
             if (removed) {
                 this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
             }
@@ -267,14 +271,6 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         return false;
     }
 
-    private internalHasObjectPool(typeNamePair: TypeNamePair) {
-        return this.findTypeNamePair(typeNamePair) != null;
-    }
-
-    private internalGetObjectPool(typeNamePair: TypeNamePair) {
-        const objectPoolKey = this.findTypeNamePair(typeNamePair);
-        return objectPoolKey ? this._objectPoolMap.get(objectPoolKey) : null;
-    }
     private internalCreateObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string, allowMultiSpawn?: boolean, autoReleaseInterval?: number, capacity?: number, expiredTime?: number, priority?: number) {
         if (!type) {
             throw new FlFrameworkException("type is null");
@@ -282,20 +278,52 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
         if (this.hasObjectPool(type, name)) {
             throw new FlFrameworkException(`ObjectPool ${type.name} is already exists.`);
         }
-        const objectPool: ObjectPool<T> = new ObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
-        this._objectPoolMap.set(new TypeNamePair(type, name), objectPool);
+        const poolName = name ?? "";
+        const key = new TypeNamePair(type, poolName);
+        const objectPool: ObjectPool<T> = new ObjectPool(
+            type,
+            poolName,
+            Boolean(allowMultiSpawn),
+            autoReleaseInterval ?? this._defaultAutoReleaseInterval,
+            capacity ?? this._defaultCapacity,
+            expiredTime ?? this._defaultExpiredTime,
+            priority ?? this._defaultPriority
+        );
+        this._objectPoolMap.set(key, objectPool);
+        this.registerIndexedKey(type, poolName, key);
         this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;
     }
 
     private findTypeNamePair(typeNamePair: TypeNamePair): TypeNamePair | null {
-        for (const key of this._objectPoolMap.keys()) {
-            if (key.equals(typeNamePair)) {
-                return key;
-            }
+        if (!typeNamePair) {
+            return null;
         }
+        return this.findIndexedKey(typeNamePair.type, typeNamePair.name);
+    }
 
-        return null;
+    private findIndexedKey(type: Function, name?: string): TypeNamePair | null {
+        return this._keyIndex.get(type)?.get(name ?? "") ?? null;
+    }
+
+    private registerIndexedKey(type: Function, name: string | undefined, key: TypeNamePair): void {
+        let byName = this._keyIndex.get(type);
+        if (!byName) {
+            byName = new Map<string, TypeNamePair>();
+            this._keyIndex.set(type, byName);
+        }
+        byName.set(name ?? "", key);
+    }
+
+    private unregisterIndexedKey(key: TypeNamePair): void {
+        const byName = this._keyIndex.get(key.type);
+        if (!byName) {
+            return;
+        }
+        byName.delete(key.name);
+        if (byName.size === 0) {
+            this._keyIndex.delete(key.type);
+        }
     }
 
     private defaultObjectPoolSortFunction(a: ObjectPoolBase, b: ObjectPoolBase) {
@@ -303,6 +331,9 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
     }
 
     private traceObjectPoolEvent(name: string, objectPool: ObjectPoolBase): void {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "objectPool",
             data: {

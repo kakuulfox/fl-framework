@@ -1,4 +1,4 @@
-import { NetDataType } from "../enum/net-enum";
+import { NetBinaryType, NetDataType } from "../enum/net-enum";
 import { NetRequestObject } from "../index";
 import { NetResponseObject } from "../impl/net-response-object";
 import { NetSendStream } from "../stream/net-send-stream";
@@ -11,9 +11,9 @@ import { INetChannel } from "./i-net-channel";
 export interface INetChannelHelper {
     /**
      * 当前底层连接期望使用的二进制类型。
-     * @returns 浏览器 `BinaryType` 枚举值。
+     * @returns 二进制接收格式枚举值。
      */
-    get binaryType(): BinaryType;
+    get binaryType(): NetBinaryType;
 
     /**
      * 初始化辅助器并绑定网络通道。

@@ -20,7 +20,7 @@ export class BaseMessageReceiveHeaderHandler implements IMessageReceiveHeaderHan
     limitCompressLength: number;
     rpcCallId: number;
     messageType: NetMessageType;
-    bodyData: NetDataType;
+    bodyData: NetDataType | null;
     errorCode: number;
     errorMessage: string | null;
 

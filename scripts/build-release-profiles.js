@@ -10,7 +10,7 @@ const packageJsonPath = path.join(rootDir, "package.json");
 const distProfilesDir = path.join(rootDir, "dist", "profiles");
 const packageJson = require(packageJsonPath);
 const releaseProfiles = ["core", "unity", "godot", "all", "cocos"];
-const subpathNames = ["mvvm", "protobuf", "profiler", "hot-update", "full"];
+const subpathNames = ["mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
 
 function runProfileBuild(profile) {
     return new Promise((resolve, reject) => {

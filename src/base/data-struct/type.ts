@@ -4,8 +4,10 @@ export type FLEventHandler<TEventArgs> = (sender: Object, e: TEventArgs) => void
 
 export type Predicate<T> = (value: T) => boolean;
 
+export type EventKey = symbol | Symbol;
+
 export type FLEventHandlerType<TEventArgs> = {
-    add: (handler: (sender: Object, eventArgs: TEventArgs) => void) => void;
+    add: (handler: (sender: Object, eventArgs: TEventArgs) => void) => (() => void) | void;
     remove: (handler: (sender: Object, eventArgs: TEventArgs) => void) => void;
 };
 

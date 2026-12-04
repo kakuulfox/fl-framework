@@ -1,7 +1,12 @@
-import type { Color, ColorRect, Control, Node } from "godot";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import { ui } from "../../../src/fl-framework-core";
-import { GodotMaskHostBindings, resolveGodotMaskHost } from "../runtime/godot-host-registry";
+import {
+    GodotHostColorRectLike,
+    GodotHostControlLike,
+    GodotHostNodeLike,
+    GodotMaskHostBindings,
+    resolveGodotMaskHost
+} from "../runtime/godot-host-registry";
 
 const MASK_CLOSE_BINDING_KEY = "__flFrameworkGodotMaskCloseBinding";
 const MASK_NODE_MARKER_KEY = "__flFrameworkGodotMaskNode";
@@ -16,45 +21,27 @@ type MaskCloseBinding = {
     disconnect: (() => void) | null;
 };
 
-type FlexibleNode = Node & {
-    add_child?: (child: Node) => void;
-    addChild?: (child: Node) => void;
-    move_child?: (child: Node, index: number) => void;
-    moveChild?: (child: Node, index: number) => void;
-    get_node_or_null?: (path: string) => Node | null;
-    getNodeOrNull?: (path: string) => Node | null;
-    find_child?: (pattern: string, recursive?: boolean, owned?: boolean) => Node | null;
-    findChild?: (pattern: string, recursive?: boolean, owned?: boolean) => Node | null;
-    get_child_count?: () => number;
-    getChildCount?: () => number;
-    get_child?: (index: number) => Node | null;
-    getChild?: (index: number) => Node | null;
-};
-
-type FlexibleControl = Control & {
-    mouse_filter?: number;
-    mouseFilter?: number;
-    color?: Object;
+type FlexibleControl = GodotHostColorRectLike & {
     [MASK_NODE_MARKER_KEY]?: boolean;
 };
 
 /**
- * Ensures a standard Godot mask node exists below a UI root without requiring a top-level runtime `"godot"` import.
+ * Ensures a standard Godot mask node exists below a UI root without requiring a `"godot"` import.
  * @param root UI root node.
  * @param nodeName Mask node name.
  * @param hostBindings Optional pure-JS mask host bindings.
  * @returns Existing or newly-created mask node.
  */
-export function ensureGodotMaskNode(
-    root: Node,
+export function ensureGodotMaskNode<TMask extends GodotHostColorRectLike = GodotHostColorRectLike>(
+    root: GodotHostNodeLike,
     nodeName = "Mask",
     hostBindings?: GodotMaskHostBindings
-): ColorRect {
+): TMask {
     const host = resolveGodotMaskHost(hostBindings);
-    const existing = findGodotChild(root as FlexibleNode, nodeName);
+    const existing = findGodotChild(root, nodeName);
     if (existing && isReusableMaskControl(existing, host.ColorRect)) {
-        applyFullRectLayout(existing as Control);
-        return existing as ColorRect;
+        applyFullRectLayout(existing as GodotHostControlLike);
+        return existing as TMask;
     }
 
     if (!host.createMaskNode) {
@@ -66,10 +53,10 @@ export function ensureGodotMaskNode(
     const maskNode = host.createMaskNode(nodeName) as FlexibleControl;
     maskNode.name = nodeName;
     maskNode[MASK_NODE_MARKER_KEY] = true;
-    addChildToRoot(root as FlexibleNode, maskNode);
+    addChildToRoot(root, maskNode);
     applyFullRectLayout(maskNode);
-    tryMoveChild(root as FlexibleNode, maskNode, 0);
-    return maskNode as ColorRect;
+    tryMoveChild(root, maskNode, 0);
+    return maskNode as TMask;
 }
 
 /**
@@ -80,9 +67,9 @@ export function ensureGodotMaskNode(
  * @param hostBindings Optional pure-JS mask host bindings.
  */
 export function applyGodotMaskVisual(
-    maskNode: Control,
+    maskNode: GodotHostControlLike,
     maskPolicy?: ui.UIMaskPolicy,
-    referenceNode?: Control | null,
+    referenceNode?: GodotHostControlLike | null,
     hostBindings?: GodotMaskHostBindings
 ): void {
     const host = resolveGodotMaskHost(hostBindings);
@@ -118,12 +105,12 @@ export function applyGodotMaskVisual(
  * @param maskPolicy Framework mask policy.
  */
 export function bindGodotMaskClose(
-    maskNode: Control,
+    maskNode: GodotHostControlLike,
     handler: (() => void) | null,
     closePolicy?: ui.UIClosePolicy,
     maskPolicy?: ui.UIMaskPolicy
 ): void {
-    const maskRecord = maskNode as Control & { [MASK_CLOSE_BINDING_KEY]?: MaskCloseBinding };
+    const maskRecord = maskNode as GodotHostControlLike & { [MASK_CLOSE_BINDING_KEY]?: MaskCloseBinding };
     maskRecord[MASK_CLOSE_BINDING_KEY]?.disconnect?.();
 
     const allowUserClose = closePolicy?.allowUserClose ?? true;
@@ -147,7 +134,7 @@ export function bindGodotMaskClose(
     };
 }
 
-function isReusableMaskControl(node: Node, ColorRectCtor?: new (...args: any[]) => Control): boolean {
+function isReusableMaskControl(node: GodotHostNodeLike, ColorRectCtor?: new (...args: any[]) => GodotHostColorRectLike): boolean {
     if (ColorRectCtor && node instanceof ColorRectCtor) {
         return true;
     }
@@ -165,7 +152,7 @@ function setControlMouseFilter(control: FlexibleControl, filterValue: number): v
     }
 }
 
-function addChildToRoot(root: FlexibleNode, child: Node): void {
+function addChildToRoot(root: GodotHostNodeLike, child: GodotHostNodeLike): void {
     if (typeof root.add_child === "function") {
         root.add_child(child);
         return;
@@ -175,7 +162,7 @@ function addChildToRoot(root: FlexibleNode, child: Node): void {
     }
 }
 
-function findGodotChild(root: FlexibleNode, nodeName: string): Node | null {
+function findGodotChild(root: GodotHostNodeLike, nodeName: string): GodotHostNodeLike | null {
     const direct = root.get_node_or_null?.(nodeName) ?? root.getNodeOrNull?.(nodeName);
     if (direct) {
         return direct;
@@ -196,7 +183,7 @@ function findGodotChild(root: FlexibleNode, nodeName: string): Node | null {
     return null;
 }
 
-function applyFullRectLayout(node: Control, referenceNode?: Control): void {
+function applyFullRectLayout(node: GodotHostControlLike, referenceNode?: GodotHostControlLike): void {
     const record = node as unknown as Record<string, unknown>;
     record.anchor_left = 0;
     record.anchor_top = 0;
@@ -214,7 +201,7 @@ function applyFullRectLayout(node: Control, referenceNode?: Control): void {
     }
 }
 
-function tryMoveChild(root: FlexibleNode, child: Node, index: number): void {
+function tryMoveChild(root: GodotHostNodeLike, child: GodotHostNodeLike, index: number): void {
     try {
         if (typeof root.move_child === "function") {
             root.move_child(child, index);
@@ -226,20 +213,16 @@ function tryMoveChild(root: FlexibleNode, child: Node, index: number): void {
     }
 }
 
-function connectGodotSignal(node: Control, signalName: string, listener: (event?: unknown) => void): (() => void) | null {
-    const signal = (node as Control & Record<string, GodotSignal | undefined>)[signalName];
+function connectGodotSignal(node: GodotHostControlLike, signalName: string, listener: (event?: unknown) => void): (() => void) | null {
+    const signal = (node as GodotHostControlLike & Record<string, GodotSignal | undefined>)[signalName];
     if (typeof signal?.connect === "function") {
         signal.connect(listener);
         return () => signal.disconnect?.(listener);
     }
 
-    const nodeWithConnect = node as Control & {
-        connect?: (signal: string, listener: (event?: unknown) => void) => void;
-        disconnect?: (signal: string, listener: (event?: unknown) => void) => void;
-    };
-    if (typeof nodeWithConnect.connect === "function") {
-        nodeWithConnect.connect(signalName, listener);
-        return () => nodeWithConnect.disconnect?.(signalName, listener);
+    if (typeof node.connect === "function") {
+        node.connect(signalName, listener);
+        return () => node.disconnect?.(signalName, listener);
     }
 
     return null;
@@ -290,17 +273,17 @@ function parseHexColor(
     hex: string,
     opacity: number,
     createColor: (r: number, g: number, b: number, a: number) => Object
-): Color {
+): Object {
     const normalized = hex.replace("#", "");
     const alpha = clampOpacity(opacity) / 255;
     if (normalized.length !== 6) {
-        return createColor(0, 0, 0, alpha) as Color;
+        return createColor(0, 0, 0, alpha);
     }
 
     const red = parseInt(normalized.slice(0, 2), 16) / 255;
     const green = parseInt(normalized.slice(2, 4), 16) / 255;
     const blue = parseInt(normalized.slice(4, 6), 16) / 255;
-    return createColor(red, green, blue, alpha) as Color;
+    return createColor(red, green, blue, alpha);
 }
 
 function clampOpacity(opacity: number): number {

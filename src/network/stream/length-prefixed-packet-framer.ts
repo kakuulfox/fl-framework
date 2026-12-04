@@ -55,6 +55,7 @@ export class LengthPrefixedPacketFramer {
     private readonly _lengthIncludesHeader: boolean;
     private readonly _maxFrameBytes: number;
     private readonly _allowEmptyPayload: boolean;
+    private readonly _initialBufferBytes: number;
 
     private _buffer: Uint8Array;
     private _readOffset = 0;
@@ -85,6 +86,7 @@ export class LengthPrefixedPacketFramer {
         this._littleEndian = options.littleEndian === true;
         this._lengthIncludesHeader = options.lengthIncludesHeader === true;
         this._allowEmptyPayload = options.allowEmptyPayload === true;
+        this._initialBufferBytes = initialBufferBytes;
         this._buffer = new Uint8Array(initialBufferBytes);
     }
 
@@ -99,11 +101,14 @@ export class LengthPrefixedPacketFramer {
     }
 
     /**
-     * 清空未完成的半包残留数据（必须在连接断开/重连时调用以防跨连接污染）。
+     * 清空未完成的半包残留数据，并在经历峰值大包扩容后收缩回常规缓冲容量。
      */
     public reset(): void {
         this._readOffset = 0;
         this._writeOffset = 0;
+        if (this._buffer.byteLength > this._initialBufferBytes * 4) {
+            this._buffer = new Uint8Array(this._initialBufferBytes);
+        }
     }
 
     /**
@@ -128,11 +133,24 @@ export class LengthPrefixedPacketFramer {
             : payloadLength;
 
         const frame = new Uint8Array(this._headerBytes + payloadLength);
-        const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
         if (this._headerBytes === 2) {
-            view.setUint16(0, declaredLength, this._littleEndian);
+            if (this._littleEndian) {
+                frame[0] = declaredLength & 0xff;
+                frame[1] = (declaredLength >>> 8) & 0xff;
+            } else {
+                frame[0] = (declaredLength >>> 8) & 0xff;
+                frame[1] = declaredLength & 0xff;
+            }
+        } else if (this._littleEndian) {
+            frame[0] = declaredLength & 0xff;
+            frame[1] = (declaredLength >>> 8) & 0xff;
+            frame[2] = (declaredLength >>> 16) & 0xff;
+            frame[3] = (declaredLength >>> 24) & 0xff;
         } else {
-            view.setUint32(0, declaredLength, this._littleEndian);
+            frame[0] = (declaredLength >>> 24) & 0xff;
+            frame[1] = (declaredLength >>> 16) & 0xff;
+            frame[2] = (declaredLength >>> 8) & 0xff;
+            frame[3] = declaredLength & 0xff;
         }
         frame.set(payloadBytes, this._headerBytes);
         return frame;
@@ -195,10 +213,15 @@ export class LengthPrefixedPacketFramer {
     }
 
     private readDeclaredLength(offset: number): number {
-        const view = new DataView(this._buffer.buffer, this._buffer.byteOffset + offset, this._headerBytes);
-        return this._headerBytes === 2
-            ? view.getUint16(0, this._littleEndian)
-            : view.getUint32(0, this._littleEndian);
+        const b = this._buffer;
+        if (this._headerBytes === 2) {
+            return this._littleEndian
+                ? (b[offset] | (b[offset + 1] << 8))
+                : ((b[offset] << 8) | b[offset + 1]);
+        }
+        return this._littleEndian
+            ? ((b[offset] | (b[offset + 1] << 8) | (b[offset + 2] << 16) | (b[offset + 3] << 24)) >>> 0)
+            : (((b[offset] << 24) | (b[offset + 1] << 16) | (b[offset + 2] << 8) | b[offset + 3]) >>> 0);
     }
 
     private appendBytes(incoming: Uint8Array): void {

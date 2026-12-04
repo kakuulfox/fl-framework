@@ -1,23 +1,13 @@
-
-
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:51:25
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-update-event-args.ts
- * @Description: 
-*/
-
-
 import { FlFrameworkEventArgs } from "../../base/framework/core/fl-framework-event-args";
 import { ReferencePool } from "../../base/index";
+
 export class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
-    private _entityId: number;
-    private _entityAssetName: string;
-    private _entityGroupName: string;
-    private _userData: Object;
-    private _progress: number;
+    private _entityId: number = 0;
+    private _entityAssetName: string = null!;
+    private _entityGroupName: string = null!;
+    private _userData: Object | null = null;
+    private _progress: number = 0;
+
     constructor() {
         super();
         this.clear();
@@ -31,7 +21,7 @@ export class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
         return this._progress;
     }
 
-    get userData(): Object {
+    get userData(): Object | null {
         return this._userData;
     }
 
@@ -44,30 +34,29 @@ export class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
     }
 
     /**
-     * 创建隐藏实体完成事件。
+     * 创建显示实体进度更新事件。
      * @param entityId 实体编号。
      * @param entityAssetName 实体资源名称。
      * @param entityGroupName 实体所属的实体组名称。
      * @param progress 显示实体进度。
      * @param userData 用户自定义数据。
-     * @returns 创建的隐藏实体完成事件。
-    */
-    static create(entityId: number, entityAssetName: string, entityGroupName: string, progress: number, userData: Object): ShowEntityUpdateEventArgs {
-        let eventArgs = ReferencePool.acquire(ShowEntityUpdateEventArgs);
+     * @returns 创建的显示实体进度更新事件。
+     */
+    static create(entityId: number, entityAssetName: string, entityGroupName: string, progress: number, userData?: Object | null): ShowEntityUpdateEventArgs {
+        const eventArgs = ReferencePool.acquire(ShowEntityUpdateEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._progress = progress;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
 
     override clear(): void {
         this._entityId = 0;
-        this._entityAssetName = null;
-        this._entityGroupName = null;
+        this._entityAssetName = null!;
+        this._entityGroupName = null!;
         this._userData = null;
         this._progress = 0;
     }
-
 }

@@ -10,7 +10,7 @@ const { ccclass } = _decorator;
 export class CocosUICtrl extends Component implements ui.IUICtrl {
     private _uiid = 0;
     private _assetName = "";
-    private _group: ui.IUIGroup = null;
+    private _group: ui.IUIGroup = null!;
     private _pauseCoveredUICtrl = false;
     private _depthInGroup = 0;
     private _createContext: ui.IUICtrlCreateContext | null = null;
@@ -40,8 +40,13 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
         return this._depthInGroup;
     }
 
-    /** 获取是否在被覆盖时暂停。 */
+    /** 获取是否在被覆盖时暂停（保留历史拼写兼容）。 */
     get pauseCoverdUICtrl(): boolean {
+        return this._pauseCoveredUICtrl;
+    }
+
+    /** 获取是否在被覆盖时暂停。 */
+    get pauseCoveredUICtrl(): boolean {
         return this._pauseCoveredUICtrl;
     }
 
@@ -188,7 +193,30 @@ export class CocosUICtrl extends Component implements ui.IUICtrl {
      */
     onDepthChanged(uiGroupDepth: number, depthInGroup: number): void {
         this._depthInGroup = depthInGroup;
-        this.node.setSiblingIndex(uiGroupDepth + depthInGroup);
+        const sortOrder = uiGroupDepth + depthInGroup;
+        (this.node as unknown as { __flSortOrder?: number }).__flSortOrder = sortOrder;
+
+        const parent = this.node.parent as unknown as { children?: Array<{ __flSortOrder?: number }> } | null;
+        const siblings = parent?.children;
+        if (Array.isArray(siblings) && siblings.length > 1) {
+            let targetIndex = 0;
+            for (let i = 0; i < siblings.length; i += 1) {
+                const sibling = siblings[i];
+                if (sibling === (this.node as unknown)) {
+                    continue;
+                }
+                const siblingOrder = sibling.__flSortOrder;
+                if (typeof siblingOrder === "number" && siblingOrder <= sortOrder) {
+                    targetIndex += 1;
+                } else if (siblingOrder === undefined) {
+                    targetIndex += 1;
+                }
+            }
+            this.node.setSiblingIndex(targetIndex);
+            return;
+        }
+
+        this.node.setSiblingIndex(Math.max(0, depthInGroup - 1));
     }
 
     private applyInputConsumePolicy(): void {

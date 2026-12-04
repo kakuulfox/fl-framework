@@ -1,0 +1,17 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "types": ["node"]
+    },
+    "include": [
+        "./src/**/*",
+        "./adapter/common/**/*",
+        "./adapter/cocos/**/*",
+        "./adapter/unity/**/*",
+        "./adapter/godot/**/*",
+        "./adapter/minigame/**/*",
+        "./tests/**/*",
+        "lib"
+    ]
+}

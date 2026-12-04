@@ -2,7 +2,11 @@ import { Constructor } from "../data-struct/type";
 
 export class FLSingleton<T> {
     private static _instance: any = undefined;
-    private static readonly _instanceMap: Map<Constructor<any>, any> = new Map();
+    private static _instanceMapCache: Map<Constructor<any>, any> | null = null;
+
+    private static get _instanceMap(): Map<Constructor<any>, any> {
+        return (this._instanceMapCache ??= new Map());
+    }
 
     public static Instance<T>(c: Constructor<T>, ...data: any[]): T {
         let instance = this._instanceMap.get(c) as T | undefined;
@@ -26,7 +30,7 @@ export class FLSingleton<T> {
      * 清空全部已缓存的单例实例（在框架 `shutdown()` 时自动调用以保证状态隔离）。
      */
     public static clearAll(): void {
-        this._instanceMap.clear();
+        this._instanceMapCache?.clear();
         this._instance = undefined;
     }
 }

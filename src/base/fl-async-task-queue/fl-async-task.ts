@@ -2,7 +2,7 @@ import { IReference } from "../reference-pool/i-reference";
 import { ReferencePool } from "../reference-pool/reference-pool";
 
 export class FLAsyncTask<T = any> implements IReference {
-    private _task: Promise<T> = null;
+    private _task: Promise<T> = null!;
     private _isFinished: boolean = false;
     private _finishCallback: ((data: T) => void) | null = null;
     private _rejectCallback: ((reason?: unknown) => void) | null = null;
@@ -10,7 +10,7 @@ export class FLAsyncTask<T = any> implements IReference {
     private _timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
     clear(): void {
-        this._task = null;
+        this._task = null!;
         this._isFinished = false;
         this._finishCallback = null;
         this._rejectCallback = null;

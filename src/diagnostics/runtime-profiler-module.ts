@@ -1722,7 +1722,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         }
 
         try {
-            return sampler.captureRenderStats();
+            return sampler.captureRenderStats!();
         } catch (error) {
             return {
                 supported: false,
@@ -1741,7 +1741,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         }
 
         try {
-            const hostMemory = sampler.captureMemoryStats({
+            const hostMemory = sampler.captureMemoryStats!({
                 baseMemory,
                 capturedAt,
                 render

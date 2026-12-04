@@ -1,4 +1,4 @@
-import { NetDataType } from "../enum/net-enum";
+import { NetBinaryType, NetDataType } from "../enum/net-enum";
 
 /**
  * 网络底层 Socket 创建工厂。
@@ -54,5 +54,5 @@ export interface INetSocket {
      * 初始化底层二进制接收类型。
      * @param binaryType 目标二进制类型（如 `"arraybuffer"`）。
      */
-    initBinaryType(binaryType?: BinaryType): void;
+    initBinaryType(binaryType?: NetBinaryType): void;
 }

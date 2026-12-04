@@ -1,7 +1,7 @@
-﻿import * as protobufjs from "protobufjs";
+﻿import * as protobufjs from "protobufjs/light";
 import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 import { BaseNetworkChannelHelper } from "../../adapter/index";
-import { NetDataType } from "../../enum/net-enum";
+import { NetBinaryType, NetDataType } from "../../enum/net-enum";
 import { NetMessageType } from "../../enum/net-message-type";
 import { INetChannel } from "../../interface/i-net-channel";
 import { IResponseMessage } from "../../interface/message/i-response-message";
@@ -11,6 +11,9 @@ import { NetSendStream } from "../../adapter/index";
 import { ProtobufMessageReceiveBodyHandler } from "./protobuf-message-receive-body-handler";
 import { ProtobufMessageReceiveHeaderHandler } from "./protobuf-message-receive-header-handler";
 import { ProtobufMessageSendHandler } from "./protobuf-message-send-handler";
+import { installProtobufReflectionRuntime } from "./protobuf-reflection-runtime";
+
+installProtobufReflectionRuntime(protobufjs);
 
 type ProtobufLookup = protobufjs.Type | protobufjs.Enum;
 
@@ -27,7 +30,7 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
     private readonly _cmdToMessageNameMap: Record<number, string> = {};
     private _isInit = false;
 
-    override get binaryType(): BinaryType {
+    override get binaryType(): NetBinaryType {
         return "arraybuffer";
     }
 
@@ -69,12 +72,12 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
         const messageType = this.getMessageType(this.getMessageNameByCmd(cmd));
         const buffer = messageType.encode(request.message as unknown as Record<string, unknown>).finish();
         sendStream.setNetData(buffer);
-        return this._channel.messageSendHandler?.handler(sendStream, request) ?? false;
+        return this._channel?.messageSendHandler?.handler(sendStream, request) ?? false;
     }
 
     override deserializeMessageHeader(data: NetDataType): boolean {
-        const result = this._channel.messageReceiveHeaderHandler?.handler(data) ?? false;
-        if (!result || !this._channel.messageReceiveHeaderHandler) {
+        const result = this._channel?.messageReceiveHeaderHandler?.handler(data) ?? false;
+        if (!result || !this._channel?.messageReceiveHeaderHandler) {
             return result;
         }
 
@@ -96,7 +99,7 @@ export class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
             message.errorCode = responseObject.getErrorCode();
         }
 
-        return this._channel.messageReceiveBodyHandler?.handler(message as unknown as NetDataType, responseObject) ?? false;
+        return this._channel?.messageReceiveBodyHandler?.handler(message as unknown as NetDataType, responseObject) ?? false;
     }
 
     /**

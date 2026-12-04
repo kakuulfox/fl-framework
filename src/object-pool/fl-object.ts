@@ -16,7 +16,7 @@ export class FLObject<T extends FLObjectBase> implements IReference {
     private _spawnedCount: number;
 
     constructor() {
-        this._object = null;
+        this._object = null!;
         this._spawnedCount = 0;
     }
 
@@ -97,7 +97,7 @@ export class FLObject<T extends FLObjectBase> implements IReference {
     }
 
     clear(): void {
-        this._object = null;
+        this._object = null!;
         this._spawnedCount = 0;
     }
 

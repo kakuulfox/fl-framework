@@ -1,6 +1,6 @@
 import { LinkedListNode } from "../../util/linked-list";
 import { Queue } from "../../util/queue";
-import { FLEventHandler } from "../data-struct/type";
+import { EventKey, FLEventHandler } from "../data-struct/type";
 import { FLLogger } from "../fl-logger";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 import { FLFrameworkMultiMap } from "../framework/core/fl-framework-multi-map";
@@ -8,6 +8,11 @@ import { ReferencePool } from "../reference-pool/reference-pool";
 import { BaseEventArgs } from "./base-event-args";
 import { FLEvent } from "./event";
 import { EventPoolModeType } from "./event-pool-mode-type";
+
+type OwnedEventRecord<T extends BaseEventArgs> = {
+    id: EventKey;
+    handler: FLEventHandler<T>;
+};
 
 /*
  * @Author: Feeling
@@ -18,18 +23,20 @@ import { EventPoolModeType } from "./event-pool-mode-type";
  * @Description: 
  */
 export class EventPool<T extends BaseEventArgs> {
-    private readonly _eventHandlerMap: FLFrameworkMultiMap<Symbol, FLEventHandler<T>>;
+    private readonly _eventHandlerMap: FLFrameworkMultiMap<EventKey, FLEventHandler<T>>;
     private readonly _eventQueue: Queue<FLEvent<T>>;
-    private readonly _cacheNodeMap: Map<Object, LinkedListNode<FLEventHandler<T>>>;
-    private readonly _tempNodeMap: Map<Object, LinkedListNode<FLEventHandler<T>>>;
+    private readonly _cacheNodeMap: Map<Object, LinkedListNode<FLEventHandler<T>> | null>;
+    private readonly _tempNodeMap: Map<Object, LinkedListNode<FLEventHandler<T>> | null>;
+    private readonly _ownerSubscriptions: Map<object | string, OwnedEventRecord<T>[]>;
     private _eventPoolModeType: EventPoolModeType;
-    private _defaultEventHandler: FLEventHandler<T>;
+    private _defaultEventHandler: FLEventHandler<T> | null;
 
     constructor(eventPoolModeType: EventPoolModeType) {
         this._eventHandlerMap = new FLFrameworkMultiMap();
         this._eventQueue = new Queue<FLEvent<T>>();
-        this._cacheNodeMap = new Map<Object, LinkedListNode<FLEventHandler<T>>>();
-        this._tempNodeMap = new Map<Object, LinkedListNode<FLEventHandler<T>>>();
+        this._cacheNodeMap = new Map<Object, LinkedListNode<FLEventHandler<T>> | null>();
+        this._tempNodeMap = new Map<Object, LinkedListNode<FLEventHandler<T>> | null>();
+        this._ownerSubscriptions = new Map<object | string, OwnedEventRecord<T>[]>();
         this._eventPoolModeType = eventPoolModeType;
         this._defaultEventHandler = null;
     }
@@ -51,9 +58,11 @@ export class EventPool<T extends BaseEventArgs> {
     update(elapseSeconds: number, realElapseSeconds: number) {
         if (this._eventQueue.size > 0) {
             let updateError: unknown = null;
-            let event: FLEvent<T>;
             while (this._eventQueue.size > 0) {
-                event = this._eventQueue.dequeue();
+                const event = this._eventQueue.dequeue();
+                if (!event) {
+                    continue;
+                }
                 try {
                     this.handleEvent(event.sender, event.eventArgs);
                 } catch (error) {
@@ -74,6 +83,7 @@ export class EventPool<T extends BaseEventArgs> {
         this._eventHandlerMap.clear();
         this._cacheNodeMap.clear();
         this._tempNodeMap.clear();
+        this._ownerSubscriptions.clear();
         this._defaultEventHandler = null;
     }
 
@@ -90,12 +100,12 @@ export class EventPool<T extends BaseEventArgs> {
         }
     }
 
-    getCount(id: Symbol) {
+    getCount(id: EventKey) {
         const range = this._eventHandlerMap.get(id);
         return range ? range.count : 0;
     }
 
-    check(id: Symbol, handler: FLEventHandler<T>) {
+    check(id: EventKey, handler: FLEventHandler<T>) {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
@@ -103,54 +113,147 @@ export class EventPool<T extends BaseEventArgs> {
     }
 
     /**
-     * @description: 订阅事件处理函数。
-     * @param {number} id 事件类型编号。
-     * @param {FLEventHandler<T>} handler 要订阅的事件处理函数。
-     * @return {*}
+     * 订阅事件处理函数，返回幂等取消订阅闭包。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 要订阅的事件处理函数。
+     * @param owner 可选宿主对象或字符串标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+     * @returns 幂等退订函数。
      */
-    subscribe(id: Symbol, handler: FLEventHandler<T>) {
+    subscribe(id: EventKey, handler: FLEventHandler<T>, owner?: object | string): () => void {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
         if (!this._eventHandlerMap.contains(id)) {
             this._eventHandlerMap.add(id, handler);
         } else if ((this._eventPoolModeType & EventPoolModeType.AllowMultiHandler) !== EventPoolModeType.AllowMultiHandler) {
-            throw new FlFrameworkException(`Event ${id.description} not allow multi handler.`);
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow multi handler.`);
         } else if ((this._eventPoolModeType & EventPoolModeType.AllowDuplicateHandler) !== EventPoolModeType.AllowDuplicateHandler && this.check(id, handler)) {
-            throw new FlFrameworkException(`Event ${id.description} not allow duplicate handler.`);
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow duplicate handler.`);
         } else {
             this._eventHandlerMap.add(id, handler);
+        }
+
+        if (owner != null) {
+            let list = this._ownerSubscriptions.get(owner);
+            if (!list) {
+                list = [];
+                this._ownerSubscriptions.set(owner, list);
+            }
+            list.push({ id, handler });
+        }
+
+        let unsubscribed = false;
+        return () => {
+            if (unsubscribed) {
+                return;
+            }
+            unsubscribed = true;
+            this.tryUnsubscribe(id, handler, owner);
+        };
+    }
+
+    /**
+     * 尝试移除事件处理函数（不抛异常）。
+     * @param id 事件标识。
+     * @param handler 要移除的事件处理函数。
+     * @param owner 可选宿主对象。
+     * @returns 实际移除成功时返回 `true`。
+     */
+    tryUnsubscribe(id: EventKey, handler: FLEventHandler<T>, owner?: object | string): boolean {
+        if (!handler) {
+            return false;
+        }
+        if (this._cacheNodeMap.size > 0) {
+            for (const [key, node] of this._cacheNodeMap) {
+                if (node && (key as T | null)?.id === id && node.value === handler) {
+                    this._tempNodeMap.set(key, node.next);
+                }
+            }
+
+            if (this._tempNodeMap.size > 0) {
+                for (const [key, node] of this._tempNodeMap) {
+                    this._cacheNodeMap.set(key, node);
+                }
+                this._tempNodeMap.clear();
+            }
+        }
+        const removed = this._eventHandlerMap.remove(id, handler);
+        if (removed) {
+            this.removeOwnerSubscriptionRecord(id, handler, owner);
+        }
+        return removed;
+    }
+
+    /**
+     * 取消订阅事件处理函数（未找到时抛出异常）。
+     * @param id 事件类型编号。
+     * @param handler 要取消订阅的事件处理函数。
+     */
+    unsubscribe(id: EventKey, handler: FLEventHandler<T>) {
+        if (!handler) {
+            throw new FlFrameworkException("Event handler is invalid.");
+        }
+        if (!this.tryUnsubscribe(id, handler)) {
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not exists specified handler.`);
         }
     }
 
     /**
-     * @description: 取消订阅事件处理函数。
-     * @param {number} id 事件类型编号。
-     * @param {FLEventHandler<T>} handler 要取消订阅的事件处理函数。
-     * @return {*}
+     * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+     * @param owner 宿主对象或字符串标识。
+     * @returns 实际退订的监听器数量。
      */
-    unsubscribe(id: Symbol, handler: FLEventHandler<T>) {
-        if (!handler) {
-            throw new FlFrameworkException("Event handler is invalid.");
+    unsubscribeByOwner(owner: object | string): number {
+        if (owner == null) {
+            return 0;
         }
-        if (this._cacheNodeMap.size > 0) {
-            this._cacheNodeMap.forEach((node, key) => {
-                if (node && (key as T | null)?.id === id && node.value === handler) {
-                    this._tempNodeMap.set(key, node.next);
-                }
-            });
-
-            if (this._tempNodeMap.size > 0) {
-                this._tempNodeMap.forEach((node, key) => {
-                    this._cacheNodeMap.set(key, node);
-                });
-
-                this._tempNodeMap.clear();
+        const records = this._ownerSubscriptions.get(owner);
+        if (!records || records.length === 0) {
+            this._ownerSubscriptions.delete(owner);
+            return 0;
+        }
+        this._ownerSubscriptions.delete(owner);
+        let removedCount = 0;
+        for (let i = 0; i < records.length; i++) {
+            const record = records[i];
+            if (this.tryUnsubscribe(record.id, record.handler)) {
+                removedCount++;
             }
         }
-        if (!this._eventHandlerMap.remove(id, handler)) {
-            throw new FlFrameworkException(`Event ${id.description} not exists specified handler.`);
+        return removedCount;
+    }
+
+    private removeOwnerSubscriptionRecord(id: EventKey, handler: FLEventHandler<T>, ownerHint?: object | string): void {
+        if (this._ownerSubscriptions.size === 0) {
+            return;
         }
+        if (ownerHint != null) {
+            const list = this._ownerSubscriptions.get(ownerHint);
+            if (list && this.spliceSingleRecord(list, id, handler)) {
+                if (list.length === 0) {
+                    this._ownerSubscriptions.delete(ownerHint);
+                }
+                return;
+            }
+        }
+        for (const [owner, list] of this._ownerSubscriptions) {
+            if (this.spliceSingleRecord(list, id, handler)) {
+                if (list.length === 0) {
+                    this._ownerSubscriptions.delete(owner);
+                }
+                return;
+            }
+        }
+    }
+
+    private spliceSingleRecord(list: OwnedEventRecord<T>[], id: EventKey, handler: FLEventHandler<T>): boolean {
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id && list[i].handler === handler) {
+                list.splice(i, 1);
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -158,7 +261,7 @@ export class EventPool<T extends BaseEventArgs> {
      * @param {FLEventHandler<T>} handler 要设置的默认事件处理函数。
      * @return {*}
      */
-    setDefaultHandler(handler: FLEventHandler<T>) {
+    setDefaultHandler(handler: FLEventHandler<T> | null) {
         this._defaultEventHandler = handler;
     }
 
@@ -195,7 +298,7 @@ export class EventPool<T extends BaseEventArgs> {
         try {
             const range = this._eventHandlerMap.get(eventArgs.id);
             if (range) {
-                let current = range.first;
+                let current: LinkedListNode<FLEventHandler<T>> | null | undefined = range.first;
                 while (current != null && current != range.terminal) {
                     this._cacheNodeMap.set(eventArgs, current !== range.terminal ? current.next : null);
                     if (current.value) {

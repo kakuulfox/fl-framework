@@ -20,6 +20,11 @@ export interface GodotUIHandle {
      */
     setDepth?(depth: number): void;
     /**
+     * 设置宿主输入消费策略（`true` 拦截下层鼠标/触控点击，`false` 穿透）。
+     * @param consume 是否拦截输入。
+     */
+    setConsumeInput?(consume: boolean): void;
+    /**
      * 销毁或释放宿主节点。
      */
     dispose?(): void;
@@ -27,14 +32,15 @@ export interface GodotUIHandle {
 
 /**
  * Godot 默认 UI 控制器实现。
- * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
+ * 对齐 `CocosUICtrl` 的运行时创建上下文持有、输入穿透策略应用以及模态遮蔽/重度特效挂起生命周期钩子。
  */
 export class GodotUICtrl implements fl.ui.IUICtrl {
     private _uiid = 0;
     private _assetName = "";
-    private _group: fl.ui.IUIGroup = null;
+    private _group: fl.ui.IUIGroup = null!;
     private _pauseCoveredUICtrl = false;
     private _depthInGroup = 0;
+    private _createContext: fl.ui.IUICtrlCreateContext | null = null;
 
     /**
      * 创建默认 Godot UI 控制器。
@@ -67,6 +73,32 @@ export class GodotUICtrl implements fl.ui.IUICtrl {
         return this._pauseCoveredUICtrl;
     }
 
+    get pauseCoveredUICtrl(): boolean {
+        return this._pauseCoveredUICtrl;
+    }
+
+    /**
+     * 框架解析出的受保护运行时创建上下文（供业务子类读取）。
+     */
+    protected get createContext(): fl.ui.IUICtrlCreateContext | null {
+        return this._createContext;
+    }
+
+    /**
+     * 提供给宿主侧集成（如 `resolveGodotUIClosePolicy`）使用的只读运行时创建上下文。
+     */
+    public get runtimeCreateContext(): fl.ui.IUICtrlCreateContext | null {
+        return this._createContext;
+    }
+
+    /**
+     * 绑定运行时创建上下文。
+     * @param context 已解析的运行时创建上下文。
+     */
+    public setCreateContext(context?: fl.ui.IUICtrlCreateContext): void {
+        this._createContext = context ?? null;
+    }
+
     onInit(UIID: number, uiCtrlAssetName: string, uiGroup: fl.ui.IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void {
         void isNewInstance;
         void userData;
@@ -75,11 +107,13 @@ export class GodotUICtrl implements fl.ui.IUICtrl {
         this._group = uiGroup;
         this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
         this._handle.setVisible?.(true);
+        this.applyInputConsumePolicy();
     }
 
     onShow(userData?: Object): void {
         void userData;
         this._handle.setVisible?.(true);
+        this.applyInputConsumePolicy();
     }
 
     onRecycle(): void {
@@ -120,5 +154,41 @@ export class GodotUICtrl implements fl.ui.IUICtrl {
     onDepthChanged(uiGroupDepth: number, depthInGroup: number): void {
         this._depthInGroup = depthInGroup;
         this._handle.setDepth?.(uiGroupDepth + depthInGroup);
+    }
+
+    /**
+     * 当界面被上层模态弹窗遮蔽时触发（供子类覆写）。
+     * @param modalUI 上层模态界面。
+     */
+    onCoveredByModal(modalUI: fl.ui.IUICtrl): void {
+        void modalUI;
+    }
+
+    /**
+     * 当上层模态弹窗解除遮蔽时触发（供子类覆写）。
+     * @param modalUI 刚关闭或隐藏的上层模态界面。
+     */
+    onUncoveredByModal(modalUI: fl.ui.IUICtrl): void {
+        void modalUI;
+    }
+
+    /**
+     * 模态策略要求挂起下层重度粒子/Shader/相机特效时触发（供子类覆写）。
+     */
+    suspendHeavyEffects(): void {
+    }
+
+    /**
+     * 模态策略恢复下层重度特效时触发（供子类覆写）。
+     */
+    resumeHeavyEffects(): void {
+    }
+
+    private applyInputConsumePolicy(): void {
+        const consumeInput = this._createContext?.runtimeFeatures?.consumeInput;
+        if (consumeInput === undefined) {
+            return;
+        }
+        this._handle.setConsumeInput?.(consumeInput);
     }
 }

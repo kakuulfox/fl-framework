@@ -4,24 +4,15 @@ import { ReferencePool } from "../base/index";
 import { FLObjectBase } from "../object-pool/index";
 import { IEntityHelper } from "./interface/i-entity-helper";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-30 17:35:45
- * @LastEditTime: 2025-03-31 16:32:59
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\entity-instance-object.ts
- * @Description: 
- */
 export class EntityInstanceObject extends FLObjectBase {
-
-    private _entityAsset: Object;
-    private _entityHelper: IEntityHelper;
-    private _instanceScope: IAssetScope | null;
+    private _entityAsset: Object = null!;
+    private _entityHelper: IEntityHelper = null!;
+    private _instanceScope: IAssetScope | null = null;
 
     constructor() {
         super();
-        this._entityAsset = null;
-        this._entityHelper = null;
+        this._entityAsset = null!;
+        this._entityHelper = null!;
         this._instanceScope = null;
     }
 
@@ -32,7 +23,7 @@ export class EntityInstanceObject extends FLObjectBase {
         if (!entityHelper) {
             throw new FlFrameworkException("EntityInstanceObject entityHelper is invalid.");
         }
-        let instanceObject = ReferencePool.acquire(EntityInstanceObject);
+        const instanceObject = ReferencePool.acquire(EntityInstanceObject);
         instanceObject.init(entityInstance, name);
         instanceObject._entityAsset = entityAsset;
         instanceObject._entityHelper = entityHelper;
@@ -50,9 +41,8 @@ export class EntityInstanceObject extends FLObjectBase {
 
     override clear(): void {
         super.clear();
-        this._entityAsset = null;
-        this._entityHelper = null;
+        this._entityAsset = null!;
+        this._entityHelper = null!;
         this._instanceScope = null;
     }
-
 }

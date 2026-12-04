@@ -1,10 +1,10 @@
 /*
  * @Author: Feeling
  * @Date: 2024-07-17 20:58:53
- * @LastEditTime: 2026-11-24
+ * @LastEditTime: 2026-12-04
  * @LastEditors: Antigravity
  * @FilePath: \fl-framework\gulpfile.js
- * @Description: 多引擎 profile + 小游戏按需子路径构建管线
+ * @Description: 多引擎 profile + 小游戏按需子路径 + 模块化摇树构建管线
  */
 const gulp = require("gulp");
 const rollup = require("rollup");
@@ -26,7 +26,7 @@ const ENTRY_FILE_MAP = {
     all: "src/entries/fl-framework.all.ts"
 };
 
-const SUBPATH_NAMES = ["mvvm", "protobuf", "profiler", "hot-update"];
+const SUBPATH_NAMES = ["mvvm", "protobuf", "profiler", "hot-update", "minigame"];
 
 function resolveSubpathEntryFile(subpathName) {
     switch (subpathName) {
@@ -40,34 +40,46 @@ function resolveSubpathEntryFile(subpathName) {
             return (FRAMEWORK_PROFILE === "cocos" || FRAMEWORK_PROFILE === "all")
                 ? "src/entries/subpaths/fl-framework.hot-update.cocos.ts"
                 : "src/entries/subpaths/fl-framework.hot-update.core.ts";
+        case "minigame":
+            return "src/entries/subpaths/fl-framework.minigame.ts";
         default:
             throw new Error(`Unknown subpath entry: ${subpathName}`);
     }
 }
 
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
 
 const PROTOBUF_INQUIRE_SHIM_PATH = path.join(process.cwd(), "scripts", "rollup-shims", "protobufjs-inquire-noeval.js");
+const PROTOBUF_CODEGEN_SHIM_PATH = path.join(process.cwd(), "scripts", "rollup-shims", "protobufjs-codegen-noeval.js");
 const ALL_PROFILE_NAMES = Object.keys(ENTRY_FILE_MAP);
 const BASE_TSCONFIG_PATH = path.join(process.cwd(), "tsconfig.json");
 const BASE_TSCONFIG = JSON.parse(fs.readFileSync(BASE_TSCONFIG_PATH, "utf8"));
+
+const UNUSED_LEGACY_LIB_DTS = [
+    "./lib/entitas.d.ts",
+    "./lib/FLFight.d.ts",
+    "./lib/FLTable.d.ts",
+    "./lib/Javascript-state-machine.d.ts"
+];
 
 const PROFILE_SCOPE_MAP = {
     core: {
         include: [
             "./src/**/*",
             "./adapter/common/**/*",
-            "./lib/**/*"
+            "./adapter/minigame/**/*"
         ],
         exclude: [
             "./adapter/cocos/**/*",
             "./adapter/unity/**/*",
             "./adapter/godot/**/*",
+            "./src/fl-framework.ts",
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.unity.ts",
             "./src/entries/fl-framework.godot.ts",
             "./src/entries/fl-framework.all.ts",
-            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts"
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            ...UNUSED_LEGACY_LIB_DTS
         ]
     },
     cocos: {
@@ -75,7 +87,9 @@ const PROFILE_SCOPE_MAP = {
             "./src/**/*",
             "./adapter/common/**/*",
             "./adapter/cocos/**/*",
-            "./lib/**/*"
+            "./adapter/minigame/**/*",
+            "./lib/cc.d.ts",
+            "./lib/cc.env.d.ts"
         ],
         exclude: [
             "./adapter/unity/**/*",
@@ -84,7 +98,8 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.unity.ts",
             "./src/entries/fl-framework.godot.ts",
             "./src/entries/fl-framework.all.ts",
-            "./src/entries/subpaths/fl-framework.hot-update.core.ts"
+            "./src/entries/subpaths/fl-framework.hot-update.core.ts",
+            ...UNUSED_LEGACY_LIB_DTS
         ]
     },
     unity: {
@@ -92,16 +107,18 @@ const PROFILE_SCOPE_MAP = {
             "./src/**/*",
             "./adapter/common/**/*",
             "./adapter/unity/**/*",
-            "./lib/**/*"
+            "./adapter/minigame/**/*"
         ],
         exclude: [
             "./adapter/cocos/**/*",
             "./adapter/godot/**/*",
+            "./src/fl-framework.ts",
             "./src/entries/fl-framework.core.ts",
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.godot.ts",
             "./src/entries/fl-framework.all.ts",
-            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts"
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            ...UNUSED_LEGACY_LIB_DTS
         ]
     },
     godot: {
@@ -109,16 +126,18 @@ const PROFILE_SCOPE_MAP = {
             "./src/**/*",
             "./adapter/common/**/*",
             "./adapter/godot/**/*",
-            "./lib/**/*"
+            "./adapter/minigame/**/*"
         ],
         exclude: [
             "./adapter/cocos/**/*",
             "./adapter/unity/**/*",
+            "./src/fl-framework.ts",
             "./src/entries/fl-framework.core.ts",
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.unity.ts",
             "./src/entries/fl-framework.all.ts",
-            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts"
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            ...UNUSED_LEGACY_LIB_DTS
         ]
     },
     all: {
@@ -128,12 +147,17 @@ const PROFILE_SCOPE_MAP = {
             "./adapter/cocos/**/*",
             "./adapter/unity/**/*",
             "./adapter/godot/**/*",
-            "./lib/**/*"
+            "./adapter/minigame/**/*",
+            "./lib/cc.d.ts",
+            "./lib/cc.env.d.ts"
         ],
-        exclude: []
+        exclude: [
+            ...UNUSED_LEGACY_LIB_DTS
+        ]
     }
 };
 
+const VIRTUAL_PEER_CORE_ID = "\0fl-peer:core";
 const VIRTUAL_PEER_BASE_ID = "\0fl-peer:base";
 const VIRTUAL_PEER_NET_ID = "\0fl-peer:net";
 const VIRTUAL_PEER_DIAGNOSTICS_ID = "\0fl-peer:diagnostics";
@@ -184,6 +208,22 @@ function toPosixPath(filePath) {
 function removeDirectory(targetDir) {
     if (fs.existsSync(targetDir)) {
         fs.rmSync(targetDir, { recursive: true, force: true });
+    }
+}
+
+function copyDirectoryRecursive(sourceDir, targetDir) {
+    if (!fs.existsSync(sourceDir)) {
+        return;
+    }
+    ensureDirectory(targetDir);
+    for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+        const srcPath = path.join(sourceDir, entry.name);
+        const dstPath = path.join(targetDir, entry.name);
+        if (entry.isDirectory()) {
+            copyDirectoryRecursive(srcPath, dstPath);
+        } else {
+            fs.copyFileSync(srcPath, dstPath);
+        }
     }
 }
 
@@ -261,15 +301,67 @@ function copyFileToDirectory(sourceFilePath, targetDir) {
     fs.copyFileSync(sourceFilePath, path.join(targetDir, path.basename(sourceFilePath)));
 }
 
-function protobufjsNoEvalInquirePlugin() {
+/**
+ * 彻底剥离 `protobufjs` 动态代码生成（`@protobufjs/codegen` 与 `encoder/decoder/verifier/converter`），
+ * 统一走零 `Function()` / 零 `eval()` 的 `installProtobufReflectionRuntime` 纯反射路径。
+ */
+function protobufjsZeroDynamicCodegenPlugin() {
+    const codegenModules = new Set([
+        "encoder",
+        "decoder",
+        "verifier",
+        "converter",
+        "./encoder",
+        "./decoder",
+        "./verifier",
+        "./converter"
+    ]);
+
     return {
-        name: "protobufjs-no-eval-inquire",
-        resolveId(source) {
+        name: "protobufjs-zero-dynamic-codegen",
+        resolveId(source, importer) {
             if (source === "@protobufjs/inquire") {
                 return PROTOBUF_INQUIRE_SHIM_PATH;
             }
+            if (source === "@protobufjs/codegen") {
+                return PROTOBUF_CODEGEN_SHIM_PATH;
+            }
+            if (importer && toPosixPath(importer).includes("/node_modules/protobufjs/src/") && codegenModules.has(source)) {
+                return PROTOBUF_CODEGEN_SHIM_PATH;
+            }
 
             return null;
+        }
+    };
+}
+
+/**
+ * 为 TS 编译出的 `enum` IIFE 与 `Object.freeze` 自动注入 `/*#__PURE__* /` 标记，消除无副作用顶层调用对摇树的阻碍。
+ */
+function pureTreeShakeAnnotationPlugin() {
+    return {
+        name: "fl-pure-treeshake-annotations",
+        transform(code, id) {
+            if (id.includes("node_modules")) {
+                return null;
+            }
+            let transformed = code
+                .replace(
+                    /(^|\n)(\s*)\(function\s*\(([A-Za-z0-9_$]+)\)\s*\{/g,
+                    "$1$2/*#__PURE__*/ (function ($3) {"
+                )
+                .replace(
+                    /(?<!\/\*#__PURE__\*\/\s*)Object\.freeze\(/g,
+                    "/*#__PURE__*/ Object.freeze("
+                );
+
+            if (transformed === code) {
+                return null;
+            }
+            return {
+                code: transformed,
+                map: null
+            };
         }
     };
 }
@@ -298,6 +390,9 @@ function leanCorePeerBridgePlugin() {
             }
 
             const rel = normalized.slice(buildSrcRoot.length);
+            if (rel === "fl-framework-core.js") {
+                return VIRTUAL_PEER_CORE_ID;
+            }
             if (rel.startsWith("base/") || rel === "util/utf8-codec.js") {
                 return VIRTUAL_PEER_BASE_ID;
             }
@@ -315,6 +410,10 @@ function leanCorePeerBridgePlugin() {
             return null;
         },
         load(id) {
+            if (id === VIRTUAL_PEER_CORE_ID) {
+                return `export * from "${PEER_CORE_EXTERNAL_ID}";`;
+            }
+
             if (id === VIRTUAL_PEER_BASE_ID) {
                 return [
                     `export {`,
@@ -323,6 +422,7 @@ function leanCorePeerBridgePlugin() {
                     `    FLLogger,`,
                     `    FLLogLevel,`,
                     `    FlFrameworkException,`,
+                    `    hasRuntimeProfilerTraceSinks,`,
                     `    addRuntimeProfilerTraceSink,`,
                     `    removeRuntimeProfilerTraceSink,`,
                     `    setDefaultRuntimeProfilerBootstrapResolver,`,
@@ -442,13 +542,15 @@ function createBundledDeclarationShims(content) {
     }
 
     if (
-        /["']godot["']/.test(content) &&
-        !content.includes("declare module \"godot\"")
+        /["']protobufjs\/light["']/.test(content) &&
+        !content.includes("declare module \"protobufjs/light\"")
     ) {
-        const godotTypesPath = path.join(process.cwd(), "adapter", "godot", "types", "godot.d.ts");
-        if (fs.existsSync(godotTypesPath)) {
-            shims.push(fs.readFileSync(godotTypesPath, "utf8").trimEnd() + "\n");
-        }
+        shims.push([
+            `declare module "protobufjs/light" {`,
+            `    export * from "protobufjs";`,
+            `}`,
+            ``
+        ].join("\n"));
     }
 
     if (shims.length === 0) {
@@ -468,6 +570,7 @@ function createBundledDeclarations(entryFile, profileDistDir) {
             compilerOptions: getProfileScopedCompilerOptions({
                 declaration: true,
                 emitDeclarationOnly: true,
+                noEmit: false,
                 allowJs: false,
                 outFile: toPosixPath(path.relative(process.cwd(), internalTargetFilePath)),
                 module: "system",
@@ -493,6 +596,7 @@ function createBundledDeclarations(entryFile, profileDistDir) {
                     const protobufModuleId = "src/entries/subpaths/fl-framework.protobuf";
                     const profilerModuleId = "src/entries/subpaths/fl-framework.profiler";
                     const hotUpdateModuleId = toPosixPath(resolveSubpathEntryFile("hot-update").replace(/\.ts$/, ""));
+                    const minigameModuleId = "src/entries/subpaths/fl-framework.minigame";
 
                     const bundledDeclaration = createBundledDeclarationShims(
                         normalizeBundledDeclarationImports(fs.readFileSync(internalTargetFilePath, "utf8"))
@@ -515,10 +619,14 @@ function createBundledDeclarations(entryFile, profileDistDir) {
                         `declare module "fl-framework/hot-update" {`,
                         `    export * from "${hotUpdateModuleId}";`,
                         `}`,
+                        `declare module "fl-framework/minigame" {`,
+                        `    export * from "${minigameModuleId}";`,
+                        `}`,
                         `declare module "fl-framework/full" {`,
                         `    export * from "${entryModuleId}";`,
                         `    export * as mvvm from "${mvvmModuleId}";`,
                         `    export * as protobuf from "${protobufModuleId}";`,
+                        `    export * as minigame from "${minigameModuleId}";`,
                         `    export * from "${profilerModuleId}";`,
                         `    export * from "${hotUpdateModuleId}";`,
                         `}`,
@@ -555,11 +663,17 @@ function createBundledDeclarations(entryFile, profileDistDir) {
                             `export * from "${hotUpdateModuleId}";`,
                             ""
                         ].join("\n"),
+                        minigame: [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${minigameModuleId}";`,
+                            ""
+                        ].join("\n"),
                         full: [
                             `/// <reference path="./fl-framework.internal.d.ts" />`,
                             `export * from "${entryModuleId}";`,
                             `export * as mvvm from "${mvvmModuleId}";`,
                             `export * as protobuf from "${protobufModuleId}";`,
+                            `export * as minigame from "${minigameModuleId}";`,
                             `export * from "${profilerModuleId}";`,
                             `export * from "${hotUpdateModuleId}";`,
                             ""
@@ -591,6 +705,7 @@ function syncProfileArtifactsToRootDist() {
     ensureDirectory(rootDistDir);
     removeDirectory(resolveRootDistTypesDir());
     removeDirectory(resolveRootDistRuntimeDir());
+    removeDirectory(path.join(rootDistDir, "esm"));
 
     copyFileToDirectory(path.join(profileDistDir, "fl-framework.internal.d.ts"), rootDistDir);
     for (const baseName of BUNDLE_BASE_NAMES) {
@@ -598,6 +713,7 @@ function syncProfileArtifactsToRootDist() {
         copyFileToDirectory(path.join(profileDistDir, `${baseName}.min.mjs`), rootDistDir);
         copyFileToDirectory(path.join(profileDistDir, `${baseName}.d.ts`), rootDistDir);
     }
+    copyDirectoryRecursive(path.join(profileDistDir, "esm"), path.join(rootDistDir, "esm"));
 }
 
 function removeFileIfExists(filePath) {
@@ -623,6 +739,7 @@ gulp.task("buildJs", () => {
             compilerOptions: getProfileScopedCompilerOptions({
                 declaration: false,
                 emitDeclarationOnly: false,
+                noEmit: false,
                 outDir: "build"
             }),
             include: profileScope.include,
@@ -655,6 +772,10 @@ gulp.task("cleanLegacyArtifacts", function (done) {
 
     removeDirectory(resolveRootDistTypesDir());
     removeDirectory(resolveRootDistRuntimeDir());
+    removeDirectory(path.join(resolveRootDistDir(), "esm"));
+    removeDirectory(path.join(resolveRootDistDir(), "src"));
+    removeDirectory(path.join(resolveRootDistDir(), "adapter"));
+    removeDirectory(path.join(resolveRootDistDir(), "mvvm"));
     removeDirectory(resolveProfileDistDir());
 
     if (!IS_RELEASE_PROFILE_BUILD) {
@@ -668,12 +789,13 @@ gulp.task("rollup", async function () {
     const distDir = resolveProfileDistDir();
     ensureDirectory(distDir);
 
-    // 1. 精简核心 + 对应引擎适配器主包
+    // 1a. 精简核心 + 对应引擎适配器单文件主包（兼容 Cocos import-map 与裸加载）
     const coreBundle = await rollup.rollup({
         input: resolveBuildJsEntry(),
         external: ["cc", "cc/env", "godot", "godot-jsb"],
         plugins: [
-            protobufjsNoEvalInquirePlugin(),
+            pureTreeShakeAnnotationPlugin(),
+            protobufjsZeroDynamicCodegenPlugin(),
             nodeResolve({
                 preferBuiltins: false
             }),
@@ -688,16 +810,26 @@ gulp.task("rollup", async function () {
         extend: true,
         name: "flui"
     });
+
+    // 1b. 模块化 ESM 树（preserveModules: true），供 Vite / Rollup / Webpack / esbuild 打包器实现细粒度按需摇树
+    await coreBundle.write({
+        dir: path.join(distDir, "esm"),
+        format: "esm",
+        preserveModules: true,
+        preserveModulesRoot: "build",
+        entryFileNames: "[name].mjs"
+    });
     await coreBundle.close();
 
-    // 2. 按需重扩展子路径包（共享 ./fl-framework.mjs 单例，零核心重复）
+    // 2. 按需扩展子路径包（共享 ./fl-framework.mjs 单例，零核心重复）
     for (const subpathName of SUBPATH_NAMES) {
         const subBundle = await rollup.rollup({
             input: resolveSubpathBuildJsEntry(subpathName),
             external: ["cc", "cc/env", "godot", "godot-jsb", PEER_CORE_EXTERNAL_ID],
             plugins: [
+                pureTreeShakeAnnotationPlugin(),
                 leanCorePeerBridgePlugin(),
-                protobufjsNoEvalInquirePlugin(),
+                protobufjsZeroDynamicCodegenPlugin(),
                 nodeResolve({
                     preferBuiltins: false
                 }),
@@ -723,6 +855,7 @@ gulp.task("rollup", async function () {
         `export * from "./fl-framework.mjs";`,
         `export * as mvvm from "./mvvm.mjs";`,
         `export * as protobuf from "./protobuf.mjs";`,
+        `export * as minigame from "./minigame.mjs";`,
         `export * from "./profiler.mjs";`,
         `export * from "./hot-update.mjs";`,
         ""
@@ -740,7 +873,7 @@ gulp.task("uglify", async function () {
 
         if (baseName !== "fl-framework") {
             sourceCode = sourceCode.replace(
-                /(from\s+["'])\.\/(fl-framework|mvvm|protobuf|profiler|hot-update)\.mjs(["'])/g,
+                /(from\s+["'])\.\/(fl-framework|mvvm|protobuf|profiler|hot-update|minigame)\.mjs(["'])/g,
                 "$1./$2.min.mjs$3"
             );
         }
@@ -800,7 +933,8 @@ gulp.task("docsApi", function () {
             "--entryPoints", resolveSubpathEntryFile("mvvm"),
             "--entryPoints", resolveSubpathEntryFile("protobuf"),
             "--entryPoints", resolveSubpathEntryFile("profiler"),
-            "--entryPoints", resolveSubpathEntryFile("hot-update")
+            "--entryPoints", resolveSubpathEntryFile("hot-update"),
+            "--entryPoints", resolveSubpathEntryFile("minigame")
         ];
         const child = spawn(process.execPath, args, {
             stdio: "inherit",
@@ -901,22 +1035,6 @@ gulp.task("regressionTest", function () {
 
         child.on("error", reject);
     });
-});
-
-gulp.task("copy", () => {
-    return gulp.src([
-        "dist/*.mjs",
-        "dist/*.d.ts"
-    ], { allowEmpty: true })
-        .pipe(gulp.dest("../SmallMonster/assets/libs/fl-framework/"));
-});
-
-gulp.task("copy-cc", () => {
-    return gulp.src([
-        "dist/*.mjs",
-        "dist/*.d.ts"
-    ], { allowEmpty: true })
-        .pipe(gulp.dest("../fl-framework-demo/assets/framework/lib/"));
 });
 
 gulp.task("build", gulp.series(

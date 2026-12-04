@@ -2,7 +2,7 @@
 import { IAssetScope } from "../asset/interface/i-asset-scope";
 import { IFLAssetModule } from "../asset/i-fl-asset-module";
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../base/data-struct/type";
-import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
+import { hasRuntimeProfilerTraceSinks, recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../base/framework/fl-framework-module";
@@ -71,9 +71,9 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         this._entitySessionScopeMap = new Map();
         this._showEntityAsyncPendingMap = new Map();
         this._recycleQueue = new Queue();
-        this._objectPoolManager = null;
-        this._assetManager = null;
-        this._entityHelper = null;
+        this._objectPoolManager = null!;
+        this._assetManager = null!;
+        this._entityHelper = null!;
         this._serialId = 0;
         this._isShutdown = false;
         this._showEntitySuccessEventHandler = new FCEventHandler<ShowEntitySuccessEventArgs>();
@@ -100,7 +100,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     }
     showEntitySuccess: FLEventHandlerType<ShowEntitySuccessEventArgs> = {
         add: (value: FLEventHandler<ShowEntitySuccessEventArgs>) => {
-            this._showEntitySuccessEventHandler.subscribe(value);
+            return this._showEntitySuccessEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<ShowEntitySuccessEventArgs>) => {
             this._showEntitySuccessEventHandler.unsubscribe(value);
@@ -108,7 +108,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     };
     showEntityFailure: FLEventHandlerType<ShowEntityFailureEventArgs> = {
         add: (value: FLEventHandler<ShowEntityFailureEventArgs>) => {
-            this._showEntityFailureEventHandler.subscribe(value);
+            return this._showEntityFailureEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<ShowEntityFailureEventArgs>) => {
             this._showEntityFailureEventHandler.unsubscribe(value);
@@ -116,7 +116,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     };
     showEntityUpdate: FLEventHandlerType<ShowEntityUpdateEventArgs> = {
         add: (value: FLEventHandler<ShowEntityUpdateEventArgs>) => {
-            this._showEntityUpdateEventHandler.subscribe(value);
+            return this._showEntityUpdateEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<ShowEntityUpdateEventArgs>) => {
             this._showEntityUpdateEventHandler.unsubscribe(value);
@@ -124,7 +124,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     };
     showEntityDependencyAsset: FLEventHandlerType<ShowEntityDependencyAssetEventArgs> = {
         add: (value: FLEventHandler<ShowEntityDependencyAssetEventArgs>) => {
-            this._showEntityDependencyAssetEventHandler.subscribe(value);
+            return this._showEntityDependencyAssetEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<ShowEntityDependencyAssetEventArgs>) => {
             this._showEntityDependencyAssetEventHandler.unsubscribe(value);
@@ -132,7 +132,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     };
     hideEntityComplete: FLEventHandlerType<HideEntityCompleteEventArgs> = {
         add: (value: FLEventHandler<HideEntityCompleteEventArgs>) => {
-            this._hideEntityCompleteEventHandler.subscribe(value);
+            return this._hideEntityCompleteEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<HideEntityCompleteEventArgs>) => {
             this._hideEntityCompleteEventHandler.unsubscribe(value);
@@ -195,11 +195,17 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         }
         this._objectPoolManager = objectPoolManager;
     }
+    setObjectPoolModule(objectPoolManager: IObjectPoolModule): void {
+        this.setObjectPoolManager(objectPoolManager);
+    }
     setFLAssetManager(assetManager: IFLAssetModule): void {
         if (!assetManager) {
             throw new FlFrameworkException("FLAssetManager is invalid.");
         }
         this._assetManager = assetManager;
+    }
+    setAssetModule(assetManager: IFLAssetModule): void {
+        this.setFLAssetManager(assetManager);
     }
     setEntityHelper(entityHelper: IEntityHelper): void {
         if (!entityHelper) {
@@ -213,11 +219,11 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         }
         return this._entityGroupMap.has(entityGroupName);
     }
-    getEntityGroup(entityGroupName: string): IEntityGroup {
+    getEntityGroup(entityGroupName: string): IEntityGroup | null {
         if (!entityGroupName) {
             throw new FlFrameworkException("Entity group name is invalid.");
         }
-        return this._entityGroupMap.get(entityGroupName);
+        return this._entityGroupMap.get(entityGroupName) ?? null;
     }
     getAllEntityGroups(outList?: IEntityGroup[]): IEntityGroup[] {
         outList = outList || [];
@@ -265,9 +271,9 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         }
         return false;
     }
-    getEntity(entityId: number): IEntity;
-    getEntity(entityAssetName: string): IEntity;
-    getEntity(entityId: number | string): IEntity {
+    getEntity(entityId: number): IEntity | null;
+    getEntity(entityAssetName: string): IEntity | null;
+    getEntity(entityId: number | string): IEntity | null {
         if (typeof entityId === "number") {
             let entityInfo = this._entityInfoMap.get(entityId);
             if (!entityInfo) {
@@ -408,12 +414,18 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             const showEntityInfo = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
             let loadCallbackInvoked = false;
             try {
-                this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
+                this._assetManager.loadPrefab(loadBundleName ?? "", loadPrefabPath, (handle) => {
                     loadCallbackInvoked = true;
-                    if (handle?.isSucceed) {
-                        this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, showEntityInfo);
+                    const isSucceed = Boolean(handle?.isSucceed);
+                    const loadedAsset = handle?.asset;
+                    const loadedDuration = handle?.duration ?? 0;
+                    const failStatus = handle?.status ?? FLLoadAssetStatus.AssetError;
+                    const failMsg = handle?.error?.message ?? "Load entity failure.";
+                    this.releaseAssetHandleSafely(handle);
+                    if (isSucceed) {
+                        this.loadAssetSuccessCallback(entityCacheAssetName, loadedAsset, loadedDuration, showEntityInfo);
                     } else {
-                        this.loadAssetFailureCallback(entityCacheAssetName, handle?.status ?? FLLoadAssetStatus.AssetError, handle?.error?.message ?? "Load entity failure.", showEntityInfo);
+                        this.loadAssetFailureCallback(entityCacheAssetName, failStatus, failMsg, showEntityInfo);
                     }
                 });
             } catch (error) {
@@ -426,7 +438,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             }
             return;
         }
-        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData, prefabLoadConfig);
+        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData ?? null, prefabLoadConfig);
 
     }
 
@@ -451,7 +463,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
 
     hideEntity(entityId: number, userData?: Object): void;
     hideEntity(entity: IEntity, userData?: Object): void;
-    hideEntity(entity: number | IEntity, userData?: unknown): void {
+    hideEntity(entity: number | IEntity, userData?: Object): void {
         let entityId = -1;
         if (typeof entity === "number") {
             entityId = entity;
@@ -482,7 +494,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
     hideAllLoadedEntities(userData?: Object): void {
         const errorCollector = new FLErrorCollector();
         while (this._entityInfoMap.size > 0) {
-            errorCollector.run(() => this.internalHideEntity(this._entityInfoMap.values().next().value, userData));
+            errorCollector.run(() => this.internalHideEntity(this._entityInfoMap.values().next().value!, userData));
         }
         errorCollector.throwIfAny();
     }
@@ -494,9 +506,9 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         }
         this._entityBeingLoadedMap.clear();
     }
-    getParentEntity(entityId: number): IEntity;
-    getParentEntity(childEntity: IEntity): IEntity;
-    getParentEntity(childEntity: number | IEntity): IEntity {
+    getParentEntity(entityId: number): IEntity | null;
+    getParentEntity(childEntity: IEntity): IEntity | null;
+    getParentEntity(childEntity: number | IEntity): IEntity | null {
         let childEntityId = -1;
         if (typeof childEntity === "number") {
             childEntityId = childEntity;
@@ -516,9 +528,9 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         }
         return parentEntityInfo.childEntityCount;
     }
-    getChildEntity(parentEntity: number): IEntity;
-    getChildEntity(parentEntity: IEntity): IEntity;
-    getChildEntity(parentEntity: number | IEntity): IEntity {
+    getChildEntity(parentEntity: number): IEntity | null;
+    getChildEntity(parentEntity: IEntity): IEntity | null;
+    getChildEntity(parentEntity: number | IEntity): IEntity | null {
         let parentEntityId = -1;
         if (typeof parentEntity === "number") {
             parentEntityId = parentEntity;
@@ -592,8 +604,8 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         this.detachEntity(childEntity, userData);
         childEntityInfo.parentEntity = _parentEntity;
         parentEntityInfo.addChildEntity(_childEntity);
-        _parentEntity.onAttached(_childEntity, userData);
-        _childEntity.onAttachTo(_parentEntity, userData);
+        _parentEntity.onAttached(_childEntity, userData as Object);
+        _childEntity.onAttachTo(_parentEntity, userData as Object);
         this.traceEntityEvent("entity.attached", {
             childEntityId,
             parentEntityId
@@ -621,8 +633,8 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         const entity = childEntityInfo.entity;
         childEntityInfo.parentEntity = null;
         parentEntityInfo.removeChildEntity(entity);
-        parentEntity.onDetached(entity, userData);
-        entity.onDetachFrom(parentEntity, userData);
+        parentEntity.onDetached(entity, userData as Object);
+        entity.onDetachFrom(parentEntity, userData as Object);
         this.traceEntityEvent("entity.detached", {
             childEntityId,
             parentEntityId: parentEntity.id
@@ -640,22 +652,22 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             throw new FlFrameworkException(`Can not find parent entity ${entityId}.`);
         }
         while (parentEntityInfo.childEntityCount > 0) {
-            let childEntity = parentEntityInfo.getChildEntity();
+            const childEntity = parentEntityInfo.getChildEntity()!;
             this.detachEntity(childEntity.id, userData);
         }
     }
 
 
-    private getEntityInfo(entityId: number): EntityInfo {
+    private getEntityInfo(entityId: number): EntityInfo | undefined {
         return this._entityInfoMap.get(entityId);
     }
 
-    internalShowEntity(entityId: number, entityAssetName: string, entityGroup: EntityGroup, entityInstance: Object, isNewInstance: boolean, duration: number, userData: Object, prefabLoadConfig?: IEntityPrefabLoadConfig | null) {
-        let entity: IEntity = null;
+    internalShowEntity(entityId: number, entityAssetName: string, entityGroup: EntityGroup, entityInstance: Object, isNewInstance: boolean, duration: number, userData: Object | null, prefabLoadConfig?: IEntityPrefabLoadConfig | null) {
+        let entity: IEntity | null = null;
         let sessionScope: IAssetScope | null = null;
         try {
             const context = this.buildEntityCreateContext(entityAssetName, prefabLoadConfig);
-            entity = this._entityHelper.createEntity(entityInstance, entityGroup, userData, context);
+            entity = this._entityHelper.createEntity(entityInstance, entityGroup, userData as Object, context);
             if (!entity) {
                 throw new FlFrameworkException(`Create entity failure, entity id ${entityId}, entity asset name ${entityAssetName}, entity group ${entityGroup.name}.`);
             }
@@ -666,11 +678,11 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
             let entityInfo = EntityInfo.create(entity);
             this._entityInfoMap.set(entityId, entityInfo);
             entityInfo.status = EntityStatus.WillInit;
-            entity.onInit(entityId, entityAssetName, entityGroup, isNewInstance, userData);
+            entity.onInit(entityId, entityAssetName, entityGroup, isNewInstance, userData as Object);
             entityInfo.status = EntityStatus.Inited;
             entityGroup.addEntity(entity);
             entityInfo.status = EntityStatus.WillShow;
-            entity.onShow(userData);
+            entity.onShow(userData ?? undefined);
             entityInfo.status = EntityStatus.Showed;
             if (!this._showEntitySuccessEventHandler.isEmpty) {
                 const showEntitySuccessEventArgs = ShowEntitySuccessEventArgs.create(entity, duration, userData);
@@ -730,7 +742,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
 
     internalHideEntity(entityInfo: EntityInfo, userData?: Object) {
         while (entityInfo.childEntityCount > 0) {
-            const childEntity = entityInfo.getChildEntity();
+            const childEntity = entityInfo.getChildEntity()!;
             this.hideEntity(childEntity.id, userData);
         }
         if (entityInfo.status == EntityStatus.Hidden) {
@@ -746,7 +758,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         entityInfo.status = EntityStatus.WillHide;
         let hideError: unknown = null;
         try {
-            entity.onHide(this._isShutdown, userData);
+            entity.onHide(this._isShutdown, userData as Object);
         } catch (error) {
             hideError = error;
         } finally {
@@ -801,7 +813,7 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
                 serialId: showEntityInfo.serialId
             });
             ReferencePool.release(showEntityInfo);
-            this._entityHelper.releaseEntity(asset, null);
+            this._entityHelper.releaseEntity(asset, null!);
             return;
         }
         if (this._entityBeingLoadedMap.get(showEntityInfo.entityId) === showEntityInfo.serialId) {
@@ -1033,11 +1045,25 @@ export class EntityModule extends FLFrameworkModule implements IEntityModule {
         this.disposeAssetScopeSafely(sessionScope);
     }
 
+    private releaseAssetHandleSafely(handle: unknown): void {
+        if (!handle || typeof handle !== "object" || typeof (handle as { clear?: unknown }).clear !== "function") {
+            return;
+        }
+        try {
+            ReferencePool.release(handle as { clear(): void });
+        } catch {
+            // Custom test helpers may pass non-pooled handles.
+        }
+    }
+
     private traceEntityEvent(
         name: string,
         data: Readonly<Record<string, unknown>>,
         severity: "info" | "warning" | "error" = "info"
     ): void {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "entity",
             data,

@@ -153,34 +153,34 @@ export interface IFLAssetModule {
      * 按资源名称获取缓存资源。
      * 若同名资源来自多个来源，则返回 `null` 以避免歧义。
      * @param assetName 资源名称。
-     * @returns 缓存中的资源对象。
+     * @returns 缓存中的资源对象，不存在或存在歧义时返回 `null`。
      */
-    getAsset(assetName: string): Object;
+    getAsset(assetName: string): Object | null;
 
     /**
      * 按资源名称获取缓存资源。
      * 若同名资源来自多个来源，则返回 `null` 以避免歧义。
      * @param assetName 资源名称。
-     * @returns 缓存中的资源对象。
+     * @returns 缓存中的资源对象，不存在或存在歧义时返回 `null`。
      */
-    getAsset<T>(assetName: string): T;
+    getAsset<T>(assetName: string): T | null;
 
     /**
      * 按 bundle 与资源名称获取缓存资源。
      * @param bundleName bundle 名称。
      * @param assetName 资源名称。
-     * @returns 缓存中的资源对象。
+     * @returns 缓存中的资源对象，不存在时返回 `null`。
      */
-    getAsset(bundleName: string, assetName: string): Object;
+    getAsset(bundleName: string, assetName: string): Object | null;
 
     /**
      * 按 bundle 与资源名称获取缓存资源。
      * @param bundleName bundle 名称。
      * @param assetName 资源名称。
      * @param assetType 资源类型构造函数。
-     * @returns 缓存中的资源对象。
+     * @returns 缓存中的资源对象，不存在时返回 `null`。
      */
-    getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T;
+    getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T | null;
 
     /**
      * 将已加载资源绑定到指定作用域，并返回显式持有句柄。
@@ -320,4 +320,10 @@ export interface IFLAssetModule {
      * @param helper 资源加载辅助器实例。
      */
     addLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
+
+    /**
+     * 设置资源加载代理辅助器（与其它模块的 `set*Helper` 命名对齐的语义别名）。
+     * @param helper 资源加载辅助器实例。
+     */
+    setLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
 }

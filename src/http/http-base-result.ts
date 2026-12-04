@@ -12,11 +12,11 @@ import { ReferencePool } from "../base/reference-pool/reference-pool";
 import { HttpCodeEnum } from "./http-enum";
 
 export class HttpBaseResult implements IReference {
-    status: HttpCodeEnum;
+    status: HttpCodeEnum = 0;
     httpStatus?: number;
-    statusText: string;
-    data: any;
-    headers: Record<string, string>;
+    statusText: string = "";
+    data: any = null;
+    headers: Record<string, string> = null!;
     expire?: number;
 
     static create(status: HttpCodeEnum, statusText: string, data?: any, httpStatus?: number): HttpBaseResult {
@@ -31,9 +31,9 @@ export class HttpBaseResult implements IReference {
     clear(): void {
         this.status = 0;
         this.httpStatus = undefined;
-        this.statusText = null;
+        this.statusText = null!;
         this.data = null;
-        this.headers = null;
+        this.headers = null!;
         this.expire = undefined;
     }
 }

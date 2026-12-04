@@ -17,7 +17,7 @@ import { FLLoadAssetStatus } from "./fl-load-asset-status";
  * @param duration 加载耗时
  * @param userData 用户自定义数据
 */
-export type LoadAssetSuccessCallback = (assetName: string, asset: Object, duration: number, userData: Object) => void;
+export type LoadAssetSuccessCallback = (assetName: string, asset: Object, duration: number, userData?: any) => void;
 
 /**
  * 加载资源失败回调
@@ -26,7 +26,7 @@ export type LoadAssetSuccessCallback = (assetName: string, asset: Object, durati
  * @param errorMsg 错误信息
  * @param userData 用户自定义数据
 */
-export type LoadAssetFailureCallback = (assetName: string, status: FLLoadAssetStatus, errorMsg: string, userData: Object) => void;
+export type LoadAssetFailureCallback = (assetName: string, status: FLLoadAssetStatus, errorMsg: string, userData?: any) => void;
 
 /**
  * 加载资源依赖资源回调
@@ -36,7 +36,7 @@ export type LoadAssetFailureCallback = (assetName: string, status: FLLoadAssetSt
  * @param totalCount 总资源数量
  * @param userData 用户自定义数据
 */
-export type LoadAssetDependencyAssetCallback = (assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object) => void;
+export type LoadAssetDependencyAssetCallback = (assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData?: any) => void;
 
 /**
  * 加载资源进度回调
@@ -44,7 +44,8 @@ export type LoadAssetDependencyAssetCallback = (assetName: string, dependencyAss
  * @param progress 进度
  * @param userData 用户自定义数据
 */
-export type LoadAssetUpdateCallback = (assetName: string, progress: number, userData: Object) => void;
+export type LoadAssetUpdateCallback = (assetName: string, progress: number, userData?: any) => void;
+
 /**
  * 加载资源进度回调
  * @param finished 已完成数量
@@ -57,4 +58,4 @@ export type FLLoadProgressCallback = (finished: number, total: number, item: Obj
  * 加载资源完成回调
  * @param handle 资源加载句柄
  */
-export type FLLoadCompleteCallback<T extends Object = Object> = (handle: FLAssetHandle<T>) => void;
+export type FLLoadCompleteCallback<T = any> = (handle: FLAssetHandle<T>) => void;

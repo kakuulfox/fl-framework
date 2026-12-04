@@ -34,7 +34,7 @@ export interface IMessageReceiveHeaderHandler {
     errorMessage: string | null;
 
     /** 当前消息体原始数据。 */
-    bodyData: NetDataType;
+    bodyData: NetDataType | null;
 
     /**
      * 执行消息头解析。

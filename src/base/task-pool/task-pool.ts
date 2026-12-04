@@ -198,7 +198,7 @@ export class TaskPool<T extends TaskBase> {
     private processWaitingTasks(_elapseSeconds: number, _realElapseSeconds: number): void {
         let current = this._waitingTaskList.first;
         while (current && this.freeAgentCount > 0) {
-            const agent = this._freeAgentStack.pop();
+            const agent = this._freeAgentStack.pop()!;
             const agentNode = this._workingAgentList.addLast(agent);
             const task = current.value;
 

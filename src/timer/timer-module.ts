@@ -239,7 +239,7 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
 
         let firstError: unknown = null;
         try {
-            let current = this._head;
+            let current: TimerNode | null = this._head;
             while (current !== null) {
                 this._cursorNext = current.next;
 
@@ -563,14 +563,14 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
         }
 
         let cancelled = 0;
-        let current = this._head;
+        let current: TimerNode | null = this._head;
         while (current !== null) {
-            const next = current.next;
+            const nextNode: TimerNode | null = current.next;
             if (current.inUse && current.owner === owner) {
                 this.unlinkAndRecycle(current, true);
                 cancelled += 1;
             }
-            current = next;
+            current = nextNode;
         }
         return cancelled;
     }
@@ -587,14 +587,14 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
         }
 
         let cancelled = 0;
-        let current = this._head;
+        let current: TimerNode | null = this._head;
         while (current !== null) {
-            const next = current.next;
+            const nextNode: TimerNode | null = current.next;
             if (current.inUse && current.group === groupName) {
                 this.unlinkAndRecycle(current, true);
                 cancelled += 1;
             }
-            current = next;
+            current = nextNode;
         }
         return cancelled;
     }
@@ -819,20 +819,27 @@ export class TimerModule extends FLFrameworkModule implements ITimerModule {
                 return;
             }
 
+            const stepBase = prevElapsed - node.accumulator;
             node.accumulator += actualDelta;
             let stepsThisFrame = 0;
+            let steppedElapsed = stepBase;
             while (node.inUse && node.accumulator >= node.delayOrInterval && stepsThisFrame < node.maxTicksPerFrame) {
                 node.accumulator -= node.delayOrInterval;
                 stepsThisFrame += 1;
-                node.elapsedSeconds = Math.min(node.durationSeconds, node.elapsedSeconds + node.delayOrInterval);
-                const isFinalStep = completed && node.accumulator < node.delayOrInterval && node.elapsedSeconds >= node.durationSeconds;
+                steppedElapsed = Math.min(node.durationSeconds, steppedElapsed + node.delayOrInterval);
+                node.elapsedSeconds = steppedElapsed;
+                const isFinalStep = completed && node.accumulator <= 1e-9 && steppedElapsed >= node.durationSeconds;
                 this.fireCountdownTick(node, node.delayOrInterval, isFinalStep);
             }
 
             if (node.inUse) {
                 node.elapsedSeconds = targetElapsed;
                 if (completed) {
-                    this.fireCountdownTick(node, node.accumulator, true);
+                    const tailDelta = node.accumulator;
+                    node.accumulator = 0;
+                    this.fireCountdownTick(node, tailDelta, true);
+                } else if (node.accumulator >= node.delayOrInterval) {
+                    node.accumulator %= node.delayOrInterval;
                 }
             }
         }

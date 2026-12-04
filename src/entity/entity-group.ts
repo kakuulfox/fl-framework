@@ -22,7 +22,7 @@ export class EntityGroup implements IEntityGroup {
     private readonly _entityGroupHelper: IEntityGroupHelper;
     private readonly _instancePool: IObjectPool<EntityInstanceObject>;
     private readonly _entityList: FLFrameworkLinkedList<IEntity>;
-    private _cachedNode: LinkedListNode<IEntity>;
+    private _cachedNode: LinkedListNode<IEntity> | null;
 
     constructor(groupName: string, instanceAutoReleaseInterval: number, instanceCapacity: number, instanceExpireTime: number, instancePriority: number, entityGroupHelper: IEntityGroupHelper, objectPoolManager: IObjectPoolModule) {
         if (!groupName) {
@@ -35,7 +35,7 @@ export class EntityGroup implements IEntityGroup {
         this._entityGroupHelper = entityGroupHelper;
         const poolName = `Entity Instance Pool (${groupName})`;
         this._instancePool = objectPoolManager.hasObjectPool(EntityInstanceObject, poolName)
-            ? objectPoolManager.getObjectPool(EntityInstanceObject, poolName)
+            ? objectPoolManager.getObjectPool(EntityInstanceObject, poolName)!
             : objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, poolName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
         this._entityList = new FLFrameworkLinkedList<IEntity>();
         this._cachedNode = null;
@@ -130,9 +130,9 @@ export class EntityGroup implements IEntityGroup {
         }
         return false;
     }
-    getEntity(entityId: number): IEntity;
-    getEntity(entityAssetName: string): IEntity;
-    getEntity(entityId: number | string): IEntity {
+    getEntity(entityId: number): IEntity | null;
+    getEntity(entityAssetName: string): IEntity | null;
+    getEntity(entityId: number | string): IEntity | null {
         if (typeof entityId === "number") {
             for (const entity of this._entityList) {
                 if (entity.id === entityId) {

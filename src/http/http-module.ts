@@ -47,6 +47,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
     private _processingCount = 0;
 
     public maxConnectionPerServer: number = 5;
+    public maxCacheEntries: number = 256;
     public requestTimeout: number;
 
     public override init(): void {
@@ -69,7 +70,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         this._isDestroyed = true;
         while (this._waitingQueue.size > 0) {
             const pending = this._waitingQueue.dequeue();
-            if (!pending?.started) {
+            if (pending && !pending.started) {
                 pending.resolve(this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule destroyed before request started."));
             }
         }
@@ -121,7 +122,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
     }
 
     public removeCache(key: string): void {
-        this._responseCacheMap.delete(key);
+        this.deleteCachedRequestKey(key);
         const mappedKeys = this._customCacheKeyMap.get(key);
         if (mappedKeys) {
             for (const requestKey of mappedKeys) {
@@ -134,6 +135,43 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
     public clearCache(): void {
         this._responseCacheMap.clear();
         this._customCacheKeyMap.clear();
+    }
+
+    private storeCachedSnapshot(requestKey: string, snapshot: HttpResultSnapshot, cacheKey?: string): void {
+        const maxEntries = Math.max(0, Math.floor(this.maxCacheEntries));
+        if (maxEntries <= 0) {
+            return;
+        }
+        if (this._responseCacheMap.has(requestKey)) {
+            this._responseCacheMap.delete(requestKey);
+        }
+        this._responseCacheMap.set(requestKey, snapshot);
+        if (cacheKey) {
+            let mappedSet = this._customCacheKeyMap.get(cacheKey);
+            if (!mappedSet) {
+                mappedSet = new Set<string>();
+                this._customCacheKeyMap.set(cacheKey, mappedSet);
+            }
+            mappedSet.add(requestKey);
+        }
+        while (this._responseCacheMap.size > maxEntries) {
+            const oldestKey = this._responseCacheMap.keys().next().value;
+            if (oldestKey === undefined) {
+                break;
+            }
+            this.deleteCachedRequestKey(oldestKey);
+        }
+    }
+
+    private deleteCachedRequestKey(requestKey: string): void {
+        if (!this._responseCacheMap.delete(requestKey)) {
+            return;
+        }
+        for (const [customKey, keySet] of this._customCacheKeyMap) {
+            if (keySet.delete(requestKey) && keySet.size === 0) {
+                this._customCacheKeyMap.delete(customKey);
+            }
+        }
     }
 
     private processQueue(): void {
@@ -159,8 +197,9 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
         const requestKey = this.generateRequestKey(url, method, responseType, params, headers, cacheKey);
         const shouldDedupe = Boolean(dedupe);
 
-        if (shouldDedupe && this._pendingRequestMap.has(requestKey)) {
-            return this._pendingRequestMap.get(requestKey).then(snapshot => this.snapshotToResult(snapshot));
+        const existingPendingSnapshot = shouldDedupe ? this._pendingRequestMap.get(requestKey) : undefined;
+        if (existingPendingSnapshot) {
+            return existingPendingSnapshot.then(snapshot => this.snapshotToResult(snapshot));
         }
 
         if (cache) {
@@ -169,11 +208,11 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
                 return Promise.resolve(this.snapshotToResult(cached));
             }
             if (cached) {
-                this._responseCacheMap.delete(requestKey);
+                this.deleteCachedRequestKey(requestKey);
             }
         }
 
-        let resolveRequest: (result: HttpBaseResult) => void;
+        let resolveRequest!: (result: HttpBaseResult) => void;
         const requestPromise = new Promise<HttpBaseResult>((resolve) => {
             resolveRequest = resolve;
         });
@@ -197,15 +236,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
                 if (!this._isDestroyed && cache && snapshot.status === HttpCodeEnum.SUCCESS) {
                     const cacheTime = typeof cache === "number" ? cache : 60000;
                     snapshot.expire = Date.now() + cacheTime;
-                    this._responseCacheMap.set(requestKey, snapshot);
-                    if (cacheKey) {
-                        let mappedSet = this._customCacheKeyMap.get(cacheKey);
-                        if (!mappedSet) {
-                            mappedSet = new Set<string>();
-                            this._customCacheKeyMap.set(cacheKey, mappedSet);
-                        }
-                        mappedSet.add(requestKey);
-                    }
+                    this.storeCachedSnapshot(requestKey, snapshot, cacheKey);
                 }
                 return snapshot;
             } finally {
@@ -230,7 +261,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
             pending.resolve(response);
         }).catch((error) => {
             pending.resolve(this.createFailureResult(
-                HttpCodeEnum.ResopnseError,
+                HttpCodeEnum.ResponseError,
                 error instanceof Error ? error.message : String(error)
             ));
         }).finally(() => {
@@ -286,7 +317,7 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
             return this.transportResponseToResult(transportResponse);
         } catch (error) {
             return this.createFailureResult(
-                HttpCodeEnum.ResopnseError,
+                HttpCodeEnum.ResponseError,
                 error instanceof Error ? error.message : String(error)
             );
         } finally {

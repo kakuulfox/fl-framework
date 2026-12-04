@@ -7,7 +7,12 @@ const DEFAULT_SCAN_TARGETS = [
     path.join(repoRoot, "examples", "cocos", "cocos-start-template", "libs", "fl-framework"),
     path.join(repoRoot, "examples", "godot", "godot-start-template", "libs", "fl-framework")
 ];
-const EVAL_CALL_PATTERN = /\beval\s*\(/g;
+const DYNAMIC_CODEGEN_PATTERNS = [
+    { label: "eval()", regex: /\beval\s*\(/g },
+    { label: "new Function()", regex: /\bnew\s+Function\s*\(/g },
+    { label: "Function()", regex: /(?:^|[^\w$.])Function\s*\(/g },
+    { label: "Function.apply/call()", regex: /\bFunction\.(?:apply|call)\s*\(/g }
+];
 
 function collectFiles(targetPath, outFiles) {
     if (!fs.existsSync(targetPath)) {
@@ -35,21 +40,36 @@ function formatRelative(filePath) {
     return path.relative(repoRoot, filePath).replace(/\\/g, "/");
 }
 
-function findEvalCalls(filePath) {
-    const text = fs.readFileSync(filePath, "utf8");
+function stripCommentsAndStrings(code) {
+    // Replace comments & string literals with same-length spaces/newlines so line numbers stay accurate
+    // and string descriptions do not trigger false positives.
+    return code.replace(
+        /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
+        (segment) => segment.replace(/[^\r\n]/g, " ")
+    );
+}
+
+function findDynamicCodegenCalls(filePath) {
+    const rawText = fs.readFileSync(filePath, "utf8");
+    const sanitized = stripCommentsAndStrings(rawText);
     const failures = [];
-    for (const match of text.matchAll(EVAL_CALL_PATTERN)) {
-        const index = match.index ?? 0;
-        const prefix = text.slice(0, index);
-        const line = prefix.split(/\r?\n/).length;
-        const lineStart = Math.max(text.lastIndexOf("\n", index - 1) + 1, 0);
-        const lineEnd = text.indexOf("\n", index);
-        const snippet = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).trim();
-        failures.push({
-            file: formatRelative(filePath),
-            line,
-            snippet
-        });
+
+    for (const { label, regex } of DYNAMIC_CODEGEN_PATTERNS) {
+        regex.lastIndex = 0;
+        for (const match of sanitized.matchAll(regex)) {
+            const index = match.index ?? 0;
+            const prefix = rawText.slice(0, index);
+            const line = prefix.split(/\r?\n/).length;
+            const lineStart = Math.max(rawText.lastIndexOf("\n", index - 1) + 1, 0);
+            const lineEnd = rawText.indexOf("\n", index);
+            const snippet = rawText.slice(lineStart, lineEnd < 0 ? rawText.length : lineEnd).trim().slice(0, 160);
+            failures.push({
+                file: formatRelative(filePath),
+                line,
+                label,
+                snippet
+            });
+        }
     }
     return failures;
 }
@@ -64,16 +84,16 @@ function main() {
         collectFiles(target, files);
     }
 
-    const failures = files.flatMap(findEvalCalls);
+    const failures = files.flatMap(findDynamicCodegenCalls);
     if (failures.length > 0) {
-        console.error("[fl-framework] No-eval artifact check failed:");
+        console.error("[fl-framework] Dynamic codegen (eval / Function) artifact check failed:");
         for (const failure of failures) {
-            console.error(`- ${failure.file}:${failure.line} ${failure.snippet}`);
+            console.error(`- [${failure.label}] ${failure.file}:${failure.line} ${failure.snippet}`);
         }
         process.exit(1);
     }
 
-    console.log(`[fl-framework] No-eval artifact check passed. Scanned ${files.length} file(s).`);
+    console.log(`[fl-framework] No-eval / no-Function artifact check passed. Scanned ${files.length} file(s).`);
 }
 
 main();

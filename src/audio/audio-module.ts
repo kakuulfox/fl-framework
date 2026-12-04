@@ -53,6 +53,7 @@ type BgmStackEntry = {
 type AudioInstanceState = {
     playId: number;
     channel: string;
+    source: AudioAssetSource;
     assetKey: string;
     owner: object | string | null;
     priority: number;
@@ -328,7 +329,7 @@ export class AudioModule extends FLFrameworkModule implements IAudioModule {
             }
 
             let volumeDirty = needsDuckStep && instance.channel === AudioChannel.BGM;
-            if (instance.isFading && !instance.userPaused && !instance.focusPaused) {
+            if (instance.isFading && instance.backendStarted && !instance.userPaused && !instance.focusPaused) {
                 instance.fadeElapsed += dt;
                 if (instance.fadeDuration <= 0 || instance.fadeElapsed >= instance.fadeDuration) {
                     instance.fadeFactor = instance.fadeTargetFactor;
@@ -615,7 +616,7 @@ export class AudioModule extends FLFrameworkModule implements IAudioModule {
     public pushBgm(source: AudioAssetSource, options?: BgmPlayOptions): IAudioHandle {
         if (this._activeBgm && !this._activeBgm.disposed) {
             this._bgmStack.push({
-                source: this._activeBgm.assetKey,
+                source: this._activeBgm.source,
                 options: {
                     volume: this._activeBgm.instanceVolume,
                     pitch: this._activeBgm.pitch,
@@ -1086,6 +1087,7 @@ export class AudioModule extends FLFrameworkModule implements IAudioModule {
         const instance: AudioInstanceState = {
             playId,
             channel: channelName,
+            source,
             assetKey,
             owner: options?.owner ?? null,
             priority: incomingPriority,

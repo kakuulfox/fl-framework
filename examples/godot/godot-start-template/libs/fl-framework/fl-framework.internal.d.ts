@@ -2,8 +2,9 @@ declare module "src/base/data-struct/type" {
     export type Constructor<T = unknown> = new (...args: any[]) => T;
     export type FLEventHandler<TEventArgs> = (sender: Object, e: TEventArgs) => void;
     export type Predicate<T> = (value: T) => boolean;
+    export type EventKey = symbol | Symbol;
     export type FLEventHandlerType<TEventArgs> = {
-        add: (handler: (sender: Object, eventArgs: TEventArgs) => void) => void;
+        add: (handler: (sender: Object, eventArgs: TEventArgs) => void) => (() => void) | void;
         remove: (handler: (sender: Object, eventArgs: TEventArgs) => void) => void;
     };
     export class FCEventHandler<TEventArgs> {
@@ -17,9 +18,15 @@ declare module "src/base/data-struct/type" {
     }
 }
 declare module "src/base/data-struct/identifiable" {
+    /**
+     * 唯一类型标识基类（替代 C# `Type` 哈希标识）。
+     */
     export abstract class Identifiable {
-        private static readonly _typeSymbols;
+        private static _typeSymbolsCache;
+        private static get _typeSymbols();
+        /** 获取当前构造函数对应的唯一类型 `symbol`。 */
         static get typeId(): symbol;
+        /** 实例访问所属类的唯一类型 `symbol`。 */
         get typeId(): symbol;
     }
 }
@@ -126,9 +133,12 @@ declare module "src/base/fl-logger" {
      * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
      */
     export class FLLogger {
-        private static _logger;
-        private static readonly _logSinks;
+        private static _loggerInstance;
+        private static _logSinksCache;
         private static _logSequence;
+        private static get _logger();
+        private static set _logger(value);
+        private static get _logSinks();
         /**
          * 获取当前日志实现。
          */
@@ -334,9 +344,10 @@ declare module "src/base/reference-pool/reference-pool" {
     import { ReferencePoolInfo } from "src/base/reference-pool/reference-pool-info";
     import { Constructor } from "src/base/data-struct/type";
     export class ReferencePool {
-        private static readonly _referenceMap;
+        private static _referenceMapCache;
         /** 开启严格检测，重复回收引用将会抛出异常 */
         private static _enableStrictCheck;
+        private static get _referenceMap();
         static get enableStrictCheck(): boolean;
         static set enableStrictCheck(value: boolean);
         /** 获取引用池的数量 */
@@ -509,11 +520,11 @@ declare module "src/base/framework/core/fl-framework-linkedlist" {
         /**
          * 获取链表第一个节点。
          */
-        get first(): LinkedListNode<T>;
+        get first(): LinkedListNode<T> | null;
         /**
          * 获取链表最后一个节点。
          */
-        get last(): LinkedListNode<T>;
+        get last(): LinkedListNode<T> | null;
         /**
          * 链表是否只读。
          */
@@ -534,11 +545,11 @@ declare module "src/base/framework/core/fl-framework-linkedlist" {
         clearCacheNodes(): void;
         contains(value: T): boolean;
         copyTo(array: T[], index: number): void;
-        find(value: T): LinkedListNode<T>;
-        findLast(value: T): LinkedListNode<T>;
+        find(value: T): LinkedListNode<T> | null;
+        findLast(value: T): LinkedListNode<T> | null;
         remove(node: T | LinkedListNode<T>): boolean;
-        removeFirst(): LinkedListNode<T> | undefined;
-        removeLast(): LinkedListNode<T> | undefined;
+        removeFirst(): void;
+        removeLast(): void;
         getEnumerator(): Iterator<T, any, any>;
         acquireNode(value: T): LinkedListNode<T>;
         releaseNode(node: LinkedListNode<T>): void;
@@ -608,7 +619,8 @@ declare module "src/base/singleton/fl-singleton" {
     import { Constructor } from "src/base/data-struct/type";
     export class FLSingleton<T> {
         private static _instance;
-        private static readonly _instanceMap;
+        private static _instanceMapCache;
+        private static get _instanceMap();
         static Instance<T>(c: Constructor<T>, ...data: any[]): T;
         static getInstance<T>(c?: Constructor<T>): T;
         /**
@@ -651,8 +663,9 @@ declare module "src/base/fl-framework-launch" {
         readonly modules: FLFrameworkModuleDiagnosticsInfo[];
     }
     export class FLFrameworkLaunch {
-        private static readonly _frameworkModuleList;
+        private static _frameworkModuleListCache;
         private static _isUpdating;
+        private static get _frameworkModuleList();
         /**
          * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。
          */
@@ -2457,6 +2470,7 @@ declare module "src/base/fl-runtime-profiler-trace" {
      * @returns 解析出的 Profiler 实例或 `null`。
      */
     export function resolveBootstrappedRuntimeProfiler<T extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler>(explicit?: T | (() => T | null) | false | null): T | null;
+    export function hasRuntimeProfilerTraceSinks(): boolean;
     export function addRuntimeProfilerTraceSink(sink: RuntimeProfilerTraceSink): void;
     export function removeRuntimeProfilerTraceSink(sink: RuntimeProfilerTraceSink): void;
     export function recordRuntimeProfilerTimelineEvent(input: RuntimeProfilerTimelineEventInput): void;
@@ -3027,8 +3041,12 @@ declare module "src/util/stack" {
     }
 }
 declare module "src/util/uuid-generator" {
+    /**
+     * 自增序列号生成器。
+     */
     export class UUIDGenerator {
-        private static _uuidMap;
+        private static _uuidMapCache;
+        private static get _uuidMap();
         static getNextUUID(name: string): number;
     }
 }
@@ -3093,7 +3111,7 @@ declare module "src/fsm/fsm-base" {
         abstract get fsmStateCount(): number;
         abstract get isRunning(): boolean;
         abstract get isDestroyed(): boolean;
-        abstract get currentStateName(): string;
+        abstract get currentStateName(): string | null;
         abstract get currentStateTime(): number;
         abstract get ownerType(): any;
         /**
@@ -3148,9 +3166,9 @@ declare module "src/fsm/i-fsm" {
         get isDestroyed(): boolean;
         /**
          * 获取当前状态。
-         * @returns 当前状态实例。
+         * @returns 当前状态实例，未启动时返回 `null`。
          */
-        get currentState(): FsmState<T>;
+        get currentState(): FsmState<T> | null;
         /**
          * 获取当前状态持续时间。
          * @returns 当前状态持续时间。
@@ -3170,9 +3188,9 @@ declare module "src/fsm/i-fsm" {
         /**
          * 获取指定状态实例。
          * @param state 状态类型。
-         * @returns 状态实例。
+         * @returns 状态实例，不存在时返回 `null`。
          */
-        getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T>;
+        getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T> | null;
         /**
          * 获取全部状态。
          * @returns 状态列表。
@@ -3193,9 +3211,9 @@ declare module "src/fsm/i-fsm" {
         /**
          * 获取状态机数据。
          * @param key 数据键。
-         * @returns 数据对象。
+         * @returns 数据对象，不存在时返回 `null`。
          */
-        getData<TData extends Variable = Variable>(key: string): TData;
+        getData<TData extends Variable = Variable>(key: string): TData | null;
         /**
          * 设置状态机数据。
          * @param key 数据键。
@@ -3244,15 +3262,15 @@ declare module "src/fsm/fsm" {
         /**
          * 获取当前有限状态机状态。
          */
-        get currentState(): FsmState<T>;
+        get currentState(): FsmState<T> | null;
         /**
          * 获取有限状态机持有者类型。与c#的typeof()方法不一致，需要修改。
          */
-        get ownerType(): Constructor<T>;
+        get ownerType(): Constructor<T> | null;
         /**
          * 获取当前有限状态机状态名称。
          */
-        get currentStateName(): string;
+        get currentStateName(): string | null;
         /**
          * 获取当前有限状态机状态持续时间。
          */
@@ -3282,7 +3300,7 @@ declare module "src/fsm/fsm" {
          * @param stateType 有限状态机状态类型。
          * @returns 有限状态机状态。
          */
-        getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T>;
+        getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T> | null;
         /**
          * 获取有限状态机状态集合。
          * @returns 有限状态机状态集合。
@@ -3299,7 +3317,7 @@ declare module "src/fsm/fsm" {
          * @param key 有限状态机数据键。
          * @returns 有限状态机数据。
          */
-        getData<TData extends Variable = Variable>(key: string): TData;
+        getData<TData extends Variable = Variable>(key: string): TData | null;
         /**
          * 设置有限状态机数据。
          * @param key 有限状态机数据键。
@@ -3390,9 +3408,9 @@ declare module "src/fsm/i-fsm-module" {
          * 获取指定类型和名称的状态机。
          * @param type Owner 类型。
          * @param name 状态机名称。
-         * @returns 状态机实例。
+         * @returns 状态机实例，不存在时返回 `null`。
          */
-        getFsm<T>(type: Constructor<T>, name?: string): IFsm<T>;
+        getFsm<T>(type: Constructor<T>, name?: string): IFsm<T> | null;
         /**
          * 获取全部状态机。
          * @param outList 输出列表，传入后会复用。
@@ -3457,6 +3475,7 @@ declare module "src/fsm/fsm-module" {
          */
         destroy(): void;
         private _fsmMap;
+        private readonly _keyIndex;
         private _tempFsmList;
         constructor();
         /**
@@ -3493,7 +3512,7 @@ declare module "src/fsm/fsm-module" {
          * @param name 状态机名称。
          * @returns 状态机实例；不存在时返回 `null`。
          */
-        getFsm<T>(type: Constructor<T>, name?: string): IFsm<T>;
+        getFsm<T>(type: Constructor<T>, name?: string): IFsm<T> | null;
         /**
          * 获取全部状态机。
          * @param outList 可复用的输出数组。
@@ -3516,7 +3535,7 @@ declare module "src/fsm/fsm-module" {
          * @param type 状态机语义键。
          * @returns 状态机实例；不存在时返回 `null`。
          */
-        internalGetFsm(type: TypeNamePair): FsmBase;
+        internalGetFsm(type: TypeNamePair): FsmBase | null;
         /**
          * 销毁内部状态机实例。
          * @param type 状态机语义键。
@@ -3529,6 +3548,11 @@ declare module "src/fsm/fsm-module" {
          * @returns 实际存储的键；未找到时返回 `null`。
          */
         private findTypeNamePair;
+        private findIndexedKey;
+        private registerIndexedKey;
+        private unregisterIndexedKey;
+        private destroyByOwnerTypeAndName;
+        private destroyByResolvedKey;
     }
 }
 declare module "src/fsm/index" {
@@ -3549,14 +3573,18 @@ declare module "src/base/framework/core/fl-framework-event-args" {
 }
 declare module "src/base/event-pool/base-event-args" {
     import { Identifiable } from "src/base/data-struct/identifiable";
+    import { EventKey } from "src/base/data-struct/type";
     import { FlFrameworkEventArgs } from "src/base/framework/core/fl-framework-event-args";
+    /**
+     * 事件参数抽象基类。
+     */
     export abstract class BaseEventArgs extends Identifiable implements FlFrameworkEventArgs {
         abstract clear(): void;
-        static readonly EVENT_ID: Symbol;
+        static readonly EVENT_ID: EventKey;
         /**
-         * 事件类型编号
+         * 事件类型唯一标识。
          */
-        get id(): Symbol;
+        get id(): EventKey;
     }
 }
 declare module "src/event/game-event-args" {
@@ -3565,63 +3593,78 @@ declare module "src/event/game-event-args" {
     }
 }
 declare module "src/event/i-event-module" {
-    import { FLEventHandler } from "src/base/data-struct/type";
+    import { EventKey, FLEventHandler } from "src/base/data-struct/type";
     import { GameEventArgs } from "src/event/game-event-args";
     /**
      * 事件模块接口。
      */
     export interface IEventModule {
         /**
-* 获取event处理器数量。
-* @returns 数值结果。
-*/
+         * 获取当前已注册的事件处理器总数。
+         * @returns 处理器总数量。
+         */
         get eventHandlerCount(): number;
         /**
-* 获取event数量。
-* @returns 数值结果。
-*/
+         * 获取队列中待下一帧派发的事件数量。
+         * @returns 待派发事件数量。
+         */
         get eventCount(): number;
         /**
-* 执行count。
-* @param id 编号。
-* @returns 数值结果。
-*/
-        count(id: Symbol): number;
+         * 获取指定事件 ID 下注册的处理器数量。
+         * @param id 事件标识（`symbol`）。
+         * @returns 处理器数量。
+         */
+        count(id: EventKey): number;
         /**
-* 执行check。
-* @param id 编号。
-* @param handler 处理器实例。
-* @returns 布尔结果。
-*/
-        check(id: Symbol, handler: FLEventHandler<GameEventArgs>): boolean;
+         * 检查指定事件处理器是否已注册。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 处理器实例。
+         * @returns 已注册时返回 `true`。
+         */
+        check<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>): boolean;
         /**
-* 订阅操作。
-* @param id 编号。
-* @param handler 处理器实例。
-*/
-        subscribe(id: Symbol, handler: FLEventHandler<GameEventArgs>): void;
+         * 订阅事件处理函数，并返回幂等退订函数。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 处理器实例。
+         * @param owner 可选业务宿主对象或标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+         * @returns 幂等取消订阅闭包。
+         */
+        subscribe<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>, owner?: object | string): () => void;
         /**
-* 取消订阅操作。
-* @param id 编号。
-* @param handler 处理器实例。
-*/
-        unsubscribe(id: Symbol, handler: FLEventHandler<GameEventArgs>): void;
+         * 取消订阅事件处理函数（未找到时抛出异常）。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 处理器实例。
+         */
+        unsubscribe<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>): void;
         /**
-* 设置default处理器。
-* @param handler 处理器实例。
-*/
-        setDefaultHandler(handler: FLEventHandler<GameEventArgs>): void;
+         * 安全尝试取消订阅事件处理函数（未找到时返回 `false`，不抛异常）。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 处理器实例。
+         * @returns 实际移除成功时返回 `true`。
+         */
+        tryUnsubscribe<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>): boolean;
         /**
-* 触发操作。
-* @param sender sender。
-* @param eventArgs event参数。
-*/
+         * 批量退订绑定到指定业务宿主对象或标识的全部事件监听器。
+         * @param owner 业务宿主对象或标识。
+         * @returns 实际退订的监听器数量。
+         */
+        unsubscribeByOwner(owner: object | string): number;
+        /**
+         * 设置未命中任何监听器时的默认事件处理函数。
+         * @param handler 默认处理器实例。
+         */
+        setDefaultHandler(handler: FLEventHandler<GameEventArgs> | null): void;
+        /**
+         * 排队发送事件（下一帧 `update` 触发）。
+         * @param sender 事件发送者。
+         * @param eventArgs 事件参数。
+         */
         fire(sender: Object, eventArgs: GameEventArgs): void;
         /**
-* 立即触发操作。
-* @param sender sender。
-* @param eventArgs event参数。
-*/
+         * 立即同步触发事件。
+         * @param sender 事件发送者。
+         * @param eventArgs 事件参数。
+         */
         fireNow(sender: Object, eventArgs: GameEventArgs): void;
     }
 }
@@ -3695,7 +3738,7 @@ declare module "src/base/event-pool/event-pool-mode-type" {
     }
 }
 declare module "src/base/event-pool/event-pool" {
-    import { FLEventHandler } from "src/base/data-struct/type";
+    import { EventKey, FLEventHandler } from "src/base/data-struct/type";
     import { BaseEventArgs } from "src/base/event-pool/base-event-args";
     import { EventPoolModeType } from "src/base/event-pool/event-pool-mode-type";
     export class EventPool<T extends BaseEventArgs> {
@@ -3703,6 +3746,7 @@ declare module "src/base/event-pool/event-pool" {
         private readonly _eventQueue;
         private readonly _cacheNodeMap;
         private readonly _tempNodeMap;
+        private readonly _ownerSubscriptions;
         private _eventPoolModeType;
         private _defaultEventHandler;
         constructor(eventPoolModeType: EventPoolModeType);
@@ -3717,28 +3761,44 @@ declare module "src/base/event-pool/event-pool" {
         update(elapseSeconds: number, realElapseSeconds: number): void;
         shutDown(): void;
         clear(): void;
-        getCount(id: Symbol): number;
-        check(id: Symbol, handler: FLEventHandler<T>): boolean;
+        getCount(id: EventKey): number;
+        check(id: EventKey, handler: FLEventHandler<T>): boolean;
         /**
-         * @description: 订阅事件处理函数。
-         * @param {number} id 事件类型编号。
-         * @param {FLEventHandler<T>} handler 要订阅的事件处理函数。
-         * @return {*}
+         * 订阅事件处理函数，返回幂等取消订阅闭包。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 要订阅的事件处理函数。
+         * @param owner 可选宿主对象或字符串标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+         * @returns 幂等退订函数。
          */
-        subscribe(id: Symbol, handler: FLEventHandler<T>): void;
+        subscribe(id: EventKey, handler: FLEventHandler<T>, owner?: object | string): () => void;
         /**
-         * @description: 取消订阅事件处理函数。
-         * @param {number} id 事件类型编号。
-         * @param {FLEventHandler<T>} handler 要取消订阅的事件处理函数。
-         * @return {*}
+         * 尝试移除事件处理函数（不抛异常）。
+         * @param id 事件标识。
+         * @param handler 要移除的事件处理函数。
+         * @param owner 可选宿主对象。
+         * @returns 实际移除成功时返回 `true`。
          */
-        unsubscribe(id: Symbol, handler: FLEventHandler<T>): void;
+        tryUnsubscribe(id: EventKey, handler: FLEventHandler<T>, owner?: object | string): boolean;
+        /**
+         * 取消订阅事件处理函数（未找到时抛出异常）。
+         * @param id 事件类型编号。
+         * @param handler 要取消订阅的事件处理函数。
+         */
+        unsubscribe(id: EventKey, handler: FLEventHandler<T>): void;
+        /**
+         * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+         * @param owner 宿主对象或字符串标识。
+         * @returns 实际退订的监听器数量。
+         */
+        unsubscribeByOwner(owner: object | string): number;
+        private removeOwnerSubscriptionRecord;
+        private spliceSingleRecord;
         /**
          * @description: 设置默认事件处理函数。
          * @param {FLEventHandler<T>} handler 要设置的默认事件处理函数。
          * @return {*}
          */
-        setDefaultHandler(handler: FLEventHandler<T>): void;
+        setDefaultHandler(handler: FLEventHandler<T> | null): void;
         /**
          * @description: 发送事件。(下一帧触发)
          * @param {Object} sender 事件发送者。
@@ -3757,10 +3817,14 @@ declare module "src/base/event-pool/event-pool" {
     }
 }
 declare module "src/event/event-module" {
-    import { FLEventHandler } from "src/base/data-struct/type";
+    import { EventKey, FLEventHandler } from "src/base/data-struct/type";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { GameEventArgs } from "src/event/game-event-args";
     import { IEventModule } from "src/event/i-event-module";
+    /**
+     * 事件管理模块。
+     * 支持幂等退订闭包、按宿主对象批量清理（`unsubscribeByOwner`）以及安全尝试退订（`tryUnsubscribe`）。
+     */
     export class EventModule extends FLFrameworkModule implements IEventModule {
         private readonly _eventPool;
         constructor();
@@ -3770,48 +3834,68 @@ declare module "src/event/event-module" {
         get eventCount(): number;
         get priority(): number;
         /**
-         * 轮询事件
-         * @param elapseSeconds 逻辑流逝时间
-         * @param realElapseSeconds 真实流逝时间
+         * 轮询事件队列。
+         * @param elapseSeconds 逻辑流逝时间。
+         * @param realElapseSeconds 真实流逝时间。
          */
         update(elapseSeconds: number, realElapseSeconds: number): void;
+        /**
+         * 关闭并清空事件池与全部监听。
+         */
         shutdown(): void;
         /**
-         * 获取事件处理器数量
-         * @param id 事件id
+         * 获取指定事件 ID 下注册的处理器数量。
+         * @param id 事件标识（`symbol`）。
+         * @returns 处理器数量。
          */
-        count(id: Symbol): number;
+        count(id: EventKey): number;
         /**
-         * 检查事件处理器是否存在
-         * @param id 事件id
-         * @param handler 事件处理器
+         * 检查事件处理器是否存在。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 事件处理器。
+         * @returns 已注册时返回 `true`。
          */
-        check(id: Symbol, handler: FLEventHandler<GameEventArgs>): boolean;
+        check<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>): boolean;
         /**
-         * 订阅事件处理函数。
-         * @param id
-         * @param handler
+         * 订阅事件处理函数，返回幂等取消订阅闭包。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 事件处理函数。
+         * @param owner 可选宿主对象或标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+         * @returns 幂等取消订阅闭包。
          */
-        subscribe(id: Symbol, handler: FLEventHandler<GameEventArgs>): void;
+        subscribe<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>, owner?: object | string): () => void;
         /**
-         * 移除事件处理函数。
-         * @param id
-         * @param handler
+         * 移除事件处理函数（未找到时抛出异常）。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 事件处理函数。
          */
-        unsubscribe(id: Symbol, handler: FLEventHandler<GameEventArgs>): void;
+        unsubscribe<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>): void;
+        /**
+         * 安全尝试移除事件处理函数（未找到时不抛异常）。
+         * @param id 事件标识（`symbol`）。
+         * @param handler 事件处理函数。
+         * @returns 移除成功时返回 `true`。
+         */
+        tryUnsubscribe<T extends GameEventArgs = GameEventArgs>(id: EventKey, handler: FLEventHandler<T>): boolean;
+        /**
+         * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+         * @param owner 业务宿主对象或标识。
+         * @returns 实际退订的监听器数量。
+         */
+        unsubscribeByOwner(owner: object | string): number;
         /**
          * 设置默认事件处理函数。
-         * @param handler
+         * @param handler 默认事件处理函数。
          */
-        setDefaultHandler(handler: FLEventHandler<GameEventArgs>): void;
+        setDefaultHandler(handler: FLEventHandler<GameEventArgs> | null): void;
         /**
-         * 触发事件。(下一帧触发)
+         * 触发事件（下一帧触发）。
          * @param sender 事件发送者。
          * @param eventArgs 事件参数。
          */
         fire(sender: Object, eventArgs: GameEventArgs): void;
         /**
-         * 触发事件。(立即触发)
+         * 触发事件（立即触发）。
          * @param sender 事件发送者。
          * @param eventArgs 事件参数。
          */
@@ -3881,22 +3965,25 @@ declare module "src/asset/handle/fl-base-handle" {
         private _asset;
         private _duration;
         private _error;
-        set asset(value: Object);
+        set asset(value: Object | null);
         get asset(): T;
         get status(): FLLoadAssetStatus;
         set status(value: FLLoadAssetStatus);
         get isSucceed(): boolean;
         get duration(): number;
         set duration(value: number);
-        set error(value: Error);
-        get error(): Error;
+        set error(value: Error | null);
+        get error(): Error | null;
         clear(): void;
     }
 }
 declare module "src/asset/handle/fl-asset-handle" {
     import { FLBaseHandle } from "src/asset/handle/fl-base-handle";
-    export class FLAssetHandle<T extends Object = Object> extends FLBaseHandle<T> {
-        static create<T>(asset: Object, duration: number, error: Error): FLAssetHandle<T>;
+    /**
+     * 资源加载完成句柄。
+     */
+    export class FLAssetHandle<T = Object> extends FLBaseHandle<T> {
+        static create<T = Object>(asset: Object | null, duration: number, error: Error | null): FLAssetHandle<T>;
     }
 }
 declare module "src/asset/enum/asset-type" {
@@ -3909,7 +3996,7 @@ declare module "src/asset/enum/asset-type" {
      * @param duration 加载耗时
      * @param userData 用户自定义数据
     */
-    export type LoadAssetSuccessCallback = (assetName: string, asset: Object, duration: number, userData: Object) => void;
+    export type LoadAssetSuccessCallback = (assetName: string, asset: Object, duration: number, userData?: any) => void;
     /**
      * 加载资源失败回调
      * @param assetName 资源名称
@@ -3917,7 +4004,7 @@ declare module "src/asset/enum/asset-type" {
      * @param errorMsg 错误信息
      * @param userData 用户自定义数据
     */
-    export type LoadAssetFailureCallback = (assetName: string, status: FLLoadAssetStatus, errorMsg: string, userData: Object) => void;
+    export type LoadAssetFailureCallback = (assetName: string, status: FLLoadAssetStatus, errorMsg: string, userData?: any) => void;
     /**
      * 加载资源依赖资源回调
      * @param assetName 资源名称
@@ -3926,14 +4013,14 @@ declare module "src/asset/enum/asset-type" {
      * @param totalCount 总资源数量
      * @param userData 用户自定义数据
     */
-    export type LoadAssetDependencyAssetCallback = (assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object) => void;
+    export type LoadAssetDependencyAssetCallback = (assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData?: any) => void;
     /**
      * 加载资源进度回调
      * @param assetName 资源名称
      * @param progress 进度
      * @param userData 用户自定义数据
     */
-    export type LoadAssetUpdateCallback = (assetName: string, progress: number, userData: Object) => void;
+    export type LoadAssetUpdateCallback = (assetName: string, progress: number, userData?: any) => void;
     /**
      * 加载资源进度回调
      * @param finished 已完成数量
@@ -3945,7 +4032,7 @@ declare module "src/asset/enum/asset-type" {
      * 加载资源完成回调
      * @param handle 资源加载句柄
      */
-    export type FLLoadCompleteCallback<T extends Object = Object> = (handle: FLAssetHandle<T>) => void;
+    export type FLLoadCompleteCallback<T = any> = (handle: FLAssetHandle<T>) => void;
 }
 declare module "src/asset/interface/i-asset-diagnostics-snapshot-options" {
     /**
@@ -4524,11 +4611,11 @@ declare module "src/asset/event-args/load-asset-agent-helper-error-event-args" {
         private _errorMessage;
         /**
          * 获取加载资源状态。
-        */
+         */
         get status(): FLLoadAssetStatus;
         /**
          * 获取错误信息。
-        */
+         */
         get errorMessage(): string;
         constructor();
         clear(): void;
@@ -4537,21 +4624,18 @@ declare module "src/asset/event-args/load-asset-agent-helper-error-event-args" {
          * @param status 加载资源状态。
          * @param errorMessage 错误信息。
          * @returns 创建的加载资源代理辅助器错误事件。
-        */
+         */
         static create(status: FLLoadAssetStatus, errorMessage: string): LoadAssetAgentHelperErrorEventArgs;
     }
 }
 declare module "src/asset/event-args/load-asset-agent-helper-load-complete-event-args" {
     import { FlFrameworkEventArgs } from "src/base/framework/core/fl-framework-event-args";
     export class LoadAssetAgentHelperLoadCompleteEventArgs extends FlFrameworkEventArgs {
-        /**
-         * 资源类型
-        */
         private _asset;
         /**
          * 获取加载的资源。
          * @returns 资源。
-        */
+         */
         get asset(): Object;
         private set asset(value);
         constructor();
@@ -4560,7 +4644,7 @@ declare module "src/asset/event-args/load-asset-agent-helper-load-complete-event
          * 创建加载资源代理辅助器更新事件。
          * @param asset 加载完成的资源对象。
          * @returns 创建的加载资源代理辅助器更新事件。
-        */
+         */
         static create(asset: Object): LoadAssetAgentHelperLoadCompleteEventArgs;
     }
 }
@@ -4613,9 +4697,9 @@ declare module "src/asset/fl-load-asset-callbacks" {
     import { LoadAssetDependencyAssetCallback, LoadAssetFailureCallback, LoadAssetSuccessCallback, LoadAssetUpdateCallback } from "src/asset/enum/asset-type";
     export class FLLoadAssetCallbacks {
         private readonly _loadAssetSuccessCallback;
-        private readonly _loadAssetFailureCallback;
-        private readonly _loadAssetUpdateCallback;
-        private readonly _loadAssetDependencyAssetCallback;
+        private readonly _loadAssetFailureCallback?;
+        private readonly _loadAssetUpdateCallback?;
+        private readonly _loadAssetDependencyAssetCallback?;
         constructor(loadAssetSuccessCallback: LoadAssetSuccessCallback, loadAssetFailureCallback?: LoadAssetFailureCallback, loadAssetUpdateCallback?: LoadAssetUpdateCallback, loadAssetDependencyAssetCallback?: LoadAssetDependencyAssetCallback);
         /**
          * 加载资源成功回调函数。
@@ -4624,15 +4708,15 @@ declare module "src/asset/fl-load-asset-callbacks" {
         /**
          * 加载资源失败回调函数。
         */
-        get loadAssetFailureCallback(): LoadAssetFailureCallback;
+        get loadAssetFailureCallback(): LoadAssetFailureCallback | undefined;
         /**
          * 加载资源更新回调函数。
         */
-        get loadAssetUpdateCallback(): LoadAssetUpdateCallback;
+        get loadAssetUpdateCallback(): LoadAssetUpdateCallback | undefined;
         /**
          * 加载资源依赖资源回调函数。
         */
-        get loadAssetDependencyAssetCallback(): LoadAssetDependencyAssetCallback;
+        get loadAssetDependencyAssetCallback(): LoadAssetDependencyAssetCallback | undefined;
     }
 }
 declare module "src/asset/i-fl-load-asset-agent-helper" {
@@ -4852,31 +4936,31 @@ declare module "src/asset/i-fl-asset-module" {
          * 按资源名称获取缓存资源。
          * 若同名资源来自多个来源，则返回 `null` 以避免歧义。
          * @param assetName 资源名称。
-         * @returns 缓存中的资源对象。
+         * @returns 缓存中的资源对象，不存在或存在歧义时返回 `null`。
          */
-        getAsset(assetName: string): Object;
+        getAsset(assetName: string): Object | null;
         /**
          * 按资源名称获取缓存资源。
          * 若同名资源来自多个来源，则返回 `null` 以避免歧义。
          * @param assetName 资源名称。
-         * @returns 缓存中的资源对象。
+         * @returns 缓存中的资源对象，不存在或存在歧义时返回 `null`。
          */
-        getAsset<T>(assetName: string): T;
+        getAsset<T>(assetName: string): T | null;
         /**
          * 按 bundle 与资源名称获取缓存资源。
          * @param bundleName bundle 名称。
          * @param assetName 资源名称。
-         * @returns 缓存中的资源对象。
+         * @returns 缓存中的资源对象，不存在时返回 `null`。
          */
-        getAsset(bundleName: string, assetName: string): Object;
+        getAsset(bundleName: string, assetName: string): Object | null;
         /**
          * 按 bundle 与资源名称获取缓存资源。
          * @param bundleName bundle 名称。
          * @param assetName 资源名称。
          * @param assetType 资源类型构造函数。
-         * @returns 缓存中的资源对象。
+         * @returns 缓存中的资源对象，不存在时返回 `null`。
          */
-        getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T;
+        getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T | null;
         /**
          * 将已加载资源绑定到指定作用域，并返回显式持有句柄。
          * @param assetOrKey 已加载资源对象或资源记录 key。
@@ -4998,6 +5082,11 @@ declare module "src/asset/i-fl-asset-module" {
          * @param helper 资源加载辅助器实例。
          */
         addLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
+        /**
+         * 设置资源加载代理辅助器（与其它模块的 `set*Helper` 命名对齐的语义别名）。
+         * @param helper 资源加载辅助器实例。
+         */
+        setLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
     }
 }
 declare module "src/asset/runtime/fl-asset-lease" {
@@ -5020,6 +5109,7 @@ declare module "src/asset/runtime/fl-asset-record" {
     export class FLAssetRecord {
         private readonly _ownerRefCounts;
         private readonly _parentAssetKeys;
+        private _refCount;
         private _state;
         private _lastAccessTime;
         private _releasedAt;
@@ -5051,6 +5141,7 @@ declare module "src/asset/runtime/fl-asset-record" {
             refCountBefore: number;
             refCountAfter: number;
             released: boolean;
+            scopeExhausted: boolean;
         };
         releaseScope(scopeId: string): {
             refCountBefore: number;
@@ -5069,10 +5160,15 @@ declare module "src/asset/runtime/fl-asset-scope" {
     export class FLAssetScope implements IAssetScope {
         private readonly _onDispose;
         private _isDisposed;
+        private readonly _ownedAssetKeys;
         readonly id: string;
         readonly name: string;
         constructor(id: string, name: string, _onDispose: (scopeId: string) => boolean);
         get isDisposed(): boolean;
+        get ownedAssetKeys(): ReadonlySet<string>;
+        addAssetKey(assetKey: string): void;
+        removeAssetKey(assetKey: string): void;
+        clearAssetKeys(): void;
         markDisposed(): void;
         dispose(): boolean;
     }
@@ -5208,6 +5304,7 @@ declare module "src/asset/fl-asset-module" {
         getAssetBudgetStatus(): IAssetBudgetStatus;
         runLowMemoryCleanup(level?: AssetLowMemoryLevel): IAssetLowMemoryCleanupResult;
         addLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
+        setLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void;
         setReleaseBackend(backend: IAssetReleaseBackend | null): void;
         /**
          * 设置资源空闲释放窗口。
@@ -5252,10 +5349,10 @@ declare module "src/asset/fl-asset-module" {
         update(_elapseSeconds: number, _realElapseSec: number): void;
         createAssetScope(name: string): IAssetScope;
         disposeAssetScope(scopeOrId: IAssetScope | string): boolean;
-        getAsset(assetName: string): Object;
-        getAsset<T>(assetName: string): T;
-        getAsset(bundleName: string, assetName: string): Object;
-        getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T;
+        getAsset(assetName: string): Object | null;
+        getAsset<T>(assetName: string): T | null;
+        getAsset(bundleName: string, assetName: string): Object | null;
+        getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T | null;
         retainLoadedAsset<T extends Object = Object>(assetOrKey: T | string, scopeOrId: IAssetScope | string): IAssetLease<T> | null;
         releaseAsset(assetOrLease: Object | string | IAssetLease, scopeOrId?: IAssetScope | string): boolean;
         getAssetRecordInfo(assetKey: string): IAssetRecordInfo | null;
@@ -5692,9 +5789,9 @@ declare module "src/object-pool/i-object-pool" {
         /**
          * 从对象池生成对象。
          * @param name 对象名称。
-         * @returns 对象实例。
+         * @returns 对象实例，无可用实例时返回 `null`。
          */
-        spawn(name?: string): T;
+        spawn(name?: string): T | null;
         /**
          * 回收对象到对象池。
          * @param object 对象实例。
@@ -5830,16 +5927,16 @@ declare module "src/object-pool/i-object-pool-module" {
          * 获取指定类型的对象池。
          * @param type 对象类型构造函数。
          * @param name 对象池名称。
-         * @returns 对象池实例。
+         * @returns 对象池实例，不存在时返回 `null`。
          */
-        getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T>;
+        getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T> | null;
         /**
          * 按过滤条件获取对象池。
          * @param type 对象池过滤条件。
          * @param name 对象池名称。
-         * @returns 对象池实例。
+         * @returns 对象池实例，不存在时返回 `null`。
          */
-        getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase;
+        getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase | null;
         /**
          * 获取满足条件的对象池列表。
          * @param condition 对象池过滤条件。
@@ -5974,7 +6071,7 @@ declare module "src/object-pool/object-pool" {
          * @param name 对象名称。
          * @returns 对象。
         */
-        spawn(name?: string): T;
+        spawn(name?: string): T | null;
         /**
          * 释放对象。
          * @param target 对象。
@@ -6024,7 +6121,7 @@ declare module "src/object-pool/object-pool" {
          * 关闭对象池。
         */
         shutdown(): void;
-        getObject(object: Object | T): FLObject<T>;
+        getObject(object: Object | T): FLObject<T> | undefined;
         getCanReleaseObjects(results: T[]): void;
         defaultReleaseObjectFilterCallback(candidateObjects: T[], toReleaseCount: number, expiredTime: number): T[];
         private normalizeTarget;
@@ -6045,6 +6142,7 @@ declare module "src/object-pool/fl-object-pool-module" {
         private readonly _defaultExpiredTime;
         private readonly _defaultPriority;
         private readonly _objectPoolMap;
+        private readonly _keyIndex;
         private readonly _cachedAllObjectPools;
         private _objectPoolSortFunction;
         constructor();
@@ -6085,8 +6183,8 @@ declare module "src/object-pool/fl-object-pool-module" {
          * @returns 如果存在指定类型或符合条件的对象池，则返回该对象池；否则返回 null。
          * @throws 如果传入的 type 为 null，则抛出 FlFrameworkException 异常。
         */
-        getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T>;
-        getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase;
+        getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T> | null;
+        getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase | null;
         /**
          * 根据指定条件筛选对象池，并将符合条件的对象池添加到输出列表中。
          * @param condition - 用于筛选对象池的谓词函数，接收一个 ObjectPoolBase 类型的参数，返回布尔值。
@@ -6131,10 +6229,12 @@ declare module "src/object-pool/fl-object-pool-module" {
         createMultiSpawnObjectPool<T extends FLObjectBase>(objectType: Constructor<T>, name?: string, autoReleaseInterval?: number, capacity?: number, expiredTime?: number, priority?: number): IObjectPool<T>;
         destroyObjectPool<T extends FLObjectBase>(objectType: Constructor<T> | ObjectPoolBase, name?: string): boolean;
         internalDestroyObjectPool(typeNamePair: TypeNamePair): boolean;
-        private internalHasObjectPool;
-        private internalGetObjectPool;
+        private destroyByResolvedKey;
         private internalCreateObjectPool;
         private findTypeNamePair;
+        private findIndexedKey;
+        private registerIndexedKey;
+        private unregisterIndexedKey;
         private defaultObjectPoolSortFunction;
         private traceObjectPoolEvent;
         /**
@@ -6211,7 +6311,7 @@ declare module "src/ui/i-ui-group" {
 * 获取current界面控制器。
 * @returns 结果对象。
 */
-        get currentUICtrl(): IUICtrl;
+        get currentUICtrl(): IUICtrl | null;
         /**
 * 获取group辅助器。
 * @returns 结果对象。
@@ -6240,19 +6340,19 @@ declare module "src/ui/i-ui-group" {
 * @param serialId 序列编号。
 * @returns 结果对象。
 */
-        getUICtrl(serialId: number): IUICtrl;
+        getUICtrl(serialId: number): IUICtrl | null;
         /**
 * 获取界面控制器。
 * @param uiAssetName 界面资源名称。
 * @returns 结果对象。
 */
-        getUICtrl(uiAssetName: string): IUICtrl;
+        getUICtrl(uiAssetName: string): IUICtrl | null;
         /**
 * 获取界面控制器。
 * @param uiCtrl 界面控制器实例。
 * @returns 结果对象。
 */
-        getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl;
+        getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl | null;
         /**
 * 获取uictrls。
 * @param uiAssetName 界面资源名称。
@@ -6307,10 +6407,16 @@ declare module "src/ui/i-ui-ctrl" {
          */
         get depthInGroup(): number;
         /**
-         * 获取同组覆盖时是否暂停。
+         * 获取同组覆盖时是否暂停（保留历史拼写兼容）。
+         * @deprecated 请优先实现或读取 `pauseCoveredUICtrl`。
          * @returns 是否暂停被覆盖界面。
          */
         get pauseCoverdUICtrl(): boolean;
+        /**
+         * 获取同组覆盖时是否暂停。
+         * @returns 是否暂停被覆盖界面。
+         */
+        readonly pauseCoveredUICtrl?: boolean;
         /**
          * 首次创建后初始化控制器。
          * @param UIID 运行时 UI 编号。
@@ -7235,22 +7341,20 @@ declare module "src/ui/event-args/close-ui-ctrl-complete-event-args" {
         private _uiCtrlAssetName;
         private _uiGroup;
         private _userData;
-        private _uiBundleName;
-        private _uiPrefabName;
         constructor();
         get serialId(): number;
         get uiCtrlAssetName(): string;
         get uiGroup(): IUIGroup;
-        get userData(): Object;
+        get userData(): Object | null;
         /**
          * 创建事件参数。
          * @param serialId 界面序列编号。
          * @param uiCtrlAssetName 界面资源名称。
          * @param uiGroup 界面所属的界面组。
          * @param userData 用户自定义数据。
-         * @return {CloseUICtrlCompleteEventArgs} 事件参数。
+         * @returns 事件参数。
          */
-        static create(serialId: number, uiCtrlAssetName: string, uiGroup: IUIGroup, userData?: Object): CloseUICtrlCompleteEventArgs;
+        static create(serialId: number, uiCtrlAssetName: string, uiGroup: IUIGroup, userData?: Object | null): CloseUICtrlCompleteEventArgs;
         clear(): void;
     }
 }
@@ -7270,10 +7374,9 @@ declare module "src/ui/event-args/open-ui-ctrl-failure-event-args" {
         get uiGroupName(): string;
         get pauseCoveredUICtrl(): boolean;
         get errorMsg(): string;
-        get userData(): Object;
+        get userData(): Object | null;
         /**
          * 创建事件。
-         *
          * @param serialId 界面序列ID。
          * @param uiCtrlAssetName 界面资源名称。
          * @param uiGroupName 界面组名称。
@@ -7281,9 +7384,8 @@ declare module "src/ui/event-args/open-ui-ctrl-failure-event-args" {
          * @param errorMsg 错误信息。
          * @param userData 用户自定义数据。
          * @returns 返回事件。
-         *
-        **/
-        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs;
+         */
+        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object | null): OpenUICtrlFailureEventArgs;
     }
 }
 declare module "src/ui/event-args/open-ui-ctrl-success-event-args" {
@@ -7296,25 +7398,24 @@ declare module "src/ui/event-args/open-ui-ctrl-success-event-args" {
         constructor();
         /**
          * 获取打开成功的界面。
-        */
+         */
         get uiCtrl(): IUICtrl;
         /**
          * 获取打开界面耗时。
-        */
+         */
         get duration(): number;
         /**
          * 获取用户自定义数据。
-        */
-        get userData(): Object;
+         */
+        get userData(): Object | null;
         /**
          * 创建事件。
-         *
          * @param uiCtrl 要打开的界面。
          * @param duration 打开界面耗时。
          * @param userData 用户自定义数据。
          * @returns 返回事件。
-        */
-        static create(uiCtrl: IUICtrl, duration: number, userData?: Object): OpenUICtrlSuccessEventArgs;
+         */
+        static create(uiCtrl: IUICtrl, duration: number, userData?: Object | null): OpenUICtrlSuccessEventArgs;
         clear(): void;
     }
 }
@@ -7330,43 +7431,36 @@ declare module "src/ui/event-args/open-ui-ctrl-update-event-args" {
         constructor();
         /**
          * 获取界面组序列号。
-         *
          * @returns 返回界面组序列号。
-        **/
+         */
         get serialId(): number;
         /**
          * 获取界面资源名称。
-         *
          * @returns 返回界面资源名称。
-        **/
+         */
         get uiCtrlAssetName(): string;
         /**
          * 获取界面组名称。
-         *
          * @returns 返回界面组名称。
-        **/
+         */
         get uiGroupName(): string;
         /**
          * 获取是否暂停被覆盖的界面。
-         *
          * @returns 返回是否暂停被覆盖的界面。
-        **/
+         */
         get pauseCoveredUICtrl(): boolean;
         /**
          * 获取进度。
-         *
          * @returns 返回进度。
-        **/
+         */
         get progress(): number;
         /**
          * 获取用户自定义数据。
-         *
          * @returns 返回用户自定义数据。
-        **/
-        get userData(): Object;
+         */
+        get userData(): Object | null;
         /**
          * 创建事件参数。
-         *
          * @param serialId 界面组序列号。
          * @param uiCtrlAssetName 界面资源名称。
          * @param uiGroupName 界面组名称。
@@ -7374,8 +7468,8 @@ declare module "src/ui/event-args/open-ui-ctrl-update-event-args" {
          * @param progress 进度。
          * @param userData 用户自定义数据。
          * @returns 返回事件参数。
-        **/
-        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, progress: number, userData?: Object): OpenUICtrlUpdateEventArgs;
+         */
+        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, progress: number, userData?: Object | null): OpenUICtrlUpdateEventArgs;
         clear(): void;
     }
 }
@@ -7525,9 +7619,9 @@ declare module "src/ui/i-ui-module" {
         /**
          * 获取指定界面组。
          * @param uiGroupName 界面组名称。
-         * @returns 界面组实例。
+         * @returns 界面组实例，不存在时返回 `null`。
          */
-        getUIGroup(uiGroupName: string): IUIGroup;
+        getUIGroup(uiGroupName: string): IUIGroup | null;
         /**
          * 检查界面组是否存在。
          * @param uiGroupName 界面组名称。
@@ -7569,21 +7663,21 @@ declare module "src/ui/i-ui-module" {
         /**
          * 按资源名获取界面实例。
          * @param uiCtrlAssetName 界面资源名称。
-         * @returns 界面实例。
+         * @returns 界面实例，不存在时返回 `null`。
          */
-        getUICtrl(uiCtrlAssetName: string): IUICtrl;
+        getUICtrl(uiCtrlAssetName: string): IUICtrl | null;
         /**
          * 按编号获取界面实例。
          * @param serialId 界面编号。
-         * @returns 界面实例。
+         * @returns 界面实例，不存在时返回 `null`。
          */
-        getUICtrl(serialId: number): IUICtrl;
+        getUICtrl(serialId: number): IUICtrl | null;
         /**
          * 按资源名或编号获取界面实例。
          * @param serialId 界面编号或资源名称。
-         * @returns 界面实例。
+         * @returns 界面实例，不存在时返回 `null`。
          */
-        getUICtrl(serialId: number | string): IUICtrl;
+        getUICtrl(serialId: number | string): IUICtrl | null;
         /**
          * 获取指定资源名对应的全部界面实例。
          * @param uiCtrlAssetName 界面资源名称。
@@ -7816,67 +7910,57 @@ declare module "src/ui/event-args/open-ui-ctrl-dependency-asset-event-args" {
         constructor();
         /**
          * 获取序列ID。
-         *
          * @returns 返回序列ID。
-        */
+         */
         get serialId(): number;
         /**
          * 获取UI控件资源名称。
-         *
          * @returns 返回UI控件资源名称。
-        */
+         */
         get uiCtrlAssetName(): string;
         /**
          * 获取UI组名称。
-         *
          * @returns 返回UI组名称。
-        */
+         */
         get uiGroupName(): string;
         /**
          * 获取是否暂停覆盖的UI控件。
-         *
          * @returns 返回是否暂停覆盖的UI控件。
-        */
+         */
         get pauseCoverdUiCtrl(): boolean;
         /**
          * 获取依赖资源名称。
-         *
          * @returns 返回依赖资源名称。
-        */
+         */
         get dependencyAssetName(): string;
         /**
          * 获取已加载的资源数量。
-         *
          * @returns 返回已加载的资源数量。
-        */
+         */
         get loadedCount(): number;
         /**
          * 获取总资源数量。
-         *
          * @returns 返回总资源数量。
-        */
+         */
         get totalCount(): number;
         /**
          * 获取用户自定义数据。
-         *
          * @returns 返回用户自定义数据。
-        */
-        get userData(): Object;
+         */
+        get userData(): Object | null;
         /**
          * 创建打开界面时加载依赖资源事件。
-         *
-         * @param serialId - 序列ID，用于标识事件的唯一性。
-         * @param uiCtrlAssetName - UI控件资源名称，表示与事件相关的UI控件资源。
-         * @param uiGroupName - UI组名称，表示UI控件所属的组。
-         * @param pauseCoverdUiCtrl - 是否暂停覆盖的UI控件，控制UI控件的显示行为。
-         * @param dependencyAssetName - 依赖资源名称，表示UI控件所依赖的资源。
-         * @param loadedCount - 已加载的资源数量，用于跟踪资源加载进度。
-         * @param totalCount - 总资源数量，表示需要加载的资源总数。
-         * @param userData - 用户自定义数据，可选参数，用于传递额外的用户信息。
-         *
+         * @param serialId 序列ID。
+         * @param uiCtrlAssetName UI控件资源名称。
+         * @param uiGroupName UI组名称。
+         * @param pauseCoverdUiCtrl 是否暂停覆盖的UI控件。
+         * @param dependencyAssetName 依赖资源名称。
+         * @param loadedCount 已加载的资源数量。
+         * @param totalCount 总资源数量。
+         * @param userData 用户自定义数据。
          * @returns 返回一个初始化后的 `OpenUICtrlDependencyAssetEventArgs` 实例。
-        */
-        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoverdUiCtrl: boolean, dependencyAssetName: string, loadedCount: number, totalCount: number, userData?: Object): OpenUICtrlDependencyAssetEventArgs;
+         */
+        static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoverdUiCtrl: boolean, dependencyAssetName: string, loadedCount: number, totalCount: number, userData?: Object | null): OpenUICtrlDependencyAssetEventArgs;
         clear(): void;
     }
 }
@@ -7927,7 +8011,7 @@ declare module "src/ui/ui-group" {
          * @description: 获取当前界面控制器。
          * @return {IUICtrl}
         */
-        get currentUICtrl(): IUICtrl;
+        get currentUICtrl(): IUICtrl | null;
         /**
          * @description: 获取界面组辅助器。
          * @return {IUIGroupHelper}
@@ -7951,9 +8035,9 @@ declare module "src/ui/ui-group" {
          * @description: 获取界面。
          * @return {IUICtrl}
         */
-        getUICtrl(serialId: number): IUICtrl;
-        getUICtrl(uiAssetName: string): IUICtrl;
-        getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl;
+        getUICtrl(serialId: number): IUICtrl | null;
+        getUICtrl(uiAssetName: string): IUICtrl | null;
+        getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl | null;
         /**
          * @description: 从界面组中获取界面。
          * @return {IUICtrl}
@@ -7996,7 +8080,7 @@ declare module "src/ui/ui-group" {
          * @param {IUICtrl} uiCtrl 界面。
          * @return {UICtrlInfo}
         */
-        getUICtrlInfo(uiCtrl: IUICtrl): UICtrlInfo;
+        getUICtrlInfo(uiCtrl: IUICtrl): UICtrlInfo | null;
     }
 }
 declare module "src/ui/open-ui-ctrl-info" {
@@ -8017,9 +8101,9 @@ declare module "src/ui/open-ui-ctrl-info" {
         get loadSerialId(): number;
         get uiGroup(): UIGroup;
         get pauseCoveredUICtrl(): boolean;
-        get userData(): Object;
+        get userData(): Object | null;
         get showConfig(): UIShowConfig | null;
-        static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData: Object, showConfig?: UIShowConfig | null, sourceUIID?: number, loadSerialId?: number): OpenUICtrlInfo;
+        static create(serialId: number, uiGroup: UIGroup, pauseCoveredUICtrl: boolean, userData?: Object | null, showConfig?: UIShowConfig | null, sourceUIID?: number, loadSerialId?: number): OpenUICtrlInfo;
         clear(): void;
     }
 }
@@ -8066,7 +8150,8 @@ declare module "src/ui/ui-freeze-coordinator" {
     export class UIFreezeCoordinator {
         private readonly _activeSessionMap;
         private readonly _lifecycle;
-        private readonly _operationVersionMap;
+        private _operationVersionMap;
+        private _globalEpoch;
         constructor(lifecycle?: UIFreezeCoordinatorLifecycle | null);
         /**
          * 对齐当前存活 UI 控制器期望的 freeze 状态。
@@ -8126,6 +8211,8 @@ declare module "src/ui/ui-module" {
         private readonly _uiCtrlRuntimeConfigMap;
         private readonly _uiCtrlSourceUIIDMap;
         private readonly _uiCtrlLoadingSourceMap;
+        private readonly _uiCtrlLoadingPromiseMap;
+        private readonly _uiCtrlLoadingListenersMap;
         private readonly _uiCtrlPendingPopupQueueMap;
         private readonly _uiCtrlAppliedModalStateMap;
         private readonly _uiNavigationEntryMap;
@@ -8219,7 +8306,7 @@ declare module "src/ui/ui-module" {
          * 获取界面组。
          * @param uiGroupName 界面组名称。
          */
-        getUIGroup(uiGroupName: string): IUIGroup;
+        getUIGroup(uiGroupName: string): IUIGroup | null;
         /**
          * 是否存在界面组。
          * @param uiGroupName
@@ -8252,8 +8339,8 @@ declare module "src/ui/ui-module" {
          * 通过资源名或序列号获取界面。
          * @return {IUICtrl} 界面。
         */
-        getUICtrl(uiCtrlAssetName: string): IUICtrl;
-        getUICtrl(UIID: number): IUICtrl;
+        getUICtrl(uiCtrlAssetName: string): IUICtrl | null;
+        getUICtrl(UIID: number): IUICtrl | null;
         /**
          * 获取界面。
          * 根据资源名获取全部界面实例。
@@ -8376,7 +8463,7 @@ declare module "src/ui/ui-module" {
         loadAssetFailureCallback(assetName: string, status: number, errorMsg: string, userData: Object): IUICtrl | null;
         loadAssetUpdateCallback(assetName: string, progress: number, userData: Object): void;
         loadAssetDependencyAssetCallback(assetName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object): void;
-        internalOpenUICtrl(UIID: number, sourceUIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUICtrl: boolean, isNewInstance: boolean, duration: number, userData: Object, showConfig?: UIShowConfig): IUICtrl;
+        internalOpenUICtrl(UIID: number, sourceUIID: number, uiFormAssetName: string, uiGroup: UIGroup, uiFormInstance: Object, pauseCoveredUICtrl: boolean, isNewInstance: boolean, duration: number, userData?: Object | null, showConfig?: UIShowConfig): IUICtrl;
         private startOpenUICtrl;
         private startOpenUICtrlAsync;
         private resolveOpenUICtrlOptions;
@@ -8396,6 +8483,9 @@ declare module "src/ui/ui-module" {
         private allocateStackedRuntimeUIID;
         private resolveSourceUIID;
         private isSourceUIIDLoading;
+        private findLoadingRuntimeUIIDBySourceUIID;
+        private settleLoadingListeners;
+        private releaseAssetHandleSafely;
         private getLoadedUICtrlsBySourceUIID;
         private markPendingPopupQueue;
         private trySchedulePopupOpen;
@@ -8412,6 +8502,7 @@ declare module "src/ui/ui-module" {
         private cancelQueuedPopupEntry;
         private dropExpiredPopupQueueEntries;
         private processPopupQueue;
+        private rejectAndClearLoadingListeners;
         private rejectAndClearPopupQueue;
         private rejectPopupQueueEntry;
         private createDiagnosticsPopupQueueEntries;
@@ -8445,33 +8536,52 @@ declare module "src/ui/ui-module" {
 declare module "src/ui/virtual-list" {
     export type VirtualListItemKey = string | number;
     /**
-     * 虚拟列表视口采样数据。
+     * 虚拟列表视口与布局采样数据。
+     * 支持单列定高、网格多列（`columns` + 行列间距）、首尾内边距以及单列不等高（`itemSizeResolver`）布局。
      */
     export interface VirtualListViewport {
         /** 数据总条数。 */
         readonly itemCount: number;
-        /** 单条固定高度或宽度，当前控制器按固定尺寸计算。 */
+        /** 单条默认主轴尺寸（高度或宽度，支持小于 1 的世界单位正数）。 */
         readonly itemSize: number;
-        /** 当前滚动偏移。 */
+        /** 当前主轴滚动偏移。 */
         readonly scrollOffset: number;
-        /** 可视区域尺寸。 */
+        /** 可视区域主轴尺寸。 */
         readonly viewportSize: number;
-        /** 额外预渲染条数，用于降低滚动露白。 */
+        /** 额外预渲染行数（单列下即额外条数），默认 `1`。 */
         readonly overscan?: number;
+        /** 网格交叉轴列数（或水平滚动时的行数），默认 `1`。 */
+        readonly columns?: number;
+        /** 主轴相邻行（或单列相邻条目）间距，默认 `0`。 */
+        readonly rowGap?: number;
+        /** 交叉轴相邻列间距，默认 `0`。 */
+        readonly columnGap?: number;
+        /** 交叉轴单格尺寸（用于计算网格条目的 `crossOffset`），默认 `0`。 */
+        readonly crossItemSize?: number;
+        /** 主轴起始内边距，默认 `0`。 */
+        readonly paddingStart?: number;
+        /** 主轴末尾内边距，默认 `0`。 */
+        readonly paddingEnd?: number;
+        /** 可选单列不等高尺寸解析器（当 `columns === 1` 时生效）。 */
+        readonly itemSizeResolver?: (index: number) => number;
     }
+    /**
+     * 虚拟列表跳转偏移计算配置。
+     */
+    export type VirtualListScrollTargetOptions = Omit<VirtualListViewport, "itemCount" | "scrollOffset" | "viewportSize" | "overscan">;
     /**
      * 虚拟列表本帧需要渲染的数据范围。
      */
     export interface VirtualListRange {
         /** 可见区间起始下标。 */
         readonly startIndex: number;
-        /** 可见区间结束下标，空列表时为 -1。 */
+        /** 可见区间结束下标，空列表或不可见时为 `-1`。 */
         readonly endIndex: number;
         /** 本帧需要渲染的条数。 */
         readonly visibleCount: number;
-        /** 完整内容尺寸。 */
+        /** 完整内容主轴总尺寸（含内边距与间距）。 */
         readonly totalSize: number;
-        /** 起始下标之前的占位尺寸。 */
+        /** 起始可见行之前的占位主轴偏移。 */
         readonly offsetBefore: number;
     }
     /**
@@ -8484,10 +8594,16 @@ declare module "src/ui/virtual-list" {
         readonly item: T;
         /** 稳定 key，用于宿主复用节点。 */
         readonly key: VirtualListItemKey;
-        /** 当前条目相对完整内容的偏移。 */
+        /** 当前条目相对完整内容起点的主轴偏移。 */
         readonly offset: number;
-        /** 当前条目尺寸。 */
+        /** 当前条目主轴尺寸。 */
         readonly size: number;
+        /** 所在行下标（单列时等于 `index`）。 */
+        readonly rowIndex: number;
+        /** 所在列下标（单列时恒为 `0`）。 */
+        readonly columnIndex: number;
+        /** 交叉轴偏移（`columnIndex * (crossItemSize + columnGap)`）。 */
+        readonly crossOffset: number;
     }
     /**
      * 虚拟列表本帧输出给宿主引擎的渲染帧。
@@ -8507,14 +8623,52 @@ declare module "src/ui/virtual-list" {
         /** 可选稳定 key 生成函数。 */
         readonly getKey?: (item: T, index: number) => VirtualListItemKey;
     }
+    /**
+     * 计算虚拟列表可见区间（纯函数，支持单列、多列网格与不等高模式）。
+     * @param viewport 视口与布局参数。
+     * @returns 可见范围描述。
+     */
     export function calculateVirtualListRange(viewport: VirtualListViewport): VirtualListRange;
+    /**
+     * 跨引擎虚拟列表/虚拟网格状态控制器。
+     * 在滚动未跨越可见索引边界且数据源未变化时自动复用上一帧渲染结果，实现滚动热路径零对象分配。
+     */
     export class VirtualListController<T> {
         private _items;
         private _getKey;
+        private _dataVersion;
+        private _cachedMeasureKey;
+        private _cachedMeasureResolver;
+        private _cachedOffsets;
+        private _cachedSizes;
+        private _cachedContentEnd;
+        private _cachedFrameSignature;
+        private _cachedFrameResolver;
+        private _cachedFrame;
+        /**
+         * 绑定或更新完整数据源（自动触发测量与渲染缓存失效）。
+         * @param source 数据源描述。
+         */
         setDataSource(source: VirtualListDataSource<T>): void;
+        /**
+         * 当外部原地修改数组内容或不等高尺寸发生变化时，手动标记缓存失效。
+         */
+        invalidate(): void;
+        /** 当前数据源总条数。 */
         get itemCount(): number;
+        /**
+         * 根据当前视口采样输出可见条目视图帧。
+         * @param viewport 视口与布局配置。
+         * @returns 可见范围与条目描述。
+         */
         render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T>;
-        getScrollOffsetForIndex(index: number, itemSize: number): number;
+        /**
+         * 计算滚动至指定数据下标所需的主轴偏移量。
+         * @param index 目标数据下标。
+         * @param itemSizeOrOptions 单条尺寸或完整布局参数（含 `columns` / `rowGap` / `itemSizeResolver`）。
+         * @returns 目标滚动偏移量。
+         */
+        getScrollOffsetForIndex(index: number, itemSizeOrOptions: number | VirtualListScrollTargetOptions): number;
     }
 }
 declare module "src/ui/index" {
@@ -8624,13 +8778,13 @@ declare module "src/entity/interface/i-entity-group" {
 * @param entityId 实体编号。
 * @returns 结果对象。
 */
-        getEntity(entityId: number): IEntity;
+        getEntity(entityId: number): IEntity | null;
         /**
 * 获取实体。
 * @param entityAssetName 实体资源名称。
 * @returns 结果对象。
 */
-        getEntity(entityAssetName: string): IEntity;
+        getEntity(entityAssetName: string): IEntity | null;
         /**
 * 获取实体列表。
 * @param entityId 实体编号。
@@ -8906,7 +9060,7 @@ declare module "src/entity/event-args/hide-entity-complete-event-args" {
         get entityId(): number;
         get entityAssetName(): string;
         get entityGroup(): IEntityGroup;
-        get userData(): Object;
+        get userData(): Object | null;
         /**
          * 创建隐藏实体完成事件。
          * @param entityId 实体编号。
@@ -8914,8 +9068,8 @@ declare module "src/entity/event-args/hide-entity-complete-event-args" {
          * @param entityGroup 实体所属的实体组。
          * @param userData 用户自定义数据。
          * @returns 创建的隐藏实体完成事件。
-        */
-        static create(entityId: number, entityAssetName: string, entityGroup: IEntityGroup, userData: Object): HideEntityCompleteEventArgs;
+         */
+        static create(entityId: number, entityAssetName: string, entityGroup: IEntityGroup, userData?: Object | null): HideEntityCompleteEventArgs;
         clear(): void;
     }
 }
@@ -8936,7 +9090,7 @@ declare module "src/entity/event-args/show-entity-dependency-event-args" {
         get dependencyAssetName(): string;
         get loadedCount(): number;
         get totalCount(): number;
-        get userData(): Object;
+        get userData(): Object | null;
         /**
          * 创建显示实体时加载依赖资源事件。
          * @param entityId 实体编号。
@@ -8947,8 +9101,8 @@ declare module "src/entity/event-args/show-entity-dependency-event-args" {
          * @param totalCount 总共加载依赖资源数量。
          * @param userData 用户自定义数据。
          * @returns 创建的显示实体时加载依赖资源事件。
-        */
-        static create(entityId: number, entityAssetName: string, entityGroupName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData: Object): ShowEntityDependencyAssetEventArgs;
+         */
+        static create(entityId: number, entityAssetName: string, entityGroupName: string, dependencyAssetName: string, loadedCount: number, totalCount: number, userData?: Object | null): ShowEntityDependencyAssetEventArgs;
         clear(): void;
     }
 }
@@ -8965,17 +9119,17 @@ declare module "src/entity/event-args/show-entity-failure-event-args" {
         get entityAssetName(): string;
         get entityGroupName(): string;
         get errorMessage(): string;
-        get userData(): Object;
+        get userData(): Object | null;
         /**
-         * 创建隐藏实体完成事件。
+         * 创建显示实体失败事件。
          * @param entityId 实体编号。
          * @param entityAssetName 实体资源名称。
          * @param entityGroupName 实体所属的实体组名称。
          * @param errorMessage 错误信息。
          * @param userData 用户自定义数据。
-         * @returns 创建的隐藏实体完成事件。
-        */
-        static create(entityId: number, entityAssetName: string, entityGroupName: string, errorMessage: string, userData: Object): ShowEntityFailureEventArgs;
+         * @returns 创建的显示实体失败事件。
+         */
+        static create(entityId: number, entityAssetName: string, entityGroupName: string, errorMessage: string, userData?: Object | null): ShowEntityFailureEventArgs;
         clear(): void;
     }
 }
@@ -8989,15 +9143,15 @@ declare module "src/entity/event-args/show-entity-success-event-args" {
         constructor();
         get entity(): IEntity;
         get duration(): number;
-        get userData(): Object;
+        get userData(): Object | null;
         /**
          * 创建显示实体成功事件。
          * @param entity 实体。
          * @param duration 显示耗时。
          * @param userData 用户自定义数据。
          * @returns 创建的显示实体成功事件。
-        */
-        static create(entity: IEntity, duration: number, userData: Object): ShowEntitySuccessEventArgs;
+         */
+        static create(entity: IEntity, duration: number, userData?: Object | null): ShowEntitySuccessEventArgs;
         clear(): void;
     }
 }
@@ -9012,19 +9166,19 @@ declare module "src/entity/event-args/show-entity-update-event-args" {
         constructor();
         get entityId(): number;
         get progress(): number;
-        get userData(): Object;
+        get userData(): Object | null;
         get entityGroupName(): string;
         get entityAssetName(): string;
         /**
-         * 创建隐藏实体完成事件。
+         * 创建显示实体进度更新事件。
          * @param entityId 实体编号。
          * @param entityAssetName 实体资源名称。
          * @param entityGroupName 实体所属的实体组名称。
          * @param progress 显示实体进度。
          * @param userData 用户自定义数据。
-         * @returns 创建的隐藏实体完成事件。
-        */
-        static create(entityId: number, entityAssetName: string, entityGroupName: string, progress: number, userData: Object): ShowEntityUpdateEventArgs;
+         * @returns 创建的显示实体进度更新事件。
+         */
+        static create(entityId: number, entityAssetName: string, entityGroupName: string, progress: number, userData?: Object | null): ShowEntityUpdateEventArgs;
         clear(): void;
     }
 }
@@ -9138,10 +9292,20 @@ declare module "src/entity/interface/i-entity-module" {
          */
         setObjectPoolManager(objectPoolManager: IObjectPoolModule): void;
         /**
+         * 设置对象池模块（与 `UIModule.setObjectPoolModule` 命名对齐的语义别名）。
+         * @param objectPoolManager 对象池模块实例。
+         */
+        setObjectPoolModule(objectPoolManager: IObjectPoolModule): void;
+        /**
          * 设置资源模块。
          * @param assetManager 资源模块实例。
          */
         setFLAssetManager(assetManager: IFLAssetModule): void;
+        /**
+         * 设置资源模块（与 `UIModule.setAssetModule` / `AudioModule.setAssetModule` 命名对齐的语义别名）。
+         * @param assetManager 资源模块实例。
+         */
+        setAssetModule(assetManager: IFLAssetModule): void;
         /**
          * 设置实体辅助器。
          * @param entityHelper 实体辅助器实例。
@@ -9156,9 +9320,9 @@ declare module "src/entity/interface/i-entity-module" {
         /**
          * 获取实体组。
          * @param entityGroupName 实体组名称。
-         * @returns 实体组实例。
+         * @returns 实体组实例，不存在时返回 `null`。
          */
-        getEntityGroup(entityGroupName: string): IEntityGroup;
+        getEntityGroup(entityGroupName: string): IEntityGroup | null;
         /**
          * 获取全部实体组。
          * @param outList 可选输出列表，传入后会被复用。
@@ -9191,15 +9355,15 @@ declare module "src/entity/interface/i-entity-module" {
         /**
          * 按编号获取实体。
          * @param entityId 实体编号。
-         * @returns 实体实例。
+         * @returns 实体实例，不存在时返回 `null`。
          */
-        getEntity(entityId: number): IEntity;
+        getEntity(entityId: number): IEntity | null;
         /**
          * 按资源名获取实体。
          * @param entityAssetName 实体资源名称。
-         * @returns 实体实例。
+         * @returns 实体实例，不存在时返回 `null`。
          */
-        getEntity(entityAssetName: string): IEntity;
+        getEntity(entityAssetName: string): IEntity | null;
         /**
          * 获取指定资源名对应的全部实体。
          * @param entityAssetName 实体资源名称。
@@ -9275,15 +9439,15 @@ declare module "src/entity/interface/i-entity-module" {
         /**
          * 获取父实体。
          * @param entityId 子实体编号。
-         * @returns 父实体实例。
+         * @returns 父实体实例，无父实体时返回 `null`。
          */
-        getParentEntity(entityId: number): IEntity;
+        getParentEntity(entityId: number): IEntity | null;
         /**
          * 获取父实体。
          * @param childEntity 子实体实例。
-         * @returns 父实体实例。
+         * @returns 父实体实例，无父实体时返回 `null`。
          */
-        getParentEntity(childEntity: IEntity): IEntity;
+        getParentEntity(childEntity: IEntity): IEntity | null;
         /**
          * 获取子实体数量。
          * @param parentEntityId 父实体编号。
@@ -9293,15 +9457,15 @@ declare module "src/entity/interface/i-entity-module" {
         /**
          * 获取一个子实体。
          * @param parentEntity 父实体编号。
-         * @returns 子实体实例。
+         * @returns 子实体实例，无子实体时返回 `null`。
          */
-        getChildEntity(parentEntity: number): IEntity;
+        getChildEntity(parentEntity: number): IEntity | null;
         /**
          * 获取一个子实体。
          * @param parentEntity 父实体实例。
-         * @returns 子实体实例。
+         * @returns 子实体实例，无子实体时返回 `null`。
          */
-        getChildEntity(parentEntity: IEntity): IEntity;
+        getChildEntity(parentEntity: IEntity): IEntity | null;
         /**
          * 获取全部子实体。
          * @param parentEntity 父实体编号。
@@ -9401,8 +9565,8 @@ declare module "src/entity/entity-group" {
         update(elapseSeconds: number, realElapseSeconds: number): void;
         hasEntity(entityId: number): boolean;
         hasEntity(entityAssetName: string): boolean;
-        getEntity(entityId: number): IEntity;
-        getEntity(entityAssetName: string): IEntity;
+        getEntity(entityId: number): IEntity | null;
+        getEntity(entityAssetName: string): IEntity | null;
         getEntities(entityId: number, outList?: IEntity[]): IEntity[];
         getEntities(entityAssetName: string, outList?: IEntity[]): IEntity[];
         getAllEntities(outList?: IEntity[]): IEntity[];
@@ -9427,7 +9591,7 @@ declare module "src/entity/entity-group" {
          * @param name 实体实例对象名称。
          * @returns 实体实例对象。
         */
-        spawnEntityInstanceObject(name: string): EntityInstanceObject;
+        spawnEntityInstanceObject(name: string): EntityInstanceObject | null;
         unspawnEntity(entity: IEntity): void;
         releaseEntityInstanceObject(entityInstance: Object): void;
         setEntityInstanceLocked(entityInstance: Object, locked: boolean): void;
@@ -9443,16 +9607,16 @@ declare module "src/entity/entity-info" {
         private _status;
         private _parentEntity;
         private _childEntities;
-        constructor(entity: IEntity);
+        constructor(entity?: IEntity);
         get entity(): IEntity;
         get status(): EntityStatus;
         set status(value: EntityStatus);
-        get parentEntity(): IEntity;
-        set parentEntity(value: IEntity);
+        get parentEntity(): IEntity | null;
+        set parentEntity(value: IEntity | null);
         get childEntityCount(): number;
         static create(entity: IEntity): EntityInfo;
         clear(): void;
-        getChildEntity(): IEntity;
+        getChildEntity(): IEntity | null;
         getChildEntities(outList?: IEntity[]): IEntity[];
         addChildEntity(childEntity: IEntity): void;
         removeChildEntity(childEntity: IEntity): void;
@@ -9488,7 +9652,7 @@ declare module "src/entity/show-entity-info" {
         /**
          * 获取用户数据。
          */
-        get userData(): Object;
+        get userData(): Object | null;
         /**
          * 获取业务实体资源名。
          */
@@ -9507,7 +9671,7 @@ declare module "src/entity/show-entity-info" {
          * @param prefabLoadConfig 资源加载配置。
          * @returns 显示实体信息对象。
          */
-        static create(serialId: number, entityId: number, entityGroup: EntityGroup, userData?: Object, entityAssetName?: string, prefabLoadConfig?: IEntityPrefabLoadConfig | null): ShowEntityInfo;
+        static create(serialId: number, entityId: number, entityGroup: EntityGroup, userData?: Object | null, entityAssetName?: string, prefabLoadConfig?: IEntityPrefabLoadConfig | null): ShowEntityInfo;
         /**
          * 清理引用数据。
          */
@@ -9575,16 +9739,18 @@ declare module "src/entity/entity-module" {
          * @param objectPoolManager 对象池管理器。
         */
         setObjectPoolManager(objectPoolManager: IObjectPoolModule): void;
+        setObjectPoolModule(objectPoolManager: IObjectPoolModule): void;
         setFLAssetManager(assetManager: IFLAssetModule): void;
+        setAssetModule(assetManager: IFLAssetModule): void;
         setEntityHelper(entityHelper: IEntityHelper): void;
         hasEntityGroup(entityGroupName: string): boolean;
-        getEntityGroup(entityGroupName: string): IEntityGroup;
+        getEntityGroup(entityGroupName: string): IEntityGroup | null;
         getAllEntityGroups(outList?: IEntityGroup[]): IEntityGroup[];
         addEntityGroup(entityGroupName: string, instanceAutoReleaseInterval: number, instanceCapacity: number, instanceExpireTime: number, instancePriority: number, entityGroupHelper: IEntityGroupHelper): boolean;
         hasEntity(entityId: number): boolean;
         hasEntity(entityAssetName: string): boolean;
-        getEntity(entityId: number): IEntity;
-        getEntity(entityAssetName: string): IEntity;
+        getEntity(entityId: number): IEntity | null;
+        getEntity(entityAssetName: string): IEntity | null;
         getEntities(entityAssetName: string, outList?: IEntity[]): IEntity[];
         getAllLoadedEntities(outList?: IEntity[]): IEntity[];
         getAllLoadingEntityIds(outList?: number[]): number[];
@@ -9597,18 +9763,18 @@ declare module "src/entity/entity-module" {
         hideEntity(entity: IEntity, userData?: Object): void;
         hideAllLoadedEntities(userData?: Object): void;
         hideAllLoadingEntities(): void;
-        getParentEntity(entityId: number): IEntity;
-        getParentEntity(childEntity: IEntity): IEntity;
+        getParentEntity(entityId: number): IEntity | null;
+        getParentEntity(childEntity: IEntity): IEntity | null;
         getChildEntityCount(parentEntityId: number): number;
-        getChildEntity(parentEntity: number): IEntity;
-        getChildEntity(parentEntity: IEntity): IEntity;
+        getChildEntity(parentEntity: number): IEntity | null;
+        getChildEntity(parentEntity: IEntity): IEntity | null;
         getChildEntities(parentEntity: number, outList?: IEntity[]): IEntity[];
         getChildEntities(parentEntity: IEntity, outList?: IEntity[]): IEntity[];
         attachEntity(childEntity: number | IEntity, parentEntity: number | IEntity, userData?: Object): void;
         detachEntity(childEntity: number | IEntity, userData?: Object): void;
         detachChildEntities(parentEntity: number | IEntity, userData?: Object): void;
         private getEntityInfo;
-        internalShowEntity(entityId: number, entityAssetName: string, entityGroup: EntityGroup, entityInstance: Object, isNewInstance: boolean, duration: number, userData: Object, prefabLoadConfig?: IEntityPrefabLoadConfig | null): void;
+        internalShowEntity(entityId: number, entityAssetName: string, entityGroup: EntityGroup, entityInstance: Object, isNewInstance: boolean, duration: number, userData: Object | null, prefabLoadConfig?: IEntityPrefabLoadConfig | null): void;
         private rollbackFailedEntityOpen;
         internalHideEntity(entityInfo: EntityInfo, userData?: Object): void;
         /**
@@ -9633,6 +9799,7 @@ declare module "src/entity/entity-module" {
         private retainLoadedAssetSafely;
         private disposeAssetScopeSafely;
         private disposeEntitySessionScope;
+        private releaseAssetHandleSafely;
         private traceEntityEvent;
     }
 }
@@ -9724,9 +9891,9 @@ declare module "src/procedure/i-procedure-module" {
         /**
          * 获取指定流程实例。
          * @param procedureType 流程类型。
-         * @returns 流程实例。
+         * @returns 流程实例，不存在时返回 `null`。
          */
-        getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase;
+        getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase | null;
         /**
          * 导出当前流程模块诊断快照。
          * @returns 流程模块诊断快照。
@@ -9815,9 +9982,9 @@ declare module "src/procedure/procedure-module" {
         /**
          * 获取指定流程实例。
          * @param procedureType 流程类型。
-         * @returns 流程实例。
+         * @returns 流程实例，不存在时返回 `null`。
          */
-        getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase;
+        getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase | null;
         /**
          * 导出当前流程模块诊断快照。
          * 该方法只读取状态，不会触发流程初始化或状态切换。
@@ -9856,6 +10023,14 @@ declare module "src/http/http-enum" {
     export enum HttpCodeEnum {
         SUCCESS = 0,
         StatusError = 201,
+        /**
+         * 响应或网络传输异常。
+         */
+        ResponseError = 301,
+        /**
+         * 响应异常（保留历史拼写兼容）。
+         * @deprecated 请改用 `HttpCodeEnum.ResponseError`。
+         */
         ResopnseError = 301,
         TimeOutError = 302,
         AbortError = 303
@@ -10078,6 +10253,7 @@ declare module "src/http/http-module" {
         private _isDestroyed;
         private _processingCount;
         maxConnectionPerServer: number;
+        maxCacheEntries: number;
         requestTimeout: number;
         init(): void;
         setTransportBackend(backend: IHttpTransportBackend | null): void;
@@ -10092,6 +10268,8 @@ declare module "src/http/http-module" {
         post<T = any>(url: string, responseType?: HttpResponseType, params?: any, headers?: HttpRequestHeaders, timeout?: number, cache?: boolean | number, cacheKey?: string): Promise<T | null>;
         removeCache(key: string): void;
         clearCache(): void;
+        private storeCachedSnapshot;
+        private deleteCachedRequestKey;
         private processQueue;
         private createRawRequest;
         private startRequest;
@@ -10225,24 +10403,42 @@ declare module "src/network/enum/net-enum" {
      * 消息处理器类型接口。
      */
     export interface MessageHandlerType {
-        /**
-* 目标对象。
-*/
+        /** 目标对象。 */
         target: Object;
-        /**
-* 处理函数。
-*/
+        /** 处理函数。 */
         func: Function;
     }
-    /**WebSocket数据类型 */
-    export type NetDataType = (string | ArrayBufferLike | Blob | ArrayBufferView);
+    /** 跨平台二进制接收格式（兼容浏览器 `BinaryType` 而不依赖全局 `DOM` 类型库）。 */
+    export type NetBinaryType = "arraybuffer" | "blob";
+    /**
+     * 跨平台 `Blob` 最小结构化契约（兼容浏览器 `Blob` 且不依赖全局 `DOM` 类型库）。
+     */
+    export interface NetBlobLike {
+        /** 字节大小。 */
+        readonly size: number;
+        /** MIME 类型。 */
+        readonly type: string;
+    }
+    /**
+     * 跨平台连接关闭事件最小契约（兼容浏览器 `CloseEvent` 与小游戏关闭回调）。
+     */
+    export interface NetCloseEventLike {
+        /** 关闭状态码。 */
+        readonly code?: number;
+        /** 关闭原因描述。 */
+        readonly reason?: string;
+        /** 是否正常握手关闭。 */
+        readonly wasClean?: boolean;
+    }
+    /** 跨平台网络帧数据类型。 */
+    export type NetDataType = string | ArrayBufferLike | NetBlobLike | ArrayBufferView;
 }
 declare module "src/network/stream/net-send-stream" {
     import { NetDataType } from "src/network/enum/net-enum";
     export class NetSendStream {
         private _netData;
-        setNetData(netData: NetDataType): void;
-        getNetData(): NetDataType;
+        setNetData(netData: NetDataType | null): void;
+        getNetData(): NetDataType | null;
         reset(): void;
     }
 }
@@ -10315,7 +10511,7 @@ declare module "src/network/interface/handler/i-message-receive-header-handler" 
         /** 当前消息错误消息。 */
         errorMessage: string | null;
         /** 当前消息体原始数据。 */
-        bodyData: NetDataType;
+        bodyData: NetDataType | null;
         /**
          * 执行消息头解析。
          * @param data 底层收到的原始数据对象。
@@ -10440,7 +10636,7 @@ declare module "src/network/impl/handler/base-message-receive-header-handler" {
         limitCompressLength: number;
         rpcCallId: number;
         messageType: NetMessageType;
-        bodyData: NetDataType;
+        bodyData: NetDataType | null;
         errorCode: number;
         errorMessage: string | null;
         constructor();
@@ -10624,7 +10820,7 @@ declare module "src/network/interface/message/i-message" {
     }
 }
 declare module "src/network/interface/i-net-socket" {
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetBinaryType, NetDataType } from "src/network/enum/net-enum";
     /**
      * 网络底层 Socket 创建工厂。
      * 可用于注入浏览器 WebSocket、微信/抖音小游戏 `wx.connectSocket`、GodotJS WebSocket/TCP/KCP 等传输实现。
@@ -10667,7 +10863,7 @@ declare module "src/network/interface/i-net-socket" {
          * 初始化底层二进制接收类型。
          * @param binaryType 目标二进制类型（如 `"arraybuffer"`）。
          */
-        initBinaryType(binaryType?: BinaryType): void;
+        initBinaryType(binaryType?: NetBinaryType): void;
     }
 }
 declare module "src/network/interface/i-net-channel" {
@@ -10693,9 +10889,9 @@ declare module "src/network/interface/i-net-channel" {
          */
         channelId: number;
         /**
-         * 通道当前绑定的底层 Socket。
+         * 通道当前绑定的底层 Socket，未连接或已关闭时为 `null`。
          */
-        socket: INetSocket;
+        socket: INetSocket | null;
         /**
          * 获取通道是否已建立底层连接。
          * @returns 已连接时返回 `true`。
@@ -10859,7 +11055,7 @@ declare module "src/network/interface/i-net-channel" {
     }
 }
 declare module "src/network/interface/i-net-channel-helper" {
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetBinaryType, NetDataType } from "src/network/enum/net-enum";
     import { NetRequestObject } from "src/network/index";
     import { NetResponseObject } from "src/network/impl/net-response-object";
     import { NetSendStream } from "src/network/stream/net-send-stream";
@@ -10871,9 +11067,9 @@ declare module "src/network/interface/i-net-channel-helper" {
     export interface INetChannelHelper {
         /**
          * 当前底层连接期望使用的二进制类型。
-         * @returns 浏览器 `BinaryType` 枚举值。
+         * @returns 二进制接收格式枚举值。
          */
-        get binaryType(): BinaryType;
+        get binaryType(): NetBinaryType;
         /**
          * 初始化辅助器并绑定网络通道。
          * @param channel 当前网络通道实例。
@@ -10918,21 +11114,21 @@ declare module "src/network/interface/i-net-channel-helper" {
     }
 }
 declare module "src/network/helper/base-network-channel-helper" {
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetBinaryType, NetDataType } from "src/network/enum/net-enum";
     import { NetRequestObject } from "src/network/impl/net-request-object";
     import { NetResponseObject } from "src/network/impl/net-response-object";
     import { INetChannel } from "src/network/interface/i-net-channel";
     import { INetChannelHelper } from "src/network/interface/i-net-channel-helper";
     import { NetSendStream } from "src/network/stream/net-send-stream";
     export abstract class BaseNetworkChannelHelper implements INetChannelHelper {
-        protected _channel: INetChannel;
-        get binaryType(): BinaryType;
+        protected _channel: INetChannel | null;
+        get binaryType(): NetBinaryType;
         abstract init(channel: INetChannel): void;
         shutDown(): void;
         abstract prepareConnect(): void;
         sendHeartBeat(): boolean;
         deserializeMessageHeader(data: NetDataType): boolean;
-        deserializeMessageBody(data: NetDataType, messageObject: NetResponseObject): any;
+        deserializeMessageBody(data: NetDataType | null, messageObject: NetResponseObject): any;
         serializeMessage(sendStream: NetSendStream, request: NetRequestObject): boolean;
     }
 }
@@ -10987,18 +11183,22 @@ declare module "src/network/enum/network-error-code-enum" {
 }
 declare module "src/network/impl/net-message-cmd-handler" {
     export class NetMessageCMDHandler {
-        private static readonly _constructorMap;
-        private static readonly _messageMap;
+        private static _constructorMapCache;
+        private static _messageMapCache;
+        private static get _constructorMap();
+        private static get _messageMap();
         static addMessageCMDHandler(cmd: number | string, handler: Object): void;
-        static getMessageCMDByHandler(handler: Object): string | number;
-        static getMessageHandlerByCMD(cmd: number | string): Object;
+        static getMessageCMDByHandler(handler: Object): string | number | undefined;
+        static getMessageHandlerByCMD(cmd: number | string): Object | undefined;
     }
 }
 declare module "src/network/impl/net-message-handler" {
     import { MessageHandlerType } from "src/network/enum/net-enum";
     export class NetMessageHandler {
-        private static readonly _messageHandlerMap;
-        private static readonly _constructorMap;
+        private static _messageHandlerMapCache;
+        private static _constructorMapCache;
+        private static get _messageHandlerMap();
+        private static get _constructorMap();
         static addHandler(handler: Object): void;
         static addMessageHandler(cmd: number | string, handler: Object, funcName: Function): void;
         static removeMessageHandler(cmd: number | string, handler: Object, funcName?: Function): boolean;
@@ -11247,7 +11447,7 @@ declare module "src/network/impl/net-channel-base" {
         /**
          * 当前频道使用的 socket。
         */
-        socket: INetSocket;
+        socket: INetSocket | null;
         /**
          * 成功发送的消息数量。
          */
@@ -11263,12 +11463,10 @@ declare module "src/network/impl/net-channel-base" {
         /** 频道 ID。 */
         channelId: number;
         /**
-         * 获取是否正在连接。
-         * @description 当频道正在连接时，返回 true。
-         * @returns {boolean}
+         * 获取是否正在连接（当频道正在连接时为 `true`）。
          */
         isConnecting: boolean;
-        private _isDestroyed;
+        protected _isDestroyed: boolean;
         private _isActive;
         /**
          * 数据发送流。
@@ -11433,6 +11631,7 @@ declare module "src/network/stream/length-prefixed-packet-framer" {
         private readonly _lengthIncludesHeader;
         private readonly _maxFrameBytes;
         private readonly _allowEmptyPayload;
+        private readonly _initialBufferBytes;
         private _buffer;
         private _readOffset;
         private _writeOffset;
@@ -11442,7 +11641,7 @@ declare module "src/network/stream/length-prefixed-packet-framer" {
         /** 包头字节长度（2 或 4）。 */
         get headerBytes(): 2 | 4;
         /**
-         * 清空未完成的半包残留数据（必须在连接断开/重连时调用以防跨连接污染）。
+         * 清空未完成的半包残留数据，并在经历峰值大包扩容后收缩回常规缓冲容量。
          */
         reset(): void;
         /**
@@ -11463,14 +11662,14 @@ declare module "src/network/stream/length-prefixed-packet-framer" {
     }
 }
 declare module "src/network/impl/websocket/web-net-socket" {
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetBinaryType, NetDataType } from "src/network/enum/net-enum";
     import { INetSocket } from "src/network/interface/i-net-socket";
     export class WebNetSocket implements INetSocket {
         private _isConnecting;
         private _socket;
         private _connectTask;
         private _address;
-        private _protocols;
+        private _protocols?;
         private _isConnected;
         private _binaryType;
         private _onMessage?;
@@ -11479,7 +11678,7 @@ declare module "src/network/impl/websocket/web-net-socket" {
         private _onOpen?;
         constructor(address: string, protocols?: string | string[]);
         initHandler(onOpen?: (data: any) => void, onMessage?: (data: any) => void, onClose?: (data: any) => void, onError?: (data: any) => void): void;
-        initBinaryType(binaryType?: BinaryType): void;
+        initBinaryType(binaryType?: NetBinaryType): void;
         close(): void;
         shutDown(): void;
         connectAsync(): Promise<boolean>;
@@ -11493,7 +11692,7 @@ declare module "src/network/impl/websocket/web-net-socket" {
     }
 }
 declare module "src/network/impl/websocket/websocket-channel" {
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetCloseEventLike, NetDataType } from "src/network/enum/net-enum";
     import { INetChannelHelper } from "src/network/interface/i-net-channel-helper";
     import { NetSocketFactory } from "src/network/interface/i-net-socket";
     import { NetChannelBase } from "src/network/impl/net-channel-base";
@@ -11550,9 +11749,7 @@ declare module "src/network/impl/websocket/websocket-channel" {
          * 处理底层连接关闭事件。
          * @param ev 关闭事件对象。
          */
-        protected _onClose(ev?: {
-            reason?: string;
-        } | CloseEvent): void;
+        protected _onClose(ev?: NetCloseEventLike): void;
         /**
          * 获取通道是否已关闭。
          */
@@ -11560,7 +11757,7 @@ declare module "src/network/impl/websocket/websocket-channel" {
     }
 }
 declare module "src/network/impl/stream/stream-net-channel" {
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetCloseEventLike, NetDataType } from "src/network/enum/net-enum";
     import { INetChannelHelper } from "src/network/interface/i-net-channel-helper";
     import { NetSocketFactory } from "src/network/interface/i-net-socket";
     import { LengthPrefixedFrameOptions } from "src/network/stream/length-prefixed-packet-framer";
@@ -11572,15 +11769,14 @@ declare module "src/network/impl/stream/stream-net-channel" {
     export class StreamNetChannel extends WebSocketChannel {
         private readonly _framer;
         private readonly _reusableFrames;
+        private _reusableFramesInUse;
         constructor(channelId: number, networkChannelHelper: INetChannelHelper, rpcTimeout?: number, socketFactory?: NetSocketFactory, frameOptions?: LengthPrefixedFrameOptions);
         /** 当前流式拆包器中尚未凑齐完整帧的半包残留字节数。 */
         get pendingStreamByteLength(): number;
         close(): void;
         destroy(isDestroy?: boolean): void;
         protected _onConnected(userData?: Object): boolean;
-        protected _onClose(ev?: {
-            reason?: string;
-        } | CloseEvent): void;
+        protected _onClose(ev?: NetCloseEventLike): void;
         protected _transformOutgoingPacket(packetData: NetDataType): NetDataType;
         protected _onMessage(rawData: NetDataType): void;
     }
@@ -11841,15 +12037,15 @@ declare module "src/network/event-args/network-closed-event-args" {
     export class NetworkClosedEventArgs extends GameEventArgs {
         /**
          * 网络频道。
-        */
+         */
         networkChannel: INetChannel;
         clear(): void;
         constructor();
         /**
-         * 创建网络连接事件。
+         * 创建网络连接关闭事件。
          * @param networkChannel 网络频道。
-         * @return 网络连接事件。
-        */
+         * @returns 网络连接关闭事件。
+         */
         static create(networkChannel: INetChannel): NetworkClosedEventArgs;
     }
 }
@@ -11859,21 +12055,21 @@ declare module "src/network/event-args/network-connected-event-args" {
     export class NetworkConnectedEventArgs extends GameEventArgs {
         /**
          * 网络频道。
-        */
+         */
         networkChannel: INetChannel;
         /**
          * 用户自定义数据。
-        */
-        userData: Object;
+         */
+        userData: Object | null;
         clear(): void;
         constructor();
         /**
          * 创建网络连接事件。
          * @param networkChannel 网络频道。
          * @param userData 用户自定义数据。
-         * @return 网络连接事件。
-        */
-        static create(networkChannel: INetChannel, userData?: Object): NetworkConnectedEventArgs;
+         * @returns 网络连接事件。
+         */
+        static create(networkChannel: INetChannel, userData?: Object | null): NetworkConnectedEventArgs;
     }
 }
 declare module "src/network/event-args/network-error-event-args" {
@@ -11883,19 +12079,19 @@ declare module "src/network/event-args/network-error-event-args" {
     export class NetworkErrorEventArgs extends GameEventArgs {
         /**
          * 网络频道。
-        */
+         */
         networkChannel: INetChannel;
         errorCode: NetworkErrorCodeEnum;
         errorMsg: string;
         clear(): void;
         constructor();
         /**
-         * 创建网络连接事件。
+         * 创建网络错误事件。
          * @param networkChannel 网络频道。
          * @param errorCode 错误码。
          * @param message 错误信息。
-         * @return 网络连接事件。
-        */
+         * @returns 网络错误事件。
+         */
         static create(networkChannel: INetChannel, errorCode: NetworkErrorCodeEnum, message: string): NetworkErrorEventArgs;
     }
 }
@@ -11905,20 +12101,20 @@ declare module "src/network/event-args/network-miss-heartbeat-event-args" {
     export class NetworkMissHeartBeatEventArgs extends GameEventArgs {
         /**
          * 网络频道。
-        */
+         */
         networkChannel: INetChannel;
         /**
          * 丢失心跳的次数。
-        */
+         */
         missCount: number;
         clear(): void;
         constructor();
         /**
-         * 创建网络连接事件。
+         * 创建网络丢失心跳事件。
          * @param networkChannel 网络频道。
          * @param missCount 心跳包已丢失次数。
-         * @return 网络连接事件。
-        */
+         * @returns 网络丢失心跳事件。
+         */
         static create(networkChannel: INetChannel, missCount: number): NetworkMissHeartBeatEventArgs;
     }
 }
@@ -12172,7 +12368,7 @@ declare module "src/network/index" {
 }
 declare module "src/localization/language-type" {
     /** 本地化语言类型枚举。 */
-    export const enum LanguageType {
+    export enum LanguageType {
         /** 未指定语言类型。 */
         Unspecified = 0,
         /** 南非荷兰语。 */
@@ -12498,6 +12694,7 @@ declare module "src/localization/localization-module" {
         private _storage;
         private _language;
         private _fallbackLanguage;
+        private _lifecycleEpoch;
         languageChangedEvent: FLEventHandlerType<LocalizationLanguageChangedEventArgs>;
         get language(): LanguageType;
         get fallbackLanguage(): LanguageType;
@@ -12563,6 +12760,49 @@ declare module "src/localization/sources/remote-localization-source" {
     import { LocalizationTextMap } from "src/localization/i-localization-module";
     import { LanguageType } from "src/localization/language-type";
     /**
+     * 跨平台 `fetch` 请求初始化参数契约（兼容标准 `RequestInit` 且不依赖全局 `DOM` 类型库）。
+     */
+    export interface RemoteLocalizationRequestInit {
+        /** 请求方法。 */
+        method?: string;
+        /** 请求头集合。 */
+        headers?: Record<string, string> | [string, string][] | object;
+        /** 请求体载荷。 */
+        body?: string | ArrayBuffer | ArrayBufferView | object | null;
+        /** 跨域模式。 */
+        mode?: string;
+        /** 凭证携带策略。 */
+        credentials?: string;
+        /** 缓存模式。 */
+        cache?: string;
+        /** 重定向策略。 */
+        redirect?: string;
+        /** 引用来源。 */
+        referrer?: string;
+        /** 中止信号对象。 */
+        signal?: object | null;
+    }
+    /**
+     * 跨平台 `fetch` 响应最小契约。
+     */
+    export interface RemoteLocalizationFetchResponse {
+        /** 状态码是否在 200-299 范围内。 */
+        readonly ok: boolean;
+        /** HTTP 状态码。 */
+        readonly status: number;
+        /** HTTP 状态描述文本。 */
+        readonly statusText: string;
+        /**
+         * 解析 JSON 响应体。
+         * @returns 解析后的 JSON 数据。
+         */
+        json(): Promise<unknown>;
+    }
+    /**
+     * 跨平台自定义 `fetch` 请求函数签名。
+     */
+    export type RemoteLocalizationFetcher = (input: string, init?: RemoteLocalizationRequestInit) => Promise<RemoteLocalizationFetchResponse>;
+    /**
      * 远程本地化数据源配置接口。
      */
     export interface RemoteLocalizationSourceOptions {
@@ -12577,11 +12817,11 @@ declare module "src/localization/sources/remote-localization-source" {
         /**
          * 基于 `fetch` 时的请求初始化参数。
          */
-        requestInit?: RequestInit;
+        requestInit?: RemoteLocalizationRequestInit;
         /**
          * 自定义 `fetch` 请求器。
          */
-        fetcher?: typeof fetch;
+        fetcher?: RemoteLocalizationFetcher;
         /**
          * 可选的框架 `IHttpModule` 实例（用于无全局 `fetch` 的小游戏或 GodotJS 宿主）。
          */
@@ -15977,108 +16217,103 @@ declare module "src/audio/index" {
 }
 declare module "src/helper/fl-i-zip-helper" {
     /**
-     * flzipinputby类型接口。
+     * 跨平台 `Blob` 兼容结构化契约。
      */
-    export interface FLZipInputByType {
-        /**
-* Base64 数据。
-*/
-        base64: string;
-        /**
-* 字符串数据。
-*/
-        string: string;
-        /**
-* 文本数据。
-*/
-        text: string;
-        /**
-* 二进制字符串数据。
-*/
-        binarystring: string;
-        /**
-* 数组数据。
-*/
-        array: number[];
-        /**
-* Uint8Array 数据。
-*/
-        uint8array: Uint8Array;
-        /**
-* ArrayBuffer 数据。
-*/
-        arraybuffer: ArrayBuffer;
-        /**
-* Blob 数据。
-*/
-        blob: Blob;
-        /**
-* 流数据。
-*/
-        stream: NodeJS.ReadableStream;
+    export interface FLZipBlobLike {
+        /** 字节长度。 */
+        readonly size: number;
+        /** MIME 类型。 */
+        readonly type: string;
     }
     /**
-     * flzipoutputby类型接口。
+     * 跨平台可读字节流最小契约（兼容 Node `ReadableStream` 且不依赖 `@types/node`）。
+     */
+    export interface FLZipReadableStreamLike {
+        /**
+         * 注册流事件回调。
+         * @param event 事件名称。
+         * @param listener 事件监听器。
+         * @returns 当前流实例。
+         */
+        on?(event: string, listener: (...args: any[]) => void): this;
+        /**
+         * 暂停读取。
+         * @returns 当前流实例。
+         */
+        pause?(): this;
+        /**
+         * 恢复读取。
+         * @returns 当前流实例。
+         */
+        resume?(): this;
+    }
+    /**
+     * ZIP 输入数据类型映射表。
+     */
+    export interface FLZipInputByType {
+        /** Base64 数据。 */
+        base64: string;
+        /** 字符串数据。 */
+        string: string;
+        /** 文本数据。 */
+        text: string;
+        /** 二进制字符串数据。 */
+        binarystring: string;
+        /** 字节数组数据。 */
+        array: number[];
+        /** Uint8Array 数据。 */
+        uint8array: Uint8Array;
+        /** ArrayBuffer 数据。 */
+        arraybuffer: ArrayBuffer;
+        /** Blob 数据。 */
+        blob: FLZipBlobLike;
+        /** 流数据。 */
+        stream: FLZipReadableStreamLike;
+    }
+    /**
+     * ZIP 输出数据类型映射表。
      */
     export interface FLZipOutputByType {
-        /**
-* Base64 数据。
-*/
+        /** Base64 数据。 */
         base64: string;
-        /**
-* 字符串数据。
-*/
+        /** 字符串数据。 */
         string: string;
-        /**
-* 文本数据。
-*/
+        /** 文本数据。 */
         text: string;
-        /**
-* 二进制字符串数据。
-*/
+        /** 二进制字符串数据。 */
         binarystring: string;
-        /**
-* 数组数据。
-*/
+        /** 字节数组数据。 */
         array: number[];
-        /**
-* Uint8Array 数据。
-*/
+        /** Uint8Array 数据。 */
         uint8array: Uint8Array;
-        /**
-* ArrayBuffer 数据。
-*/
+        /** ArrayBuffer 数据。 */
         arraybuffer: ArrayBuffer;
-        /**
-* Blob 数据。
-*/
-        blob: Blob;
-        /**
-* NodeBuffer 数据。
-*/
-        nodebuffer: Buffer;
+        /** Blob 数据。 */
+        blob: FLZipBlobLike;
+        /** NodeBuffer / Uint8Array 兼容字节缓冲。 */
+        nodebuffer: Uint8Array;
     }
     export type FLZipInputType = keyof FLZipInputByType;
     export type FLZipOutputType = keyof FLZipOutputByType;
     /**
-     * flzip辅助器接口。
+     * ZIP 压缩与解压辅助器接口。
      */
     export interface IFLZipHelper {
         /**
-* 执行zip。
-* @param filePaths filepaths。
-* @param zipPath zip路径。
-* @returns 异步结果。
-*/
+         * 将一组文件打包压缩到目标路径。
+         * @param filePaths 待压缩文件路径数组。
+         * @param zipPath 输出 ZIP 路径。
+         * @returns 压缩是否成功。
+         */
         zip(filePaths: string[], zipPath: string): Promise<boolean>;
         /**
-* 执行unzip。
-* @param buffer 缓冲区。
-* @param dataType 数据类型。
-* @param onProgress onprogress。
-* @param unzipFiles unzipfiles。
-* @returns 异步结果。
-*/
+         * 解压 ZIP 二进制缓冲并按指定输出类型返回文件内容表。
+         * @param buffer ZIP 字节缓冲。
+         * @param dataType 目标输出数据类型。
+         * @param onProgress 单文件解压完成回调。
+         * @param unzipFiles 可选仅需解压的文件名白名单。
+         * @returns 文件名到解压数据的映射表。
+         */
         unzip<T extends FLZipOutputType>(buffer: ArrayBuffer, dataType: T, onProgress?: (fileName: string, data: FLZipOutputByType[T]) => void, unzipFiles?: string[]): Promise<{
             [key: string]: FLZipOutputByType[T];
         }>;
@@ -16167,8 +16402,8 @@ declare module "src/task/task-base" {
         /**
          * 获取任务用户数据。
          */
-        get userData(): Object;
-        set userData(value: Object);
+        get userData(): Object | null;
+        set userData(value: Object | null);
         /**
          * 获取任务用户数据并转换为指定类型。
          * @returns 用户数据。
@@ -16179,7 +16414,7 @@ declare module "src/task/task-base" {
          * @param serialId 任务序列号。
          * @param priority 任务优先级。
          */
-        init(serialId: number, priority: number): void;
+        init(serialId: number, priority?: number): void;
         clear(): void;
         /**
          * 任务创建时调用。
@@ -16541,6 +16776,7 @@ declare module "src/fl-framework-core" {
     export * as asset from "src/asset/index";
     export * as objectPool from "src/object-pool/index";
     export * as ui from "src/ui/index";
+    export * as entity from "src/entity/index";
     export * as Entity from "src/entity/index";
     export * as procedure from "src/procedure/index";
     export * as http from "src/http/index";
@@ -16565,1617 +16801,7 @@ declare module "src/fl-framework-core" {
     export { AudioModule } from "src/audio/audio-module";
     export { VirtualListController, calculateVirtualListRange } from "src/ui/virtual-list";
     export { UIKind, UILayerName, UINavigationIntent, UIDuplicateOpenPolicy, getUILayerGroupName, parseUILayerName } from "src/ui/ui-show-config";
-    export type { VirtualListDataSource, VirtualListItemKey, VirtualListItemView, VirtualListRange, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
-}
-declare module "adapter/cocos/audio/cocos-audio-backend" {
-    import { Node } from "cc";
-    import { audio } from "src/fl-framework-core";
-    /**
-     * Cocos 音频后端构造参数。
-     */
-    export interface CocosAudioBackendOptions {
-        /**
-         * 挂载池化 `AudioSource` 子节点的宿主根节点（未传时创建独立节点）。
-         */
-        hostRoot?: Node | null;
-        /**
-         * 音频挂载容器节点名称，默认 `"__fl_audio_root__"`。
-         */
-        rootNodeName?: string;
-        /**
-         * 空闲池保留的最大 `AudioSource` 组件数量，默认 `16`。
-         */
-        maxIdleSources?: number;
-    }
-    /**
-     * 基于 Cocos Creator 3.x `AudioSource` 节点池的音频播放后端。
-     */
-    export class CocosAudioBackend implements audio.IAudioBackend {
-        /**
-         * 后端诊断名称。
-         */
-        readonly name = "CocosAudioBackend";
-        private readonly _maxIdleSources;
-        private readonly _idlePool;
-        private readonly _activeVoices;
-        private _audioRoot;
-        private readonly _ownsRoot;
-        private _createdCount;
-        constructor(options?: CocosAudioBackendOptions);
-        /**
-         * 启动 Cocos `AudioSource` 播放。
-         * @param params 播放参数。
-         * @returns 内部播放令牌。
-         */
-        play(params: audio.AudioBackendPlayParams): unknown;
-        /**
-         * 停止指定 `AudioSource` 实例并回收。
-         * @param playId 播放编号。
-         */
-        stop(playId: number): void;
-        /**
-         * 暂停指定 `AudioSource` 实例。
-         * @param playId 播放编号。
-         */
-        pause(playId: number): void;
-        /**
-         * 恢复指定 `AudioSource` 实例。
-         * @param playId 播放编号。
-         */
-        resume(playId: number): void;
-        /**
-         * 更新指定 `AudioSource` 实例音量 `[0, 1]`。
-         * @param playId 播放编号。
-         * @param volume 合成音量 `[0, 1]`。
-         */
-        setVolume(playId: number, volume: number): void;
-        /**
-         * 跳转到指定播放秒数。
-         * @param playId 播放编号。
-         * @param timeSeconds 目标秒数。
-         */
-        seek(playId: number, timeSeconds: number): void;
-        /**
-         * 获取当前播放秒数。
-         * @param playId 播放编号。
-         * @returns 当前播放秒数。
-         */
-        getPosition(playId: number): number;
-        /**
-         * 销毁后端并清理全部池化节点。
-         */
-        destroy(): void;
-        private acquireSlot;
-        private releaseVoice;
-    }
-}
-declare module "adapter/common/asset-address-resolver" {
-    /**
-     * 支持的资源地址操作类型。
-     */
-    export type AssetAddressOperation = "asset" | "prefab" | "bundle";
-    /**
-     * 资源地址解析请求。
-     */
-    export interface AssetAddressRequest {
-        /** 调用方传入的逻辑包名。 */
-        bundleName: string;
-        /** 调用方传入的逻辑资源名或资源路径。 */
-        assetName: string;
-        /** 当前地址解析操作类型。 */
-        operation: AssetAddressOperation;
-    }
-    /**
-     * 标准化后的资源地址结果。
-     */
-    export interface ResolvedAssetAddress {
-        /** 标准化后的逻辑包名。 */
-        packageName: string;
-        /** 标准化后的逻辑资源路径。 */
-        assetPath: string;
-        /** 统一逻辑地址，格式为 `packageName/assetPath`。 */
-        logicalAddress: string;
-        /** 统一缓存键，格式为 `packageName_assetPath`。 */
-        cacheKey: string;
-        /** 请求中的原始包名。 */
-        sourceBundleName: string;
-        /** 请求中的原始资源名。 */
-        sourceAssetName: string;
-        /** 当前地址解析操作类型。 */
-        operation: AssetAddressOperation;
-    }
-    /**
-     * 资源地址解析器约定。
-     */
-    export interface IAssetAddressResolver<TAddress extends ResolvedAssetAddress = ResolvedAssetAddress> {
-        /**
-         * 解析逻辑资源地址。
-         * @param request 地址解析请求。
-         * @returns 返回标准化地址对象。
-         */
-        resolve(request: AssetAddressRequest): TAddress;
-    }
-    /**
-     * 通用逻辑地址解析器配置。
-     */
-    export interface LogicalAssetAddressResolverOptions {
-        /** 未显式传入包名时使用的默认包名。 */
-        defaultPackageName?: string;
-    }
-    /**
-     * 通用逻辑资源地址解析器。
-     */
-    export class LogicalAssetAddressResolver implements IAssetAddressResolver {
-        private readonly _defaultPackageName;
-        constructor(options?: LogicalAssetAddressResolverOptions);
-        /**
-         * 解析调用方传入的逻辑资源地址。
-         * @param request 地址解析请求。
-         * @returns 标准化后的地址结果。
-         */
-        resolve(request: AssetAddressRequest): ResolvedAssetAddress;
-    }
-    /**
-     * 标准化逻辑包名。
-     * @param bundleName 原始包名。
-     * @param defaultPackageName 默认包名。
-     * @returns 标准化后的包名。
-     */
-    export function normalizePackageName(bundleName: string | null | undefined, defaultPackageName?: string): string;
-    /**
-     * 标准化资源路径。
-     * @param assetName 原始资源名或路径。
-     * @returns 标准化后的资源路径。
-     */
-    export function normalizeAssetPath(assetName: string | null | undefined): string;
-    /**
-     * 构建统一逻辑地址。
-     * @param packageName 逻辑包名。
-     * @param assetPath 逻辑资源路径。
-     * @returns 逻辑地址字符串。
-     */
-    export function createLogicalAddress(packageName: string, assetPath: string): string;
-    /**
-     * 构建统一缓存键。
-     * @param packageName 逻辑包名。
-     * @param assetPath 逻辑资源路径。
-     * @returns 缓存键字符串。
-     */
-    export function createAssetCacheKey(packageName: string, assetPath: string): string;
-}
-declare module "adapter/cocos/asset/cocos-asset-release-backend" {
-    import { asset } from "src/fl-framework-core";
-    /**
-     * Cocos bundle 释放模式。
-     */
-    export type CocosBundleReleaseMode = "none" | "release-unused" | "release-all" | "remove-bundle";
-    /**
-     * Cocos 资源释放后端配置。
-     */
-    export interface CocosAssetReleaseBackendOptions {
-        /**
-         * Bundle 逻辑引用归零后的释放策略。
-         * 默认仅清空框架层引用，不主动卸载 bundle。
-         */
-        releaseBundleMode?: CocosBundleReleaseMode;
-        /**
-         * 是否保留 `resources` bundle，不对其执行 bundle 级卸载。
-         * 默认开启。
-         */
-        preserveResourcesBundle?: boolean;
-    }
-    /**
-     * Cocos Creator 资源释放后端。
-     * 负责把框架层逻辑引用切换到 Cocos 的引用计数与 bundle 卸载行为。
-     */
-    export class CocosAssetReleaseBackend implements asset.IAssetReleaseBackend {
-        private readonly _releaseBundleMode;
-        private readonly _preserveResourcesBundle;
-        /**
-         * 创建 Cocos 资源释放后端。
-         * @param options 释放策略配置。
-         */
-        constructor(options?: CocosAssetReleaseBackendOptions);
-        /**
-         * 将资源逻辑引用切换为 Cocos `addRef`。
-         * @param nativeAsset 原生资源对象。
-         */
-        retainAsset(nativeAsset: Object): void;
-        /**
-         * 将资源逻辑引用切换为 Cocos `decRef`。
-         * @param nativeAsset 原生资源对象。
-         */
-        releaseAsset(nativeAsset: Object): void;
-        /**
-         * Bundle retain 当前不映射到底层操作。
-         * Cocos bundle 本身没有与资源一致的 `addRef` 语义，后续由 bundle 策略统一处理。
-         * @param _bundleName bundle 名称。
-         * @param _bundle 原生 bundle 对象。
-         */
-        retainBundle(_bundleName: string, _bundle: Object): void;
-        /**
-         * 当 bundle 逻辑引用归零时，按配置执行释放策略。
-         * @param bundleName bundle 名称。
-         * @param bundle 原生 bundle 对象。
-         */
-        releaseBundle(bundleName: string, bundle: Object): void;
-        private canTouchAsset;
-        private isResourcesBundle;
-    }
-}
-declare module "adapter/cocos/asset/cocos-asset-helper" {
-    import { AssetManager, Node, SpriteFrame } from "cc";
-    import { asset, Constructor, FLEventHandlerType } from "src/fl-framework-core";
-    import { IAssetAddressResolver, ResolvedAssetAddress } from "adapter/common/asset-address-resolver";
-    /**
-     * Cocos bundle 解析函数。
-     * @param bundleName 逻辑包名。
-     * @returns Cocos bundle 实例。
-     */
-    export type CocosBundleResolver = (bundleName: string) => Promise<AssetManager.Bundle>;
-    /**
-     * Cocos 资源地址解析结果。
-     */
-    export interface CocosResolvedAssetAddress extends ResolvedAssetAddress {
-        /** 解析后用于 `assetManager.loadBundle` 的 bundle 名称。 */
-        bundleName: string;
-    }
-    /**
-     * Cocos 资源地址解析器。
-     */
-    export type CocosAssetAddressResolver = IAssetAddressResolver<CocosResolvedAssetAddress>;
-    /**
-     * Cocos 资源辅助器初始化参数。
-     */
-    export interface CocosAssetHelperOptions {
-        /** Cocos bundle 加载解析函数。 */
-        bundleResolver?: CocosBundleResolver;
-        /** 统一资源地址解析器。 */
-        addressResolver?: CocosAssetAddressResolver;
-        /** 资源模块实例，用于节点级资源持有与释放。 */
-        assetModule?: asset.IFLAssetModule | null;
-    }
-    /**
-     * 远程资源加载配置。
-     */
-    export interface CocosRemoteOptions {
-        /** 远程资源扩展配置，例如图片后缀。 */
-        ext?: string;
-    }
-    /**
-     * 节点资源绑定参数。
-     */
-    export interface CocosNodeAssetBindingOptions {
-        /** 资源绑定槽位名。用于替换同一槽位上的旧资源。 */
-        slot?: string;
-        /** 显式指定资源作用域。未传入时自动使用节点绑定作用域。 */
-        scope?: asset.IAssetScope | string | null;
-    }
-    /**
-     * 渲染资源绑定参数。
-     */
-    export interface CocosRenderAssetBindingOptions extends CocosNodeAssetBindingOptions {
-        /** 目标渲染对象。未传入时默认尝试获取节点上的 `Sprite` 组件。 */
-        target?: Record<string, unknown> | null;
-        /** 渲染对象上的资源字段名。默认 `spriteFrame`。 */
-        propertyName?: string;
-        /** 清空渲染资源时写入的值。默认 `null`。 */
-        clearValue?: unknown;
-    }
-    /**
-     * Cocos Creator 资源加载辅助器。
-     * 对接框架统一的资源模块接口，并将资源加载事件转换为框架事件。
-     */
-    export class CocosAssetHelper implements asset.IFLLoadAssetAgentHelper {
-        private readonly _updateEventHandler;
-        private readonly _loadCompleteEventHandler;
-        private readonly _errorEventHandler;
-        private readonly _bundleResolver;
-        private readonly _addressResolver;
-        private readonly _nodeBindingMap;
-        private _assetModule;
-        /**
-         * 创建 Cocos 资源辅助器。
-         * @param options 资源辅助器配置，或直接传入 bundle 解析函数。
-         */
-        constructor(options?: CocosAssetHelperOptions | CocosBundleResolver);
-        /** 资源加载进度事件。 */
-        LoadAssetAgentHelperUpdate: FLEventHandlerType<asset.event.LoadAssetAgentHelperUpdateEventArgs>;
-        /** 资源加载完成事件。 */
-        LoadAssetAgentHelperLoadComplete: FLEventHandlerType<asset.event.LoadAssetAgentHelperLoadCompleteEventArgs>;
-        /** 资源加载失败事件。 */
-        LoadAssetAgentHelperError: FLEventHandlerType<asset.event.LoadAssetAgentHelperErrorEventArgs>;
-        /**
-         * 设置资源模块实例。
-         * @param assetModule 框架资源模块。
-         */
-        setAssetModule(assetModule: asset.IFLAssetModule | null): void;
-        /**
-         * 获取当前资源诊断历史保留配置。
-         * @returns 当前诊断历史保留配置。
-         */
-        getDiagnosticsRetentionConfig(): asset.IAssetDiagnosticsRetentionConfig;
-        /**
-         * 设置已释放历史记录保留秒数。
-         * @param seconds 历史保留秒数；传 `null` 恢复兼容默认行为。
-         */
-        setDiagnosticsReleasedHistoryRetentionSeconds(seconds: number | null): void;
-        /**
-         * 设置已释放历史记录最大保留数量。
-         * @param count 最大历史记录数；传 `null` 恢复兼容默认行为。
-         */
-        setDiagnosticsMaxReleasedHistoryCount(count: number | null): void;
-        /**
-         * 设置默认诊断快照是否包含已释放历史记录。
-         * @param include 是否默认包含 released history。
-         */
-        setDiagnosticsDefaultIncludeReleasedHistory(include: boolean): void;
-        /**
-         * 获取指定资源记录的调试信息。
-         * 适合项目侧直接查询资源当前状态、owner 与父依赖链。
-         * @param assetKey 资源记录 key。
-         * @returns 资源记录调试信息，不存在时返回 `null`。
-         */
-        getAssetRecordInfo(assetKey: string): asset.IAssetRecordInfo | null;
-        /**
-         * 获取指定 bundle 记录的调试信息。
-         * @param bundleName bundle 名称。
-         * @returns bundle 调试信息，不存在时返回 `null`。
-         */
-        getBundleRecordInfo(bundleName: string): asset.IBundleRecordInfo | null;
-        /**
-         * 获取指定资源作用域的调试信息。
-         * @param scopeId 资源作用域编号。
-         * @returns 资源作用域调试信息，不存在时返回 `null`。
-         */
-        getScopeInfo(scopeId: string): asset.IAssetScopeInfo | null;
-        /**
-         * 导出当前全部资源记录调试信息。
-         * @returns 资源记录调试信息列表。
-         */
-        dumpAssetGraph(): asset.IAssetRecordInfo[];
-        /**
-         * 导出当前全部 bundle 记录调试信息。
-         * @returns bundle 调试信息列表。
-         */
-        dumpBundleGraph(): asset.IBundleRecordInfo[];
-        /**
-         * 导出当前资源系统的聚合诊断快照。
-         * 适合在项目侧统一打印、上报或落盘分析资源状态。
-         * @param options 快照过滤参数。
-         * @returns 资源诊断快照。
-         */
-        dumpDiagnosticsSnapshot(options?: asset.IAssetDiagnosticsSnapshotOptions): asset.IAssetDiagnosticsSnapshot;
-        /**
-         * 获取或创建节点绑定作用域。
-         * 节点销毁时会自动释放该作用域以及该节点下绑定的所有资源持有关系。
-         * @param node 目标节点。
-         * @param autoCreate 未绑定时是否自动创建作用域，默认开启。
-         * @returns 节点作用域；当未找到且不允许自动创建时返回 `null`。
-         */
-        bindNodeAssetScope(node: Node, autoCreate?: boolean): asset.IAssetScope | null;
-        /**
-         * 释放节点绑定的所有资源并销毁节点作用域。
-         * @param node 目标节点。
-         * @returns 本次是否存在可释放的绑定信息。
-         */
-        disposeNodeAssetScope(node: Node): boolean;
-        /**
-         * 将已加载资源绑定到节点作用域。
-         * 同一节点同一槽位重复赋值时，旧资源会先被释放。
-         * @param assetOrKey 已加载资源对象或资源记录 key；传 `null` 表示清空该槽位。
-         * @param node 目标节点。
-         * @param options 绑定参数。
-         * @returns 新建立的资源持有句柄；清空或未找到资源时返回 `null`。
-         */
-        assignAssetToNode<T extends Object = Object>(assetOrKey: T | string | null, node: Node, options?: CocosNodeAssetBindingOptions): asset.IAssetLease<T> | null;
-        /**
-         * 将资源绑定到节点渲染对象，并自动管理旧资源释放。
-         * 默认目标为节点上的 `Sprite.spriteFrame`。
-         * @param assetOrKey 已加载资源对象或资源记录 key；传 `null` 表示清空渲染资源。
-         * @param node 目标节点。
-         * @param options 渲染绑定参数。
-         * @returns 新建立的资源持有句柄；清空或未找到资源时返回 `null`。
-         */
-        assignRenderAsset<T extends Object = Object>(assetOrKey: T | string | null, node: Node, options?: CocosRenderAssetBindingOptions): asset.IAssetLease<T> | null;
-        /**
-         * 以回调方式加载普通资源。
-         * @param bundleName 逻辑包名。
-         * @param assetName 逻辑资源名。
-         * @param assetType 资源类型。
-         * @param loadAssetCallback 加载完成回调。
-         */
-        loadAsset<T>(bundleName: string, assetName: string, assetType: Constructor<T>, loadAssetCallback: asset.type.FLLoadCompleteCallback): void;
-        /**
-         * 以 Promise 方式加载普通资源。
-         * @param bundleName 逻辑包名。
-         * @param assetName 逻辑资源名。
-         * @param assetType 资源类型。
-         * @returns 资源加载句柄。
-         */
-        loadAssetAsync<T>(bundleName: string, assetName: string, assetType: Constructor<T>): Promise<asset.FLAssetHandle<T>>;
-        /**
-         * 以回调方式加载预制体。
-         * @param bundleName 逻辑包名。
-         * @param assetName 逻辑预制体名。
-         * @param loadAssetCallback 加载完成回调。
-         */
-        loadPrefab(bundleName: string, assetName: string, loadAssetCallback: asset.type.FLLoadCompleteCallback): void;
-        /**
-         * 以 Promise 方式加载预制体。
-         * @param bundleName 逻辑包名。
-         * @param assetName 逻辑预制体名。
-         * @returns 预制体加载句柄。
-         */
-        loadPrefabAsync(bundleName: string, assetName: string): Promise<asset.FLAssetHandle>;
-        /**
-         * 以回调方式加载远程资源。
-         * @param url 远程资源地址。
-         * @param loadAssetCallback 加载完成回调。
-         * @param ext 远程资源扩展配置。
-         */
-        loadRemote<T>(url: string, loadAssetCallback: asset.type.FLLoadCompleteCallback, ext?: Object): void;
-        /**
-         * 以 Promise 方式加载远程资源。
-         * @param url 远程资源地址。
-         * @param ext 远程资源扩展配置。
-         * @returns 远程资源对象。
-         */
-        loadRemoteAsync<T>(url: string, ext?: Object): Promise<T>;
-        /**
-         * 以回调方式加载远程图片并派生 `SpriteFrame`。
-         * 派生资源会注册到框架 ownership 中，后续可直接用于节点资源绑定。
-         * @param url 远程图片地址。
-         * @param loadAssetCallback 加载完成回调。
-         * @param ext 远程资源扩展配置。
-         */
-        loadRemoteSpriteFrame(url: string, loadAssetCallback: asset.type.FLLoadCompleteCallback, ext?: Object): void;
-        /**
-         * 以 Promise 方式加载远程图片并派生 `SpriteFrame`。
-         * @param url 远程图片地址。
-         * @param ext 远程资源扩展配置。
-         * @returns 注册到框架资源系统中的 `SpriteFrame`。
-         */
-        loadRemoteSpriteFrameAsync(url: string, ext?: Object): Promise<SpriteFrame>;
-        /**
-         * 以回调方式加载 bundle。
-         * @param bundleName 逻辑包名。
-         * @param loadAssetCallback 加载完成回调。
-         */
-        loadBundle(bundleName: string, loadAssetCallback: asset.type.FLLoadCompleteCallback): void;
-        /**
-         * 以 Promise 方式加载 bundle。
-         * @param bundleName 逻辑包名。
-         * @returns bundle 实例。
-         */
-        loadBundleAsync<T>(bundleName: string): Promise<T>;
-        /**
-         * 解析逻辑资源地址。
-         * @param bundleName 逻辑包名。
-         * @param assetName 逻辑资源名。
-         * @param operation 当前操作类型。
-         * @returns Cocos 可直接使用的地址结果。
-         */
-        private resolveAddress;
-        /**
-         * 封装普通资源加载流程，统一处理进度、耗时与错误事件。
-         * @param progressType 进度类型。
-         * @param runner 实际加载执行函数。
-         * @returns 资源加载句柄。
-         */
-        private wrapAssetLoad;
-        /**
-         * 解析 bundle 实例。
-         * `resources` 作为默认包特殊处理，不经过 `loadBundle`。
-         * @param bundleName 逻辑包名。
-         * @returns bundle 实例。
-         */
-        private resolveBundle;
-        /**
-         * 从指定 bundle 加载资源。
-         * @param bundle bundle 实例。
-         * @param assetName 资源路径。
-         * @param assetType 资源类型。
-         * @returns 加载到的资源对象。
-         */
-        private loadFromBundle;
-        /**
-         * 默认 bundle 解析实现。
-         * @param bundleName bundle 名称。
-         * @returns 加载到的 bundle 实例。
-         */
-        private defaultBundleResolver;
-        /**
-         * 派发加载进度事件。
-         * @param type 进度类型。
-         * @param progress 进度值，范围为 `0-1`。
-         */
-        private emitUpdate;
-        /**
-         * 派发加载完成事件。
-         * @param loadedAsset 加载到的资源对象。
-         */
-        private emitLoadComplete;
-        /**
-         * 派发加载失败事件。
-         * @param status 加载状态码。
-         * @param errorMessage 错误信息。
-         */
-        private emitError;
-        /**
-         * 将底层错误映射为框架加载状态码。
-         * @param error 原始错误对象。
-         * @returns 框架层错误状态。
-         */
-        private mapStatus;
-        /**
-         * 格式化错误信息。
-         * @param error 原始错误对象。
-         * @returns 错误描述字符串。
-         */
-        private formatError;
-        /**
-         * 将错误包装为包含耗时信息的新错误对象。
-         * @param error 原始错误对象。
-         * @param startTime 开始时间戳。
-         * @returns 带耗时说明的错误对象。
-         */
-        private withDuration;
-        private ensureNodeBinding;
-        private bindDestroyHook;
-        private releaseNodeLeases;
-        private releaseSlotLease;
-        private resolveRenderTarget;
-        private createRemoteSpriteFrameAssetName;
-        private createSpriteFrameFromImageAsset;
-        private resolveNodeName;
-        private requireAssetModule;
-    }
-}
-declare module "adapter/cocos/asset/cocos-asset-scope-component" {
-    import { Component } from "cc";
-    import { asset } from "src/fl-framework-core";
-    import { CocosAssetHelper, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions } from "adapter/cocos/asset/cocos-asset-helper";
-    /**
-     * Cocos 节点资源作用域组件。
-     * 用于兼容旧项目里的节点 keeper 模式，将节点资源绑定统一迁移到框架 ownership 体系。
-     */
-    export class CocosAssetScopeComponent extends Component {
-        private static _defaultAssetHelper;
-        private _assetHelper;
-        /**
-         * 设置默认资源辅助器。
-         * 一般由 `bootstrapCocosFramework()` 自动注入。
-         * @param assetHelper 默认 Cocos 资源辅助器。
-         */
-        static setDefaultAssetHelper(assetHelper: CocosAssetHelper | null): void;
-        /**
-         * 获取当前默认资源辅助器。
-         * @returns 默认 Cocos 资源辅助器。
-         */
-        static get defaultAssetHelper(): CocosAssetHelper | null;
-        /**
-         * 设置当前组件使用的资源辅助器。
-         * @param assetHelper 当前节点使用的 Cocos 资源辅助器。
-         */
-        setAssetHelper(assetHelper: CocosAssetHelper | null): void;
-        /**
-         * 获取当前节点绑定的资源作用域。
-         * 若尚未创建则自动创建。
-         */
-        get assetScope(): asset.IAssetScope | null;
-        /**
-         * 缓存一个已加载资源到当前节点作用域。
-         * 兼容旧项目 `cacheAsset` 的使用习惯。
-         * @param assetOrKey 已加载资源对象或资源记录 key。
-         * @param slot 资源槽位名，默认 `default`。
-         * @returns 资源持有句柄；未找到资源时返回 `null`。
-         */
-        cacheAsset<T extends Object = Object>(assetOrKey: T | string | null, slot?: string): asset.IAssetLease<T> | null;
-        /**
-         * 将已加载资源绑定到当前节点作用域。
-         * @param assetOrKey 已加载资源对象或资源记录 key；传 `null` 表示清空该槽位。
-         * @param options 绑定参数。
-         * @returns 资源持有句柄；清空或未找到资源时返回 `null`。
-         */
-        assignAsset<T extends Object = Object>(assetOrKey: T | string | null, options?: CocosNodeAssetBindingOptions): asset.IAssetLease<T> | null;
-        /**
-         * 将资源绑定到当前节点的渲染对象。
-         * 默认目标为当前节点上的 `Sprite.spriteFrame`。
-         * @param assetOrKey 已加载资源对象或资源记录 key；传 `null` 表示清空渲染资源。
-         * @param options 渲染绑定参数。
-         * @returns 资源持有句柄；清空或未找到资源时返回 `null`。
-         */
-        assignRenderAsset<T extends Object = Object>(assetOrKey: T | string | null, options?: CocosRenderAssetBindingOptions): asset.IAssetLease<T> | null;
-        /**
-         * 手动释放当前节点的资源作用域。
-         * @returns 本次是否存在可释放的节点资源绑定。
-         */
-        disposeScope(): boolean;
-        /**
-         * 节点销毁时自动释放节点资源作用域。
-         */
-        protected onDestroy(): void;
-        private resolveAssetHelper;
-    }
-}
-declare module "adapter/cocos/entity/cocos-entity-group-helper" {
-    import { Node } from "cc";
-    import { Entity } from "src/fl-framework-core";
-    export class CocosEntityGroupHelper implements Entity.IEntityGroupHelper {
-        readonly root: Node;
-        constructor(root: Node);
-    }
-}
-declare module "adapter/cocos/entity/cocos-entity" {
-    import { Component } from "cc";
-    import { Entity } from "src/fl-framework-core";
-    /**
-     * Cocos 默认实体组件。
-     */
-    export class CocosEntity extends Component implements Entity.IEntity {
-        private _entityId;
-        private _bundleName;
-        private _entityAssetName;
-        private _entityGroup;
-        /** 获取实体编号。 */
-        get id(): number;
-        /** 获取 bundle 名称。 */
-        get bundleName(): string;
-        /** 获取实体资源名。 */
-        get entityAssetName(): string;
-        /** 获取底层实体句柄。 */
-        get handle(): Object;
-        /** 获取所属实体分组。 */
-        get entityGroup(): Entity.IEntityGroup;
-        /**
-         * 初始化实体。
-         * @param entityId 实体编号。
-         * @param entityAssetName 实体资源名。
-         * @param entityGroup 所属实体分组。
-         * @param isNewInstance 是否为新实例。
-         * @param userData 用户数据。
-         */
-        onInit(entityId: number, entityAssetName: string, entityGroup: Entity.IEntityGroup, isNewInstance: boolean, userData: Object): void;
-        /** 回收实体。 */
-        onRecycle(): void;
-        /**
-         * 显示实体。
-         * @param userData 用户数据。
-         */
-        onShow(userData?: Object): void;
-        /**
-         * 隐藏实体。
-         * @param isShutdown 是否处于框架关闭流程。
-         * @param userData 用户数据。
-         */
-        onHide(isShutdown: boolean, userData: Object): void;
-        /**
-         * 子实体挂接到当前实体后回调。
-         * @param childEntity 子实体。
-         * @param userData 用户数据。
-         */
-        onAttached(childEntity: Entity.IEntity, userData: Object): void;
-        /**
-         * 子实体从当前实体解绑后回调。
-         * @param childEntity 子实体。
-         * @param userData 用户数据。
-         */
-        onDetached(childEntity: Entity.IEntity, userData: Object): void;
-        /**
-         * 当前实体挂到父实体后回调。
-         * @param parentEntity 父实体。
-         * @param userData 用户数据。
-         */
-        onAttachTo(parentEntity: Entity.IEntity, userData: Object): void;
-        /**
-         * 当前实体从父实体解绑后回调。
-         * @param parentEntity 父实体。
-         * @param userData 用户数据。
-         */
-        onDetachFrom(parentEntity: Entity.IEntity, userData: Object): void;
-        /**
-         * 更新实体。
-         * @param elapseSeconds 逻辑时间增量。
-         * @param realElapseSeconds 真实时间增量。
-         */
-        onUpdate(elapseSeconds: number, realElapseSeconds: number): void;
-    }
-}
-declare module "adapter/cocos/entity/cocos-entity-helper" {
-    import { Node } from "cc";
-    import { Entity } from "src/fl-framework-core";
-    import { CocosEntity } from "adapter/cocos/entity/cocos-entity";
-    /**
-     * Cocos 实体预制体注册配置。
-     */
-    export interface EntityPrefabConfig extends Entity.IEntityPrefabLoadConfig {
-        /**
-         * 预制体实例默认挂载的实体组件类型，或已注册的 ccclass 名称。
-         */
-        component?: typeof CocosEntity | string;
-        /**
-         * 自定义实体创建工厂。
-         * @param node 预制体实例节点。
-         * @param entityGroup 目标实体分组。
-         * @param userData 打开实体时传入的业务参数。
-         * @returns 返回业务自定义实体实例。
-         */
-        entityFactory?: (node: Node, entityGroup: Entity.IEntityGroup, userData: Object) => Entity.IEntity;
-    }
-    export type EntityPrefabRegistry = Record<string, EntityPrefabConfig>;
-    export class CocosEntityHelper implements Entity.IEntityHelper {
-        private readonly _registry;
-        constructor(_registry: EntityPrefabRegistry);
-        instantiateEntity(entityAsset: Object): Object;
-        createEntity(entityInstance: Object, entityGroup: Entity.IEntityGroup, userData: Object, context?: Entity.IEntityCreateContext): Entity.IEntity;
-        releaseEntity(entityAsset: Object, entityInstance: Object): void;
-        getConfigByAssetName(assetName: string): EntityPrefabConfig;
-        private resolveConfig;
-        /**
-         * 将配置中的组件声明解析为实体组件构造器。
-         * @param component 组件构造器或 ccclass 名称。
-         * @returns 可用于 `getComponent/addComponent` 的实体类型。
-         */
-        private resolveConfiguredComponentType;
-        private resolveEntityComponent;
-    }
-}
-declare module "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler" {
-    import { IRuntimeProfilerHostAdapter, IRuntimeProfilerMemorySampler, IRuntimeProfilerRenderSampler, RuntimeProfilerMemorySamplerContext, RuntimeProfilerEnvironmentInfo, RuntimeProfilerRenderStats } from "src/diagnostics/runtime-profiler-types";
-    import { RuntimeMemorySnapshot } from "src/diagnostics/runtime-diagnostics-types";
-    /**
-     * Cocos 渲染统计采样器。
-     * 优先读取 Cocos Profiler 计数器，回退到 GFX device 暴露的渲染计数。
-     */
-    export class CocosRuntimeProfilerRenderSampler implements IRuntimeProfilerHostAdapter, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler {
-        captureEnvironmentInfo(): RuntimeProfilerEnvironmentInfo;
-        captureRenderStats(): RuntimeProfilerRenderStats;
-        captureMemoryStats(context: RuntimeProfilerMemorySamplerContext): RuntimeMemorySnapshot;
-        private collectProfilerCounters;
-        private createCounterMap;
-        private readCounter;
-        private readNamedCounter;
-        private readProfilerMemoryBytes;
-        private readNamedProfilerMemoryBytes;
-        private readFiniteNumber;
-        private sumOptionalNumbers;
-        private readText;
-        private resolveBuildType;
-        private readBoolean;
-        private countSceneNodes;
-        private resolveCounterLabel;
-        private resolveCounterUnit;
-        private roundCounterValue;
-    }
-}
-declare module "adapter/common/json-network-codec" {
-    import { net } from "src/fl-framework-core";
-    /**
-     * 基于 JSON 协议的网络适配器通用数据包结构。
-     */
-    export interface JsonNetworkPacket {
-        /** 消息协议号。 */
-        cmd: number;
-        /** 消息语义类型。 */
-        type: net.NetMessageType;
-        /** 消息序号，`0` 表示非 RPC。 */
-        seq: number;
-        /** 兼容旧协议的 RPC 调用标识。 */
-        rpcCallId: number;
-        /** 二进制消息体。 */
-        payload: Uint8Array;
-        /** 可选业务错误码。 */
-        errorCode?: number;
-        /** 可选业务错误消息。 */
-        errorMessage?: string | null;
-    }
-    /**
-     * 将标准数据包序列化为底层可发送的二进制数据。
-     * @param packet 标准数据包。
-     * @returns 序列化后的二进制数据。
-     */
-    export function packetToJsonArrayBuffer(packet: JsonNetworkPacket): ArrayBuffer;
-    /**
-     * JSON 数据包编解码公共基类。
-     */
-    export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
-        private readonly _unsupportedPayloadMessage;
-        constructor(_unsupportedPayloadMessage: string);
-        /**
-         * 将框架请求对象编码为标准数据包。
-         * @param request 框架请求对象。
-         * @returns 标准数据包。
-         */
-        encode(request: net.adapter.NetRequestObject): TPacket;
-        /**
-         * 将底层原始数据解码为标准数据包。
-         * @param data 底层原始数据。
-         * @returns 标准数据包。
-         */
-        decode(data: net.NetDataType): TPacket;
-        /**
-         * 将标准数据包中的消息体解析为响应对象。
-         * @param packet 标准数据包。
-         * @returns 解析后的响应对象。
-         */
-        parseBody(packet: TPacket): net.IResponseMessage;
-        /**
-         * 将标准数据包序列化为底层可发送的二进制数据。
-         * @param packet 标准数据包。
-         * @returns 序列化后的二进制数据。
-         */
-        packetToArrayBuffer(packet: TPacket): ArrayBuffer;
-        /**
-         * 创建适配器侧使用的数据包对象。
-         * @param packet 通用标准数据包。
-         * @returns 适配器数据包对象。
-         */
-        protected abstract createPacket(packet: JsonNetworkPacket): TPacket;
-        /**
-         * 将支持的底层负载类型统一转换为 `Uint8Array`。
-         * @param data 底层原始数据。
-         * @returns 标准二进制负载。
-         */
-        protected toUint8Array(data: net.NetDataType): Uint8Array;
-    }
-}
-declare module "adapter/cocos/network/cocos-network-channel-helper" {
-    import { net } from "src/fl-framework-core";
-    /**
-     * Cocos 网络助手使用的标准协议包结构。
-     */
-    export interface EncodedPacket {
-        /** 消息命令号。 */
-        cmd: number;
-        /** 消息语义类型。 */
-        type: net.NetMessageType;
-        /** RPC 序列号，`0` 表示无需响应。 */
-        seq: number;
-        /** 兼容旧协议的 RPC 标识。 */
-        rpcCallId: number;
-        /** 二进制消息体。 */
-        payload: Uint8Array;
-        /** 可选业务错误码。 */
-        errorCode?: number;
-        /** 可选业务错误消息。 */
-        errorMessage?: string | null;
-    }
-    /**
-     * Cocos 网络助手使用的编解码器约定。
-     */
-    export interface NetworkCodec {
-        /**
-         * 将框架请求编码为传输协议包。
-         * @param request 框架层网络请求。
-         * @returns 返回编码后的协议包。
-         */
-        encode(request: net.adapter.NetRequestObject): EncodedPacket;
-        /**
-         * 将底层原始数据解码为标准协议包。
-         * @param data 底层收到的原始数据。
-         * @returns 返回解码后的协议包。
-         */
-        decode(data: net.NetDataType): EncodedPacket;
-        /**
-         * 将协议包消息体解析为框架响应对象。
-         * @param packet 已解码的协议包。
-         * @returns 返回解析后的响应对象。
-         */
-        parseBody(packet: EncodedPacket): net.IResponseMessage;
-    }
-    /**
-     * 默认 Cocos 网络通道辅助器。
-     */
-    export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHelper {
-        private readonly _codec;
-        constructor(_codec?: NetworkCodec);
-        get binaryType(): BinaryType;
-        /**
-         * 使用网络通道实例初始化辅助器。
-         * @param channel 网络通道实例。
-         */
-        init(channel: net.INetChannel): void;
-        /**
-         * 连接前执行的钩子。
-         */
-        prepareConnect(): void;
-    }
-    /**
-     * 默认 JSON 编解码实现。
-     */
-    export class JsonNetworkCodec implements NetworkCodec {
-        private readonly _baseCodec;
-        encode(request: net.adapter.NetRequestObject): EncodedPacket;
-        decode(data: net.NetDataType): EncodedPacket;
-        parseBody(packet: EncodedPacket): net.IResponseMessage;
-        packetToArrayBuffer(packet: EncodedPacket): ArrayBuffer;
-    }
-}
-declare module "adapter/cocos/storage/cocos-local-storage-backend" {
-    import * as fl from "src/fl-framework-core";
-    import { StorageLike } from "src/storage/i-storage-backend";
-    /**
-     * Cocos 本地存储后端参数。
-     */
-    export interface CocosLocalStorageBackendOptions {
-        /** 显式传入的 sys.localStorage 兼容对象。 */
-        storage?: StorageLike | null;
-    }
-    /**
-     * 基于 Cocos `sys.localStorage` 的键值存储后端。
-     */
-    export class CocosLocalStorageBackend implements fl.storage.IStorageBackend {
-        private readonly _options;
-        constructor(_options?: CocosLocalStorageBackendOptions);
-        getItem(key: string): string | null;
-        setItem(key: string, value: string): void;
-        removeItem(key: string): void;
-        clear(): void;
-        getAllKeys(): string[];
-        private resolveStorage;
-    }
-}
-declare module "adapter/cocos/ui/cocos-ui-freeze-backend" {
-    import { Node } from "cc";
-    import { ui } from "src/fl-framework-core";
-    /**
-     * Cocos 单次 freeze 会话生成的显示替身结果。
-     */
-    export interface CocosUIFreezeDisplay {
-        /**
-         * 挂载到 freeze 宿主节点上的显示替身节点。
-         */
-        displayNode: Node;
-        /**
-         * 用于回收临时截图资源的可选释放回调。
-         */
-        release?: () => void;
-    }
-    /**
-     * 为当前请求创建可视化 freeze 替身的回调。
-     */
-    export type CocosUIFreezeDisplayFactory = (request: Readonly<ui.UIFreezeRequest>) => CocosUIFreezeDisplay | null;
-    /**
-     * Cocos freeze 后端配置。
-     */
-    export interface CocosUIFreezeBackendOptions {
-        /**
-         * 显式指定的 freeze 宿主根节点。
-         * 未传入时，后端会尝试在 `hostParent` 下延迟创建。
-         */
-        freezeRoot?: Node | null;
-        /**
-         * 后端自动创建 freeze 根节点时使用的父节点。
-         */
-        hostParent?: Node | null;
-        /**
-         * 延迟创建的 freeze 根节点名称。
-         */
-        freezeRootName?: string;
-        /**
-         * 为当前 freeze 请求创建显示替身节点的工厂。
-         * 未提供时，后端会平滑返回 `supported: false`。
-         */
-        displayFactory?: CocosUIFreezeDisplayFactory;
-        /**
-         * 会话结束时是否销毁显示替身节点。
-         * 默认值为 `true`。
-         */
-        destroyDisplayNodeOnRelease?: boolean;
-    }
-    /**
-     * 框架 freeze 后端的 Cocos 实现。
-     * 负责宿主节点挂载与会话清理，可视化捕获由适配器层钩子提供。
-     */
-    export class CocosUIFreezeBackend implements ui.IUIFreezeBackend {
-        private readonly _freezeRootName;
-        private readonly _destroyDisplayNodeOnRelease;
-        private readonly _displayFactory;
-        private _freezeRoot;
-        private _hostParent;
-        constructor(options?: CocosUIFreezeBackendOptions);
-        /**
-         * 更新延迟创建 freeze 根节点时使用的宿主父节点。
-         * @param hostParent 父节点。
-         */
-        setHostParent(hostParent: Node | null): void;
-        /**
-         * 替换显式指定的 freeze 根节点。
-         * @param freezeRoot freeze 宿主根节点。
-         */
-        setFreezeRoot(freezeRoot: Node | null): void;
-        /**
-         * 获取当前 freeze 根节点；不存在时返回 `null`。
-         */
-        get freezeRoot(): Node | null;
-        getCapability(request: Readonly<ui.UIFreezeRequest>): ui.UIFreezeCapability;
-        createSession(request: Readonly<ui.UIFreezeRequest>): ui.UIFreezeSession | null;
-        releaseSession(session: ui.UIFreezeSession): void;
-        private ensureFreezeRoot;
-        private resolveTargetNode;
-        private canTouchNode;
-        private readNodeActive;
-        private writeNodeActive;
-    }
-}
-declare module "adapter/cocos/ui/cocos-ui-ctrl" {
-    import { Component } from "cc";
-    import { ui } from "src/fl-framework-core";
-    /**
-     * Cocos 默认 UI 控制器组件。
-     */
-    export class CocosUICtrl extends Component implements ui.IUICtrl {
-        private _uiid;
-        private _assetName;
-        private _group;
-        private _pauseCoveredUICtrl;
-        private _depthInGroup;
-        private _createContext;
-        /** 获取 UI 编号。 */
-        get UIID(): number;
-        /** 获取 UI 资源名。 */
-        get uiCtrlAssetName(): string;
-        /** 获取底层 UI 句柄。 */
-        get uiHandler(): Object;
-        /** 获取所属 UI 分组。 */
-        get uiGroup(): ui.IUIGroup;
-        /** 获取组内深度。 */
-        get depthInGroup(): number;
-        /** 获取是否在被覆盖时暂停。 */
-        get pauseCoverdUICtrl(): boolean;
-        /**
-         * 框架解析出的运行时创建上下文。
-         */
-        protected get createContext(): ui.IUICtrlCreateContext | null;
-        /**
-         * 提供给宿主侧集成使用的只读运行时创建上下文。
-         */
-        get runtimeCreateContext(): ui.IUICtrlCreateContext | null;
-        /**
-         * 绑定运行时创建上下文，供需要协议数据的子类使用。
-         * @param context 已解析的运行时创建上下文。
-         */
-        setCreateContext(context?: ui.IUICtrlCreateContext): void;
-        /**
-         * 初始化 UI 控制器。
-         * @param UIID UI 编号。
-         * @param uiCtrlAssetName UI 资源名。
-         * @param uiGroup 所属 UI 分组。
-         * @param pauseCoverdUiCtrl 是否在被覆盖时暂停。
-         * @param isNewInstance 是否为新实例。
-         * @param userData 用户数据。
-         */
-        onInit(UIID: number, uiCtrlAssetName: string, uiGroup: ui.IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void;
-        /**
-         * 显示 UI。
-         * @param userData 用户数据。
-         */
-        onShow(userData?: Object): void;
-        /**
-         * 回收 UI。
-         */
-        onRecycle(): void;
-        /**
-         * 关闭 UI。
-         * @param isShutdown 是否处于框架关闭流程。
-         * @param userData 用户数据。
-         */
-        onClose(isShutdown: boolean, userData?: Object): void;
-        /** 暂停 UI。 */
-        onPause(): void;
-        /** 恢复 UI。 */
-        onResume(): void;
-        /** 被覆盖时回调。 */
-        onCover(): void;
-        /** 取消覆盖时回调。 */
-        onUncover(): void;
-        /** 被跨组 modal 覆盖时回调。 */
-        onCoveredByModal(reason?: unknown): void;
-        /** 跨组 modal 解除覆盖时回调。 */
-        onUncoveredByModal(reason?: unknown): void;
-        /** 需要暂停重特效时回调。 */
-        onSuspendHeavyEffects(): void;
-        /** 允许恢复重特效时回调。 */
-        onResumeHeavyEffects(): void;
-        /** 进入 freeze 会话时回调。 */
-        onFreezeStart(reason?: unknown): void;
-        /** 退出 freeze 会话时回调。 */
-        onFreezeEnd(reason?: unknown): void;
-        /**
-         * 激活 UI。
-         * @param userData 用户数据。
-         */
-        onActive(userData?: Object): void;
-        /**
-         * 更新 UI。
-         * @param elapseSeconds 逻辑时间增量。
-         * @param realElapseSec 真实时间增量。
-         */
-        onUpdate(elapseSeconds: number, realElapseSec: number): void;
-        /**
-         * 深度变化回调。
-         * @param uiGroupDepth UI 组深度。
-         * @param depthInGroup 组内深度。
-         */
-        onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
-        private applyInputConsumePolicy;
-    }
-}
-declare module "adapter/cocos/ui/cocos-ui-ctrl-helper" {
-    import { Node } from "cc";
-    import { ui } from "src/fl-framework-core";
-    import { CocosUICtrl } from "adapter/cocos/ui/cocos-ui-ctrl";
-    /**
-     * Cocos UI 显示配置注册表。
-     */
-    export interface UIShowConfigRegistry {
-        /**
-         * UI 显示配置及其可选控制器扩展。
-         */
-        [uiid: number]: ui.UIShowConfig & {
-            /**
-             * 控制器组件类型，或已注册的 ccclass 名称。
-             */
-            component: typeof CocosUICtrl | string;
-            /**
-             * 可选自定义控制器创建工厂。
-             */
-            ctrlFactory?: (node: Node, uiGroup: ui.IUIGroup, userData: Object, context?: ui.IUICtrlCreateContext) => ui.IUICtrl;
-        };
-    }
-    /**
-     * Cocos UI 控制器辅助器。
-     */
-    export class CocosUICtrlHelper implements ui.IUICtrlHelper {
-        private readonly _registry;
-        /**
-         * @param _registry UI 配置注册表。
-         */
-        constructor(_registry: UIShowConfigRegistry);
-        /**
-         * 实例化 UI 预制体。
-         * @param uiCtrlAssetName UI 预制体资源。
-         * @returns 实例化后的节点。
-         */
-        instantiateUICtrl(uiCtrlAssetName: Object): Object;
-        /**
-         * 创建 UI 控制器实例。
-         * @param uiCtrlInstance UI 实例对象。
-         * @param uiGroup UI 分组。
-         * @param userData 用户数据。
-         * @param context 创建上下文。
-         * @returns 创建后的 UI 控制器。
-         */
-        createUICtrl(uiCtrlInstance: Object, uiGroup: ui.IUIGroup, userData: Object, context?: ui.IUICtrlCreateContext): ui.IUICtrl;
-        /**
-         * 释放 UI 控制器实例。
-         * @param uiCtrlAsset UI 资源对象。
-         * @param uiCtrlInstance UI 实例对象。
-         */
-        releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void;
-        /**
-         * 根据 UI 编号解析显示配置。
-         * @param UIID UI 编号。
-         * @returns UI 显示配置。
-         */
-        getUICtrlShowConfig(UIID: number): ui.UIShowConfig;
-        /**
-         * 从创建上下文解析注册项。
-         * @param context 控制器创建上下文。
-         * @returns 匹配的 UI 配置；未命中时返回 `null`。
-         */
-        private resolveConfig;
-        /**
-         * 将配置中的组件声明解析为组件构造器。
-         * @param component 组件构造器或 ccclass 名称。
-         * @returns 可用于 `getComponent/addComponent` 的控制器类型。
-         */
-        private resolveConfiguredComponentType;
-        /**
-         * 解析或挂载控制器组件。
-         * @param node UI 节点。
-         * @param componentType 显式组件类型。
-         * @returns UI 控制器实例。
-         */
-        private resolveCtrlComponent;
-    }
-}
-declare module "adapter/cocos/ui/cocos-ui-group-helper" {
-    import { Node } from "cc";
-    import { ui } from "src/fl-framework-core";
-    /**
-     * Cocos UI 组辅助器。
-     * 负责把框架中的 UI 组深度同步到具体节点层级。
-     */
-    export class CocosUIGroupHelper implements ui.IUIGroupHelper {
-        readonly root: Node;
-        private _depth;
-        /**
-         * @param root 当前 UI 组挂载的根节点。
-         */
-        constructor(root: Node);
-        /**
-         * 设置 UI 组深度，并同步到根节点 siblingIndex。
-         * @param depth UI 组深度值。
-         */
-        setDepth(depth: number): void;
-        /**
-         * 获取当前 UI 组深度。
-         */
-        get depth(): number;
-    }
-}
-declare module "adapter/cocos/bootstrap/cocos-framework-bootstrap" {
-    import { Camera, Component, Node } from "cc";
-    import { IBootstrappedRuntimeProfiler } from "src/base/fl-runtime-profiler-trace";
-    import { asset, audio, Entity, http, net, objectPool, storage, timer, ui } from "src/fl-framework-core";
-    import { CocosAudioBackendOptions } from "adapter/cocos/audio/cocos-audio-backend";
-    import { CocosAssetReleaseBackendOptions } from "adapter/cocos/asset/cocos-asset-release-backend";
-    import { CocosAssetAddressResolver, CocosAssetHelper, CocosBundleResolver } from "adapter/cocos/asset/cocos-asset-helper";
-    import { EntityPrefabRegistry } from "adapter/cocos/entity/cocos-entity-helper";
-    import { NetworkCodec } from "adapter/cocos/network/cocos-network-channel-helper";
-    import { CocosUIFreezeBackendOptions } from "adapter/cocos/ui/cocos-ui-freeze-backend";
-    import { UIShowConfigRegistry } from "adapter/cocos/ui/cocos-ui-ctrl-helper";
-    /**
-     * Cocos UI 相机默认配置。
-     */
-    export interface CocosUICameraOptions {
-        /** UI 相机挂载父节点。未传入时优先使用 Canvas 父节点，否则回退到 Canvas 自身。 */
-        hostRoot?: Node;
-        /** UI 相机节点名称。用于复用或自动创建默认 UICamera 节点。 */
-        nodeName?: string;
-        /** UI 相机节点的默认 Z 轴位置。 */
-        zPosition?: number;
-        /** UI 相机渲染优先级。 */
-        priority?: number;
-        /** UI 相机可见层掩码。 */
-        visibility?: number;
-        /** UI 相机清屏标记。 */
-        clearFlags?: number;
-        /** UI 相机正交高度。未传入时按 Canvas 或设计分辨率自动推导。 */
-        orthoHeight?: number;
-        /** UI 相机近裁剪面。 */
-        near?: number;
-        /** UI 相机远裁剪面。 */
-        far?: number;
-    }
-    /**
-     * Cocos 框架启动参数。
-     */
-    export interface CocosFrameworkBootstrapOptions<TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler> {
-        /** 兼容旧版的 UI 根节点，等同于 PageRoot。 */
-        uiRoot: Node;
-        /** Page 层根节点。未传入时默认复用 `uiRoot`。 */
-        pageRoot?: Node;
-        /** HUD 层根节点。未传入时默认复用 `pageRoot`。 */
-        hudRoot?: Node;
-        /** 弹窗根节点。未传入时默认复用 `pageRoot`。 */
-        popupRoot?: Node;
-        /** Overlay 层根节点。未传入时默认复用 `popupRoot`。 */
-        overlayRoot?: Node;
-        /** Toast 层根节点。未传入时默认复用 `overlayRoot`。 */
-        toastRoot?: Node;
-        /** Freeze 替身根节点。未传入时由 Cocos freeze backend 挂到 `overlayRoot` 之下。 */
-        uiFreezeRoot?: Node;
-        /** 实体根节点。 */
-        entityRoot: Node;
-        /** UI 控制器显示配置表。 */
-        uiConfigs: UIShowConfigRegistry;
-        /** 实体预制体注册表。 */
-        entityPrefabs: EntityPrefabRegistry;
-        /** 自定义网络编解码器。 */
-        networkCodec?: NetworkCodec;
-        /** 网络通道编号。 */
-        networkChannelId?: number;
-        /** RPC 超时时间，单位毫秒。 */
-        networkRpcTimeout?: number;
-        /** 网络通道底层传输配置（如小游戏 `wx.connectSocket` 或流式 TCP/KCP 分帧）。 */
-        networkChannelOptions?: net.NetChannelCreateOptions;
-        /** 全局默认网络 Socket 工厂。 */
-        networkSocketFactory?: net.NetSocketFactory;
-        /** 可选跨宿主 HTTP 传输后端（如小游戏 `wx.request` / `tt.request`）。 */
-        httpTransportBackend?: http.IHttpTransportBackend;
-        /**
-         * 可选按需挂载的 RuntimeProfiler 实例或工厂（来自 `fl-framework/profiler`）。
-         * 未传入且未开启全局默认解析器时保持为 `null`，避免把 250KB+ 调试器打入小游戏主包。
-         */
-        profilerModule?: TProfiler | (() => TProfiler | null) | false | null;
-        /** Bundle 解析函数。 */
-        bundleResolver?: CocosBundleResolver;
-        /** 统一资源地址解析器。 */
-        assetAddressResolver?: CocosAssetAddressResolver;
-        /** 自定义资源释放后端。传入 `null` 表示禁用默认 Cocos 引用计数后端。 */
-        assetReleaseBackend?: asset.IAssetReleaseBackend | null;
-        /** 默认 Cocos 资源释放后端配置。 */
-        assetReleaseBackendOptions?: CocosAssetReleaseBackendOptions;
-        /** 自定义 UI freeze 后端。传入 `null` 表示禁用默认 Cocos freeze backend。 */
-        uiFreezeBackend?: ui.IUIFreezeBackend | null;
-        /** 默认 Cocos UI freeze 后端配置。 */
-        uiFreezeBackendOptions?: CocosUIFreezeBackendOptions;
-        /** 自定义本地存储后端。未传时使用 Cocos sys.localStorage；传入 null 表示保留模块默认后端。 */
-        storageBackend?: storage.IStorageBackend | null;
-        /** 自定义音频后端。传入 `null` 表示保留默认 `NullAudioBackend`；未传时默认挂载 `CocosAudioBackend`。 */
-        audioBackend?: audio.IAudioBackend | null;
-        /** 默认 `CocosAudioBackend` 创建参数。 */
-        audioBackendOptions?: CocosAudioBackendOptions;
-        /** 是否自动将 `AudioModule` 音量/静音设置绑定到 `StorageModule`，默认 `false`。 */
-        bindAudioStorage?: boolean | audio.AudioStorageBindingOptions;
-        /** 业务侧显式提供的 UI 相机。传入 `null` 表示禁用框架自动接管。 */
-        uiCamera?: Camera | null;
-        /** 是否在检测到 Canvas 时自动创建并绑定 UI 相机。默认开启。 */
-        autoCreateUICamera?: boolean;
-        /** 默认 UI 相机创建配置。 */
-        uiCameraOptions?: CocosUICameraOptions;
-        /** 兼容旧版的默认 UI 分组名称，等同于 Page 组。 */
-        uiGroupName?: string;
-        /** 默认 Page 分组名称。 */
-        pageGroupName?: string;
-        /** 默认 HUD 分组名称。 */
-        hudGroupName?: string;
-        /** 默认弹窗分组名称。 */
-        popupGroupName?: string;
-        /** 默认 Overlay 分组名称。 */
-        overlayGroupName?: string;
-        /** 默认 Toast 分组名称。 */
-        toastGroupName?: string;
-        /** 默认实体分组名称。 */
-        entityGroupName?: string;
-    }
-    /**
-     * Cocos 框架上下文。
-     */
-    export interface CocosFrameworkContext<TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler> {
-        /** 资源模块实例。 */
-        assetModule: asset.FLAssetModule;
-        /** Cocos 资源辅助器实例。 */
-        assetHelper: CocosAssetHelper;
-        /** 对象池模块实例。 */
-        objectPoolModule: objectPool.FLObjectPoolModule;
-        /** UI 模块实例。 */
-        uiModule: ui.UIModule;
-        /** 当前框架上下文绑定的 UI 相机。 */
-        uiCamera: Camera | null;
-        /** 实体模块实例。 */
-        entityModule: Entity.EntityModule;
-        /** 网络模块实例。 */
-        networkModule: net.NetworkModule;
-        /** HTTP 模块实例。 */
-        httpModule: http.HttpModule;
-        /**
-         * 按需挂载的运行时 Profiler 模块实例；未启用 `fl-framework/profiler` 时为 `null`。
-         */
-        profilerModule: TProfiler | null;
-        /** 分级本地存储模块实例。 */
-        storageModule: storage.StorageModule;
-        /** 受控帧定时器模块实例。 */
-        timerModule: timer.TimerModule;
-        /** 跨引擎音频管理模块实例。 */
-        audioModule: audio.AudioModule;
-    }
-    /**
-     * 从 Cocos 框架上下文中读取 UI 相机。
-     */
-    export function getCocosFrameworkUICamera(context: CocosFrameworkContext<any> | null | undefined): Camera | null;
-    /**
-     * 使用 Cocos 适配器完成框架启动与模块装配。
-     * @param options 启动参数。
-     * @returns 启动后的模块上下文。
-     */
-    export function bootstrapCocosFramework<TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler>(options: CocosFrameworkBootstrapOptions<TProfiler>): CocosFrameworkContext<TProfiler>;
-    /**
-     * Cocos 场景组件驱动器。
-     * 用于把框架 update / shutdown 生命周期接入到 Cocos 组件生命周期。
-     */
-    export class CocosFrameworkDriver extends Component {
-        /**
-         * 初始化框架。
-         * @param options 启动参数。
-         * @returns 启动后的模块上下文。
-         */
-        bootstrap<TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler>(options: CocosFrameworkBootstrapOptions<TProfiler>): CocosFrameworkContext<TProfiler>;
-        /**
-         * 每帧驱动框架更新。
-         * @param deltaTime 帧间隔时间，单位秒。
-         */
-        update(deltaTime: number): void;
-        /**
-         * 场景销毁时关闭框架。
-         */
-        protected onDestroy(): void;
-    }
-}
-declare module "adapter/cocos/ui/cocos-ui-close-helper" {
-    import { ui } from "src/fl-framework-core";
-    /**
-     * 键盘触发的 UI 关闭来源。
-     */
-    export type CocosUIKeyboardCloseTrigger = "back" | "escape";
-    /**
-     * 供宿主层扫描的 UI 显示配置表。
-     */
-    export type CocosUICloseConfigRegistry = Record<number, Pick<ui.UIShowConfig, "closePolicy"> | undefined>;
-    /**
-     * 顶层可关闭 UI 命中结果。
-     */
-    export interface CocosTopmostResponsiveUIResult {
-        /** 命中的 UI 分组名。 */
-        groupName: string;
-        /** 命中的顶层 UI。 */
-        uiCtrl: ui.IUICtrl;
-        /** 实际命中的关闭策略。 */
-        closePolicy?: ui.UIClosePolicy;
-    }
-    /**
-     * 解析某个 UI 当前实际可用的关闭策略。
-     * 优先读取运行时上下文，其次回退到静态显示配置表。
-     * @param uiCtrl 当前 UI。
-     * @param uiConfigRegistry 可选显示配置表。
-     * @returns 关闭策略。
-     */
-    export function resolveCocosUIClosePolicy(uiCtrl: ui.IUICtrl, uiConfigRegistry?: CocosUICloseConfigRegistry): ui.UIClosePolicy | undefined;
-    /**
-     * 按分组扫描顺序查找当前最上层且响应该关闭键的 UI。
-     * @param options 查找参数。
-     * @returns 命中结果；若没有命中则返回 `null`。
-     */
-    export function findTopmostResponsiveCocosUI(options: {
-        uiModule: Pick<ui.IUIModule, "hasUIGroup" | "getUIGroup">;
-        groupScanOrder: readonly string[];
-        trigger: CocosUIKeyboardCloseTrigger;
-        uiConfigRegistry?: CocosUICloseConfigRegistry;
-    }): CocosTopmostResponsiveUIResult | null;
-    /**
-     * 关闭当前最上层且响应该关闭键的 UI。
-     * @param options 关闭参数。
-     * @returns 是否成功关闭。
-     */
-    export function closeTopmostResponsiveCocosUI(options: {
-        uiModule: Pick<ui.IUIModule, "hasUIGroup" | "getUIGroup" | "closeUICtrl">;
-        groupScanOrder: readonly string[];
-        trigger: CocosUIKeyboardCloseTrigger;
-        uiConfigRegistry?: CocosUICloseConfigRegistry;
-        closeUserData?: Object;
-    }): boolean;
-}
-declare module "adapter/cocos/ui/cocos-ui-mask-helper" {
-    import { Node } from "cc";
-    import { ui } from "src/fl-framework-core";
-    /**
-     * 确保弹窗根节点下存在标准化遮罩节点。
-     * @param root 弹窗根节点。
-     * @param nodeName 遮罩节点名称。
-     * @returns 遮罩节点。
-     */
-    export function ensureMaskNode(root: Node, nodeName?: string): Node;
-    /**
-     * 应用标准化遮罩显示与输入阻断。
-     * @param maskNode 遮罩节点。
-     * @param maskPolicy 遮罩策略。
-     * @param referenceNode 可选尺寸参考节点。
-     */
-    export function applyMaskVisual(maskNode: Node, maskPolicy?: ui.UIMaskPolicy, referenceNode?: Node | null): void;
-    /**
-     * 绑定或解绑遮罩点击关闭行为。
-     * @param maskNode 遮罩节点。
-     * @param handler 关闭回调。
-     * @param closePolicy 关闭策略。
-     * @param maskPolicy 可选的遮罩策略回退配置。
-     */
-    export function bindMaskClose(maskNode: Node, handler: (() => void) | null, closePolicy?: ui.UIClosePolicy, maskPolicy?: ui.UIMaskPolicy): void;
-}
-declare module "adapter/cocos/ui/cocos-virtual-list-adapter" {
-    import { VirtualListController, VirtualListDataSource, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
-    /**
-     * Cocos 虚拟列表宿主桥接，项目侧可用 VScrollView 或自研列表实现这些方法。
-     */
-    export interface CocosVirtualScrollViewBridge<T> {
-        /** 写入完整数据源。 */
-        /**
-         * 写入完整数据源。
-         * @param items 最新的全量列表数据。
-         */
-        setItems?(items: readonly T[]): void;
-        /** 接收框架计算出的可见帧。 */
-        /**
-         * 接收框架计算出的可见帧。
-         * @param frame 本帧需要在 Cocos 侧复用渲染的列表帧。
-         */
-        renderFrame?(frame: VirtualListRenderFrame<T>): void;
-        /** 请求宿主列表刷新。 */
-        reloadData?(): void;
-        /** 请求宿主列表滚动到指定下标。 */
-        /**
-         * 请求宿主列表滚动到指定下标。
-         * @param index 需要定位的数据下标。
-         */
-        scrollToIndex?(index: number): void;
-    }
-    /**
-     * Cocos 虚拟列表绑定结果。
-     */
-    export interface CocosVirtualListBinding<T> {
-        /** 跨引擎虚拟列表控制器。 */
-        readonly controller: VirtualListController<T>;
-        /** 更新数据源。 */
-        /**
-         * 更新数据源。
-         * @param source 新的虚拟列表数据源。
-         */
-        setDataSource(source: VirtualListDataSource<T>): void;
-        /** 按当前视口渲染一帧。 */
-        /**
-         * 按当前视口渲染一帧。
-         * @param viewport 当前 Cocos 列表视口状态。
-         * @returns 本帧可见数据帧。
-         */
-        render(viewport: Omit<VirtualListViewport, "itemCount">): VirtualListRenderFrame<T>;
-        /** 滚动到指定下标。 */
-        /**
-         * 滚动到指定下标。
-         * @param index 需要定位的数据下标。
-         */
-        scrollToIndex(index: number): void;
-    }
-    export function bindCocosVirtualList<T>(bridge: CocosVirtualScrollViewBridge<T>, source: VirtualListDataSource<T>): CocosVirtualListBinding<T>;
-}
-declare module "adapter/cocos/index" {
-    import { asset, audio, Entity, net, objectPool, storage, timer, ui } from "src/fl-framework-core";
-    import { CocosAudioBackendOptions } from "adapter/cocos/audio/cocos-audio-backend";
-    import { LogicalAssetAddressResolver } from "adapter/common/asset-address-resolver";
-    import { CocosAssetReleaseBackendOptions, CocosBundleReleaseMode } from "adapter/cocos/asset/cocos-asset-release-backend";
-    import { CocosAssetAddressResolver, CocosBundleResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions } from "adapter/cocos/asset/cocos-asset-helper";
-    import { bootstrapCocosFramework, getCocosFrameworkUICamera, CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext } from "adapter/cocos/bootstrap/cocos-framework-bootstrap";
-    import { EntityPrefabConfig, EntityPrefabRegistry } from "adapter/cocos/entity/cocos-entity-helper";
-    import { EncodedPacket, NetworkCodec } from "adapter/cocos/network/cocos-network-channel-helper";
-    import { CocosLocalStorageBackendOptions } from "adapter/cocos/storage/cocos-local-storage-backend";
-    import { closeTopmostResponsiveCocosUI, findTopmostResponsiveCocosUI, resolveCocosUIClosePolicy } from "adapter/cocos/ui/cocos-ui-close-helper";
-    import { CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory } from "adapter/cocos/ui/cocos-ui-freeze-backend";
-    import { UIShowConfigRegistry } from "adapter/cocos/ui/cocos-ui-ctrl-helper";
-    import { applyMaskVisual, bindMaskClose, ensureMaskNode } from "adapter/cocos/ui/cocos-ui-mask-helper";
-    /**
-     * Cocos 适配器函数门面。
-     * 这里只保留可直接调用的桥接函数；热更新相关实现已拆分至按需子路径 `fl-framework/hot-update`。
-     */
-    export const cocosAdapter: {
-        bootstrapCocosFramework: typeof bootstrapCocosFramework;
-        getCocosFrameworkUICamera: typeof getCocosFrameworkUICamera;
-        resolveCocosUIClosePolicy: typeof resolveCocosUIClosePolicy;
-        findTopmostResponsiveCocosUI: typeof findTopmostResponsiveCocosUI;
-        closeTopmostResponsiveCocosUI: typeof closeTopmostResponsiveCocosUI;
-        ensureMaskNode: typeof ensureMaskNode;
-        applyMaskVisual: typeof applyMaskVisual;
-        bindMaskClose: typeof bindMaskClose;
-    };
-    export { LogicalAssetAddressResolver };
-    export type { CocosUICameraOptions, CocosFrameworkBootstrapOptions, CocosFrameworkContext, CocosBundleResolver, CocosAssetAddressResolver, CocosNodeAssetBindingOptions, CocosRenderAssetBindingOptions, CocosAssetReleaseBackendOptions, CocosBundleReleaseMode, UIShowConfigRegistry, EntityPrefabConfig, EntityPrefabRegistry, NetworkCodec, EncodedPacket, CocosUIFreezeBackendOptions, CocosUIFreezeDisplay, CocosUIFreezeDisplayFactory, CocosLocalStorageBackendOptions, CocosAudioBackendOptions };
-    export { asset, audio, objectPool, ui, Entity, net, storage, timer };
-    export * from "adapter/cocos/bootstrap/cocos-framework-bootstrap";
-    export * from "adapter/cocos/asset/cocos-asset-release-backend";
-    export * from "adapter/cocos/asset/cocos-asset-scope-component";
-    export * from "adapter/cocos/asset/cocos-asset-helper";
-    export * from "adapter/cocos/diagnostics/cocos-runtime-profiler-sampler";
-    export * from "adapter/cocos/ui/cocos-ui-ctrl";
-    export * from "adapter/cocos/ui/cocos-ui-close-helper";
-    export * from "adapter/cocos/ui/cocos-ui-freeze-backend";
-    export * from "adapter/cocos/ui/cocos-ui-ctrl-helper";
-    export * from "adapter/cocos/ui/cocos-ui-group-helper";
-    export * from "adapter/cocos/ui/cocos-ui-mask-helper";
-    export * from "adapter/cocos/ui/cocos-virtual-list-adapter";
-    export * from "adapter/cocos/entity/cocos-entity";
-    export * from "adapter/cocos/entity/cocos-entity-helper";
-    export * from "adapter/cocos/entity/cocos-entity-group-helper";
-    export * from "adapter/cocos/network/cocos-network-channel-helper";
-    export * from "adapter/cocos/storage/cocos-local-storage-backend";
-    export * from "adapter/cocos/audio/cocos-audio-backend";
-    export * from "adapter/common/asset-address-resolver";
-}
-declare module "src/entries/fl-framework.cocos" {
-    export * from "src/fl-framework-core";
-    export * from "adapter/cocos/index";
-}
-declare module "src/fl-framework" {
-    export * from "src/entries/fl-framework.cocos";
+    export type { VirtualListDataSource, VirtualListItemKey, VirtualListItemView, VirtualListRange, VirtualListRenderFrame, VirtualListScrollTargetOptions, VirtualListViewport } from "src/ui/virtual-list";
 }
 /**
  * 模拟 C# 的 KeyValuePair 结构
@@ -18963,6 +17589,796 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private static createDefaultRuleThresholds;
     }
 }
+declare module "adapter/common/asset-address-resolver" {
+    /**
+     * 支持的资源地址操作类型。
+     */
+    export type AssetAddressOperation = "asset" | "prefab" | "bundle";
+    /**
+     * 资源地址解析请求。
+     */
+    export interface AssetAddressRequest {
+        /** 调用方传入的逻辑包名。 */
+        bundleName: string;
+        /** 调用方传入的逻辑资源名或资源路径。 */
+        assetName: string;
+        /** 当前地址解析操作类型。 */
+        operation: AssetAddressOperation;
+    }
+    /**
+     * 标准化后的资源地址结果。
+     */
+    export interface ResolvedAssetAddress {
+        /** 标准化后的逻辑包名。 */
+        packageName: string;
+        /** 标准化后的逻辑资源路径。 */
+        assetPath: string;
+        /** 统一逻辑地址，格式为 `packageName/assetPath`。 */
+        logicalAddress: string;
+        /** 统一缓存键，格式为 `packageName_assetPath`。 */
+        cacheKey: string;
+        /** 请求中的原始包名。 */
+        sourceBundleName: string;
+        /** 请求中的原始资源名。 */
+        sourceAssetName: string;
+        /** 当前地址解析操作类型。 */
+        operation: AssetAddressOperation;
+    }
+    /**
+     * 资源地址解析器约定。
+     */
+    export interface IAssetAddressResolver<TAddress extends ResolvedAssetAddress = ResolvedAssetAddress> {
+        /**
+         * 解析逻辑资源地址。
+         * @param request 地址解析请求。
+         * @returns 返回标准化地址对象。
+         */
+        resolve(request: AssetAddressRequest): TAddress;
+    }
+    /**
+     * 通用逻辑地址解析器配置。
+     */
+    export interface LogicalAssetAddressResolverOptions {
+        /** 未显式传入包名时使用的默认包名。 */
+        defaultPackageName?: string;
+    }
+    /**
+     * 通用逻辑资源地址解析器。
+     */
+    export class LogicalAssetAddressResolver implements IAssetAddressResolver {
+        private readonly _defaultPackageName;
+        constructor(options?: LogicalAssetAddressResolverOptions);
+        /**
+         * 解析调用方传入的逻辑资源地址。
+         * @param request 地址解析请求。
+         * @returns 标准化后的地址结果。
+         */
+        resolve(request: AssetAddressRequest): ResolvedAssetAddress;
+    }
+    /**
+     * 标准化逻辑包名。
+     * @param bundleName 原始包名。
+     * @param defaultPackageName 默认包名。
+     * @returns 标准化后的包名。
+     */
+    export function normalizePackageName(bundleName: string | null | undefined, defaultPackageName?: string): string;
+    /**
+     * 标准化资源路径。
+     * @param assetName 原始资源名或路径。
+     * @returns 标准化后的资源路径。
+     */
+    export function normalizeAssetPath(assetName: string | null | undefined): string;
+    /**
+     * 构建统一逻辑地址。
+     * @param packageName 逻辑包名。
+     * @param assetPath 逻辑资源路径。
+     * @returns 逻辑地址字符串。
+     */
+    export function createLogicalAddress(packageName: string, assetPath: string): string;
+    /**
+     * 构建统一缓存键。
+     * @param packageName 逻辑包名。
+     * @param assetPath 逻辑资源路径。
+     * @returns 缓存键字符串。
+     */
+    export function createAssetCacheKey(packageName: string, assetPath: string): string;
+}
+declare module "adapter/godot/entity/godot-entity" {
+    import * as fl from "src/fl-framework-core";
+    /**
+     * Godot 实体底层句柄约定。
+     */
+    export interface GodotEntityHandle {
+        /**
+         * 设置宿主节点显隐。
+         * @param visible 是否显示宿主节点。
+         */
+        setVisible?(visible: boolean): void;
+        /**
+         * 重设宿主父节点。
+         * @param parent 新的父节点；传入 `null` 表示解除父子关系。
+         */
+        reparent?(parent: Object | null): void;
+        /**
+         * 设置宿主节点位置。
+         * @param position Godot Vector2、Vector3 或项目侧兼容的位置对象。
+         */
+        setPosition?(position: Object): void;
+        /**
+         * 设置宿主节点旋转。
+         * @param rotation Godot 旋转数值或项目侧兼容的旋转对象。
+         */
+        setRotation?(rotation: number | Object): void;
+        /**
+         * 设置宿主节点缩放。
+         * @param scale Godot Vector2、Vector3 或项目侧兼容的缩放对象。
+         */
+        setScale?(scale: Object): void;
+        /**
+         * 设置宿主节点整体变换。
+         * @param transform Godot Transform 或项目侧兼容的变换对象。
+         */
+        setTransform?(transform: Object): void;
+        /**
+         * 设置宿主节点渲染层级。
+         * @param zIndex Godot CanvasItem z_index 值。
+         */
+        setZIndex?(zIndex: number): void;
+        /**
+         * 设置宿主节点调制颜色。
+         * @param modulate Godot Color 或项目侧兼容的颜色对象。
+         */
+        setModulate?(modulate: Object): void;
+        /**
+         * 播放宿主节点或子节点 AnimationPlayer 动画。
+         * @param animationName 动画名称。
+         * @param options 动画播放选项。
+         */
+        playAnimation?(animationName: string, options?: Object): void;
+        /**
+         * 停止宿主节点或子节点 AnimationPlayer 动画。
+         * @param animationName 动画名称；默认实现可忽略。
+         */
+        stopAnimation?(animationName?: string): void;
+        /**
+         * 播放项目侧约定的 Tween。
+         * @param tweenName Tween 名称。
+         * @param state Tween 初始状态或参数。
+         */
+        playTween?(tweenName: string, state?: Object): void;
+        /**
+         * 向宿主节点发送表现提示。
+         * @param cueName 提示名称。
+         * @param payload 提示参数。
+         */
+        emitCue?(cueName: string, payload?: Object): void;
+        /**
+         * 批量同步宿主节点状态。
+         * @param state 需要同步到宿主节点的状态对象。
+         */
+        applyState?(state: Object): void;
+        /**
+         * 销毁或释放宿主节点。
+         */
+        dispose?(): void;
+    }
+    /**
+     * Godot 默认实体实现。
+     * 当项目未提供自定义 entityFactory 时，框架会回退到该实现。
+     */
+    export class GodotEntity implements fl.Entity.IEntity {
+        private readonly _handle;
+        private _entityId;
+        private _bundleName;
+        private _entityAssetName;
+        private _entityGroup;
+        /**
+         * 创建默认 Godot 实体。
+         * @param _handle 宿主实体句柄。
+         * @param initialBundleName 初始资源包名称。
+         */
+        constructor(_handle: GodotEntityHandle, initialBundleName?: string);
+        /**
+         * 注入运行时创建上下文中的逻辑包名。
+         * @param bundleName 逻辑包名。
+         */
+        setRuntimeBundleName(bundleName?: string | null): void;
+        get id(): number;
+        get bundleName(): string;
+        get entityAssetName(): string;
+        get handle(): Object;
+        get entityGroup(): fl.Entity.IEntityGroup;
+        onInit(entityId: number, entityAssetName: string, entityGroup: fl.Entity.IEntityGroup, isNewInstance: boolean, userData: Object): void;
+        onRecycle(): void;
+        onShow(userData?: Object): void;
+        onHide(isShutdown: boolean, userData: Object): void;
+        onAttached(childEntity: fl.Entity.IEntity, userData: Object): void;
+        onDetached(childEntity: fl.Entity.IEntity, userData: Object): void;
+        onAttachTo(parentEntity: fl.Entity.IEntity, userData: Object): void;
+        onDetachFrom(parentEntity: fl.Entity.IEntity, userData: Object): void;
+        onUpdate(elapseSeconds: number, realElapseSeconds: number): void;
+    }
+}
+declare module "adapter/godot/ui/godot-ui-ctrl" {
+    import * as fl from "src/fl-framework-core";
+    /**
+     * Godot UI 控制器底层句柄约定。
+     */
+    export interface GodotUIHandle {
+        /**
+         * 设置宿主节点显隐。
+         * @param visible 是否显示宿主节点。
+         */
+        setVisible?(visible: boolean): void;
+        /**
+         * 重设宿主父节点。
+         * @param parent 新的父节点；传入 `null` 表示解除父子关系。
+         */
+        reparent?(parent: Object | null): void;
+        /**
+         * 设置宿主显示深度。
+         * @param depth 最终显示深度值。
+         */
+        setDepth?(depth: number): void;
+        /**
+         * 设置宿主输入消费策略（`true` 拦截下层鼠标/触控点击，`false` 穿透）。
+         * @param consume 是否拦截输入。
+         */
+        setConsumeInput?(consume: boolean): void;
+        /**
+         * 销毁或释放宿主节点。
+         */
+        dispose?(): void;
+    }
+    /**
+     * Godot 默认 UI 控制器实现。
+     * 对齐 `CocosUICtrl` 的运行时创建上下文持有、输入穿透策略应用以及模态遮蔽/重度特效挂起生命周期钩子。
+     */
+    export class GodotUICtrl implements fl.ui.IUICtrl {
+        private readonly _handle;
+        private _uiid;
+        private _assetName;
+        private _group;
+        private _pauseCoveredUICtrl;
+        private _depthInGroup;
+        private _createContext;
+        /**
+         * 创建默认 Godot UI 控制器。
+         * @param _handle 宿主侧 UI 句柄。
+         */
+        constructor(_handle: GodotUIHandle);
+        get UIID(): number;
+        get uiCtrlAssetName(): string;
+        get uiHandler(): Object;
+        get uiGroup(): fl.ui.IUIGroup;
+        get depthInGroup(): number;
+        get pauseCoverdUICtrl(): boolean;
+        get pauseCoveredUICtrl(): boolean;
+        /**
+         * 框架解析出的受保护运行时创建上下文（供业务子类读取）。
+         */
+        protected get createContext(): fl.ui.IUICtrlCreateContext | null;
+        /**
+         * 提供给宿主侧集成（如 `resolveGodotUIClosePolicy`）使用的只读运行时创建上下文。
+         */
+        get runtimeCreateContext(): fl.ui.IUICtrlCreateContext | null;
+        /**
+         * 绑定运行时创建上下文。
+         * @param context 已解析的运行时创建上下文。
+         */
+        setCreateContext(context?: fl.ui.IUICtrlCreateContext): void;
+        onInit(UIID: number, uiCtrlAssetName: string, uiGroup: fl.ui.IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void;
+        onShow(userData?: Object): void;
+        onRecycle(): void;
+        onClose(isShutdown: boolean, userData?: Object): void;
+        onPause(): void;
+        onResume(): void;
+        onCover(): void;
+        onUncover(): void;
+        onActive(userData?: Object): void;
+        onUpdate(elapseSeconds: number, realElapseSec: number): void;
+        onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
+        /**
+         * 当界面被上层模态弹窗遮蔽时触发（供子类覆写）。
+         * @param modalUI 上层模态界面。
+         */
+        onCoveredByModal(modalUI: fl.ui.IUICtrl): void;
+        /**
+         * 当上层模态弹窗解除遮蔽时触发（供子类覆写）。
+         * @param modalUI 刚关闭或隐藏的上层模态界面。
+         */
+        onUncoveredByModal(modalUI: fl.ui.IUICtrl): void;
+        /**
+         * 模态策略要求挂起下层重度粒子/Shader/相机特效时触发（供子类覆写）。
+         */
+        suspendHeavyEffects(): void;
+        /**
+         * 模态策略恢复下层重度特效时触发（供子类覆写）。
+         */
+        resumeHeavyEffects(): void;
+        private applyInputConsumePolicy;
+    }
+}
+declare module "adapter/godot/runtime/godot-host-registry" {
+    /**
+     * 纯 TypeScript 结构化的 Godot 节点最小契约（同时兼容官方 GodotJS `Node`、自研类 GodotJS 绑定与纯单元测试对象）。
+     */
+    export interface GodotHostNodeLike {
+        /** 节点名称。 */
+        name?: string;
+        /** 节点可见性。 */
+        visible?: boolean;
+        /** 下划线风格 2D 渲染深度。 */
+        z_index?: number;
+        /** 驼峰风格 2D 渲染深度。 */
+        zIndex?: number;
+        /** 节点位置。 */
+        position?: Object;
+        /** 节点旋转。 */
+        rotation?: number | Object;
+        /** 节点缩放。 */
+        scale?: Object;
+        /** 节点变换矩阵。 */
+        transform?: Object;
+        /** 节点调制颜色。 */
+        modulate?: Object;
+        /**
+         * 添加子节点（下划线风格）。
+         * @param node 子节点。
+         */
+        add_child?(node: GodotHostNodeLike): void;
+        /**
+         * 添加子节点（驼峰风格）。
+         * @param node 子节点。
+         */
+        addChild?(node: GodotHostNodeLike): void;
+        /**
+         * 移除子节点（下划线风格）。
+         * @param node 子节点。
+         */
+        remove_child?(node: GodotHostNodeLike): void;
+        /**
+         * 移除子节点（驼峰风格）。
+         * @param node 子节点。
+         */
+        removeChild?(node: GodotHostNodeLike): void;
+        /**
+         * 调整子节点顺序（下划线风格）。
+         * @param node 子节点。
+         * @param toIndex 目标索引。
+         */
+        move_child?(node: GodotHostNodeLike, toIndex: number): void;
+        /**
+         * 调整子节点顺序（驼峰风格）。
+         * @param node 子节点。
+         * @param toIndex 目标索引。
+         */
+        moveChild?(node: GodotHostNodeLike, toIndex: number): void;
+        /**
+         * 获取父节点（下划线风格）。
+         * @returns 父节点或 `null`。
+         */
+        get_parent?(): GodotHostNodeLike | null;
+        /**
+         * 获取父节点（驼峰风格）。
+         * @returns 父节点或 `null`。
+         */
+        getParent?(): GodotHostNodeLike | null;
+        /**
+         * 获取子节点数量（下划线风格）。
+         * @returns 子节点数。
+         */
+        get_child_count?(): number;
+        /**
+         * 获取子节点数量（驼峰风格）。
+         * @returns 子节点数。
+         */
+        getChildCount?(): number;
+        /**
+         * 按索引获取子节点（下划线风格）。
+         * @param index 子节点索引。
+         * @returns 子节点或 `null`。
+         */
+        get_child?(index: number): GodotHostNodeLike | null;
+        /**
+         * 按索引获取子节点（驼峰风格）。
+         * @param index 子节点索引。
+         * @returns 子节点或 `null`。
+         */
+        getChild?(index: number): GodotHostNodeLike | null;
+        /**
+         * 按路径安全获取节点（下划线风格）。
+         * @param path 节点路径。
+         * @returns 节点或 `null`。
+         */
+        get_node_or_null?(path: string): GodotHostNodeLike | null;
+        /**
+         * 按路径安全获取节点（驼峰风格）。
+         * @param path 节点路径。
+         * @returns 节点或 `null`。
+         */
+        getNodeOrNull?(path: string): GodotHostNodeLike | null;
+        /**
+         * 查找匹配名称的子节点（下划线风格）。
+         * @param pattern 匹配模式。
+         * @param recursive 是否递归查找。
+         * @param owned 是否仅限拥有节点。
+         * @returns 匹配节点或 `null`。
+         */
+        find_child?(pattern: string, recursive?: boolean, owned?: boolean): GodotHostNodeLike | null;
+        /**
+         * 查找匹配名称的子节点（驼峰风格）。
+         * @param pattern 匹配模式。
+         * @param recursive 是否递归查找。
+         * @param owned 是否仅限拥有节点。
+         * @returns 匹配节点或 `null`。
+         */
+        findChild?(pattern: string, recursive?: boolean, owned?: boolean): GodotHostNodeLike | null;
+        /**
+         * 派发 Godot 信号（下划线风格）。
+         * @param signal 信号名。
+         * @param args 信号参数。
+         */
+        emit_signal?(signal: string, ...args: unknown[]): void;
+        /**
+         * 派发 Godot 信号（驼峰风格）。
+         * @param signal 信号名。
+         * @param args 信号参数。
+         */
+        emitSignal?(signal: string, ...args: unknown[]): void;
+        /**
+         * 连接信号监听器。
+         * @param signal 信号名。
+         * @param listener 回调函数。
+         * @returns 连接状态或返回值。
+         */
+        connect?(signal: string, listener: (...args: any[]) => void): unknown;
+        /**
+         * 断开信号监听器。
+         * @param signal 信号名。
+         * @param listener 回调函数。
+         * @returns 断开状态或返回值。
+         */
+        disconnect?(signal: string, listener: (...args: any[]) => void): unknown;
+        /**
+         * 将节点加入帧末安全销毁队列（下划线风格）。
+         */
+        queue_free?(): void;
+        /**
+         * 将节点加入帧末安全销毁队列（驼峰风格）。
+         */
+        queueFree?(): void;
+        /**
+         * 判断节点是否已处于待销毁状态（下划线风格）。
+         * @returns 已标记销毁时返回 `true`。
+         */
+        is_queued_for_deletion?(): boolean;
+        /**
+         * 判断节点是否已处于待销毁状态（驼峰风格）。
+         * @returns 已标记销毁时返回 `true`。
+         */
+        isQueuedForDeletion?(): boolean;
+    }
+    /**
+     * 纯 TypeScript 结构化的 Godot `Control` 契约。
+     */
+    export interface GodotHostControlLike extends GodotHostNodeLike {
+        /** 控件尺寸对象。 */
+        size?: Object;
+        /** 下划线风格鼠标事件过滤模式。 */
+        mouse_filter?: number;
+        /** 驼峰风格鼠标事件过滤模式。 */
+        mouseFilter?: number;
+        /** 左锚点。 */
+        anchor_left?: number;
+        /** 上锚点。 */
+        anchor_top?: number;
+        /** 右锚点。 */
+        anchor_right?: number;
+        /** 下锚点。 */
+        anchor_bottom?: number;
+        /** 左偏移。 */
+        offset_left?: number;
+        /** 上偏移。 */
+        offset_top?: number;
+        /** 右偏移。 */
+        offset_right?: number;
+        /** 下偏移。 */
+        offset_bottom?: number;
+        /** 水平扩展方向。 */
+        grow_horizontal?: number;
+        /** 垂直扩展方向。 */
+        grow_vertical?: number;
+    }
+    /**
+     * 纯 TypeScript 结构化的 Godot `ColorRect` 契约。
+     */
+    export interface GodotHostColorRectLike extends GodotHostControlLike {
+        /** 矩形填充颜色。 */
+        color?: Object;
+    }
+    /**
+     * 纯 TypeScript 结构化的 Godot `PackedScene` 契约。
+     */
+    export interface GodotHostPackedSceneLike {
+        /**
+         * 检查场景资源是否可实例化（下划线风格）。
+         * @returns 可实例化时返回 `true`。
+         */
+        can_instantiate?(): boolean;
+        /**
+         * 检查场景资源是否可实例化（驼峰风格）。
+         * @returns 可实例化时返回 `true`。
+         */
+        canInstantiate?(): boolean;
+        /**
+         * 实例化场景根节点。
+         * @returns 新节点实例。
+         */
+        instantiate?(): unknown;
+    }
+    /**
+     * Godot `ResourceLoader` 多线程加载状态常量（对应 Godot 4 `ResourceLoader.ThreadLoadStatus`）。
+     */
+    export enum GodotThreadLoadStatus {
+        InvalidResource = 0,
+        InProgress = 1,
+        Failed = 2,
+        Loaded = 3
+    }
+    /**
+     * 纯 JS 层的 Godot 资源加载宿主契约（兼容官方 GodotJS 与自研类 GodotJS 运行时，支持同步 `load` 与异步多线程 `load_threaded_*`）。
+     */
+    export interface GodotResourceLoaderHost {
+        /**
+         * 检查资源是否存在（可选；支持 `exists` 或 `has_cached` / `hasCached`）。
+         * @param path 资源路径。
+         * @param typeHint 可选资源类型提示。
+         * @returns 是否存在。
+         */
+        exists?(path: string, typeHint?: string): boolean;
+        /**
+         * 检查资源是否已缓存（可选兼容方法）。
+         * @param path 资源路径。
+         * @returns 是否存在缓存。
+         */
+        has_cached?(path: string): boolean;
+        /**
+         * 驼峰风格的缓存检查兼容方法。
+         * @param path 资源路径。
+         * @returns 是否存在缓存。
+         */
+        hasCached?(path: string): boolean;
+        /**
+         * 同步或桥接加载 Godot 资源对象。
+         * @param path 资源路径。
+         * @param typeHint 可选资源类型提示。
+         * @param cacheMode 可选缓存策略枚举值。
+         * @returns 加载出的资源对象或 `null`。
+         */
+        load<T = Object>(path: string, typeHint?: string, cacheMode?: number): T | null;
+        /**
+         * 发起后台多线程资源加载请求（Godot `ResourceLoader.load_threaded_request`）。
+         * @param path 资源路径。
+         * @param typeHint 可选资源类型提示。
+         * @param useSubThreads 是否使用多子线程。
+         * @param cacheMode 可选缓存策略枚举值。
+         * @returns Godot 错误码（`0` 表示成功）。
+         */
+        load_threaded_request?(path: string, typeHint?: string, useSubThreads?: boolean, cacheMode?: number): number;
+        /**
+         * 驼峰风格的后台多线程资源加载请求方法。
+         * @param path 资源路径。
+         * @param typeHint 可选资源类型提示。
+         * @param useSubThreads 是否使用多子线程。
+         * @param cacheMode 可选缓存策略枚举值。
+         * @returns Godot 错误码（`0` 表示成功）。
+         */
+        loadThreadedRequest?(path: string, typeHint?: string, useSubThreads?: boolean, cacheMode?: number): number;
+        /**
+         * 查询后台多线程资源加载状态与进度（Godot `ResourceLoader.load_threaded_get_status`）。
+         * @param path 资源路径。
+         * @param progress 可选单元素进度输出数组 `[0..1]`。
+         * @returns 线程加载状态枚举值。
+         */
+        load_threaded_get_status?(path: string, progress?: number[]): number;
+        /**
+         * 驼峰风格的后台多线程资源加载状态查询方法。
+         * @param path 资源路径。
+         * @param progress 可选单元素进度输出数组 `[0..1]`。
+         * @returns 线程加载状态枚举值。
+         */
+        loadThreadedGetStatus?(path: string, progress?: number[]): number;
+        /**
+         * 获取已完成后台加载的资源实例（Godot `ResourceLoader.load_threaded_get`）。
+         * @param path 资源路径。
+         * @returns 加载出的资源对象或 `null`。
+         */
+        load_threaded_get?<T = Object>(path: string): T | null;
+        /**
+         * 驼峰风格的后台加载结果提取方法。
+         * @param path 资源路径。
+         * @returns 加载出的资源对象或 `null`。
+         */
+        loadThreadedGet?<T = Object>(path: string): T | null;
+    }
+    /**
+     * 纯 JS 层的 Godot UI 遮罩宿主能力契约。
+     */
+    export interface GodotMaskHostBindings {
+        /**
+         * 创建遮罩节点工厂（未提供时回退使用 `ColorRect` 构造器）。
+         */
+        createMaskNode?: (nodeName: string) => GodotHostColorRectLike;
+        /**
+         * 可选的 `ColorRect` 构造函数（用于复用已有遮罩节点判定与默认创建）。
+         */
+        ColorRect?: new (...args: any[]) => GodotHostColorRectLike;
+        /**
+         * 创建颜色对象的工厂函数（未提供时回退使用 `Color` 构造器或 `{ r, g, b, a }` 纯对象）。
+         */
+        createColor?: (r: number, g: number, b: number, a: number) => Object;
+        /**
+         * 可选的 `Color` 构造函数。
+         */
+        Color?: new (r: number, g: number, b: number, a: number) => Object;
+        /**
+         * 拦截鼠标输入的枚举值（Godot `MOUSE_FILTER_STOP` 默认值为 `0`）。
+         */
+        mouseFilterStop?: number;
+        /**
+         * 忽略鼠标输入的枚举值（Godot `MOUSE_FILTER_IGNORE` 默认值为 `2`）。
+         */
+        mouseFilterIgnore?: number;
+    }
+    /**
+     * Godot 适配层纯 JS 宿主全局绑定配置。
+     * 允许项目在未知或自定义的 JS 暴露方式下（如 `globalThis`、自定义模块名、驼峰/下划线 API）一次性完成注入，
+     * 框架包自身不包含任何顶层运行时或声明层 `import ... from "godot"`。
+     */
+    export interface GodotHostBindings extends GodotMaskHostBindings {
+        /**
+         * 资源加载器宿主对象。
+         */
+        resourceLoader?: GodotResourceLoaderHost;
+        /**
+         * 可选的 `AudioStreamPlayer` 节点创建工厂（供 `GodotAudioBackend` 池化使用）。
+         */
+        createAudioPlayer?: (nodeName: string) => Object;
+        /**
+         * 可选的 `AudioStreamPlayer` 构造函数（供 `GodotAudioBackend` 池化使用）。
+         */
+        AudioStreamPlayer?: new () => Object;
+    }
+    /**
+     * 配置全局 Godot JS 宿主绑定（传 `null` 清空显式配置）。
+     * @param bindings 宿主绑定对象或 `null`。
+     */
+    export function configureGodotHostBindings(bindings: GodotHostBindings | null): void;
+    /**
+     * 读取当前显式配置的 Godot JS 宿主绑定。
+     * @returns 当前宿主绑定快照或 `null`。
+     */
+    export function getGodotHostBindings(): GodotHostBindings | null;
+    /**
+     * 按“显式参数 > configureGodotHostBindings > globalThis > 动态 CJS require('godot')”顺序惰性解析 ResourceLoader。
+     * @param explicit 显式传入的资源加载器。
+     * @returns 可用的 `GodotResourceLoaderHost`。
+     */
+    export function resolveGodotResourceLoader(explicit?: GodotResourceLoaderHost): GodotResourceLoaderHost;
+    /**
+     * 惰性解析 UI 遮罩所需的节点构造、颜色构造与鼠标过滤常量。
+     * @param explicit 显式传入的遮罩宿主配置。
+     * @returns 归一化后的遮罩宿主能力集。
+     */
+    export function resolveGodotMaskHost(explicit?: GodotMaskHostBindings): Required<Pick<GodotMaskHostBindings, "mouseFilterStop" | "mouseFilterIgnore">> & GodotMaskHostBindings;
+    /**
+     * 按“显式参数 > configureGodotHostBindings > globalThis > 动态 CJS require('godot')”顺序惰性解析 `AudioStreamPlayer` 创建工厂。
+     * @param explicit 显式传入的播放器工厂或构造函数配置。
+     * @returns 可用的播放器节点创建函数。
+     */
+    export function resolveGodotAudioPlayerFactory<TPlayer extends {
+        name?: string;
+    } = {
+        name?: string;
+    }>(explicit?: {
+        createPlayer?: (nodeName: string) => TPlayer;
+        AudioStreamPlayer?: new () => TPlayer;
+    }): (nodeName: string) => TPlayer;
+}
+declare module "adapter/godot/runtime/godot-native-node-handle" {
+    import { GodotEntityHandle } from "adapter/godot/entity/godot-entity";
+    import { GodotUIHandle } from "adapter/godot/ui/godot-ui-ctrl";
+    import { GodotHostNodeLike } from "adapter/godot/runtime/godot-host-registry";
+    const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
+    /**
+     * Godot 原生节点句柄配置。
+     */
+    export interface GodotNativeNodeHandleOptions {
+        /**
+         * `dispose` 调用时的释放策略。
+         */
+        disposeMode?: "queue_free" | "detach";
+    }
+    /**
+     * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
+     * Supports both snake_case (GodotJS) and camelCase (custom JS bindings) node APIs without importing `"godot"` at runtime or type level.
+     */
+    export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
+        readonly node: GodotHostNodeLike;
+        private readonly _options;
+        private readonly [GODOT_NATIVE_NODE_HANDLE_FLAG];
+        /**
+         * Creates a native Godot node handle.
+         * @param node The Godot node controlled by the framework.
+         * @param _options Handle behavior options.
+         */
+        constructor(node: GodotHostNodeLike, _options?: GodotNativeNodeHandleOptions);
+        /**
+         * Raw Godot node alias for host code that prefers explicit naming.
+         */
+        get rawNode(): GodotHostNodeLike;
+        setVisible(visible: boolean): void;
+        reparent(parent: Object | null): void;
+        setDepth(depth: number): void;
+        setConsumeInput(consume: boolean): void;
+        setPosition(position: Object): void;
+        setRotation(rotation: number | Object): void;
+        setScale(scale: Object): void;
+        setTransform(transform: Object): void;
+        setZIndex(zIndex: number): void;
+        setModulate(modulate: Object): void;
+        playAnimation(animationName: string, options?: Object): void;
+        stopAnimation(_animationName?: string): void;
+        playTween(tweenName: string, state?: Object): void;
+        emitCue(cueName: string, payload?: Object): void;
+        applyState(state: Object): void;
+        dispose(): void;
+        private resolveAnimationPlayer;
+    }
+    /**
+     * Checks whether an object is the default native Godot handle.
+     * @param value Object to check.
+     * @returns Whether the object is a `GodotNativeNodeHandle`.
+     */
+    export function isGodotNativeNodeHandle(value: unknown): value is GodotNativeNodeHandle;
+    /**
+     * Checks whether an object behaves like a Godot Node (snake_case or camelCase).
+     * @param value Object to check.
+     * @returns Whether the object exposes the minimal Node API used by the adapter.
+     */
+    export function isGodotNodeLike(value: unknown): value is GodotHostNodeLike;
+    /**
+     * Resolves a Godot Node from a raw node, native handle, or custom wrapper.
+     * @param value Value to resolve.
+     * @returns The resolved Godot Node, or `null` when none is available.
+     */
+    export function resolveGodotNode(value: Object | null | undefined): GodotHostNodeLike | null;
+    /**
+     * Reparents a Godot Node using the engine's parent-child API (snake_case or camelCase).
+     * @param node Node to move.
+     * @param parent Target parent, or `null` to detach.
+     */
+    export function reparentGodotNode(node: GodotHostNodeLike, parent: GodotHostNodeLike | null): void;
+    /**
+     * Instantiates a Godot PackedScene or wraps an existing Godot Node.
+     * @param asset PackedScene, Node, or wrapper with a resolvable node.
+     * @returns A framework handle for the instantiated Godot node.
+     */
+    export function instantiateGodotNativeNode(asset: Object): GodotNativeNodeHandle;
+    /**
+     * Releases either the default Godot handle or a raw Godot Node.
+     * @param value Handle or node to release.
+     * @returns Whether a native Godot node was released.
+     */
+    export function disposeGodotNativeNodeLike(value: Object | null | undefined): boolean;
+    /**
+     * Synchronizes a Godot node's sibling index under its parent according to `__flSortOrder` so Control hit-testing matches visual `z_index`.
+     * @param node Target Godot node.
+     * @param sortOrder Target sort order.
+     */
+    export function syncGodotSiblingOrderBySortDepth(node: GodotHostNodeLike, sortOrder: number): void;
+}
 declare module "adapter/godot/asset/godot-asset-helper" {
     import * as fl from "src/fl-framework-core";
     import { AssetAddressOperation, IAssetAddressResolver, ResolvedAssetAddress } from "adapter/common/asset-address-resolver";
@@ -18980,6 +18396,15 @@ declare module "adapter/godot/asset/godot-asset-helper" {
      */
     export type GodotAssetAddressResolver = IAssetAddressResolver<GodotResolvedAssetAddress>;
     /**
+     * Godot 节点级资源绑定选项。
+     */
+    export interface GodotNodeAssetBindingOptions {
+        /** 同一节点上的逻辑槽位名（同一槽位重复绑定会自动释放旧租约），默认 `"default"`。 */
+        slot?: string;
+        /** 可选显式指定外部作用域；不传则使用该节点专属作用域。 */
+        scope?: fl.asset.IAssetScope | string | null;
+    }
+    /**
      * Godot 资源桥接接口。
      */
     export interface GodotAssetBridge {
@@ -18987,15 +18412,17 @@ declare module "adapter/godot/asset/godot-asset-helper" {
          * 加载普通资源。
          * @param address 解析后的资源地址。
          * @param assetType 资源类型。
+         * @param onProgress 可选加载进度回调 `[0, 1]`。
          * @returns 资源对象。
          */
-        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
+        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>, onProgress?: (progress: number) => void): Promise<T>;
         /**
          * 加载场景或预制体资源。
          * @param address 解析后的资源地址。
+         * @param onProgress 可选加载进度回调 `[0, 1]`。
          * @returns 资源对象。
          */
-        loadPrefab(address: GodotResolvedAssetAddress): Promise<Object>;
+        loadPrefab(address: GodotResolvedAssetAddress, onProgress?: (progress: number) => void): Promise<Object>;
         /**
          * 加载资源包或资源分组。
          * @param address 解析后的资源地址。
@@ -19019,15 +18446,17 @@ declare module "adapter/godot/asset/godot-asset-helper" {
          * 加载普通资源。
          * @param address 解析后的资源地址。
          * @param assetType 资源类型。
+         * @param onProgress 可选加载进度回调。
          * @returns 资源对象。
          */
-        loadAsset?<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
+        loadAsset?<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>, onProgress?: (progress: number) => void): Promise<T>;
         /**
          * 加载场景或预制体资源。
          * @param address 解析后的资源地址。
+         * @param onProgress 可选加载进度回调。
          * @returns 场景或预制体对象。
          */
-        loadPrefab?(address: GodotResolvedAssetAddress): Promise<Object>;
+        loadPrefab?(address: GodotResolvedAssetAddress, onProgress?: (progress: number) => void): Promise<Object>;
         /**
          * 加载资源包或资源分组。
          * @param address 解析后的资源地址。
@@ -19078,6 +18507,10 @@ declare module "adapter/godot/asset/godot-asset-helper" {
          */
         addressResolver?: GodotAssetAddressResolver;
         /**
+         * 可选绑定的资源模块实例（用于支持 `bindNodeAssetScope` 与 `assignAssetToNode`）。
+         */
+        assetModule?: fl.asset.IFLAssetModule | null;
+        /**
          * 缺失桥接实现时的错误消息工厂。
          */
         missingBridgeMessageFactory?: GodotMissingAssetBridgeMessageFactory;
@@ -19111,9 +18544,9 @@ declare module "adapter/godot/asset/godot-asset-helper" {
     export class ConfigurableGodotAssetBridge implements GodotAssetBridge {
         private readonly _hooks;
         private readonly _missingBridgeMessageFactory?;
-        constructor(_hooks?: GodotAssetBridgeHooks, _missingBridgeMessageFactory?: GodotMissingAssetBridgeMessageFactory);
-        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
-        loadPrefab(address: GodotResolvedAssetAddress): Promise<Object>;
+        constructor(_hooks?: GodotAssetBridgeHooks, _missingBridgeMessageFactory?: GodotMissingAssetBridgeMessageFactory | undefined);
+        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>, onProgress?: (progress: number) => void): Promise<T>;
+        loadPrefab(address: GodotResolvedAssetAddress, onProgress?: (progress: number) => void): Promise<Object>;
         loadBundle<T>(address: GodotResolvedAssetAddress): Promise<T>;
         loadRemote<T>(url: string, ext?: Object): Promise<T>;
         private createMissingBridgeError;
@@ -19124,10 +18557,40 @@ declare module "adapter/godot/asset/godot-asset-helper" {
         private readonly _errorEventHandler;
         private readonly _bridge;
         private readonly _addressResolver;
+        private _assetModule;
+        private _nodeBindingMap;
         constructor(options?: GodotAssetHelperOptions | GodotAssetBridge);
         LoadAssetAgentHelperUpdate: fl.FLEventHandlerType<fl.asset.event.LoadAssetAgentHelperUpdateEventArgs>;
         LoadAssetAgentHelperLoadComplete: fl.FLEventHandlerType<fl.asset.event.LoadAssetAgentHelperLoadCompleteEventArgs>;
         LoadAssetAgentHelperError: fl.FLEventHandlerType<fl.asset.event.LoadAssetAgentHelperErrorEventArgs>;
+        /**
+         * 绑定框架资源模块，以启用节点级作用域与租约自动释放能力。
+         * @param assetModule 资源模块实例。
+         */
+        bindAssetModule(assetModule: fl.asset.IFLAssetModule | null): void;
+        /**
+         * 获取或创建绑定在目标 Godot 节点上的专属资源作用域。
+         * 仅在节点真正销毁（`predelete` 或 `tree_exited` 且 `is_queued_for_deletion()` 为真）时自动释放，
+         * 普通对象池回收触发的 `remove_child` 不会误释放节点绑定的资源。
+         * @param nodeOrHandle Godot 节点或句柄。
+         * @param autoCreate 未绑定时是否自动创建，默认 `true`。
+         * @returns 节点专属作用域或 `null`。
+         */
+        bindNodeAssetScope(nodeOrHandle: Object, autoCreate?: boolean): fl.asset.IAssetScope | null;
+        /**
+         * 主动释放节点绑定的全部资源租约并销毁其专属作用域。
+         * @param nodeOrHandle Godot 节点或句柄。
+         * @returns 本次是否存在可释放的租约或作用域。
+         */
+        disposeNodeAssetScope(nodeOrHandle: Object): boolean;
+        /**
+         * 将已加载资源绑定到指定 Godot 节点槽位（同槽位重复赋值自动释放旧租约）。
+         * @param assetOrKey 资源实例或资源键；传 `null` 清空该槽位。
+         * @param nodeOrHandle Godot 节点或句柄。
+         * @param options 槽位与作用域选项。
+         * @returns 资源持有句柄或 `null`。
+         */
+        assignAssetToNode<T extends Object = Object>(assetOrKey: T | string | null, nodeOrHandle: Object, options?: GodotNodeAssetBindingOptions): fl.asset.IAssetLease<T> | null;
         loadAsset<T>(bundleName: string, assetName: string, assetType: fl.Constructor<T>, loadAssetCallback: fl.asset.type.FLLoadCompleteCallback): void;
         loadAssetAsync<T>(bundleName: string, assetName: string, assetType: fl.Constructor<T>): Promise<fl.asset.FLAssetHandle<T>>;
         loadPrefab(bundleName: string, assetName: string, loadAssetCallback: fl.asset.type.FLLoadCompleteCallback): void;
@@ -19139,6 +18602,9 @@ declare module "adapter/godot/asset/godot-asset-helper" {
         private resolveAddress;
         private resolveBridge;
         private wrapAssetLoad;
+        private requireAssetModule;
+        private resolveBindingTarget;
+        private ensureNodeBinding;
         private emitUpdate;
         private emitLoadComplete;
         private emitError;
@@ -19252,126 +18718,7 @@ declare module "adapter/godot/asset/godot-asset-release-backend" {
         private isBridge;
     }
 }
-declare module "adapter/godot/runtime/godot-host-registry" {
-    import type { Control } from "godot";
-    /**
-     * 纯 JS 层的 Godot 资源加载宿主契约（兼容官方 GodotJS 与自研类 GodotJS 运行时）。
-     */
-    export interface GodotResourceLoaderHost {
-        /**
-         * 检查资源是否存在（可选；支持 `exists` 或 `has_cached` / `hasCached`）。
-         * @param path 资源路径。
-         * @param typeHint 可选资源类型提示。
-         * @returns 是否存在。
-         */
-        exists?(path: string, typeHint?: string): boolean;
-        /**
-         * 检查资源是否已缓存（可选兼容方法）。
-         * @param path 资源路径。
-         * @returns 是否存在缓存。
-         */
-        has_cached?(path: string): boolean;
-        /**
-         * 驼峰风格的缓存检查兼容方法。
-         * @param path 资源路径。
-         * @returns 是否存在缓存。
-         */
-        hasCached?(path: string): boolean;
-        /**
-         * 同步或桥接加载 Godot 资源对象。
-         * @param path 资源路径。
-         * @param typeHint 可选资源类型提示。
-         * @param cacheMode 可选缓存策略枚举值。
-         * @returns 加载出的资源对象或 `null`。
-         */
-        load<T = Object>(path: string, typeHint?: string, cacheMode?: number): T | null;
-    }
-    /**
-     * 纯 JS 层的 Godot UI 遮罩宿主能力契约。
-     */
-    export interface GodotMaskHostBindings {
-        /**
-         * 创建遮罩节点工厂（未提供时回退使用 `ColorRect` 构造器）。
-         */
-        createMaskNode?: (nodeName: string) => Control;
-        /**
-         * 可选的 `ColorRect` 构造函数（用于复用已有遮罩节点判定与默认创建）。
-         */
-        ColorRect?: new (...args: any[]) => Control;
-        /**
-         * 创建颜色对象的工厂函数（未提供时回退使用 `Color` 构造器或 `{ r, g, b, a }` 纯对象）。
-         */
-        createColor?: (r: number, g: number, b: number, a: number) => Object;
-        /**
-         * 可选的 `Color` 构造函数。
-         */
-        Color?: new (r: number, g: number, b: number, a: number) => Object;
-        /**
-         * 拦截鼠标输入的枚举值（Godot `MOUSE_FILTER_STOP` 默认值为 `0`）。
-         */
-        mouseFilterStop?: number;
-        /**
-         * 忽略鼠标输入的枚举值（Godot `MOUSE_FILTER_IGNORE` 默认值为 `2`）。
-         */
-        mouseFilterIgnore?: number;
-    }
-    /**
-     * Godot 适配层纯 JS 宿主全局绑定配置。
-     * 允许项目在未知或自定义的 JS 暴露方式下（如 `globalThis`、自定义模块名、驼峰/下划线 API）一次性完成注入，
-     * 框架包自身不包含任何顶层运行时 `import ... from "godot"`。
-     */
-    export interface GodotHostBindings extends GodotMaskHostBindings {
-        /**
-         * 资源加载器宿主对象。
-         */
-        resourceLoader?: GodotResourceLoaderHost;
-        /**
-         * 可选的 `AudioStreamPlayer` 节点创建工厂（供 `GodotAudioBackend` 池化使用）。
-         */
-        createAudioPlayer?: (nodeName: string) => Object;
-        /**
-         * 可选的 `AudioStreamPlayer` 构造函数（供 `GodotAudioBackend` 池化使用）。
-         */
-        AudioStreamPlayer?: new () => Object;
-    }
-    /**
-     * 配置全局 Godot JS 宿主绑定（传 `null` 清空显式配置）。
-     * @param bindings 宿主绑定对象或 `null`。
-     */
-    export function configureGodotHostBindings(bindings: GodotHostBindings | null): void;
-    /**
-     * 读取当前显式配置的 Godot JS 宿主绑定。
-     * @returns 当前宿主绑定快照或 `null`。
-     */
-    export function getGodotHostBindings(): GodotHostBindings | null;
-    /**
-     * 按“显式参数 > configureGodotHostBindings > globalThis > 动态 CJS require('godot')”顺序惰性解析 ResourceLoader。
-     * @param explicit 显式传入的资源加载器。
-     * @returns 可用的 `GodotResourceLoaderHost`。
-     */
-    export function resolveGodotResourceLoader(explicit?: GodotResourceLoaderHost): GodotResourceLoaderHost;
-    /**
-     * 惰性解析 UI 遮罩所需的节点构造、颜色构造与鼠标过滤常量。
-     * @param explicit 显式传入的遮罩宿主配置。
-     * @returns 归一化后的遮罩宿主能力集。
-     */
-    export function resolveGodotMaskHost(explicit?: GodotMaskHostBindings): Required<Pick<GodotMaskHostBindings, "mouseFilterStop" | "mouseFilterIgnore">> & GodotMaskHostBindings;
-    /**
-     * 按“显式参数 > configureGodotHostBindings > globalThis > 动态 CJS require('godot')”顺序惰性解析 `AudioStreamPlayer` 创建工厂。
-     * @param explicit 显式传入的播放器工厂或构造函数配置。
-     * @returns 可用的播放器节点创建函数。
-     */
-    export function resolveGodotAudioPlayerFactory<TPlayer extends {
-        name?: string;
-    } = {
-        name?: string;
-    }>(explicit?: {
-        createPlayer?: (nodeName: string) => TPlayer;
-        AudioStreamPlayer?: new () => TPlayer;
-    }): (nodeName: string) => TPlayer;
-}
 declare module "adapter/godot/asset/godot-resource-loader-asset-bridge" {
-    import type { ResourceLoader } from "godot";
     import * as fl from "src/fl-framework-core";
     import { GodotResourceLoaderHost } from "adapter/godot/runtime/godot-host-registry";
     import { GodotAssetBridge, GodotResolvedAssetAddress } from "adapter/godot/asset/godot-asset-helper";
@@ -19408,9 +18755,9 @@ declare module "adapter/godot/asset/godot-resource-loader-asset-bridge" {
          */
         bundleTypeHint?: string;
         /**
-         * Godot ResourceLoader 缓存模式。
+         * Godot ResourceLoader 缓存模式枚举值（例如 `CACHE_MODE_IGNORE=0`、`CACHE_MODE_REUSE=1`、`CACHE_MODE_REPLACE=2`）。
          */
-        cacheMode?: ResourceLoader.CacheMode | number;
+        cacheMode?: number;
         /**
          * 可选的动态 Godot 类型提示解析器。
          */
@@ -19427,22 +18774,42 @@ declare module "adapter/godot/asset/godot-resource-loader-asset-bridge" {
          * 是否在 `load` 前调用 `exists` / `has_cached` 做存在性校验。
          */
         validateExists?: boolean;
+        /**
+         * 是否优先使用 Godot 4 后台多线程加载（`load_threaded_request` + `load_threaded_get_status` 异步轮询 + `load_threaded_get`）。
+         * 开启后可避免大场景/大贴图在 Steam PC 主线程同步反序列化引发掉帧或音频爆音；若宿主未暴露多线程接口则自动无缝回退至同步 `load`。
+         */
+        useThreadedLoad?: boolean;
+        /**
+         * 传给 `load_threaded_request` 的 `use_sub_threads` 参数，默认 `false`（Godot 官方推荐常规单后台线程加载稳定性更高）。
+         */
+        useSubThreads?: boolean;
+        /**
+         * 后台多线程加载状态轮询间隔毫秒数，默认 `16`。
+         */
+        threadedPollIntervalMs?: number;
+        /**
+         * 可选自定义轮询调度器（用于无 `setTimeout` 的精简 JS 宿主或测试帧驱动）。
+         */
+        schedulePoll?: (callback: () => void, delayMs: number) => void;
     }
     /**
-     * Default Godot asset bridge backed by an injected or ambient JS `ResourceLoader` (zero top-level runtime `"godot"` import).
+     * Default Godot asset bridge backed by an injected or ambient JS `ResourceLoader` (zero `"godot"` module dependency).
+     * Supports both synchronous `load` and non-blocking `load_threaded_request` polling with progress callbacks.
      */
     export class GodotResourceLoaderAssetBridge implements GodotAssetBridge {
         private readonly _options;
+        private readonly _inflightThreadedJobs;
         /**
          * Creates a ResourceLoader-backed asset bridge.
          * @param _options Bridge options.
          */
         constructor(_options?: GodotResourceLoaderAssetBridgeOptions);
-        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
-        loadPrefab(address: GodotResolvedAssetAddress): Promise<Object>;
+        loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>, onProgress?: (progress: number) => void): Promise<T>;
+        loadPrefab(address: GodotResolvedAssetAddress, onProgress?: (progress: number) => void): Promise<Object>;
         loadBundle<T>(address: GodotResolvedAssetAddress): Promise<T>;
         loadRemote<T>(url: string, ext?: Object): Promise<T>;
-        private loadResource;
+        private loadResourceAsync;
+        private loadThreadedResource;
         private loadWithCacheMode;
         private resolveTypeHint;
     }
@@ -19455,9 +18822,9 @@ declare module "adapter/godot/entity/godot-entity-group-helper" {
      * Exposes Godot host roots to framework entity groups.
      */
     export class GodotEntityGroupHelper implements fl.Entity.IEntityGroupHelper {
-        readonly hostRoot?: Object;
+        readonly hostRoot?: Object | undefined;
         readonly hostRoots: GodotEntityGroupRootMap;
-        constructor(hostRoot?: Object, hostRoots?: GodotEntityGroupRootMap);
+        constructor(hostRoot?: Object | undefined, hostRoots?: GodotEntityGroupRootMap);
         /**
          * Resolves a host root by logical entity group name.
          * @param groupName Entity group name.
@@ -19484,13 +18851,18 @@ declare module "adapter/godot/ui/godot-ui-group-helper" {
          * @param hostRoot 宿主侧 UI 分组根对象。
          */
         setDepth?: (depth: number, hostRoot?: Object) => void;
+        /**
+         * 当未传入自定义 `setDepth` 时，是否自动对 `CanvasLayer.layer` 或节点 `z_index` + 子节点序同步分组深度（默认 `true`）。
+         */
+        applyDefaultDepth?: boolean;
     }
     /**
      * Godot UI 分组帮助器。
-     * 默认只缓存深度值；如果项目传入 `setDepth`，则会在深度变化时同步通知宿主层。
+     * 若传入自定义 `setDepth` 则调用自定义回调；否则默认将分组深度自动同步至 `CanvasLayer.layer` 或 `Control.z_index` 与父节点子序。
      */
     export class GodotUIGroupHelper implements fl.ui.IUIGroupHelper {
         private readonly _setDepthHandler?;
+        private readonly _applyDefaultDepth;
         private _depth;
         /**
          * 宿主侧 UI 分组根对象。
@@ -19720,263 +19092,6 @@ declare module "adapter/godot/bootstrap/godot-framework-bootstrap" {
      */
     export function bootstrapGodotFramework<TProfiler extends IBootstrappedRuntimeProfiler = IBootstrappedRuntimeProfiler>(options: GodotFrameworkBootstrapOptions<TProfiler>): GodotFrameworkContext<TProfiler>;
 }
-declare module "adapter/godot/entity/godot-entity" {
-    import * as fl from "src/fl-framework-core";
-    /**
-     * Godot 实体底层句柄约定。
-     */
-    export interface GodotEntityHandle {
-        /**
-         * 设置宿主节点显隐。
-         * @param visible 是否显示宿主节点。
-         */
-        setVisible?(visible: boolean): void;
-        /**
-         * 重设宿主父节点。
-         * @param parent 新的父节点；传入 `null` 表示解除父子关系。
-         */
-        reparent?(parent: Object | null): void;
-        /**
-         * 设置宿主节点位置。
-         * @param position Godot Vector2、Vector3 或项目侧兼容的位置对象。
-         */
-        setPosition?(position: Object): void;
-        /**
-         * 设置宿主节点旋转。
-         * @param rotation Godot 旋转数值或项目侧兼容的旋转对象。
-         */
-        setRotation?(rotation: number | Object): void;
-        /**
-         * 设置宿主节点缩放。
-         * @param scale Godot Vector2、Vector3 或项目侧兼容的缩放对象。
-         */
-        setScale?(scale: Object): void;
-        /**
-         * 设置宿主节点整体变换。
-         * @param transform Godot Transform 或项目侧兼容的变换对象。
-         */
-        setTransform?(transform: Object): void;
-        /**
-         * 设置宿主节点渲染层级。
-         * @param zIndex Godot CanvasItem z_index 值。
-         */
-        setZIndex?(zIndex: number): void;
-        /**
-         * 设置宿主节点调制颜色。
-         * @param modulate Godot Color 或项目侧兼容的颜色对象。
-         */
-        setModulate?(modulate: Object): void;
-        /**
-         * 播放宿主节点或子节点 AnimationPlayer 动画。
-         * @param animationName 动画名称。
-         * @param options 动画播放选项。
-         */
-        playAnimation?(animationName: string, options?: Object): void;
-        /**
-         * 停止宿主节点或子节点 AnimationPlayer 动画。
-         * @param animationName 动画名称；默认实现可忽略。
-         */
-        stopAnimation?(animationName?: string): void;
-        /**
-         * 播放项目侧约定的 Tween。
-         * @param tweenName Tween 名称。
-         * @param state Tween 初始状态或参数。
-         */
-        playTween?(tweenName: string, state?: Object): void;
-        /**
-         * 向宿主节点发送表现提示。
-         * @param cueName 提示名称。
-         * @param payload 提示参数。
-         */
-        emitCue?(cueName: string, payload?: Object): void;
-        /**
-         * 批量同步宿主节点状态。
-         * @param state 需要同步到宿主节点的状态对象。
-         */
-        applyState?(state: Object): void;
-        /**
-         * 销毁或释放宿主节点。
-         */
-        dispose?(): void;
-    }
-    /**
-     * Godot 默认实体实现。
-     * 当项目未提供自定义 entityFactory 时，框架会回退到该实现。
-     */
-    export class GodotEntity implements fl.Entity.IEntity {
-        private readonly _handle;
-        private _entityId;
-        private _bundleName;
-        private _entityAssetName;
-        private _entityGroup;
-        /**
-         * 创建默认 Godot 实体。
-         * @param _handle 宿主实体句柄。
-         */
-        constructor(_handle: GodotEntityHandle);
-        get id(): number;
-        get bundleName(): string;
-        get entityAssetName(): string;
-        get handle(): Object;
-        get entityGroup(): fl.Entity.IEntityGroup;
-        onInit(entityId: number, entityAssetName: string, entityGroup: fl.Entity.IEntityGroup, isNewInstance: boolean, userData: Object): void;
-        onRecycle(): void;
-        onShow(userData?: Object): void;
-        onHide(isShutdown: boolean, userData: Object): void;
-        onAttached(childEntity: fl.Entity.IEntity, userData: Object): void;
-        onDetached(childEntity: fl.Entity.IEntity, userData: Object): void;
-        onAttachTo(parentEntity: fl.Entity.IEntity, userData: Object): void;
-        onDetachFrom(parentEntity: fl.Entity.IEntity, userData: Object): void;
-        onUpdate(elapseSeconds: number, realElapseSeconds: number): void;
-    }
-}
-declare module "adapter/godot/ui/godot-ui-ctrl" {
-    import * as fl from "src/fl-framework-core";
-    /**
-     * Godot UI 控制器底层句柄约定。
-     */
-    export interface GodotUIHandle {
-        /**
-         * 设置宿主节点显隐。
-         * @param visible 是否显示宿主节点。
-         */
-        setVisible?(visible: boolean): void;
-        /**
-         * 重设宿主父节点。
-         * @param parent 新的父节点；传入 `null` 表示解除父子关系。
-         */
-        reparent?(parent: Object | null): void;
-        /**
-         * 设置宿主显示深度。
-         * @param depth 最终显示深度值。
-         */
-        setDepth?(depth: number): void;
-        /**
-         * 销毁或释放宿主节点。
-         */
-        dispose?(): void;
-    }
-    /**
-     * Godot 默认 UI 控制器实现。
-     * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
-     */
-    export class GodotUICtrl implements fl.ui.IUICtrl {
-        private readonly _handle;
-        private _uiid;
-        private _assetName;
-        private _group;
-        private _pauseCoveredUICtrl;
-        private _depthInGroup;
-        /**
-         * 创建默认 Godot UI 控制器。
-         * @param _handle 宿主侧 UI 句柄。
-         */
-        constructor(_handle: GodotUIHandle);
-        get UIID(): number;
-        get uiCtrlAssetName(): string;
-        get uiHandler(): Object;
-        get uiGroup(): fl.ui.IUIGroup;
-        get depthInGroup(): number;
-        get pauseCoverdUICtrl(): boolean;
-        onInit(UIID: number, uiCtrlAssetName: string, uiGroup: fl.ui.IUIGroup, pauseCoverdUiCtrl: boolean, isNewInstance: boolean, userData: Object): void;
-        onShow(userData?: Object): void;
-        onRecycle(): void;
-        onClose(isShutdown: boolean, userData?: Object): void;
-        onPause(): void;
-        onResume(): void;
-        onCover(): void;
-        onUncover(): void;
-        onActive(userData?: Object): void;
-        onUpdate(elapseSeconds: number, realElapseSec: number): void;
-        onDepthChanged(uiGroupDepth: number, depthInGroup: number): void;
-    }
-}
-declare module "adapter/godot/runtime/godot-native-node-handle" {
-    import type { Node } from "godot";
-    import { GodotEntityHandle } from "adapter/godot/entity/godot-entity";
-    import { GodotUIHandle } from "adapter/godot/ui/godot-ui-ctrl";
-    const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
-    /**
-     * Godot 原生节点句柄配置。
-     */
-    export interface GodotNativeNodeHandleOptions {
-        /**
-         * `dispose` 调用时的释放策略。
-         */
-        disposeMode?: "queue_free" | "detach";
-    }
-    /**
-     * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
-     * Supports both snake_case (GodotJS) and camelCase (custom JS bindings) node APIs without importing `"godot"` at runtime.
-     */
-    export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
-        readonly node: Node;
-        private readonly _options;
-        private readonly [GODOT_NATIVE_NODE_HANDLE_FLAG];
-        /**
-         * Creates a native Godot node handle.
-         * @param node The Godot node controlled by the framework.
-         * @param _options Handle behavior options.
-         */
-        constructor(node: Node, _options?: GodotNativeNodeHandleOptions);
-        /**
-         * Raw Godot node alias for host code that prefers explicit naming.
-         */
-        get rawNode(): Node;
-        setVisible(visible: boolean): void;
-        reparent(parent: Object | null): void;
-        setDepth(depth: number): void;
-        setPosition(position: Object): void;
-        setRotation(rotation: number | Object): void;
-        setScale(scale: Object): void;
-        setTransform(transform: Object): void;
-        setZIndex(zIndex: number): void;
-        setModulate(modulate: Object): void;
-        playAnimation(animationName: string, options?: Object): void;
-        stopAnimation(_animationName?: string): void;
-        playTween(tweenName: string, state?: Object): void;
-        emitCue(cueName: string, payload?: Object): void;
-        applyState(state: Object): void;
-        dispose(): void;
-        private resolveAnimationPlayer;
-    }
-    /**
-     * Checks whether an object is the default native Godot handle.
-     * @param value Object to check.
-     * @returns Whether the object is a `GodotNativeNodeHandle`.
-     */
-    export function isGodotNativeNodeHandle(value: unknown): value is GodotNativeNodeHandle;
-    /**
-     * Checks whether an object behaves like a Godot Node (snake_case or camelCase).
-     * @param value Object to check.
-     * @returns Whether the object exposes the minimal Node API used by the adapter.
-     */
-    export function isGodotNodeLike(value: unknown): value is Node;
-    /**
-     * Resolves a Godot Node from a raw node, native handle, or custom wrapper.
-     * @param value Value to resolve.
-     * @returns The resolved Godot Node, or `null` when none is available.
-     */
-    export function resolveGodotNode(value: Object | null | undefined): Node | null;
-    /**
-     * Reparents a Godot Node using the engine's parent-child API (snake_case or camelCase).
-     * @param node Node to move.
-     * @param parent Target parent, or `null` to detach.
-     */
-    export function reparentGodotNode(node: Node, parent: Node | null): void;
-    /**
-     * Instantiates a Godot PackedScene or wraps an existing Godot Node.
-     * @param asset PackedScene, Node, or wrapper with a resolvable node.
-     * @returns A framework handle for the instantiated Godot node.
-     */
-    export function instantiateGodotNativeNode(asset: Object): GodotNativeNodeHandle;
-    /**
-     * Releases either the default Godot handle or a raw Godot Node.
-     * @param value Handle or node to release.
-     * @returns Whether a native Godot node was released.
-     */
-    export function disposeGodotNativeNodeLike(value: Object | null | undefined): boolean;
-}
 declare module "adapter/godot/entity/godot-entity-helper" {
     import * as fl from "src/fl-framework-core";
     import { GodotEntityHandle } from "adapter/godot/entity/godot-entity";
@@ -20027,6 +19142,77 @@ declare module "adapter/godot/network/godot-network-bootstrap" {
      * @returns 已注册到 `NetworkModule` 的网络通道。
      */
     export function createGodotNetworkChannel(channelId: number, helper: fl.net.INetChannelHelper, rpcTimeout?: number, options?: fl.net.NetChannelCreateOptions): fl.net.INetChannel;
+}
+declare module "adapter/common/json-network-codec" {
+    import { net } from "src/fl-framework-core";
+    /**
+     * 基于 JSON 协议的网络适配器通用数据包结构。
+     */
+    export interface JsonNetworkPacket {
+        /** 消息协议号。 */
+        cmd: number;
+        /** 消息语义类型。 */
+        type: net.NetMessageType;
+        /** 消息序号，`0` 表示非 RPC。 */
+        seq: number;
+        /** 兼容旧协议的 RPC 调用标识。 */
+        rpcCallId: number;
+        /** 二进制消息体。 */
+        payload: Uint8Array;
+        /** 可选业务错误码。 */
+        errorCode?: number;
+        /** 可选业务错误消息。 */
+        errorMessage?: string | null;
+    }
+    /**
+     * 将标准数据包序列化为底层可发送的二进制数据。
+     * @param packet 标准数据包。
+     * @returns 序列化后的二进制数据。
+     */
+    export function packetToJsonArrayBuffer(packet: JsonNetworkPacket): ArrayBuffer;
+    /**
+     * JSON 数据包编解码公共基类。
+     */
+    export abstract class JsonNetworkCodecBase<TPacket extends JsonNetworkPacket> {
+        private readonly _unsupportedPayloadMessage;
+        constructor(_unsupportedPayloadMessage: string);
+        /**
+         * 将框架请求对象编码为标准数据包。
+         * @param request 框架请求对象。
+         * @returns 标准数据包。
+         */
+        encode(request: net.adapter.NetRequestObject): TPacket;
+        /**
+         * 将底层原始数据解码为标准数据包。
+         * @param data 底层原始数据。
+         * @returns 标准数据包。
+         */
+        decode(data: net.NetDataType): TPacket;
+        /**
+         * 将标准数据包中的消息体解析为响应对象。
+         * @param packet 标准数据包。
+         * @returns 解析后的响应对象。
+         */
+        parseBody(packet: TPacket): net.IResponseMessage;
+        /**
+         * 将标准数据包序列化为底层可发送的二进制数据。
+         * @param packet 标准数据包。
+         * @returns 序列化后的二进制数据。
+         */
+        packetToArrayBuffer(packet: TPacket): ArrayBuffer;
+        /**
+         * 创建适配器侧使用的数据包对象。
+         * @param packet 通用标准数据包。
+         * @returns 适配器数据包对象。
+         */
+        protected abstract createPacket(packet: JsonNetworkPacket): TPacket;
+        /**
+         * 将支持的底层负载类型统一转换为 `Uint8Array`。
+         * @param data 底层原始数据。
+         * @returns 标准二进制负载。
+         */
+        protected toUint8Array(data: net.NetDataType): Uint8Array;
+    }
 }
 declare module "adapter/godot/network/godot-network-channel-helper" {
     import * as fl from "src/fl-framework-core";
@@ -20084,7 +19270,7 @@ declare module "adapter/godot/network/godot-network-channel-helper" {
          * @param codec Godot 编解码器，默认使用 JSON 版本。
          */
         constructor(codec?: GodotNetworkCodec);
-        get binaryType(): BinaryType;
+        get binaryType(): fl.net.NetBinaryType;
         init(channel: fl.net.INetChannel): void;
         prepareConnect(): void;
     }
@@ -20148,6 +19334,91 @@ declare module "adapter/godot/ui/godot-ui-ctrl-helper" {
          */
         private resolveAssetName;
     }
+}
+declare module "adapter/godot/ui/godot-ui-mask-helper" {
+    import { ui } from "src/fl-framework-core";
+    import { GodotHostColorRectLike, GodotHostControlLike, GodotHostNodeLike, GodotMaskHostBindings } from "adapter/godot/runtime/godot-host-registry";
+    /**
+     * Ensures a standard Godot mask node exists below a UI root without requiring a `"godot"` import.
+     * @param root UI root node.
+     * @param nodeName Mask node name.
+     * @param hostBindings Optional pure-JS mask host bindings.
+     * @returns Existing or newly-created mask node.
+     */
+    export function ensureGodotMaskNode<TMask extends GodotHostColorRectLike = GodotHostColorRectLike>(root: GodotHostNodeLike, nodeName?: string, hostBindings?: GodotMaskHostBindings): TMask;
+    /**
+     * Applies standard mask visual and input blocking behavior.
+     * @param maskNode Mask control.
+     * @param maskPolicy Framework mask policy.
+     * @param referenceNode Optional node used for sizing hints.
+     * @param hostBindings Optional pure-JS mask host bindings.
+     */
+    export function applyGodotMaskVisual(maskNode: GodotHostControlLike, maskPolicy?: ui.UIMaskPolicy, referenceNode?: GodotHostControlLike | null, hostBindings?: GodotMaskHostBindings): void;
+    /**
+     * Binds or clears close-on-mask-tap behavior.
+     * @param maskNode Mask control.
+     * @param handler Close callback.
+     * @param closePolicy Framework close policy.
+     * @param maskPolicy Framework mask policy.
+     */
+    export function bindGodotMaskClose(maskNode: GodotHostControlLike, handler: (() => void) | null, closePolicy?: ui.UIClosePolicy, maskPolicy?: ui.UIMaskPolicy): void;
+}
+declare module "adapter/godot/ui/godot-ui-close-helper" {
+    import { ui } from "src/fl-framework-core";
+    /**
+     * Godot 输入触发的顶层 UI 关闭来源（支持键盘 ESC、移动端返回键、手柄 B/East 取消键 `ui_cancel`）。
+     */
+    export type GodotUIInputCloseTrigger = "back" | "escape" | "cancel";
+    /**
+     * 供宿主层扫描的 Godot UI 显示配置表。
+     */
+    export type GodotUICloseConfigRegistry = Record<number, Pick<ui.UIShowConfig, "closePolicy"> | undefined>;
+    /**
+     * Godot 默认商业分层顶层扫描顺序（从最高层到最低层）。
+     */
+    export const DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER: readonly string[];
+    /**
+     * 顶层可关闭 Godot UI 命中结果。
+     */
+    export interface GodotTopmostResponsiveUIResult {
+        /** 命中的 UI 分组名。 */
+        groupName: string;
+        /** 命中的顶层 UI 控制器。 */
+        uiCtrl: ui.IUICtrl;
+        /** 实际命中的关闭策略。 */
+        closePolicy?: ui.UIClosePolicy;
+    }
+    /**
+     * 解析某个 Godot UI 当前实际生效的关闭策略。
+     * 优先读取控制器挂载的运行时创建上下文，其次回退到静态配置表。
+     * @param uiCtrl 目标 UI 控制器。
+     * @param uiConfigRegistry 可选静态配置表。
+     * @returns 归一化关闭策略副本。
+     */
+    export function resolveGodotUIClosePolicy(uiCtrl: ui.IUICtrl, uiConfigRegistry?: GodotUICloseConfigRegistry): ui.UIClosePolicy | undefined;
+    /**
+     * 按分组扫描顺序查找当前最上层且响应该输入触发源的 Godot UI。
+     * @param options 查找参数。
+     * @returns 命中结果；未命中时返回 `null`。
+     */
+    export function findTopmostResponsiveGodotUI(options: {
+        uiModule: Pick<ui.IUIModule, "hasUIGroup" | "getUIGroup">;
+        groupScanOrder?: readonly string[];
+        trigger: GodotUIInputCloseTrigger;
+        uiConfigRegistry?: GodotUICloseConfigRegistry;
+    }): GodotTopmostResponsiveUIResult | null;
+    /**
+     * 关闭当前最上层且响应该输入触发源（ESC / 返回键 / 手柄取消键）的 Godot UI。
+     * @param options 关闭参数。
+     * @returns 是否成功命中并触发关闭。
+     */
+    export function closeTopmostResponsiveGodotUI(options: {
+        uiModule: Pick<ui.IUIModule, "hasUIGroup" | "getUIGroup" | "closeUICtrl">;
+        groupScanOrder?: readonly string[];
+        trigger: GodotUIInputCloseTrigger;
+        uiConfigRegistry?: GodotUICloseConfigRegistry;
+        closeUserData?: Object;
+    }): boolean;
 }
 declare module "adapter/godot/storage/godot-storage-backend" {
     import * as fl from "src/fl-framework-core";
@@ -20380,35 +19651,6 @@ declare module "adapter/godot/audio/godot-audio-backend" {
         private applyPaused;
     }
 }
-declare module "adapter/godot/ui/godot-ui-mask-helper" {
-    import type { ColorRect, Control, Node } from "godot";
-    import { ui } from "src/fl-framework-core";
-    import { GodotMaskHostBindings } from "adapter/godot/runtime/godot-host-registry";
-    /**
-     * Ensures a standard Godot mask node exists below a UI root without requiring a top-level runtime `"godot"` import.
-     * @param root UI root node.
-     * @param nodeName Mask node name.
-     * @param hostBindings Optional pure-JS mask host bindings.
-     * @returns Existing or newly-created mask node.
-     */
-    export function ensureGodotMaskNode(root: Node, nodeName?: string, hostBindings?: GodotMaskHostBindings): ColorRect;
-    /**
-     * Applies standard mask visual and input blocking behavior.
-     * @param maskNode Mask control.
-     * @param maskPolicy Framework mask policy.
-     * @param referenceNode Optional node used for sizing hints.
-     * @param hostBindings Optional pure-JS mask host bindings.
-     */
-    export function applyGodotMaskVisual(maskNode: Control, maskPolicy?: ui.UIMaskPolicy, referenceNode?: Control | null, hostBindings?: GodotMaskHostBindings): void;
-    /**
-     * Binds or clears close-on-mask-tap behavior.
-     * @param maskNode Mask control.
-     * @param handler Close callback.
-     * @param closePolicy Framework close policy.
-     * @param maskPolicy Framework mask policy.
-     */
-    export function bindGodotMaskClose(maskNode: Control, handler: (() => void) | null, closePolicy?: ui.UIClosePolicy, maskPolicy?: ui.UIMaskPolicy): void;
-}
 declare module "adapter/godot/ui/godot-virtual-list-adapter" {
     import { VirtualListController, VirtualListDataSource, VirtualListRenderFrame, VirtualListViewport } from "src/ui/virtual-list";
     /**
@@ -20464,9 +19706,9 @@ declare module "adapter/godot/ui/godot-virtual-list-adapter" {
     export function bindGodotVirtualList<T>(bridge: GodotVirtualListBridge<T>, source: VirtualListDataSource<T>): GodotVirtualListBinding<T>;
 }
 declare module "adapter/godot/index" {
-    import { asset, audio, Entity, http, net, objectPool, storage, timer, ui } from "src/fl-framework-core";
+    import { asset, audio, entity, Entity, http, net, objectPool, storage, timer, ui } from "src/fl-framework-core";
     import { LogicalAssetAddressResolver } from "adapter/common/asset-address-resolver";
-    import { GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotAssetHelperOptions, DefaultGodotAssetAddressResolverOptions, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotResolvedAssetAddress } from "adapter/godot/asset/godot-asset-helper";
+    import { GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotAssetHelperOptions, GodotNodeAssetBindingOptions, DefaultGodotAssetAddressResolverOptions, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotResolvedAssetAddress } from "adapter/godot/asset/godot-asset-helper";
     import { GodotAssetReleaseBackendOptions, GodotAssetReleaseBridge, GodotAssetReleaseBridgeHooks } from "adapter/godot/asset/godot-asset-release-backend";
     import type { GodotResourceLoaderAssetBridgeOptions, GodotResourceLoaderBundleResolver, GodotResourceLoaderRemoteLoader, GodotResourceTypeHintResolver } from "adapter/godot/asset/godot-resource-loader-asset-bridge";
     import { bindGodotFrameworkAdapters, bootstrapGodotFramework, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotEntityGroupBootstrapOptions, GodotFrameworkContext } from "adapter/godot/bootstrap/godot-framework-bootstrap";
@@ -20477,22 +19719,32 @@ declare module "adapter/godot/index" {
     import { GodotUIHandle } from "adapter/godot/ui/godot-ui-ctrl";
     import { GodotUIShowConfigRegistry } from "adapter/godot/ui/godot-ui-ctrl-helper";
     import { GodotUIGroupHelperOptions } from "adapter/godot/ui/godot-ui-group-helper";
+    import { applyGodotMaskVisual, bindGodotMaskClose, ensureGodotMaskNode } from "adapter/godot/ui/godot-ui-mask-helper";
+    import { closeTopmostResponsiveGodotUI, DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER, findTopmostResponsiveGodotUI, GodotTopmostResponsiveUIResult, GodotUICloseConfigRegistry, GodotUIInputCloseTrigger, resolveGodotUIClosePolicy } from "adapter/godot/ui/godot-ui-close-helper";
     import { GodotStorageBackendHooks, GodotStorageBackendOptions } from "adapter/godot/storage/godot-storage-backend";
     import type { GodotAudioBackendHooks, GodotAudioParentNodeLike, GodotAudioPlayerBackendOptions, GodotAudioStreamPlayerLike } from "adapter/godot/audio/godot-audio-backend";
-    import type { GodotHostBindings, GodotMaskHostBindings, GodotResourceLoaderHost } from "adapter/godot/runtime/godot-host-registry";
+    import { configureGodotHostBindings, getGodotHostBindings, GodotHostBindings, GodotHostColorRectLike, GodotHostControlLike, GodotHostNodeLike, GodotHostPackedSceneLike, GodotMaskHostBindings, GodotResourceLoaderHost } from "adapter/godot/runtime/godot-host-registry";
     import type { GodotNativeNodeHandleOptions } from "adapter/godot/runtime/godot-native-node-handle";
     /**
      * Godot 适配器函数门面。
-     * 这里只保留可直接调用的桥接函数。
+     * 汇总宿主桥接装配、UI 遮罩与顶层返回键关闭助手等可直接调用的桥接函数。
      */
     export const godotAdapter: {
         bindGodotFrameworkAdapters: typeof bindGodotFrameworkAdapters;
         bootstrapGodotFramework: typeof bootstrapGodotFramework;
         createGodotNetworkChannel: typeof createGodotNetworkChannel;
+        configureGodotHostBindings: typeof configureGodotHostBindings;
+        getGodotHostBindings: typeof getGodotHostBindings;
+        ensureGodotMaskNode: typeof ensureGodotMaskNode;
+        applyGodotMaskVisual: typeof applyGodotMaskVisual;
+        bindGodotMaskClose: typeof bindGodotMaskClose;
+        resolveGodotUIClosePolicy: typeof resolveGodotUIClosePolicy;
+        findTopmostResponsiveGodotUI: typeof findTopmostResponsiveGodotUI;
+        closeTopmostResponsiveGodotUI: typeof closeTopmostResponsiveGodotUI;
     };
-    export { LogicalAssetAddressResolver };
-    export type { GodotResolvedAssetAddress, GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotAssetHelperOptions, DefaultGodotAssetAddressResolverOptions, GodotAssetReleaseBridge, GodotAssetReleaseBridgeHooks, GodotAssetReleaseBackendOptions, GodotResourceLoaderAssetBridgeOptions, GodotResourceLoaderBundleResolver, GodotResourceLoaderRemoteLoader, GodotResourceTypeHintResolver, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotEntityGroupBootstrapOptions, GodotFrameworkContext, GodotHostBindings, GodotMaskHostBindings, GodotResourceLoaderHost, GodotNativeNodeHandleOptions, GodotEntityHandle, GodotEntityPrefabConfig, GodotEntityPrefabRegistry, GodotEncodedPacket, GodotNetworkCodec, GodotUIHandle, GodotUIShowConfigRegistry, GodotUIGroupHelperOptions, GodotStorageBackendHooks, GodotStorageBackendOptions, GodotAudioBackendHooks, GodotAudioParentNodeLike, GodotAudioPlayerBackendOptions, GodotAudioStreamPlayerLike };
-    export { asset, audio, objectPool, ui, Entity, net, http, storage, timer };
+    export { LogicalAssetAddressResolver, DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER };
+    export type { GodotResolvedAssetAddress, GodotAssetAddressResolver, GodotAssetBridge, GodotAssetBridgeHooks, GodotNodeAssetBindingOptions, GodotMissingAssetBridgeContext, GodotMissingAssetBridgeMessageFactory, GodotAssetHelperOptions, DefaultGodotAssetAddressResolverOptions, GodotAssetReleaseBridge, GodotAssetReleaseBridgeHooks, GodotAssetReleaseBackendOptions, GodotResourceLoaderAssetBridgeOptions, GodotResourceLoaderBundleResolver, GodotResourceLoaderRemoteLoader, GodotResourceTypeHintResolver, GodotFrameworkAdapterOptions, GodotFrameworkBootstrapOptions, GodotEntityGroupBootstrapOptions, GodotFrameworkContext, GodotHostBindings, GodotHostNodeLike, GodotHostControlLike, GodotHostColorRectLike, GodotHostPackedSceneLike, GodotMaskHostBindings, GodotResourceLoaderHost, GodotNativeNodeHandleOptions, GodotEntityHandle, GodotEntityPrefabConfig, GodotEntityPrefabRegistry, GodotEncodedPacket, GodotNetworkCodec, GodotUIHandle, GodotUIShowConfigRegistry, GodotUIGroupHelperOptions, GodotUIInputCloseTrigger, GodotUICloseConfigRegistry, GodotTopmostResponsiveUIResult, GodotStorageBackendHooks, GodotStorageBackendOptions, GodotAudioBackendHooks, GodotAudioParentNodeLike, GodotAudioPlayerBackendOptions, GodotAudioStreamPlayerLike };
+    export { asset, audio, objectPool, ui, entity, Entity, net, http, storage, timer };
     export * from "adapter/godot/bootstrap/godot-framework-bootstrap";
     export * from "adapter/godot/asset/godot-asset-helper";
     export * from "adapter/godot/asset/godot-asset-release-backend";
@@ -20503,6 +19755,7 @@ declare module "adapter/godot/index" {
     export * from "adapter/godot/ui/godot-ui-ctrl-helper";
     export * from "adapter/godot/ui/godot-ui-group-helper";
     export * from "adapter/godot/ui/godot-ui-mask-helper";
+    export * from "adapter/godot/ui/godot-ui-close-helper";
     export * from "adapter/godot/ui/godot-virtual-list-adapter";
     export * from "adapter/godot/entity/godot-entity";
     export * from "adapter/godot/entity/godot-entity-helper";
@@ -21143,10 +20396,20 @@ declare module "src/network/extensions/protobuf/protobuf-message-receive-body-ha
         handler(data: NetDataType, messageObject: NetResponseObject): boolean;
     }
 }
+declare module "src/network/extensions/protobuf/protobuf-reflection-runtime" {
+    import * as protobuf from "protobufjs/light";
+    /**
+     * 为 `protobufjs/light` 安装零 `Function()` / 零 `eval()` 的纯闭包反射编解码内核。
+     * 完全对齐 `protobufjs` 标准 wire 协议（标量、64 位 Long、Enum、嵌套消息、repeated packed/unpacked、map、oneof、required 校验与 wrappers），
+     * 确保微信/抖音小游戏平台运行与代码安全提审 100% 通过。
+     * @param pb `protobufjs` 命名空间对象。
+     */
+    export function installProtobufReflectionRuntime(pb?: typeof protobuf): void;
+}
 declare module "src/network/extensions/protobuf/protobuf-network-channel-helper" {
-    import * as protobufjs from "protobufjs";
+    import * as protobufjs from "protobufjs/light";
     import { BaseNetworkChannelHelper } from "src/network/adapter/index";
-    import { NetDataType } from "src/network/enum/net-enum";
+    import { NetBinaryType, NetDataType } from "src/network/enum/net-enum";
     import { NetMessageType } from "src/network/enum/net-message-type";
     import { INetChannel } from "src/network/interface/i-net-channel";
     import { NetRequestObject } from "src/network/adapter/index";
@@ -21164,7 +20427,7 @@ declare module "src/network/extensions/protobuf/protobuf-network-channel-helper"
         private readonly _messageNameToCmdMap;
         private readonly _cmdToMessageNameMap;
         private _isInit;
-        get binaryType(): BinaryType;
+        get binaryType(): NetBinaryType;
         init(channel: INetChannel): void;
         prepareConnect(): void;
         /**
@@ -21234,6 +20497,7 @@ declare module "src/network/extensions/protobuf/index" {
     export * from "src/network/extensions/protobuf/protobuf-message-receive-header-handler";
     export * from "src/network/extensions/protobuf/protobuf-message-receive-body-handler";
     export * from "src/network/extensions/protobuf/protobuf-network-channel-helper";
+    export * from "src/network/extensions/protobuf/protobuf-reflection-runtime";
 }
 declare module "src/entries/subpaths/fl-framework.full" {
     export * from "src/fl-framework-core";
@@ -21311,7 +20575,7 @@ declare module "src/hot-update/hot-update-types" {
         /** manifest 版本号。 */
         readonly version: string;
         /** 框架生成或业务提供的版本槽编号。 */
-        readonly versionId?: string;
+        readonly versionId?: string | null;
         /** manifest 内容 hash。 */
         readonly manifestHash?: string;
         /** 当前资源包对应的原生包版本。 */
@@ -21776,6 +21040,497 @@ declare module "src/entries/subpaths/fl-framework.hot-update.core" {
     export * as hotUpdate from "src/hot-update/index";
     export * from "src/hot-update/index";
 }
+declare module "adapter/minigame/minigame-types" {
+    /**
+     * 小游戏 HTTP 请求成功回调载荷。
+     */
+    export interface MiniGameRequestSuccessResult {
+        /** 响应数据（文本、JSON 对象或 `ArrayBuffer`）。 */
+        data: unknown;
+        /** HTTP 状态码（如 200、404、500）。 */
+        statusCode: number;
+        /** 响应头键值表。 */
+        header?: Record<string, unknown>;
+        /** 错误或状态描述文本。 */
+        errMsg?: string;
+    }
+    /**
+     * 小游戏通用失败回调载荷。
+     */
+    export interface MiniGameFailResult {
+        /** 平台错误描述文本。 */
+        errMsg?: string;
+        /** 可选平台错误码。 */
+        errno?: number;
+    }
+    /**
+     * 小游戏 HTTP 请求参数契约（兼容 `wx.request` / `tt.request`）。
+     */
+    export interface MiniGameRequestOptions {
+        /** 请求 URL。 */
+        url: string;
+        /** 请求方法。 */
+        method?: string;
+        /** 请求负载数据。 */
+        data?: unknown;
+        /** 请求头键值表。 */
+        header?: Record<string, string>;
+        /** 超时时间（毫秒）。 */
+        timeout?: number;
+        /** 响应文本解析格式（`"json"` 或 `"其他"`）。 */
+        dataType?: string;
+        /** 响应内容载体类型（`"text"` 或 `"arraybuffer"`）。 */
+        responseType?: "text" | "arraybuffer";
+        /** 请求完成成功回调。 */
+        success?: (res: MiniGameRequestSuccessResult) => void;
+        /** 请求失败回调。 */
+        fail?: (err: MiniGameFailResult) => void;
+    }
+    /**
+     * 小游戏在途 HTTP 请求任务句柄。
+     */
+    export interface MiniGameRequestTask {
+        /**
+         * 中止当前在途请求。
+         */
+        abort?(): void;
+    }
+    /**
+     * 小游戏 `connectSocket` 参数契约。
+     */
+    export interface MiniGameSocketConnectOptions {
+        /** WebSocket 目标地址（`wss://...`）。 */
+        url: string;
+        /** 可选子协议数组。 */
+        protocols?: string[];
+        /** 显式要求创建独立多实例 `SocketTask`（兼容支付宝/部分宿主多连接开关）。 */
+        multiple?: boolean;
+        /** 接口调用失败回调。 */
+        fail?: (err: MiniGameFailResult) => void;
+    }
+    /**
+     * 小游戏 `SocketTask.send` 参数契约。
+     */
+    export interface MiniGameSocketSendOptions {
+        /** 待发送的字符串或 `ArrayBuffer`。 */
+        data: string | ArrayBuffer;
+        /** 发送失败回调。 */
+        fail?: (err: MiniGameFailResult) => void;
+    }
+    /**
+     * 小游戏 `SocketTask.close` 参数契约。
+     */
+    export interface MiniGameSocketCloseOptions {
+        /** WebSocket 标准关闭码，默认 `1000`。 */
+        code?: number;
+        /** 关闭原因描述。 */
+        reason?: string;
+    }
+    /**
+     * 小游戏独立 WebSocket 连接句柄契约（`wx.connectSocket` 返回值）。
+     */
+    export interface MiniGameSocketTask {
+        /**
+         * 发送帧数据。
+         * @param options 发送参数。
+         */
+        send(options: MiniGameSocketSendOptions): void;
+        /**
+         * 关闭当前连接。
+         * @param options 可选关闭码与原因。
+         */
+        close(options?: MiniGameSocketCloseOptions): void;
+        /**
+         * 监听连接握手完成事件。
+         * @param listener 连接打开回调。
+         */
+        onOpen(listener: (res?: unknown) => void): void;
+        /**
+         * 监听下行数据包到达事件。
+         * @param listener 消息接收回调。
+         */
+        onMessage(listener: (res: {
+            data: string | ArrayBuffer;
+        }) => void): void;
+        /**
+         * 监听连接关闭事件。
+         * @param listener 连接关闭回调。
+         */
+        onClose(listener: (res?: {
+            code?: number;
+            reason?: string;
+        }) => void): void;
+        /**
+         * 监听连接错误事件。
+         * @param listener 错误回调。
+         */
+        onError(listener: (err?: MiniGameFailResult) => void): void;
+    }
+    /**
+     * 小游戏同步存储元信息（`getStorageInfoSync` 返回值）。
+     */
+    export interface MiniGameStorageInfo {
+        /** 当前已持久化的全部键名列表。 */
+        keys: string[];
+        /** 当前已占用空间（KB）。 */
+        currentSize?: number;
+        /** 存储容量上限（KB）。 */
+        limitSize?: number;
+    }
+    /**
+     * 小游戏系统内存告警载荷（`onMemoryWarning` 回调参数）。
+     */
+    export interface MiniGameMemoryWarningResult {
+        /** 告警等级（Android 常见 `5` / `10` / `15`；iOS 无等级时为 `undefined`）。 */
+        level?: number;
+    }
+    /**
+     * 微信 / 抖音 / 快手 / 渠道小游戏跨宿主最小 API 契约（零外部平台 d.ts 依赖）。
+     */
+    export interface MiniGameHost {
+        /**
+         * 发起 HTTPS 网络请求。
+         * @param options 请求配置。
+         * @returns 可取消的请求任务句柄。
+         */
+        request?(options: MiniGameRequestOptions): MiniGameRequestTask | void;
+        /**
+         * 创建独立 WebSocket 连接实例。
+         * @param options 连接参数。
+         * @returns 独立 `SocketTask` 实例。
+         */
+        connectSocket?(options: MiniGameSocketConnectOptions): MiniGameSocketTask;
+        /**
+         * 同步读取本地存储键值。
+         * @param key 键名。
+         * @returns 存储值（不存在时通常返回 `""` 或 `undefined`）。
+         */
+        getStorageSync?(key: string): unknown;
+        /**
+         * 同步写入本地存储键值。
+         * @param key 键名。
+         * @param data 待存储数据。
+         */
+        setStorageSync?(key: string, data: unknown): void;
+        /**
+         * 同步移除单个本地存储键。
+         * @param key 键名。
+         */
+        removeStorageSync?(key: string): void;
+        /**
+         * 同步清空全部本地存储。
+         */
+        clearStorageSync?(): void;
+        /**
+         * 同步读取本地存储全量键列表与容量信息。
+         * @returns 存储统计信息。
+         */
+        getStorageInfoSync?(): MiniGameStorageInfo;
+        /**
+         * 监听小游戏切回前台事件。
+         * @param listener 前台恢复回调。
+         */
+        onShow?(listener: (res?: unknown) => void): void;
+        /**
+         * 取消监听小游戏切回前台事件。
+         * @param listener 前台恢复回调。
+         */
+        offShow?(listener: (res?: unknown) => void): void;
+        /**
+         * 监听小游戏退至后台事件。
+         * @param listener 后台挂起回调。
+         */
+        onHide?(listener: () => void): void;
+        /**
+         * 取消监听小游戏退至后台事件。
+         * @param listener 后台挂起回调。
+         */
+        offHide?(listener: () => void): void;
+        /**
+         * 监听系统音频中断开始（如来电、闹钟、激励视频广告弹出）。
+         * @param listener 中断开始回调。
+         */
+        onAudioInterruptionBegin?(listener: () => void): void;
+        /**
+         * 取消监听系统音频中断开始。
+         * @param listener 中断开始回调。
+         */
+        offAudioInterruptionBegin?(listener: () => void): void;
+        /**
+         * 监听系统音频中断结束。
+         * @param listener 中断结束回调。
+         */
+        onAudioInterruptionEnd?(listener: () => void): void;
+        /**
+         * 取消监听系统音频中断结束。
+         * @param listener 中断结束回调。
+         */
+        offAudioInterruptionEnd?(listener: () => void): void;
+        /**
+         * 监听系统低内存告警事件。
+         * @param listener 内存告警回调。
+         */
+        onMemoryWarning?(listener: (res?: MiniGameMemoryWarningResult) => void): void;
+        /**
+         * 取消监听系统低内存告警事件。
+         * @param listener 内存告警回调。
+         */
+        offMemoryWarning?(listener: (res?: MiniGameMemoryWarningResult) => void): void;
+    }
+    /**
+     * 按“显式注入 > `globalThis.wx` > `globalThis.tt` > `globalThis.ks` > `globalThis.qg`”顺序解析小游戏全局宿主对象。
+     * @param explicit 可选显式传入的小游戏宿主对象。
+     * @returns 小游戏宿主对象；未检测到时返回 `null`。
+     */
+    export function tryResolveMiniGameHost(explicit?: MiniGameHost | null): MiniGameHost | null;
+    /**
+     * 解析小游戏宿主对象，若当前环境不存在任何小游戏宿主则抛出明确异常。
+     * @param explicit 可选显式传入的小游戏宿主对象。
+     * @returns 可用的小游戏宿主对象。
+     */
+    export function resolveMiniGameHost(explicit?: MiniGameHost | null): MiniGameHost;
+}
+declare module "adapter/minigame/http/minigame-http-transport-backend" {
+    import * as fl from "src/fl-framework-core";
+    import { MiniGameHost } from "adapter/minigame/minigame-types";
+    /**
+     * 小游戏 HTTP 传输后端配置。
+     */
+    export interface MiniGameHttpTransportOptions {
+        /** 可选显式注入的小游戏宿主对象（如 `wx` 或 `tt`）；未传时自动探测全局宿主。 */
+        host?: MiniGameHost | null;
+    }
+    /**
+     * 基于微信/抖音小游戏 `wx.request` / `tt.request` 的 HTTP 传输后端实现。
+     * 支持 `RequestTask.abort()` 取消在途请求、JSON 自动解析回退以及超时/中断错误码精确映射。
+     */
+    export class MiniGameHttpTransportBackend implements fl.http.IHttpTransportBackend {
+        private readonly _options;
+        constructor(_options?: MiniGameHttpTransportOptions);
+        /**
+         * 发送单次小游戏 HTTP 请求。
+         * @param request 归一化请求描述。
+         * @returns 支持取消的传输执行句柄。
+         */
+        send(request: fl.http.HttpTransportRequest): fl.http.HttpTransportExecution;
+    }
+}
+declare module "adapter/minigame/network/minigame-net-socket" {
+    import * as fl from "src/fl-framework-core";
+    import { MiniGameHost } from "adapter/minigame/minigame-types";
+    /**
+     * 小游戏 WebSocket `SocketTask` 工厂配置。
+     */
+    export interface MiniGameSocketOptions {
+        /** 可选显式注入的小游戏宿主对象（如 `wx` 或 `tt`）。 */
+        host?: MiniGameHost | null;
+    }
+    /**
+     * 基于微信/抖音小游戏独立 `SocketTask` 的网络传输实现。
+     * 支持多通道并发连接（不污染全局单连接回调），并自动将 `Uint8Array` 视图安全切片为紧凑 `ArrayBuffer`。
+     */
+    export class MiniGameNetSocket implements fl.net.INetSocket {
+        private readonly _address;
+        private readonly _protocols?;
+        private readonly _options;
+        private _socketTask;
+        private _isConnected;
+        private _isDisposed;
+        private _onOpen;
+        private _onMessage;
+        private _onClose;
+        private _onError;
+        constructor(_address: string, _protocols?: string | string[] | undefined, _options?: MiniGameSocketOptions);
+        /** 当前底层连接是否处于已建立状态。 */
+        get isConnected(): boolean;
+        /**
+         * 初始化底层事件回调。
+         * @param onOpen 连接打开回调。
+         * @param onMessage 消息接收回调。
+         * @param onClose 连接关闭回调。
+         * @param onError 连接错误回调。
+         */
+        initHandler(onOpen?: (data: unknown) => void, onMessage?: (data: unknown) => void, onClose?: (data: unknown) => void, onError?: (data: unknown) => void): void;
+        /**
+         * 初始化二进制接收格式（小游戏 `SocketTask` 原生直接派发 `ArrayBuffer`）。
+         * @param _binaryType 二进制类型提示。
+         */
+        initBinaryType(_binaryType?: unknown): void;
+        /**
+         * 发起异步 WebSocket 连接。
+         * @returns 握手成功返回 `true`，失败返回 `false`。
+         */
+        connectAsync(): Promise<boolean>;
+        /**
+         * 发送字符串或二进制消息帧。
+         * @param data 待发送数据。
+         */
+        send(data: fl.net.NetDataType): void;
+        /**
+         * 主动关闭当前 `SocketTask`。
+         */
+        close(): void;
+        /**
+         * 销毁连接对象并解绑全部上层处理器。
+         */
+        shutDown(): void;
+    }
+    /**
+     * 创建可直接注入 `NetworkModule.setSocketFactory` 的小游戏 `SocketTask` 工厂函数。
+     * @param options 可选宿主配置。
+     * @returns `NetSocketFactory` 工厂函数。
+     */
+    export function createMiniGameSocketFactory(options?: MiniGameSocketOptions): fl.net.NetSocketFactory;
+}
+declare module "adapter/minigame/storage/minigame-storage-backend" {
+    import * as fl from "src/fl-framework-core";
+    import { MiniGameHost } from "adapter/minigame/minigame-types";
+    /**
+     * 小游戏同步存储后端初始化参数。
+     */
+    export interface MiniGameStorageBackendOptions {
+        /** 可选显式注入的小游戏宿主对象（如 `wx` 或 `tt`）。 */
+        host?: MiniGameHost | null;
+        /** 当宿主存储 API 不可用时是否回退到内存存储，默认 `true`。 */
+        fallbackToMemory?: boolean;
+    }
+    /**
+     * 基于微信/抖音小游戏 `getStorageSync` / `setStorageSync` / `getStorageInfoSync().keys` 的存储后端。
+     * 彻底解决小游戏模拟 `localStorage` 缺少 `key(i)` 导致 `StorageModule.clearScope()` 无法遍历键列表的问题。
+     */
+    export class MiniGameStorageBackend implements fl.storage.IStorageBackend {
+        private readonly _options;
+        private readonly _memoryFallback;
+        constructor(_options?: MiniGameStorageBackendOptions);
+        /**
+         * 读取指定键的字符串值。
+         * @param key 完整存储键。
+         * @returns 字符串值，不存在时返回 `null`。
+         */
+        getItem(key: string): string | null;
+        /**
+         * 写入指定键的字符串值。
+         * @param key 完整存储键。
+         * @param value 待存储文本。
+         */
+        setItem(key: string, value: string): void;
+        /**
+         * 删除指定键。
+         * @param key 完整存储键。
+         */
+        removeItem(key: string): void;
+        /**
+         * 清空全部存储内容。
+         */
+        clear(): void;
+        /**
+         * 获取当前小游戏存储中的全部键名列表。
+         * @returns 全部键名数组。
+         */
+        getAllKeys(): string[];
+        private readHostKeys;
+        private resolveValidHost;
+        private resolveMemory;
+    }
+}
+declare module "adapter/minigame/lifecycle/minigame-lifecycle-binder" {
+    import * as fl from "src/fl-framework-core";
+    import { MiniGameHost } from "adapter/minigame/minigame-types";
+    /**
+     * 小游戏系统生命周期与低内存协同绑定配置。
+     */
+    export interface MiniGameLifecycleOptions {
+        /** 可选显式注入的小游戏宿主对象（如 `wx` 或 `tt`）。 */
+        host?: MiniGameHost | null;
+        /** 可选关联的音频模块（不传则自动查询已注册的 `AudioModule`）。 */
+        audioModule?: fl.audio.IAudioModule | null;
+        /** 可选关联的定时器模块（配合 `pauseTimersOnHide` 使用）。 */
+        timerModule?: fl.timer.ITimerModule | null;
+        /** 可选关联的资源模块（在收到系统 `onMemoryWarning` 时自动执行低内存清理）。 */
+        assetModule?: fl.asset.IFLAssetModule | null;
+        /** 退至后台（`onHide`）时是否自动暂停 `TimerModule` 并在切回前台时恢复，默认 `false`。 */
+        pauseTimersOnHide?: boolean;
+        /** 收到系统低内存告警时是否自动调用 `FLAssetModule.runLowMemoryCleanup`，默认 `true`。 */
+        cleanupAssetsOnMemoryWarning?: boolean;
+        /** 判定为严重内存告警（`"critical"`）的系统告警阈值，默认 `15`（Android `TRIM_MEMORY_RUNNING_CRITICAL`）。 */
+        criticalMemoryWarningLevel?: number;
+        /** 可选业务侧前台恢复附加回调。 */
+        onShow?: (res?: unknown) => void;
+        /** 可选业务侧后台挂起附加回调。 */
+        onHide?: () => void;
+        /** 可选业务侧低内存告警附加回调。 */
+        onMemoryWarning?: (level: fl.asset.AssetLowMemoryLevel, rawLevel?: number) => void;
+    }
+    /**
+     * 小游戏系统生命周期监听订阅句柄。
+     */
+    export interface MiniGameLifecycleSubscription {
+        /**
+         * 解绑全部已注册的小游戏生命周期与内存告警回调。
+         */
+        dispose(): void;
+    }
+    /**
+     * 将微信/抖音小游戏前后台切换、系统音频打断（来电/激励广告）及低内存告警自动桥接到框架模块。
+     * @param options 生命周期桥接参数。
+     * @returns 可解绑的订阅句柄。
+     */
+    export function bindMiniGameLifecycle(options?: MiniGameLifecycleOptions): MiniGameLifecycleSubscription;
+}
+declare module "adapter/minigame/bootstrap/minigame-adapter-bootstrap" {
+    import { MiniGameLifecycleOptions, MiniGameLifecycleSubscription } from "adapter/minigame/lifecycle/minigame-lifecycle-binder";
+    import { MiniGameHost } from "adapter/minigame/minigame-types";
+    /**
+     * 一键装配微信/抖音小游戏跨宿主薄适配层的配置项。
+     */
+    export interface MiniGameAdapterBootstrapOptions {
+        /** 可选显式传入的小游戏宿主对象（如 `wx` 或 `tt`）；未传时自动探测全局宿主。 */
+        host?: MiniGameHost | null;
+        /** 是否将 `MiniGameHttpTransportBackend` 注入到 `HttpModule`，默认 `true`。 */
+        bindHttp?: boolean;
+        /** 是否将独立 `SocketTask` 工厂注入到 `NetworkModule`，默认 `true`。 */
+        bindNetworkSocket?: boolean;
+        /** 是否将 `MiniGameStorageBackend` 注入到 `StorageModule`，默认 `true`。 */
+        bindStorage?: boolean;
+        /** 是否自动绑定前后台焦点、音频中断恢复与低内存清理生命周期，默认 `true`。 */
+        bindLifecycle?: boolean | Omit<MiniGameLifecycleOptions, "host">;
+    }
+    /**
+     * 小游戏适配层一键安装返回句柄。
+     */
+    export interface MiniGameAdapterBootstrapHandle {
+        /** 本次是否成功检测到小游戏宿主并完成挂载。 */
+        readonly installed: boolean;
+        /** 检测到的宿主对象或 `null`。 */
+        readonly host: MiniGameHost | null;
+        /** 生命周期监听订阅句柄。 */
+        readonly lifecycle: MiniGameLifecycleSubscription | null;
+        /**
+         * 解绑小游戏系统生命周期监听。
+         */
+        dispose(): void;
+    }
+    /**
+     * 按需为当前进程安装微信/抖音小游戏传输、存储与生命周期适配（在非小游戏 H5/Native 环境下若未显式传入 `host` 则安全空转返回 `installed: false`）。
+     * @param options 装配选项。
+     * @returns 安装结果与生命周期解绑句柄。
+     */
+    export function installMiniGameAdapters(options?: MiniGameAdapterBootstrapOptions): MiniGameAdapterBootstrapHandle;
+}
+declare module "adapter/minigame/index" {
+    /**
+     * 微信 / 抖音 / 渠道小游戏跨宿主薄适配层公共导出。
+     */
+    export * from "adapter/minigame/minigame-types";
+    export * from "adapter/minigame/http/minigame-http-transport-backend";
+    export * from "adapter/minigame/network/minigame-net-socket";
+    export * from "adapter/minigame/storage/minigame-storage-backend";
+    export * from "adapter/minigame/lifecycle/minigame-lifecycle-binder";
+    export * from "adapter/minigame/bootstrap/minigame-adapter-bootstrap";
+}
+declare module "src/entries/subpaths/fl-framework.minigame" {
+    export * from "adapter/minigame/index";
+}
 declare module "src/entries/subpaths/fl-framework.mvvm" {
     /**
      * `fl-framework/mvvm` 按需子路径入口。
@@ -21799,8 +21554,9 @@ declare module "src/network/decorator/index" {
     export * from "src/network/decorator/net-decorator";
 }
 declare module "src/network/interface/i-net-interface" {
+    import { NetBlobLike } from "src/network/enum/net-enum";
     /** WebSocket 消息数据类型。 */
-    export type WSData = string | ArrayBufferLike | Blob | ArrayBufferView;
+    export type WSData = string | ArrayBufferLike | NetBlobLike | ArrayBufferView;
     /** WebSocket 协议回调函数类型。 */
     export type WSCallFunc = (cmd: number, data: any) => void;
     /** WebSocket 事件回调函数类型。 */
@@ -21908,130 +21664,8 @@ declare module "src/mvvm/mobx/mobx" {
     export const toJS: any;
 }
 
-declare module "godot" {
-    export class Object {
-    }
-
-    export class RefCounted extends Object {
-    }
-
-    export class Resource extends RefCounted {
-        resource_path?: string;
-    }
-
-    export class Node extends Object {
-        name: string;
-        visible: boolean;
-        z_index: number;
-        process_mode: number;
-        position?: Vector2 | Vector3 | Object;
-        rotation?: number | Vector3 | Object;
-        scale?: Vector2 | Vector3 | Object;
-        transform?: Object;
-        modulate?: Color | Object;
-
-        constructor(name?: string);
-
-        add_child(node: Node, force_readable_name?: boolean, internal?: number): void;
-        remove_child(node: Node): void;
-        get_parent(): Node | null;
-        get_child_count(): number;
-        get_child(index: number): Node | null;
-        move_child(node: Node, to_position: number): void;
-        queue_free(): void;
-        is_queued_for_deletion(): boolean;
-        get_node_or_null(path: string): Node | null;
-        find_child(pattern: string, recursive?: boolean, owned?: boolean): Node | null;
-        set_process_input(enable: boolean): void;
-        connect(signal: string, callable: unknown, flags?: number): number;
-        disconnect(signal: string, callable: unknown): void;
-        emit_signal(signal: string, ...args: unknown[]): void;
-        play?(animationName: string, customBlend?: number, customSpeed?: number, fromEnd?: boolean): void;
-        stop?(reset?: boolean): void;
-    }
-
-    export class CanvasLayer extends Node {
-    }
-
-    export class Control extends Node {
-        mouse_filter: Control.MouseFilter;
-        anchor_left: number;
-        anchor_top: number;
-        anchor_right: number;
-        anchor_bottom: number;
-        offset_left: number;
-        offset_top: number;
-        offset_right: number;
-        offset_bottom: number;
-        grow_horizontal: number;
-        grow_vertical: number;
-        custom_minimum_size?: Vector2;
-        size?: Vector2;
-    }
-
-    export namespace Control {
-        export enum MouseFilter {
-            MOUSE_FILTER_STOP = 0,
-            MOUSE_FILTER_PASS = 1,
-            MOUSE_FILTER_IGNORE = 2
-        }
-    }
-
-    export class Color {
-        r: number;
-        g: number;
-        b: number;
-        a: number;
-
-        constructor(r?: number, g?: number, b?: number, a?: number);
-    }
-
-    export class ColorRect extends Control {
-        color: Color;
-    }
-
-    export class InputEvent extends Object {
-    }
-
-    export class InputEventMouseButton extends InputEvent {
-        button_index: number;
-        pressed: boolean;
-    }
-
-    export class PackedScene<TNode extends Node = Node> extends Resource {
-        can_instantiate(): boolean;
-        instantiate(edit_state?: number): TNode;
-    }
-
-    export class ResourceLoader extends Object {
-        static exists(path: string, type_hint?: string): boolean;
-        static has_cached(path: string): boolean;
-        static load<T extends Resource = Resource>(path: string, type_hint?: string, cache_mode?: ResourceLoader.CacheMode | number): T | null;
-        static load_threaded_request(path: string, type_hint?: string, use_sub_threads?: boolean, cache_mode?: ResourceLoader.CacheMode | number): number;
-    }
-
-    export namespace ResourceLoader {
-        export enum CacheMode {
-            CACHE_MODE_IGNORE = 0,
-            CACHE_MODE_REUSE = 1,
-            CACHE_MODE_REPLACE = 2
-        }
-    }
-
-    export class Vector2 {
-        x: number;
-        y: number;
-
-        constructor(x?: number, y?: number);
-    }
-
-    export class Vector3 {
-        x: number;
-        y: number;
-        z: number;
-
-        constructor(x?: number, y?: number, z?: number);
-    }
+declare module "protobufjs/light" {
+    export * from "protobufjs";
 }
 
 declare module "fl-framework" {
@@ -22049,10 +21683,14 @@ declare module "fl-framework/profiler" {
 declare module "fl-framework/hot-update" {
     export * from "src/entries/subpaths/fl-framework.hot-update.core";
 }
+declare module "fl-framework/minigame" {
+    export * from "src/entries/subpaths/fl-framework.minigame";
+}
 declare module "fl-framework/full" {
     export * from "src/entries/fl-framework.godot";
     export * as mvvm from "src/entries/subpaths/fl-framework.mvvm";
     export * as protobuf from "src/entries/subpaths/fl-framework.protobuf";
+    export * as minigame from "src/entries/subpaths/fl-framework.minigame";
     export * from "src/entries/subpaths/fl-framework.profiler";
     export * from "src/entries/subpaths/fl-framework.hot-update.core";
 }

@@ -475,7 +475,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @returns 属性的原始值
      */
     getRawValue<K extends T>(property: K): M[K] {
-        return this.toRaw(this._trackedModel[property]);
+        return this.toRaw(this._trackedModel[property] as M[K]);
     }
 
     /**
@@ -485,7 +485,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
      * @returns 属性的原始值（仅转换第一层）
      */
     getRawValueShallow<K extends T>(property: K): M[K] {
-        return this.toRawShallow(this._trackedModel[property]);
+        return this.toRawShallow(this._trackedModel[property] as M[K]);
     }
 
     /**
@@ -530,8 +530,8 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
         }
 
         const disposer = reaction(
-            () => this._trackedModel[property],
-            (newValue, oldValue) => callback(newValue, oldValue),
+            () => this._trackedModel[property] as M[K],
+            (newValue, oldValue) => callback(newValue, oldValue as M[K]),
             {
                 fireImmediately,
                 delay: throttle,
@@ -599,7 +599,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 
         const disposer = reaction(
             () => array[index] as V,
-            (newValue, oldValue) => callback(newValue, oldValue),
+            (newValue, oldValue) => callback(newValue, oldValue as V),
             {
                 fireImmediately,
                 delay: throttle,
@@ -640,7 +640,7 @@ export class MVVM<M extends object, T extends keyof M = keyof M> implements MVVM
 
         const disposer = reaction(
             computedFn,
-            (newValue, oldValue) => callback(newValue, oldValue),
+            (newValue, oldValue) => callback(newValue, oldValue as V),
             {
                 fireImmediately,
                 delay: throttle,

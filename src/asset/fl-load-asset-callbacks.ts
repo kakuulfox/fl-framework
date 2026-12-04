@@ -11,9 +11,9 @@ import { LoadAssetDependencyAssetCallback, LoadAssetFailureCallback, LoadAssetSu
  */
 export class FLLoadAssetCallbacks {
     private readonly _loadAssetSuccessCallback: LoadAssetSuccessCallback;
-    private readonly _loadAssetFailureCallback: LoadAssetFailureCallback;
-    private readonly _loadAssetUpdateCallback: LoadAssetUpdateCallback;
-    private readonly _loadAssetDependencyAssetCallback: LoadAssetDependencyAssetCallback;
+    private readonly _loadAssetFailureCallback?: LoadAssetFailureCallback;
+    private readonly _loadAssetUpdateCallback?: LoadAssetUpdateCallback;
+    private readonly _loadAssetDependencyAssetCallback?: LoadAssetDependencyAssetCallback;
 
     constructor(loadAssetSuccessCallback: LoadAssetSuccessCallback, loadAssetFailureCallback?: LoadAssetFailureCallback, loadAssetUpdateCallback?: LoadAssetUpdateCallback, loadAssetDependencyAssetCallback?: LoadAssetDependencyAssetCallback) {
         if (!loadAssetSuccessCallback) {
@@ -35,20 +35,20 @@ export class FLLoadAssetCallbacks {
     /**
      * 加载资源失败回调函数。
     */
-    get loadAssetFailureCallback(): LoadAssetFailureCallback {
+    get loadAssetFailureCallback(): LoadAssetFailureCallback | undefined {
         return this._loadAssetFailureCallback;
     }
     /**
      * 加载资源更新回调函数。
     */
-    get loadAssetUpdateCallback(): LoadAssetUpdateCallback {
+    get loadAssetUpdateCallback(): LoadAssetUpdateCallback | undefined {
         return this._loadAssetUpdateCallback;
     }
 
     /**
      * 加载资源依赖资源回调函数。
     */
-    get loadAssetDependencyAssetCallback(): LoadAssetDependencyAssetCallback {
+    get loadAssetDependencyAssetCallback(): LoadAssetDependencyAssetCallback | undefined {
         return this._loadAssetDependencyAssetCallback;
     }
 }

@@ -163,7 +163,7 @@ export class TaskManager extends FLFrameworkModule implements ITaskModule {
             if (item.status != TaskStatus.Waiting && item.status != TaskStatus.Running) {
                 return false;
             }
-            item.onCancel(reason);
+            item.onCancel(reason ?? "");
             return true;
         }
 
@@ -181,7 +181,7 @@ export class TaskManager extends FLFrameworkModule implements ITaskModule {
                 continue;
             }
             try {
-                task.onCancel(reason);
+                task.onCancel(reason ?? "");
             } catch (error) {
                 cancelError ??= error;
             }

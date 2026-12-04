@@ -1,5 +1,7 @@
+import { NetBlobLike } from "../enum/net-enum";
+
 /** WebSocket 消息数据类型。 */
-export type WSData = string | ArrayBufferLike | Blob | ArrayBufferView;
+export type WSData = string | ArrayBufferLike | NetBlobLike | ArrayBufferView;
 
 /** WebSocket 协议回调函数类型。 */
 export type WSCallFunc = (cmd: number, data: any) => void;

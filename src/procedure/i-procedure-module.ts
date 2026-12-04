@@ -51,9 +51,9 @@ export interface IProcedureModule {
     /**
      * 获取指定流程实例。
      * @param procedureType 流程类型。
-     * @returns 流程实例。
+     * @returns 流程实例，不存在时返回 `null`。
      */
-    getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase;
+    getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase | null;
 
     /**
      * 导出当前流程模块诊断快照。

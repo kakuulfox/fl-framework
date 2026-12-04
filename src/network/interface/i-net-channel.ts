@@ -30,9 +30,9 @@ export interface INetChannel {
     channelId: number;
 
     /**
-     * 通道当前绑定的底层 Socket。
+     * 通道当前绑定的底层 Socket，未连接或已关闭时为 `null`。
      */
-    socket: INetSocket;
+    socket: INetSocket | null;
 
     /**
      * 获取通道是否已建立底层连接。

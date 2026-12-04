@@ -15,12 +15,12 @@ import { EntityGroup } from "./entity-group";
  * 实体显示请求上下文。
  */
 export class ShowEntityInfo implements IReference {
-    private _serialId: number;
-    private _entityId: number;
-    private _entityGroup: EntityGroup;
-    private _userData: Object;
-    private _entityAssetName: string;
-    private _prefabLoadConfig: IEntityPrefabLoadConfig | null;
+    private _serialId: number = 0;
+    private _entityId: number = 0;
+    private _entityGroup: EntityGroup = null!;
+    private _userData: Object | null = null;
+    private _entityAssetName: string = "";
+    private _prefabLoadConfig: IEntityPrefabLoadConfig | null = null;
 
     constructor() {
         this.clear();
@@ -44,7 +44,7 @@ export class ShowEntityInfo implements IReference {
     /**
      * 获取用户数据。
      */
-    get userData(): Object { return this._userData; }
+    get userData(): Object | null { return this._userData; }
 
     /**
      * 获取业务实体资源名。
@@ -66,12 +66,12 @@ export class ShowEntityInfo implements IReference {
      * @param prefabLoadConfig 资源加载配置。
      * @returns 显示实体信息对象。
      */
-    static create(serialId: number, entityId: number, entityGroup: EntityGroup, userData?: Object, entityAssetName?: string, prefabLoadConfig?: IEntityPrefabLoadConfig | null): ShowEntityInfo {
+    static create(serialId: number, entityId: number, entityGroup: EntityGroup, userData?: Object | null, entityAssetName?: string, prefabLoadConfig?: IEntityPrefabLoadConfig | null): ShowEntityInfo {
         let info = ReferencePool.acquire(ShowEntityInfo);
         info._serialId = serialId;
         info._entityId = entityId;
         info._entityGroup = entityGroup;
-        info._userData = userData;
+        info._userData = userData ?? null;
         info._entityAssetName = entityAssetName ?? "";
         info._prefabLoadConfig = prefabLoadConfig ?? null;
         return info;
@@ -83,7 +83,7 @@ export class ShowEntityInfo implements IReference {
     clear(): void {
         this._serialId = 0;
         this._entityId = 0;
-        this._entityGroup = null;
+        this._entityGroup = null!;
         this._userData = null;
         this._entityAssetName = "";
         this._prefabLoadConfig = null;

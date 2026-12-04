@@ -30,7 +30,7 @@ export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
             return 0;
         }
         let count = 0;
-        for (let node = this._first; node !== this._terminal; node = node.next) {
+        for (let node: LinkedListNode<T> | null = this._first; node && node !== this._terminal; node = node.next) {
             count++;
         }
         return count;
@@ -40,7 +40,7 @@ export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
         if (!this.isValid) {
             return false;
         }
-        for (let n = this._first; n && n !== this._terminal; n = n.next) {
+        for (let n: LinkedListNode<T> | null = this._first; n && n !== this._terminal; n = n.next) {
             if (n.value === node) {
                 return true;
             }
@@ -53,7 +53,7 @@ export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
     }
 
     *[Symbol.iterator](): Iterator<T, any, any> {
-        for (let current = this._first; current && current !== this._terminal; current = current.next) {
+        for (let current: LinkedListNode<T> | null = this._first; current && current !== this._terminal; current = current.next) {
             yield current.value;
         }
     }
@@ -61,7 +61,7 @@ export class FLFrameworkLinkedListRange<T> implements Iterable<T> {
 
 class Enumerator<T> implements Iterable<T> {
     private readonly _frameworkLinkedListRange: FLFrameworkLinkedListRange<T>;
-    private _current: LinkedListNode<T>;
+    private _current: LinkedListNode<T> | null;
     private _currentValue: T;
 
     constructor(frameworkLinkedListRange: FLFrameworkLinkedListRange<T>) {
@@ -97,7 +97,7 @@ class Enumerator<T> implements Iterable<T> {
     }
 
     *[Symbol.iterator](): Iterator<T, any, any> {
-        let current = this._current || null;
+        let current: LinkedListNode<T> | null = this._current || null;
         if (!current) {
             return;
         }

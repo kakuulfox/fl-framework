@@ -1,4 +1,4 @@
-import { asset, audio, Entity, http, net, objectPool, storage, timer, ui } from "../../src/fl-framework-core";
+import { asset, audio, entity, Entity, http, net, objectPool, storage, timer, ui } from "../../src/fl-framework-core";
 import { LogicalAssetAddressResolver } from "../common/asset-address-resolver";
 import {
     ConfigurableGodotAssetBridge,
@@ -8,6 +8,7 @@ import {
     GodotAssetBridgeHooks,
     GodotAssetHelper,
     GodotAssetHelperOptions,
+    GodotNodeAssetBindingOptions,
     DefaultGodotAssetAddressResolverOptions,
     GodotMissingAssetBridgeContext,
     GodotMissingAssetBridgeMessageFactory,
@@ -47,6 +48,20 @@ import {
 import { GodotUICtrl, GodotUIHandle } from "./ui/godot-ui-ctrl";
 import { GodotUICtrlHelper, GodotUIShowConfigRegistry } from "./ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper, GodotUIGroupHelperOptions } from "./ui/godot-ui-group-helper";
+import {
+    applyGodotMaskVisual,
+    bindGodotMaskClose,
+    ensureGodotMaskNode
+} from "./ui/godot-ui-mask-helper";
+import {
+    closeTopmostResponsiveGodotUI,
+    DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER,
+    findTopmostResponsiveGodotUI,
+    GodotTopmostResponsiveUIResult,
+    GodotUICloseConfigRegistry,
+    GodotUIInputCloseTrigger,
+    resolveGodotUIClosePolicy
+} from "./ui/godot-ui-close-helper";
 import { GodotStorageBackendHooks, GodotStorageBackendOptions } from "./storage/godot-storage-backend";
 import type {
     GodotAudioBackendHooks,
@@ -54,8 +69,14 @@ import type {
     GodotAudioPlayerBackendOptions,
     GodotAudioStreamPlayerLike
 } from "./audio/godot-audio-backend";
-import type {
+import {
+    configureGodotHostBindings,
+    getGodotHostBindings,
     GodotHostBindings,
+    GodotHostColorRectLike,
+    GodotHostControlLike,
+    GodotHostNodeLike,
+    GodotHostPackedSceneLike,
     GodotMaskHostBindings,
     GodotResourceLoaderHost
 } from "./runtime/godot-host-registry";
@@ -65,21 +86,30 @@ import type {
 
 /**
  * Godot 适配器函数门面。
- * 这里只保留可直接调用的桥接函数。
+ * 汇总宿主桥接装配、UI 遮罩与顶层返回键关闭助手等可直接调用的桥接函数。
  */
 export const godotAdapter = {
     bindGodotFrameworkAdapters,
     bootstrapGodotFramework,
-    createGodotNetworkChannel
+    createGodotNetworkChannel,
+    configureGodotHostBindings,
+    getGodotHostBindings,
+    ensureGodotMaskNode,
+    applyGodotMaskVisual,
+    bindGodotMaskClose,
+    resolveGodotUIClosePolicy,
+    findTopmostResponsiveGodotUI,
+    closeTopmostResponsiveGodotUI
 };
 
-export { LogicalAssetAddressResolver };
+export { LogicalAssetAddressResolver, DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER };
 
 export type {
     GodotResolvedAssetAddress,
     GodotAssetAddressResolver,
     GodotAssetBridge,
     GodotAssetBridgeHooks,
+    GodotNodeAssetBindingOptions,
     GodotMissingAssetBridgeContext,
     GodotMissingAssetBridgeMessageFactory,
     GodotAssetHelperOptions,
@@ -96,6 +126,10 @@ export type {
     GodotEntityGroupBootstrapOptions,
     GodotFrameworkContext,
     GodotHostBindings,
+    GodotHostNodeLike,
+    GodotHostControlLike,
+    GodotHostColorRectLike,
+    GodotHostPackedSceneLike,
     GodotMaskHostBindings,
     GodotResourceLoaderHost,
     GodotNativeNodeHandleOptions,
@@ -107,6 +141,9 @@ export type {
     GodotUIHandle,
     GodotUIShowConfigRegistry,
     GodotUIGroupHelperOptions,
+    GodotUIInputCloseTrigger,
+    GodotUICloseConfigRegistry,
+    GodotTopmostResponsiveUIResult,
     GodotStorageBackendHooks,
     GodotStorageBackendOptions,
     GodotAudioBackendHooks,
@@ -120,6 +157,7 @@ export {
     audio,
     objectPool,
     ui,
+    entity,
     Entity,
     net,
     http,
@@ -137,6 +175,7 @@ export * from "./ui/godot-ui-ctrl";
 export * from "./ui/godot-ui-ctrl-helper";
 export * from "./ui/godot-ui-group-helper";
 export * from "./ui/godot-ui-mask-helper";
+export * from "./ui/godot-ui-close-helper";
 export * from "./ui/godot-virtual-list-adapter";
 export * from "./entity/godot-entity";
 export * from "./entity/godot-entity-helper";

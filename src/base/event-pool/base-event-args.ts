@@ -1,21 +1,19 @@
 import { Identifiable } from "../data-struct/identifiable";
+import { EventKey } from "../data-struct/type";
 import { FlFrameworkEventArgs } from "../framework/core/fl-framework-event-args";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 14:21:01
- * @LastEditTime: 2025-03-31 17:22:13
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\event-pool\base-event-args.ts
- * @Description: 
+/**
+ * 事件参数抽象基类。
  */
 export abstract class BaseEventArgs extends Identifiable implements FlFrameworkEventArgs {
     abstract clear(): void;
-    public static readonly EVENT_ID: Symbol = BaseEventArgs.typeId;
+
+    public static readonly EVENT_ID: EventKey = /*#__PURE__*/ Symbol("BaseEventArgs");
+
     /**
-     * 事件类型编号
+     * 事件类型唯一标识。
      */
-    get id(): Symbol {
+    get id(): EventKey {
         return this.typeId;
-    };
+    }
 }

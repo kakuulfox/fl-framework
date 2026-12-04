@@ -5,6 +5,7 @@ import { createSubpathExportsRegressionCases } from "./subpath-exports.suite";
 import { createTimerAndAudioRegressionCases } from "./timer-and-audio.suite";
 import { RegressionTestCase } from "./types";
 import { createUtf8AndHttpRegressionCases } from "./utf8-and-http.suite";
+import { createV2OptimizationsRegressionCases } from "./v2-optimizations.suite";
 
 export type { RegressionTestCase } from "./types";
 
@@ -18,6 +19,7 @@ export function createCrossEngineRefactoringRegressionCases(): RegressionTestCas
         ...createGodotPureJsAdapterRegressionCases(),
         ...createSubpathExportsRegressionCases(),
         ...createAuditFixesRegressionCases(),
-        ...createTimerAndAudioRegressionCases()
+        ...createTimerAndAudioRegressionCases(),
+        ...createV2OptimizationsRegressionCases()
     ];
 }

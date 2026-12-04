@@ -134,8 +134,9 @@ export class GodotProfilerHudUICtrl extends GodotUICtrl {
 
     private openDetails(): void {
         const uiModule = FLFrameworkLaunch.getModule(ui.UIModule);
-        if (uiModule.hasUICtrl(GODOT_PROFILER_PANEL_UI_ID)) {
-            uiModule.activeUICtrl(uiModule.getUICtrl(GODOT_PROFILER_PANEL_UI_ID), {
+        const existingPanel = uiModule.getUICtrl(GODOT_PROFILER_PANEL_UI_ID);
+        if (existingPanel) {
+            uiModule.activeUICtrl(existingPanel, {
                 source: "GodotProfilerHudUICtrl"
             });
             return;

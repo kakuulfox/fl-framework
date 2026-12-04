@@ -1,28 +1,16 @@
-
-
-/*
- * @Author: Feeling
- * @Date: 2025-03-30 17:03:38
- * @LastEditTime: 2025-03-31 16:53:32
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\entity-info.ts
- * @Description: 实体信息。
-*/
-
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { IReference, ReferencePool } from "../base/index";
 import { EntityStatus } from "./entity-status";
 import { IEntity } from "./interface/i-entity";
+
 export class EntityInfo implements IReference {
+    private _entity: IEntity = null!;
+    private _status: EntityStatus = EntityStatus.Unknown;
+    private _parentEntity: IEntity | null = null;
+    private _childEntities: IEntity[] = [];
 
-    private _entity: IEntity;
-
-    private _status: EntityStatus;
-    private _parentEntity: IEntity;
-    private _childEntities: IEntity[];
-
-    constructor(entity: IEntity) {
-        this._entity = entity;
+    constructor(entity?: IEntity) {
+        this._entity = entity!;
         this._status = EntityStatus.Unknown;
         this._parentEntity = null;
         this._childEntities = [];
@@ -35,14 +23,16 @@ export class EntityInfo implements IReference {
     get status(): EntityStatus {
         return this._status;
     }
+
     set status(value: EntityStatus) {
         this._status = value;
     }
 
-    get parentEntity(): IEntity {
+    get parentEntity(): IEntity | null {
         return this._parentEntity;
     }
-    set parentEntity(value: IEntity) {
+
+    set parentEntity(value: IEntity | null) {
         this._parentEntity = value;
     }
 
@@ -60,15 +50,14 @@ export class EntityInfo implements IReference {
         return entityInfo;
     }
 
-
     clear(): void {
-        this._entity = null;
+        this._entity = null!;
         this._status = EntityStatus.Unknown;
         this._parentEntity = null;
         this._childEntities.length = 0;
     }
 
-    getChildEntity(): IEntity {
+    getChildEntity(): IEntity | null {
         if (this._childEntities.length > 0) {
             return this._childEntities[0];
         }
@@ -101,5 +90,4 @@ export class EntityInfo implements IReference {
             this._childEntities.splice(index, 1);
         }
     }
-
 }

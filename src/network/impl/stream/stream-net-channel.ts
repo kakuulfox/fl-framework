@@ -1,4 +1,4 @@
-import { NetDataType } from "../../enum/net-enum";
+import { NetCloseEventLike, NetDataType } from "../../enum/net-enum";
 import { NetworkErrorCodeEnum } from "../../enum/network-error-code-enum";
 import { INetChannelHelper } from "../../interface/i-net-channel-helper";
 import { NetSocketFactory } from "../../interface/i-net-socket";
@@ -15,6 +15,7 @@ import { WebSocketChannel } from "../websocket/websocket-channel";
 export class StreamNetChannel extends WebSocketChannel {
     private readonly _framer: LengthPrefixedPacketFramer;
     private readonly _reusableFrames: Uint8Array[] = [];
+    private _reusableFramesInUse = false;
 
     constructor(
         channelId: number,
@@ -49,7 +50,7 @@ export class StreamNetChannel extends WebSocketChannel {
         return super._onConnected(userData);
     }
 
-    protected override _onClose(ev?: { reason?: string } | CloseEvent): void {
+    protected override _onClose(ev?: NetCloseEventLike): void {
         this._framer.reset();
         super._onClose(ev);
     }
@@ -59,9 +60,18 @@ export class StreamNetChannel extends WebSocketChannel {
     }
 
     protected override _onMessage(rawData: NetDataType): void {
-        let frames: Uint8Array[];
+        const usePrimaryBuffer = !this._reusableFramesInUse;
+        const targetFrames = usePrimaryBuffer ? this._reusableFrames : [];
+        if (usePrimaryBuffer) {
+            this._reusableFramesInUse = true;
+        }
+
         try {
-            frames = this._framer.push(rawData, this._reusableFrames);
+            const frames = this._framer.push(rawData, targetFrames);
+            const count = frames.length;
+            for (let i = 0; i < count; i++) {
+                this._dispatchCompletePacket(frames[i]);
+            }
         } catch (error) {
             this._framer.reset();
             this.onNetChannelError?.(
@@ -69,17 +79,11 @@ export class StreamNetChannel extends WebSocketChannel {
                 NetworkErrorCodeEnum.DeserializeError,
                 error instanceof Error ? error.message : String(error)
             );
-            return;
-        }
-
-        if (frames.length === 0) {
-            return;
-        }
-
-        const snapshot = frames.slice();
-        frames.length = 0;
-        for (const frame of snapshot) {
-            this._dispatchCompletePacket(frame);
+        } finally {
+            targetFrames.length = 0;
+            if (usePrimaryBuffer) {
+                this._reusableFramesInUse = false;
+            }
         }
     }
 }

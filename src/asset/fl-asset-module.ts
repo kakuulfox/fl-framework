@@ -1,5 +1,6 @@
 ﻿import { Constructor } from "../base/data-struct/type";
 import {
+    hasRuntimeProfilerTraceSinks,
     recordRuntimeProfilerTimelineEvent,
     removeRuntimeProfilerResourceAttribution,
     upsertRuntimeProfilerResourceAttribution
@@ -304,6 +305,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._assetHelper = helper;
     }
 
+    setLoadAssetAgentHelper(helper: IFLLoadAssetAgentHelper): void {
+        this._assetHelper = helper;
+    }
+
     setReleaseBackend(backend: IAssetReleaseBackend | null): void {
         this._releaseBackend = backend ?? new EmptyAssetReleaseBackend();
     }
@@ -462,7 +467,11 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         scope.markDisposed();
-        for (const record of this._assetRecordMap.values()) {
+        for (const assetKey of scope.ownedAssetKeys) {
+            const record = this._assetRecordMap.get(assetKey);
+            if (!record) {
+                continue;
+            }
             const releaseResult = record.releaseScope(scopeId);
             if (releaseResult.releasedCount <= 0) {
                 continue;
@@ -471,16 +480,17 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
             this.releaseTrackedLeases(record.assetKey, scopeId);
         }
+        scope.clearAssetKeys();
 
         this._assetScopeMap.delete(scopeId);
         return true;
     }
 
-    getAsset(assetName: string): Object;
-    getAsset<T>(assetName: string): T;
-    getAsset(bundleName: string, assetName: string): Object;
-    getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T;
-    getAsset(assetNameOrBundleName: string, assetName?: string, assetType?: Constructor<any>): Object {
+    getAsset(assetName: string): Object | null;
+    getAsset<T>(assetName: string): T | null;
+    getAsset(bundleName: string, assetName: string): Object | null;
+    getAsset<T>(bundleName: string, assetName: string, assetType?: Constructor<T>): T | null;
+    getAsset(assetNameOrBundleName: string, assetName?: string, assetType?: Constructor<any>): Object | null {
         if (!assetNameOrBundleName) {
             throw new FlFrameworkException("Asset name is invalid.");
         }
@@ -510,6 +520,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         const retainResult = record.retain(scopeId);
+        scope.addAssetKey(record.assetKey);
         this.afterRecordRetain(record, retainResult.refCountBefore, retainResult.refCountAfter);
         let lease: FLAssetLease<T>;
         lease = new FLAssetLease<T>(record.assetKey, record.asset as T, scopeId, () => this.releaseAsset(lease));
@@ -527,6 +538,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
             const releaseResult = record.release(assetOrLease.scopeId);
             if (!releaseResult.released) {
                 return false;
+            }
+            if (releaseResult.scopeExhausted) {
+                this._assetScopeMap.get(assetOrLease.scopeId)?.removeAssetKey(record.assetKey);
             }
 
             this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
@@ -548,6 +562,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         const releaseResult = record.release(scopeId);
         if (!releaseResult.released) {
             return false;
+        }
+        if (releaseResult.scopeExhausted) {
+            this._assetScopeMap.get(scopeId)?.removeAssetKey(record.assetKey);
         }
 
         this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
@@ -587,9 +604,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         }
 
         const assetKeys: string[] = [];
-        for (const record of this._assetRecordMap.values()) {
-            if (record.ownerScopeIds.includes(scopeId)) {
-                assetKeys.push(record.assetKey);
+        for (const assetKey of scope.ownedAssetKeys) {
+            const record = this._assetRecordMap.get(assetKey);
+            if (record && record.ownerScopeIds.includes(scopeId)) {
+                assetKeys.push(assetKey);
             }
         }
 
@@ -1318,20 +1336,25 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
         this.removeAssetProfilerAttribution(bundleAssetKey);
-        recordRuntimeProfilerTimelineEvent({
-            category: "asset",
-            data: {
-                bundleName: bundleRecord.bundleName
-            },
-            name: "asset.bundle.released",
-            ownerId: bundleRecord.bundleName,
-            ownerType: "bundle",
-            source: "FLAssetModule",
-            tags: ["asset", "bundle"]
-        });
+        if (hasRuntimeProfilerTraceSinks()) {
+            recordRuntimeProfilerTimelineEvent({
+                category: "asset",
+                data: {
+                    bundleName: bundleRecord.bundleName
+                },
+                name: "asset.bundle.released",
+                ownerId: bundleRecord.bundleName,
+                ownerType: "bundle",
+                source: "FLAssetModule",
+                tags: ["asset", "bundle"]
+            });
+        }
     }
 
     private traceAssetCached(assetKey: string, eventName: string): void {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         const record = this._assetRecordMap.get(assetKey);
         if (!record) {
             return;
@@ -1342,7 +1365,7 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     private upsertAssetProfilerAttribution(record: FLAssetRecord): void {
-        if (!record.asset) {
+        if (!record.asset || !hasRuntimeProfilerTraceSinks()) {
             return;
         }
 
@@ -1369,6 +1392,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
     }
 
     private removeAssetProfilerAttribution(assetKey: string): void {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         removeRuntimeProfilerResourceAttribution(this.createAssetProfilerAttributionId(assetKey));
     }
 
@@ -1378,6 +1404,9 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
         severity: "info" | "warning" | "error" = "info",
         data?: Readonly<Record<string, unknown>>
     ): void {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "asset",
             data: {

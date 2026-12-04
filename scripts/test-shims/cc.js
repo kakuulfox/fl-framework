@@ -128,6 +128,13 @@ class Node {
         this.children.push(child);
     }
 
+    setParent(parent) {
+        this.removeFromParent();
+        if (parent) {
+            parent.addChild(this);
+        }
+    }
+
     addComponent(componentType) {
         const component = new componentType();
         component.node = this;
@@ -194,6 +201,19 @@ class Node {
     }
 
     setSiblingIndex(index) {
+        if (this.parent && Array.isArray(this.parent.children)) {
+            const children = this.parent.children;
+            const currentIdx = children.indexOf(this);
+            if (currentIdx >= 0) {
+                children.splice(currentIdx, 1);
+                const clamped = Math.max(0, Math.min(index < 0 ? children.length : index, children.length));
+                children.splice(clamped, 0, this);
+                for (let i = 0; i < children.length; i += 1) {
+                    children[i]._siblingIndex = i;
+                }
+                return;
+            }
+        }
         this._siblingIndex = index;
     }
 }
@@ -206,6 +226,8 @@ class Component {
         this.node = new Node();
     }
 }
+
+class BlockInputEvents extends Component {}
 
 class Bundle {
     load(path, type, onProgress, onComplete) {
@@ -238,8 +260,8 @@ const assetManager = {
 
 const resources = new Bundle();
 
-function instantiate() {
-    return new Node();
+function instantiate(prefab) {
+    return new Node(prefab && typeof prefab.name === "string" ? prefab.name : "");
 }
 
 const _decorator = {
@@ -316,6 +338,7 @@ module.exports = {
     assetManager,
     AudioClip,
     AudioSource,
+    BlockInputEvents,
     Bundle,
     Camera,
     Canvas,

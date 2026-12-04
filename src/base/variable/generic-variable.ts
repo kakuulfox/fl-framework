@@ -7,7 +7,7 @@ export abstract class Variable<T extends Object = Object> extends IVariable {
 
     constructor() {
         super();
-        this._value = null;
+        this._value = null!;
     }
 
     get type(): Constructor<T> {
@@ -34,7 +34,7 @@ export abstract class Variable<T extends Object = Object> extends IVariable {
     }
 
     clear(): void {
-        this._value = null;
+        this._value = null!;
     }
 
     override toString(): string {

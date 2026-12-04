@@ -23,7 +23,7 @@ export class UIGroup implements IUIGroup {
     private _pause: boolean;
     private readonly _uiGroupHelper: IUIGroupHelper;
     private readonly _uiCtrlInfoList: FLFrameworkLinkedList<UICtrlInfo>;
-    private _cacheNode: LinkedListNode<UICtrlInfo>;
+    private _cacheNode: LinkedListNode<UICtrlInfo> | null;
 
 
     /**
@@ -46,6 +46,7 @@ export class UIGroup implements IUIGroup {
         this._uiGroupHelper = uiGroupHelper;
         this._uiCtrlInfoList = new FLFrameworkLinkedList<UICtrlInfo>();
         this._cacheNode = null;
+        this._uiGroupHelper.setDepth(this._depth);
     }
 
     /**
@@ -100,8 +101,8 @@ export class UIGroup implements IUIGroup {
      * @description: 获取当前界面控制器。
      * @return {IUICtrl}
     */
-    get currentUICtrl(): IUICtrl {
-        return this._uiCtrlInfoList.first?.value?.uiCtrl;
+    get currentUICtrl(): IUICtrl | null {
+        return this._uiCtrlInfoList.first?.value?.uiCtrl ?? null;
     }
 
     /**
@@ -167,10 +168,10 @@ export class UIGroup implements IUIGroup {
      * @description: 获取界面。
      * @return {IUICtrl}
     */
-    getUICtrl(serialId: number): IUICtrl;
-    getUICtrl(uiAssetName: string): IUICtrl;
-    getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl;
-    getUICtrl<T extends IUICtrl>(uiCtrl: number | string | Constructor<T>): IUICtrl {
+    getUICtrl(serialId: number): IUICtrl | null;
+    getUICtrl(uiAssetName: string): IUICtrl | null;
+    getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl | null;
+    getUICtrl<T extends IUICtrl>(uiCtrl: number | string | Constructor<T>): IUICtrl | null {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl asset name is invalid.");
         }
@@ -303,15 +304,18 @@ export class UIGroup implements IUIGroup {
      * @return {void}
     */
     refresh(): void {
+        let bottomCursor = this._uiCtrlInfoList.last;
+        let ascendingDepth = 1;
+        while (bottomCursor && bottomCursor.value) {
+            const nextTowardTop = bottomCursor.prev;
+            bottomCursor.value.uiCtrl.onDepthChanged(this.depth, ascendingDepth++);
+            bottomCursor = nextTowardTop;
+        }
+
         let current = this._uiCtrlInfoList.first;
         let pause = this._pause;
         let cover = false;
-        let depth = this.uiCtrlCount;
         while (current && current.value) {
-            current.value.uiCtrl.onDepthChanged(this.depth, depth--);
-            if (!current.value) {
-                return;
-            }
             if (pause) {
                 if (!current.value.covered) {
                     current.value.covered = true;
@@ -335,7 +339,8 @@ export class UIGroup implements IUIGroup {
                         return;
                     }
                 }
-                if (current.value.uiCtrl.pauseCoverdUICtrl) {
+                const ctrlWithAlias = current.value.uiCtrl as IUICtrl & { pauseCoveredUICtrl?: boolean };
+                if (ctrlWithAlias.pauseCoveredUICtrl ?? current.value.uiCtrl.pauseCoverdUICtrl) {
                     pause = true;
                 }
                 if (cover) {
@@ -385,7 +390,7 @@ export class UIGroup implements IUIGroup {
      * @param {IUICtrl} uiCtrl 界面。
      * @return {UICtrlInfo}
     */
-    getUICtrlInfo(uiCtrl: IUICtrl): UICtrlInfo {
+    getUICtrlInfo(uiCtrl: IUICtrl): UICtrlInfo | null {
         if (!uiCtrl) {
             throw new FlFrameworkException("UI ctrl info is invalid.");
         }

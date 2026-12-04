@@ -10,17 +10,17 @@
 import { FLAsyncTask } from "../../../base/fl-async-task-queue/fl-async-task";
 import { FlFrameworkException } from "../../../base/framework/core/fl-framework-exception";
 import { ReferencePool } from "../../../base/reference-pool/reference-pool";
-import { NetDataType } from "../../enum/net-enum";
+import { NetBinaryType, NetCloseEventLike, NetDataType } from "../../enum/net-enum";
 import { INetSocket } from "../../interface/i-net-socket";
 
 export class WebNetSocket implements INetSocket {
     private _isConnecting: boolean = false;
-    private _socket: WebSocket;
-    private _connectTask: FLAsyncTask<boolean>;
+    private _socket: any;
+    private _connectTask: FLAsyncTask<boolean> | null = null;
     private _address: string;
-    private _protocols: string | string[];
+    private _protocols?: string | string[];
     private _isConnected: boolean = false;
-    private _binaryType: BinaryType = "arraybuffer";
+    private _binaryType: NetBinaryType = "arraybuffer";
 
     private _onMessage?: (data: any) => void;
     private _onClose?: (data: any) => void;
@@ -39,7 +39,7 @@ export class WebNetSocket implements INetSocket {
         this._onError = onError;
     }
 
-    initBinaryType(binaryType?: BinaryType): void {
+    initBinaryType(binaryType?: NetBinaryType): void {
         if (binaryType) {
             this._binaryType = binaryType;
         }
@@ -105,25 +105,25 @@ export class WebNetSocket implements INetSocket {
         return this._connectTask.task;
     }
 
-    private onOpen(ev: Event): void {
+    private onOpen(ev: unknown): void {
         this._isConnecting = false;
         this._isConnected = true;
         this._finishConnectTask(true);
         this._onOpen?.(ev);
     }
 
-    private onError(ev: Event): void {
+    private onError(ev: unknown): void {
         this._isConnecting = false;
         this._isConnected = false;
         this._finishConnectTask(false);
         this._onError?.(ev);
     }
 
-    private onMessage(ev: MessageEvent): void {
+    private onMessage(ev: { data?: unknown }): void {
         this._onMessage?.(ev.data);
     }
 
-    private onClose(ev: CloseEvent): void {
+    private onClose(ev: NetCloseEventLike): void {
         const wasConnecting = this._isConnecting;
         this._isConnecting = false;
         this._isConnected = false;

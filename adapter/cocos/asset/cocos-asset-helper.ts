@@ -757,7 +757,7 @@ export class CocosAssetHelper implements asset.IFLLoadAssetAgentHelper {
         return {
             spriteFrame,
             cleanup: (): void => {
-                const destroyableSpriteFrame = spriteFrame as SpriteFrame & { destroy?: () => void; texture?: Texture2D | null };
+                const destroyableSpriteFrame = spriteFrame as unknown as { destroy?: () => void; texture?: Texture2D | null };
                 const destroyableTexture = texture as Texture2D & { destroy?: () => void };
                 destroyableSpriteFrame.texture = null;
                 destroyableTexture.destroy?.();

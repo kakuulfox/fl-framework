@@ -151,20 +151,20 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
         return false;
     }
 
-    removeFirst(): LinkedListNode<T> | undefined {
+    removeFirst(): void {
         const node = this._linkedList.first;
         if (node) {
             this._linkedList.remove(node);
+            this.releaseNode(node);
         }
-        return node;
     }
 
-    removeLast(): LinkedListNode<T> | undefined {
+    removeLast(): void {
         const node = this._linkedList.last;
         if (node) {
             this._linkedList.remove(node);
+            this.releaseNode(node);
         }
-        return node;
     }
 
     getEnumerator(): Iterator<T, any, any> {
@@ -175,7 +175,7 @@ export class FLFrameworkLinkedList<T> implements Iterable<T> {
     acquireNode(value: T): LinkedListNode<T> {
 
         if (this._cachedNodes.size > 0) {
-            const cachedNode = this._cachedNodes.dequeue();
+            const cachedNode = this._cachedNodes.dequeue()!;
             cachedNode.value = value;
             cachedNode.list = null;
             cachedNode.next = null;

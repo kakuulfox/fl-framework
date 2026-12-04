@@ -60,11 +60,21 @@ export class BrowserLocalStorageBackend implements IStorageBackend {
         }
 
         const keys: string[] = [];
-        const length = storage.length ?? 0;
-        for (let i = 0; i < length; i++) {
-            const key = storage.key?.(i);
-            if (key != null) {
-                keys.push(key);
+        if (typeof storage.key === "function") {
+            const length = storage.length ?? 0;
+            for (let i = 0; i < length; i++) {
+                const key = storage.key(i);
+                if (key != null) {
+                    keys.push(key);
+                }
+            }
+            return keys;
+        }
+
+        const reserved = new Set(["length", "key", "getItem", "setItem", "removeItem", "clear"]);
+        for (const prop of Object.keys(storage)) {
+            if (!reserved.has(prop) && typeof (storage as unknown as Record<string, unknown>)[prop] !== "function") {
+                keys.push(prop);
             }
         }
         return keys;

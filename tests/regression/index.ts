@@ -45,6 +45,7 @@ import { HttpCodeEnum } from "../../src/http/http-enum";
 import { HttpModule } from "../../src/http/http-module";
 import { Constructor } from "../../src/base/data-struct/type";
 import { Fsm } from "../../src/fsm/fsm";
+import { FsmBase } from "../../src/fsm/fsm-base";
 import { FsmModule } from "../../src/fsm/fsm-module";
 import { FsmState } from "../../src/fsm/fsm-state";
 import { IFsm } from "../../src/fsm/i-fsm";
@@ -132,7 +133,7 @@ import {
 } from "../../src/diagnostics/runtime-profiler-default-sinks";
 import { createRuntimeProfilerInspectorView } from "../../src/diagnostics/runtime-profiler-inspector-view";
 import { RuntimeProfilerModule } from "../../src/diagnostics/runtime-profiler-module";
-import { GuideModule, defineGuideTree } from "../../src/guide";
+import { GuideFlowResult, GuideModule, defineGuideTree } from "../../src/guide";
 import { RedDotModule, defineRedDotTree } from "../../src/red-dot";
 import { BrowserLocalStorageBackend, MemoryStorageBackend, StorageModule, StorageScopes, StorageScopeType } from "../../src/storage";
 import { FLHotUpdateService } from "../../src/hot-update/fl-hot-update-service";
@@ -355,7 +356,7 @@ class RegisteredDummyMessage extends IMessage {
 }
 
 class TestEventArgs extends BaseEventArgs {
-    public static readonly EVENT_ID: Symbol = Symbol("test-event-args");
+    public static override readonly EVENT_ID: Symbol = Symbol("test-event-args");
     private _payload = "";
 
     public override get id(): Symbol {
@@ -382,7 +383,7 @@ class TestEventArgs extends BaseEventArgs {
 }
 
 class NoHandlerEventArgs extends BaseEventArgs {
-    public static readonly EVENT_ID: Symbol = Symbol("no-handler-event-args");
+    public static override readonly EVENT_ID: Symbol = Symbol("no-handler-event-args");
 
     public override get id(): Symbol {
         return NoHandlerEventArgs.EVENT_ID;
@@ -590,7 +591,7 @@ class TaskPoolDummyTask extends BaseTaskPoolTaskBase {
 }
 
 class CaptureTaskAgent implements ITaskAgent<TaskPoolDummyTask> {
-    private _task: TaskPoolDummyTask = null;
+    private _task: TaskPoolDummyTask = null!;
     public initCount = 0;
     public resetCount = 0;
     public shutdownCount = 0;
@@ -611,7 +612,7 @@ class CaptureTaskAgent implements ITaskAgent<TaskPoolDummyTask> {
 
     public shutdown(): void {
         this.shutdownCount++;
-        this._task = null;
+        this._task = null!;
     }
 
     public start(task: TaskPoolDummyTask): StartTaskStatus {
@@ -621,7 +622,7 @@ class CaptureTaskAgent implements ITaskAgent<TaskPoolDummyTask> {
 
     public reset(): void {
         this.resetCount++;
-        this._task = null;
+        this._task = null!;
     }
 }
 
@@ -788,7 +789,7 @@ class FakeAssetHelper {
     private readonly _prefabResults = new Map<string, FLAssetHandle<any>>();
     private readonly _bundleResults = new Map<string, FLAssetHandle<any>>();
 
-    public setAssetResult(bundleName: string, assetName: string, handle: FLAssetHandle<any>, assetType?: { name?: string }): void {
+    public setAssetResult(bundleName: string, assetName: string, handle: FLAssetHandle<any>, assetType?: Function | { name?: string }): void {
         this._assetResults.set(this.createAssetKey(bundleName, assetName, assetType), handle);
     }
 
@@ -825,7 +826,7 @@ class FakeAssetHelper {
         return ((this._bundleResults.get(bundleName) ?? null) as FLAssetHandle<T>)?.asset ?? null as T;
     }
 
-    private createAssetKey(bundleName: string, assetName: string, assetType?: { name?: string }): string {
+    private createAssetKey(bundleName: string, assetName: string, assetType?: Function | { name?: string }): string {
         return `${bundleName}:${assetName}:${assetType?.name ?? ""}`;
     }
 }
@@ -1754,7 +1755,7 @@ async function testSendUsesNotifyMetadata(): Promise<void> {
 
     channel.send(new RegisteredDummyMessage());
 
-    const request = channel.peekPendingRequest();
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     assert.equal(request.getMessageType(), NetMessageType.Notify);
     assert.equal(request.getSequence(), 0);
@@ -1770,7 +1771,7 @@ async function testSendAsyncUsesRequestMetadata(): Promise<void> {
     channel.markConnected();
 
     const pending = channel.sendAsync(new RegisteredDummyMessage(), 50);
-    const request = channel.peekPendingRequest();
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     assert.equal(request.getMessageType(), NetMessageType.Request);
     assert.ok(request.getSequence() > 0);
@@ -1791,7 +1792,7 @@ async function testCancelableRpcCanBeCancelledExplicitly(): Promise<void> {
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 50);
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 50);
     assert.ok(request.sequence > 0);
     assert.equal(channel.getPendingRpcCount(), 1);
 
@@ -1815,7 +1816,7 @@ async function testRpcTimeoutCleansPendingRequest(): Promise<void> {
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 5);
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 5);
     assert.equal(channel.getPendingRpcCount(), 1);
 
     await assert.rejects(async () => {
@@ -1843,7 +1844,7 @@ async function testRpcSerializeThrowRejectsPendingRequest(): Promise<void> {
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 0);
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 0);
     assert.equal(channel.getPendingRpcCount(), 1);
 
     channel.update(0, 0);
@@ -1872,7 +1873,7 @@ async function testRpcSerializeFalseRejectsPendingRequest(): Promise<void> {
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const request = channel.sendCancelableAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 0);
+    const request = channel.sendCancelableAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 0);
     assert.equal(channel.getPendingRpcCount(), 1);
 
     channel.update(0, 0);
@@ -1910,8 +1911,8 @@ async function testExplicitResponseResolvesPendingRpc(): Promise<void> {
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const pending = channel.sendAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 100);
-    const request = channel.peekPendingRequest();
+    const pending = channel.sendAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     const sequence = request.getSequence();
 
@@ -1931,8 +1932,8 @@ async function testLegacyRpcCallIdResponseStillResolvesPendingRpc(): Promise<voi
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const pending = channel.sendAsync<RegisteredDummyMessage, { legacy: boolean }>(new RegisteredDummyMessage(), 100);
-    const request = channel.peekPendingRequest();
+    const pending = channel.sendAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     const sequence = request.getSequence();
 
@@ -1953,13 +1954,13 @@ async function testPushMessageDoesNotResolvePendingRpc(): Promise<void> {
     channel.markConnected();
 
     let resolved = false;
-    const pending = channel.sendAsync<RegisteredDummyMessage, { pushed: boolean }>(new RegisteredDummyMessage(), 100);
+    const pending = channel.sendAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 100);
     pending.then(() => {
         resolved = true;
     }).catch(() => {
     });
 
-    const request = channel.peekPendingRequest();
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     const sequence = request.getSequence();
 
@@ -1991,8 +1992,8 @@ async function testLateRpcResponseWithoutPendingRequestIsIgnored(): Promise<void
     };
     NetMessageHandler.addMessageHandler(9901, lateResponseHandler, lateResponseHandler.onMessage);
 
-    const pending = channel.sendAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 100);
-    const request = channel.peekPendingRequest();
+    const pending = channel.sendAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     const sequence = request.getSequence();
 
@@ -2338,8 +2339,8 @@ async function testRpcHeaderErrorRejectsPendingRpc(): Promise<void> {
     channel.socket = { close(): void {}, initBinaryType(): void {}, isConnected: true, shutDown(): void {} } as any;
     channel.markConnected();
 
-    const pending = channel.sendAsync<RegisteredDummyMessage, { ok: boolean }>(new RegisteredDummyMessage(), 100);
-    const request = channel.peekPendingRequest();
+    const pending = channel.sendAsync<RegisteredDummyMessage, any>(new RegisteredDummyMessage(), 100);
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     const sequence = request.getSequence();
 
@@ -2351,11 +2352,12 @@ async function testRpcHeaderErrorRejectsPendingRpc(): Promise<void> {
         await pending;
     }, (error: unknown) => {
         assert.ok(error instanceof NetRpcResponseError);
-        assert.equal(error.errorCode, 404);
-        assert.equal(error.sequence, sequence);
-        assert.equal(error.messageId, 9001);
-        assert.equal(error.errorMessage, null);
-        assert.equal(error.response, null);
+        const rpcError = error as NetRpcResponseError;
+        assert.equal(rpcError.errorCode, 404);
+        assert.equal(rpcError.sequence, sequence);
+        assert.equal(rpcError.messageId, 9001);
+        assert.equal(rpcError.errorMessage, null);
+        assert.equal(rpcError.response, null);
         assert.match((error as Error).message, /RPC response error, code: 404/);
         return true;
     });
@@ -2370,7 +2372,7 @@ async function testRpcBodyErrorRejectsPendingRpc(): Promise<void> {
     channel.markConnected();
 
     const pending = channel.sendAsync<RegisteredDummyMessage, { ok?: boolean; errorCode: number; errorMessage?: string }>(new RegisteredDummyMessage(), 100);
-    const request = channel.peekPendingRequest();
+    const request = channel.peekPendingRequest()!;
     assert.ok(request);
     const sequence = request.getSequence();
     const responseBody = {
@@ -2386,11 +2388,12 @@ async function testRpcBodyErrorRejectsPendingRpc(): Promise<void> {
         await pending;
     }, (error: unknown) => {
         assert.ok(error instanceof NetRpcResponseError);
-        assert.equal(error.errorCode, 7001);
-        assert.equal(error.sequence, sequence);
-        assert.equal(error.messageId, 9002);
-        assert.equal(error.errorMessage, "actor already exists");
-        assert.deepEqual(error.response, responseBody);
+        const rpcError = error as NetRpcResponseError;
+        assert.equal(rpcError.errorCode, 7001);
+        assert.equal(rpcError.sequence, sequence);
+        assert.equal(rpcError.messageId, 9002);
+        assert.equal(rpcError.errorMessage, "actor already exists");
+        assert.deepEqual(rpcError.response, responseBody);
         assert.match((error as Error).message, /actor already exists/);
         return true;
     });
@@ -2444,6 +2447,7 @@ async function testDeserializeFailureReleasesResponseObject(): Promise<void> {
             channel.registerReceiveHeaderHandler({
                 bodyData: new Uint8Array([1]),
                 errorCode: 0,
+                errorMessage: null,
                 handler(): boolean {
                     return true;
                 },
@@ -2799,7 +2803,7 @@ async function testEntityShowAsyncResolvesAfterLoad(): Promise<void> {
     assert.equal(entityModule.isLoadingEntity(2003), true);
     assert.ok(loadCallback);
 
-    loadCallback!({
+    (loadCallback as ((handle: any) => void) | null)!({
         asset,
         duration: 7,
         error: null,
@@ -3317,8 +3321,8 @@ async function testUiDuplicateFocusExistingPolicyActivatesLoadedCtrl(): Promise<
     assert.equal(secondOpenId, 3414);
     assert.equal(loadCount, 1);
     assert.equal(createCount, 1);
-    assert.equal(createdCtrl?.activeCount, 1);
-    assert.equal(uiModule.getUIGroup("Page").uiCtrlCount, 1);
+    assert.equal((createdCtrl as CountingUICtrl | null)?.activeCount, 1);
+    assert.equal(uiModule.getUIGroup("Page")!.uiCtrlCount, 1);
     assert.equal(uiModule.dumpDiagnosticsSnapshot().pageStack[0].duplicatePolicy, UIDuplicateOpenPolicy.FocusExisting);
 
     uiModule.closeUICtrl(3414);
@@ -3393,7 +3397,7 @@ async function testUiCloseTopmostUserClosableSkipsLockedOverlay(): Promise<void>
     uiModule.openUICtrl(3416);
     uiModule.openUICtrl(3417);
 
-    const hit = uiModule.findTopmostUserClosableUICtrl("back");
+    const hit = uiModule.findTopmostUserClosableUICtrl("back")!;
     assert.ok(hit);
     assert.equal(hit.UIID, 3416);
     assert.equal(uiModule.closeTopmostUserClosableUICtrl("back", { trigger: "back" }), true);
@@ -3456,7 +3460,7 @@ async function testUiPageNavigationApisManagePageStack(): Promise<void> {
 
     uiModule.pushPage(3419, { navigationPolicyOverride: { routeKey: "bag" } });
     uiModule.pushPage(3420, { navigationPolicyOverride: { routeKey: "shop" } });
-    assert.equal(uiModule.getUIGroup("Page").currentUICtrl.UIID, 3420);
+    assert.equal(uiModule.getUIGroup("Page")!.currentUICtrl!.UIID, 3420);
     assert.equal(uiModule.popToRoute("home"), true);
     assert.deepEqual(uiModule.dumpDiagnosticsSnapshot().pageStack.map((entry) => entry.uiId), [3418]);
 
@@ -3622,7 +3626,7 @@ async function testResolveCocosUIClosePolicyPrefersRuntimeContext(): Promise<voi
                 closeOnEscapeKey: true
             }
         }
-    });
+    })!;
 
     assert.ok(resolved);
     assert.equal(resolved.closeOnBackKey, true);
@@ -3691,7 +3695,7 @@ async function testCloseTopmostResponsiveCocosUIRespectsPriorityAndTrigger(): Pr
         groupScanOrder: ["Overlay", "Popup", "Page"],
         trigger: "back",
         uiConfigRegistry: registry
-    });
+    })!;
     assert.ok(overlayHit);
     assert.equal(overlayHit.groupName, "Overlay");
     assert.equal(overlayHit.uiCtrl, overlayCtrl);
@@ -3720,7 +3724,7 @@ async function testCloseTopmostResponsiveCocosUIRespectsPriorityAndTrigger(): Pr
         groupScanOrder: ["Overlay", "Popup", "Page"],
         trigger: "escape",
         uiConfigRegistry: registry
-    });
+    })!;
     assert.ok(popupHit);
     assert.equal(popupHit.groupName, "Popup");
     assert.equal(popupHit.uiCtrl, popupCtrl);
@@ -4235,7 +4239,7 @@ async function testUiOpenRejectsDuplicateLoadingId(): Promise<void> {
     }, /is loading/);
 
     assert.ok(pendingCallback);
-    pendingCallback?.({
+    (pendingCallback as ((handle: any) => void) | null)?.({
         asset: { name: "ui/loading-3502" },
         duration: 0,
         error: null,
@@ -4636,8 +4640,8 @@ async function testUiCloseFailureStillRecyclesCtrl(): Promise<void> {
     assert.equal(createdScopes[1].disposeCount, 1);
     assert.equal(createdScopes[0].disposeCount, 0);
     uiModule.update(0, 0);
-    assert.equal(createdCtrl?.closeCount, 1);
-    assert.equal(createdCtrl?.recycleCount, 1);
+    assert.equal((createdCtrl as ThrowingCloseUICtrl | null)?.closeCount, 1);
+    assert.equal((createdCtrl as ThrowingCloseUICtrl | null)?.recycleCount, 1);
     assert.equal((uiModule as any)._instancePool.count, 1);
     assert.equal((uiModule as any)._instancePool.canReleaseCount, 1);
 }
@@ -4851,8 +4855,8 @@ async function testEntityHideFailureStillRecyclesEntity(): Promise<void> {
     assert.equal(createdScopes[1].disposeCount, 1);
     assert.equal(createdScopes[0].disposeCount, 0);
     entityModule.update(0, 0);
-    assert.equal(createdEntity?.hideCount, 1);
-    assert.equal(createdEntity?.recycleCount, 1);
+    assert.equal((createdEntity as ThrowingHideEntity | null)?.hideCount, 1);
+    assert.equal((createdEntity as ThrowingHideEntity | null)?.recycleCount, 1);
     assert.equal(entityGroup.entityCount, 0);
     assert.equal(entityGroup._instancePool.count, 1);
     assert.equal(entityGroup._instancePool.canReleaseCount, 1);
@@ -5314,7 +5318,7 @@ async function testObjectPoolZeroAutoReleaseIntervalDisablesFrameSweep(): Promis
     object.lastUseTime = 0;
     pool.register(object, false);
 
-    pool.update(0, 999);
+    (pool as any).update(0, 999);
 
     assert.equal(pool.count, 1);
     assert.equal(pool.canReleaseCount, 1);
@@ -7179,7 +7183,7 @@ async function testRuntimeProfilerSelfMetrics(): Promise<void> {
         assert.equal(blockedDispatch.bundle.self.timelineEventsSkipped >= 1, true);
         assert.equal(blockedDispatch.bundle.self.resourceAttributionsSkipped >= 1, true);
         assert.equal(blockedDispatch.bundle.self.dispatchesBlocked >= 1, true);
-        assert.equal(blockedDispatch.bundle.self.lastPolicyReason?.length > 0, true);
+        assert.equal((blockedDispatch.bundle.self.lastPolicyReason?.length ?? 0) > 0, true);
     } finally {
         FLFrameworkLaunch.shutdown();
         FLLogger.clearLogSinks();
@@ -10297,7 +10301,7 @@ async function testGuideModuleIgnoresDuplicateStepCompletion(): Promise<void> {
 
     assert.equal(finishCalls, 1);
     assert.equal(await duplicateCompletion, null);
-    releaseFirstFinish?.();
+    (releaseFirstFinish as (() => void) | null)?.();
     assert.equal(await firstCompletion, null);
     assert.equal(module.getState().stepKey, guides.Battle.Reentry.Second);
     assert.equal(module.getState().status, "waiting");
@@ -10348,11 +10352,11 @@ async function testGuideModuleIgnoresDuplicateFlowFinish(): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     assert.equal(finishCalls, 1);
-    releaseFinish?.();
+    (releaseFinish as (() => void) | null)?.();
 
     const firstResult = await firstSkip;
     const duplicateResult = await duplicateCancel;
-    const reentrantResult = await reentrantCancel;
+    const reentrantResult = await (reentrantCancel as Promise<GuideFlowResult | null> | null);
     const runningResult = await running;
 
     assert.equal(firstResult?.reason, "skipped");
@@ -10406,7 +10410,7 @@ async function testGuideModuleIgnoresEventsDuringFlowFinish(): Promise<void> {
     assert.equal(stepFinishCalls, 0);
     assert.equal(finishCalls, 1);
 
-    releaseFinish?.();
+    (releaseFinish as (() => void) | null)?.();
     const skipResult = await skipResultPromise;
     const runningResult = await running;
 
@@ -10484,7 +10488,7 @@ async function testGuideModuleIgnoresStaleAsyncStepAfterCancel(): Promise<void> 
     const runningResult = await running;
     const stateCountAfterCancel = states.length;
 
-    releaseAction?.();
+    (releaseAction as (() => void) | null)?.();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     assert.equal(cancelResult?.reason, "cancelled");
@@ -12821,7 +12825,7 @@ async function testAdapterNetworkCodecInvalidPayloadThrowsFrameworkException(): 
 
 async function testReferencePoolInvalidArgsThrowFrameworkException(): Promise<void> {
     assert.throws(() => {
-        ReferencePool.release(null);
+        ReferencePool.release(null as any);
     }, (error: unknown) => {
         assert.ok(error instanceof FlFrameworkException);
         assert.match((error as Error).message, /Reference is invalid/);
@@ -13161,7 +13165,7 @@ async function testCheckSuperCallThrowsFrameworkException(): Promise<void> {
         }
     }
 
-    const descriptor = Object.getOwnPropertyDescriptor(ChildClass.prototype, "execute");
+    const descriptor = Object.getOwnPropertyDescriptor(ChildClass.prototype, "execute")!;
     assert.ok(descriptor);
     CheckSuperCall(ChildClass.prototype, "execute", descriptor);
     Object.defineProperty(ChildClass.prototype, "execute", descriptor);
@@ -13238,9 +13242,7 @@ async function testBindUnityFrameworkAdaptersInstallsAssetReleaseBackend(): Prom
             uiCtrlHelper: uiHelper
         });
 
-        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
-            _releaseBackend?: IAssetReleaseBackend;
-        };
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as any;
         assert.equal(assetModule._releaseBackend, backend);
     } finally {
         FLFrameworkLaunch.shutdown();
@@ -13679,9 +13681,7 @@ async function testGodotAssetReleaseBackendSupportsBridgeAndBindOptions(): Promi
             uiCtrlHelper: uiHelper
         });
 
-        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
-            _releaseBackend?: IAssetReleaseBackend;
-        };
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as any;
         assert.ok(assetModule._releaseBackend instanceof GodotAssetReleaseBackend);
     } finally {
         FLFrameworkLaunch.shutdown();
@@ -13810,19 +13810,9 @@ async function testBindGodotFrameworkAdaptersWiresFrameworkModules(): Promise<vo
             uiCtrlHelper: uiHelper
         });
 
-        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as FLAssetModule & {
-            _releaseBackend?: IAssetReleaseBackend;
-        };
-        const uiModule = FLFrameworkLaunch.getModule(UIModule) as UIModule & {
-            _assetManager?: unknown;
-            _objectPoolManager?: unknown;
-            _uiCtrlHelper?: unknown;
-        };
-        const entityModule = FLFrameworkLaunch.getModule(EntityModule) as EntityModule & {
-            _assetManager?: unknown;
-            _entityHelper?: unknown;
-            _objectPoolManager?: unknown;
-        };
+        const assetModule = FLFrameworkLaunch.getModule(FLAssetModule) as any;
+        const uiModule = FLFrameworkLaunch.getModule(UIModule) as any;
+        const entityModule = FLFrameworkLaunch.getModule(EntityModule) as any;
         const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
 
         assert.equal(assetModule.hasLoadAssetAgentHelper(), true);
@@ -13906,12 +13896,12 @@ async function testGodotUICtrlHelperDefaultsToPackedSceneNativeNode(): Promise<v
     const instance = helper.instantiateUICtrl(packedScene) as GodotNativeNodeHandle;
     const ctrl = helper.createUICtrl(instance, uiGroup, {}, { prefabPath: "ui/window" } as any);
 
-    assert.equal(instance.node.get_parent(), hostRoot);
+    assert.equal(instance.node.get_parent?.(), hostRoot);
     assert.equal((ctrl as { uiHandler?: Object }).uiHandler, instance);
 
     helper.releaseUICtrl(packedScene, instance);
-    assert.equal(instance.node.is_queued_for_deletion(), true);
-    assert.equal(instance.node.get_parent(), null);
+    assert.equal(instance.node.is_queued_for_deletion?.(), true);
+    assert.equal(instance.node.get_parent?.(), null);
 }
 
 async function testGodotEntityHelperReparentsCreatedEntityToHostRoot(): Promise<void> {
@@ -13964,12 +13954,12 @@ async function testGodotEntityHelperDefaultsToPackedSceneNativeNode(): Promise<v
     const instance = helper.instantiateEntity(packedScene) as GodotNativeNodeHandle;
     const entity = helper.createEntity(instance, entityGroup, {}, { entityAssetName: "hero" } as any);
 
-    assert.equal(instance.node.get_parent(), hostRoot);
+    assert.equal(instance.node.get_parent?.(), hostRoot);
     assert.equal((entity as { handle?: Object }).handle, instance);
 
     helper.releaseEntity(packedScene, instance);
-    assert.equal(instance.node.is_queued_for_deletion(), true);
-    assert.equal(instance.node.get_parent(), null);
+    assert.equal(instance.node.is_queued_for_deletion?.(), true);
+    assert.equal(instance.node.get_parent?.(), null);
 }
 
 async function testGodotNativeNodeHandleAppliesEntityRuntimeState(): Promise<void> {
@@ -14043,9 +14033,10 @@ async function testGodotMaskHelperCreatesVisualAndCloseBinding(): Promise<void> 
     assert.equal(mask instanceof GodotColorRect, true);
     assert.equal(root.get_child(0), mask);
     assert.equal(mask.mouse_filter, GodotControl.MouseFilter.MOUSE_FILTER_STOP);
-    assert.equal(Math.round(mask.color.r * 255), 17);
-    assert.equal(Math.round(mask.color.g * 255), 34);
-    assert.equal(Math.round(mask.color.b * 255), 51);
+    const maskColor = mask.color as { r: number; g: number; b: number };
+    assert.equal(Math.round(maskColor.r * 255), 17);
+    assert.equal(Math.round(maskColor.g * 255), 34);
+    assert.equal(Math.round(maskColor.b * 255), 51);
     assert.equal(closeCount, 1);
 }
 

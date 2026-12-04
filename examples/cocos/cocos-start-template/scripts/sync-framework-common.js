@@ -15,7 +15,7 @@ const libsRoot = path.resolve(exampleRoot, "libs");
 const libsFrameworkRoot = path.resolve(libsRoot, "fl-framework");
 const nodeModulesFrameworkRoot = path.resolve(exampleRoot, "node_modules/fl-framework");
 
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
 const PROFILE_FILES = [
     ...BUNDLE_BASE_NAMES.flatMap((name) => [
         {
@@ -166,6 +166,7 @@ function writeImportMapFile() {
             "fl-framework/protobuf": "./assets/framework/lib/protobuf.mjs",
             "fl-framework/profiler": "./assets/framework/lib/profiler.mjs",
             "fl-framework/hot-update": "./assets/framework/lib/hot-update.mjs",
+            "fl-framework/minigame": "./assets/framework/lib/minigame.mjs",
             "fl-framework/full": "./assets/framework/lib/full.mjs"
         }
     });
@@ -179,6 +180,7 @@ function writeLocalPackageImportMapFile() {
             "fl-framework/protobuf": "./libs/fl-framework/protobuf.mjs",
             "fl-framework/profiler": "./libs/fl-framework/profiler.mjs",
             "fl-framework/hot-update": "./libs/fl-framework/hot-update.mjs",
+            "fl-framework/minigame": "./libs/fl-framework/minigame.mjs",
             "fl-framework/full": "./libs/fl-framework/full.mjs"
         }
     });
@@ -223,6 +225,11 @@ function writeLocalPackageManifest() {
                 types: "./hot-update.d.ts",
                 import: "./hot-update.mjs",
                 default: "./hot-update.mjs"
+            },
+            "./minigame": {
+                types: "./minigame.d.ts",
+                import: "./minigame.mjs",
+                default: "./minigame.mjs"
             },
             "./full": {
                 types: "./full.d.ts",

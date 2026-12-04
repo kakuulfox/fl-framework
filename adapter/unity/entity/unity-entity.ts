@@ -24,7 +24,7 @@ export class UnityEntity implements fl.Entity.IEntity {
     private _entityId = 0;
     private _bundleName = "";
     private _entityAssetName = "";
-    private _entityGroup: fl.Entity.IEntityGroup = null;
+    private _entityGroup: fl.Entity.IEntityGroup = null!;
 
     constructor(private readonly _handle: UnityEntityHandle) {
     }

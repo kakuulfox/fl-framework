@@ -53,9 +53,9 @@ export interface IFsm<T> {
 
     /**
      * 获取当前状态。
-     * @returns 当前状态实例。
+     * @returns 当前状态实例，未启动时返回 `null`。
      */
-    get currentState(): FsmState<T>;
+    get currentState(): FsmState<T> | null;
 
     /**
      * 获取当前状态持续时间。
@@ -79,9 +79,9 @@ export interface IFsm<T> {
     /**
      * 获取指定状态实例。
      * @param state 状态类型。
-     * @returns 状态实例。
+     * @returns 状态实例，不存在时返回 `null`。
      */
-    getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T>;
+    getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T> | null;
 
     /**
      * 获取全部状态。
@@ -106,9 +106,9 @@ export interface IFsm<T> {
     /**
      * 获取状态机数据。
      * @param key 数据键。
-     * @returns 数据对象。
+     * @returns 数据对象，不存在时返回 `null`。
      */
-    getData<TData extends Variable = Variable>(key: string): TData;
+    getData<TData extends Variable = Variable>(key: string): TData | null;
 
     /**
      * 设置状态机数据。

@@ -86,13 +86,25 @@ export class GodotEntity implements fl.Entity.IEntity {
     private _entityId = 0;
     private _bundleName = "";
     private _entityAssetName = "";
-    private _entityGroup: fl.Entity.IEntityGroup = null;
+    private _entityGroup: fl.Entity.IEntityGroup = null!;
 
     /**
      * 创建默认 Godot 实体。
      * @param _handle 宿主实体句柄。
+     * @param initialBundleName 初始资源包名称。
      */
-    constructor(private readonly _handle: GodotEntityHandle) {
+    constructor(private readonly _handle: GodotEntityHandle, initialBundleName = "") {
+        this._bundleName = initialBundleName || "";
+    }
+
+    /**
+     * 注入运行时创建上下文中的逻辑包名。
+     * @param bundleName 逻辑包名。
+     */
+    setRuntimeBundleName(bundleName?: string | null): void {
+        if (bundleName) {
+            this._bundleName = bundleName;
+        }
     }
 
     get id(): number {
@@ -120,7 +132,10 @@ export class GodotEntity implements fl.Entity.IEntity {
         this._entityId = entityId;
         this._entityAssetName = entityAssetName;
         this._entityGroup = entityGroup;
-        this._bundleName = (userData as { bundleName?: string } | undefined)?.bundleName ?? "";
+        const userBundle = (userData as { bundleName?: string } | undefined)?.bundleName;
+        if (userBundle) {
+            this._bundleName = userBundle;
+        }
         this._handle.setVisible?.(true);
     }
 

@@ -44,10 +44,17 @@ export interface IUICtrl {
     get depthInGroup(): number;
 
     /**
-     * 获取同组覆盖时是否暂停。
+     * 获取同组覆盖时是否暂停（保留历史拼写兼容）。
+     * @deprecated 请优先实现或读取 `pauseCoveredUICtrl`。
      * @returns 是否暂停被覆盖界面。
      */
     get pauseCoverdUICtrl(): boolean;
+
+    /**
+     * 获取同组覆盖时是否暂停。
+     * @returns 是否暂停被覆盖界面。
+     */
+    readonly pauseCoveredUICtrl?: boolean;
 
     /**
      * 首次创建后初始化控制器。

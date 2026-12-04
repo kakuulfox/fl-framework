@@ -190,7 +190,7 @@ export class ObjectPool<T extends FLObjectBase> extends ObjectPoolBase implement
      * @param name 对象名称。
      * @returns 对象。
     */
-    spawn(name?: string): T {
+    spawn(name?: string): T | null {
         if (!name) {
             name = "";
         }

@@ -1,5 +1,20 @@
 import { net, FlFrameworkException } from './fl-framework.mjs';
 
+function _mergeNamespaces(n, m) {
+    m.forEach(function (e) {
+        e && typeof e !== 'string' && !Array.isArray(e) && Object.keys(e).forEach(function (k) {
+            if (k !== 'default' && !(k in n)) {
+                var d = Object.getOwnPropertyDescriptor(e, k);
+                Object.defineProperty(n, k, d.get ? d : {
+                    enumerable: true,
+                    get: function () { return e[k]; }
+                });
+            }
+        });
+    });
+    return Object.freeze(n);
+}
+
 const BaseNetworkChannelHelper = net.adapter.BaseNetworkChannelHelper;
 const BaseMessageReceiveBodyHandler = net.adapter.BaseMessageReceiveBodyHandler;
 const BaseMessageReceiveHeaderHandler = net.adapter.BaseMessageReceiveHeaderHandler;
@@ -111,7 +126,9 @@ class ProtobufMessageReceiveBodyHandler extends BaseMessageReceiveBodyHandler {
 
 var commonjsGlobal = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : typeof global !== 'undefined' ? global : typeof self !== 'undefined' ? self : {};
 
-var src = {exports: {}};
+function getDefaultExportFromCjs (x) {
+	return x && x.__esModule && Object.prototype.hasOwnProperty.call(x, 'default') ? x['default'] : x;
+}
 
 var indexLight = {exports: {}};
 
@@ -2913,116 +2930,43 @@ function requireIndexMinimal () {
 	return indexMinimal;
 }
 
-var types = {};
+var protobufjsCodegenNoeval;
+var hasRequiredProtobufjsCodegenNoeval;
 
-var util = {exports: {}};
-
-var codegen_1;
-var hasRequiredCodegen;
-
-function requireCodegen () {
-	if (hasRequiredCodegen) return codegen_1;
-	hasRequiredCodegen = 1;
-	codegen_1 = codegen;
+function requireProtobufjsCodegenNoeval () {
+	if (hasRequiredProtobufjsCodegenNoeval) return protobufjsCodegenNoeval;
+	hasRequiredProtobufjsCodegenNoeval = 1;
 
 	/**
-	 * Begins generating a function.
-	 * @memberof util
-	 * @param {string[]} functionParams Function parameter names
-	 * @param {string} [functionName] Function name if not anonymous
-	 * @returns {Codegen} Appender that appends code to the function's body
+	 * Pure no-op shim replacing `@protobufjs/codegen` and string-codegen modules in Rollup builds.
+	 * `Type.prototype.setup` is overridden by `installProtobufReflectionRuntime` with pure closures,
+	 * guaranteeing zero `Function()` or `eval()` in WeChat / Douyin mini-game and Steam builds.
 	 */
-	function codegen(functionParams, functionName) {
-
-	    /* istanbul ignore if */
-	    if (typeof functionParams === "string") {
-	        functionName = functionParams;
-	        functionParams = undefined;
+	function codegenStub() {
+	    function chain() {
+	        return chain;
 	    }
-
-	    var body = [];
-
-	    /**
-	     * Appends code to the function's body or finishes generation.
-	     * @typedef Codegen
-	     * @type {function}
-	     * @param {string|Object.<string,*>} [formatStringOrScope] Format string or, to finish the function, an object of additional scope variables, if any
-	     * @param {...*} [formatParams] Format parameters
-	     * @returns {Codegen|Function} Itself or the generated function if finished
-	     * @throws {Error} If format parameter counts do not match
-	     */
-
-	    function Codegen(formatStringOrScope) {
-	        // note that explicit array handling below makes this ~50% faster
-
-	        // finish the function
-	        if (typeof formatStringOrScope !== "string") {
-	            var source = toString();
-	            if (codegen.verbose)
-	                console.log("codegen: " + source); // eslint-disable-line no-console
-	            source = "return " + source;
-	            if (formatStringOrScope) {
-	                var scopeKeys   = Object.keys(formatStringOrScope),
-	                    scopeParams = new Array(scopeKeys.length + 1),
-	                    scopeValues = new Array(scopeKeys.length),
-	                    scopeOffset = 0;
-	                while (scopeOffset < scopeKeys.length) {
-	                    scopeParams[scopeOffset] = scopeKeys[scopeOffset];
-	                    scopeValues[scopeOffset] = formatStringOrScope[scopeKeys[scopeOffset++]];
-	                }
-	                scopeParams[scopeOffset] = source;
-	                return Function.apply(null, scopeParams).apply(null, scopeValues); // eslint-disable-line no-new-func
-	            }
-	            return Function(source)(); // eslint-disable-line no-new-func
-	        }
-
-	        // otherwise append to body
-	        var formatParams = new Array(arguments.length - 1),
-	            formatOffset = 0;
-	        while (formatOffset < formatParams.length)
-	            formatParams[formatOffset] = arguments[++formatOffset];
-	        formatOffset = 0;
-	        formatStringOrScope = formatStringOrScope.replace(/%([%dfijs])/g, function replace($0, $1) {
-	            var value = formatParams[formatOffset++];
-	            switch ($1) {
-	                case "d": case "f": return String(Number(value));
-	                case "i": return String(Math.floor(value));
-	                case "j": return JSON.stringify(value);
-	                case "s": return String(value);
-	            }
-	            return "%";
-	        });
-	        if (formatOffset !== formatParams.length)
-	            throw Error("parameter count mismatch");
-	        body.push(formatStringOrScope);
-	        return Codegen;
-	    }
-
-	    function toString(functionNameOverride) {
-	        return "function " + (functionNameOverride || functionName || "") + "(" + (functionParams && functionParams.join(",") || "") + "){\n  " + body.join("\n  ") + "\n}";
-	    }
-
-	    Codegen.toString = toString;
-	    return Codegen;
+	    chain.str = function str() {
+	        return "";
+	    };
+	    chain.eof = function eof() {
+	        return function noopGenerated() {
+	            return null;
+	        };
+	    };
+	    return chain;
 	}
 
-	/**
-	 * Begins generating a function.
-	 * @memberof util
-	 * @function codegen
-	 * @param {string} [functionName] Function name if not anonymous
-	 * @returns {Codegen} Appender that appends code to the function's body
-	 * @variation 2
-	 */
+	codegenStub.supported = false;
+	codegenStub.verbose = false;
+	codegenStub.fromObject = codegenStub;
+	codegenStub.toObject = codegenStub;
 
-	/**
-	 * When set to `true`, codegen will log generated code to console. Useful for debugging.
-	 * @name util.codegen.verbose
-	 * @type {boolean}
-	 */
-	codegen.verbose = false;
-	return codegen_1;
+	protobufjsCodegenNoeval = codegenStub;
+	return protobufjsCodegenNoeval;
 }
+
+var util = {exports: {}};
 
 var fetch_1;
 var hasRequiredFetch;
@@ -3223,558 +3167,211 @@ function requirePath () {
 	return path;
 }
 
-var namespace;
-var hasRequiredNamespace;
-
-function requireNamespace () {
-	if (hasRequiredNamespace) return namespace;
-	hasRequiredNamespace = 1;
-	namespace = Namespace;
-
-	// extends ReflectionObject
-	var ReflectionObject = requireObject();
-	((Namespace.prototype = Object.create(ReflectionObject.prototype)).constructor = Namespace).className = "Namespace";
-
-	var Field    = requireField(),
-	    util     = requireUtil(),
-	    OneOf    = requireOneof();
-
-	var Type,    // cyclic
-	    Service,
-	    Enum;
-
-	/**
-	 * Constructs a new namespace instance.
-	 * @name Namespace
-	 * @classdesc Reflected namespace.
-	 * @extends NamespaceBase
-	 * @constructor
-	 * @param {string} name Namespace name
-	 * @param {Object.<string,*>} [options] Declared options
-	 */
-
-	/**
-	 * Constructs a namespace from JSON.
-	 * @memberof Namespace
-	 * @function
-	 * @param {string} name Namespace name
-	 * @param {Object.<string,*>} json JSON object
-	 * @returns {Namespace} Created namespace
-	 * @throws {TypeError} If arguments are invalid
-	 */
-	Namespace.fromJSON = function fromJSON(name, json) {
-	    return new Namespace(name, json.options).addJSON(json.nested);
-	};
-
-	/**
-	 * Converts an array of reflection objects to JSON.
-	 * @memberof Namespace
-	 * @param {ReflectionObject[]} array Object array
-	 * @param {IToJSONOptions} [toJSONOptions] JSON conversion options
-	 * @returns {Object.<string,*>|undefined} JSON object or `undefined` when array is empty
-	 */
-	function arrayToJSON(array, toJSONOptions) {
-	    if (!(array && array.length))
-	        return undefined;
-	    var obj = {};
-	    for (var i = 0; i < array.length; ++i)
-	        obj[array[i].name] = array[i].toJSON(toJSONOptions);
-	    return obj;
-	}
-
-	Namespace.arrayToJSON = arrayToJSON;
-
-	/**
-	 * Tests if the specified id is reserved.
-	 * @param {Array.<number[]|string>|undefined} reserved Array of reserved ranges and names
-	 * @param {number} id Id to test
-	 * @returns {boolean} `true` if reserved, otherwise `false`
-	 */
-	Namespace.isReservedId = function isReservedId(reserved, id) {
-	    if (reserved)
-	        for (var i = 0; i < reserved.length; ++i)
-	            if (typeof reserved[i] !== "string" && reserved[i][0] <= id && reserved[i][1] > id)
-	                return true;
-	    return false;
-	};
-
-	/**
-	 * Tests if the specified name is reserved.
-	 * @param {Array.<number[]|string>|undefined} reserved Array of reserved ranges and names
-	 * @param {string} name Name to test
-	 * @returns {boolean} `true` if reserved, otherwise `false`
-	 */
-	Namespace.isReservedName = function isReservedName(reserved, name) {
-	    if (reserved)
-	        for (var i = 0; i < reserved.length; ++i)
-	            if (reserved[i] === name)
-	                return true;
-	    return false;
-	};
-
-	/**
-	 * Not an actual constructor. Use {@link Namespace} instead.
-	 * @classdesc Base class of all reflection objects containing nested objects. This is not an actual class but here for the sake of having consistent type definitions.
-	 * @exports NamespaceBase
-	 * @extends ReflectionObject
-	 * @abstract
-	 * @constructor
-	 * @param {string} name Namespace name
-	 * @param {Object.<string,*>} [options] Declared options
-	 * @see {@link Namespace}
-	 */
-	function Namespace(name, options) {
-	    ReflectionObject.call(this, name, options);
-
-	    /**
-	     * Nested objects by name.
-	     * @type {Object.<string,ReflectionObject>|undefined}
-	     */
-	    this.nested = undefined; // toJSON
-
-	    /**
-	     * Cached nested objects as an array.
-	     * @type {ReflectionObject[]|null}
-	     * @private
-	     */
-	    this._nestedArray = null;
-
-	    /**
-	     * Cache lookup calls for any objects contains anywhere under this namespace.
-	     * This drastically speeds up resolve for large cross-linked protos where the same
-	     * types are looked up repeatedly.
-	     * @type {Object.<string,ReflectionObject|null>}
-	     * @private
-	     */
-	    this._lookupCache = {};
-
-	    /**
-	     * Whether or not objects contained in this namespace need feature resolution.
-	     * @type {boolean}
-	     * @protected
-	     */
-	    this._needsRecursiveFeatureResolution = true;
-
-	    /**
-	     * Whether or not objects contained in this namespace need a resolve.
-	     * @type {boolean}
-	     * @protected
-	     */
-	    this._needsRecursiveResolve = true;
-	}
-
-	function clearCache(namespace) {
-	    namespace._nestedArray = null;
-	    namespace._lookupCache = {};
-
-	    // Also clear parent caches, since they include nested lookups.
-	    var parent = namespace;
-	    while(parent = parent.parent) {
-	        parent._lookupCache = {};
-	    }
-	    return namespace;
-	}
-
-	/**
-	 * Nested objects of this namespace as an array for iteration.
-	 * @name NamespaceBase#nestedArray
-	 * @type {ReflectionObject[]}
-	 * @readonly
-	 */
-	Object.defineProperty(Namespace.prototype, "nestedArray", {
-	    get: function() {
-	        return this._nestedArray || (this._nestedArray = util.toArray(this.nested));
-	    }
-	});
-
-	/**
-	 * Namespace descriptor.
-	 * @interface INamespace
-	 * @property {Object.<string,*>} [options] Namespace options
-	 * @property {Object.<string,AnyNestedObject>} [nested] Nested object descriptors
-	 */
-
-	/**
-	 * Any extension field descriptor.
-	 * @typedef AnyExtensionField
-	 * @type {IExtensionField|IExtensionMapField}
-	 */
-
-	/**
-	 * Any nested object descriptor.
-	 * @typedef AnyNestedObject
-	 * @type {IEnum|IType|IService|AnyExtensionField|INamespace|IOneOf}
-	 */
-
-	/**
-	 * Converts this namespace to a namespace descriptor.
-	 * @param {IToJSONOptions} [toJSONOptions] JSON conversion options
-	 * @returns {INamespace} Namespace descriptor
-	 */
-	Namespace.prototype.toJSON = function toJSON(toJSONOptions) {
-	    return util.toObject([
-	        "options" , this.options,
-	        "nested"  , arrayToJSON(this.nestedArray, toJSONOptions)
-	    ]);
-	};
-
-	/**
-	 * Adds nested objects to this namespace from nested object descriptors.
-	 * @param {Object.<string,AnyNestedObject>} nestedJson Any nested object descriptors
-	 * @returns {Namespace} `this`
-	 */
-	Namespace.prototype.addJSON = function addJSON(nestedJson) {
-	    var ns = this;
-	    /* istanbul ignore else */
-	    if (nestedJson) {
-	        for (var names = Object.keys(nestedJson), i = 0, nested; i < names.length; ++i) {
-	            nested = nestedJson[names[i]];
-	            ns.add( // most to least likely
-	                ( nested.fields !== undefined
-	                ? Type.fromJSON
-	                : nested.values !== undefined
-	                ? Enum.fromJSON
-	                : nested.methods !== undefined
-	                ? Service.fromJSON
-	                : nested.id !== undefined
-	                ? Field.fromJSON
-	                : Namespace.fromJSON )(names[i], nested)
-	            );
-	        }
-	    }
-	    return this;
-	};
-
-	/**
-	 * Gets the nested object of the specified name.
-	 * @param {string} name Nested object name
-	 * @returns {ReflectionObject|null} The reflection object or `null` if it doesn't exist
-	 */
-	Namespace.prototype.get = function get(name) {
-	    return this.nested && this.nested[name]
-	        || null;
-	};
-
-	/**
-	 * Gets the values of the nested {@link Enum|enum} of the specified name.
-	 * This methods differs from {@link Namespace#get|get} in that it returns an enum's values directly and throws instead of returning `null`.
-	 * @param {string} name Nested enum name
-	 * @returns {Object.<string,number>} Enum values
-	 * @throws {Error} If there is no such enum
-	 */
-	Namespace.prototype.getEnum = function getEnum(name) {
-	    if (this.nested && this.nested[name] instanceof Enum)
-	        return this.nested[name].values;
-	    throw Error("no such enum: " + name);
-	};
-
-	/**
-	 * Adds a nested object to this namespace.
-	 * @param {ReflectionObject} object Nested object to add
-	 * @returns {Namespace} `this`
-	 * @throws {TypeError} If arguments are invalid
-	 * @throws {Error} If there is already a nested object with this name
-	 */
-	Namespace.prototype.add = function add(object) {
-
-	    if (!(object instanceof Field && object.extend !== undefined || object instanceof Type  || object instanceof OneOf || object instanceof Enum || object instanceof Service || object instanceof Namespace))
-	        throw TypeError("object must be a valid nested object");
-
-	    if (!this.nested)
-	        this.nested = {};
-	    else {
-	        var prev = this.get(object.name);
-	        if (prev) {
-	            if (prev instanceof Namespace && object instanceof Namespace && !(prev instanceof Type || prev instanceof Service)) {
-	                // replace plain namespace but keep existing nested elements and options
-	                var nested = prev.nestedArray;
-	                for (var i = 0; i < nested.length; ++i)
-	                    object.add(nested[i]);
-	                this.remove(prev);
-	                if (!this.nested)
-	                    this.nested = {};
-	                object.setOptions(prev.options, true);
-
-	            } else
-	                throw Error("duplicate name '" + object.name + "' in " + this);
-	        }
-	    }
-	    this.nested[object.name] = object;
-
-	    if (!(this instanceof Type || this instanceof Service || this instanceof Enum || this instanceof Field)) {
-	        // This is a package or a root namespace.
-	        if (!object._edition) {
-	            // Make sure that some edition is set if it hasn't already been specified.
-	            object._edition = object._defaultEdition;
-	        }
-	    }
-
-	    this._needsRecursiveFeatureResolution = true;
-	    this._needsRecursiveResolve = true;
-
-	    // Also clear parent caches, since they need to recurse down.
-	    var parent = this;
-	    while(parent = parent.parent) {
-	        parent._needsRecursiveFeatureResolution = true;
-	        parent._needsRecursiveResolve = true;
-	    }
-
-	    object.onAdd(this);
-	    return clearCache(this);
-	};
-
-	/**
-	 * Removes a nested object from this namespace.
-	 * @param {ReflectionObject} object Nested object to remove
-	 * @returns {Namespace} `this`
-	 * @throws {TypeError} If arguments are invalid
-	 * @throws {Error} If `object` is not a member of this namespace
-	 */
-	Namespace.prototype.remove = function remove(object) {
-
-	    if (!(object instanceof ReflectionObject))
-	        throw TypeError("object must be a ReflectionObject");
-	    if (object.parent !== this)
-	        throw Error(object + " is not a member of " + this);
-
-	    delete this.nested[object.name];
-	    if (!Object.keys(this.nested).length)
-	        this.nested = undefined;
-
-	    object.onRemove(this);
-	    return clearCache(this);
-	};
-
-	/**
-	 * Defines additial namespaces within this one if not yet existing.
-	 * @param {string|string[]} path Path to create
-	 * @param {*} [json] Nested types to create from JSON
-	 * @returns {Namespace} Pointer to the last namespace created or `this` if path is empty
-	 */
-	Namespace.prototype.define = function define(path, json) {
-
-	    if (util.isString(path))
-	        path = path.split(".");
-	    else if (!Array.isArray(path))
-	        throw TypeError("illegal path");
-	    if (path && path.length && path[0] === "")
-	        throw Error("path must be relative");
-
-	    var ptr = this;
-	    while (path.length > 0) {
-	        var part = path.shift();
-	        if (ptr.nested && ptr.nested[part]) {
-	            ptr = ptr.nested[part];
-	            if (!(ptr instanceof Namespace))
-	                throw Error("path conflicts with non-namespace objects");
-	        } else
-	            ptr.add(ptr = new Namespace(part));
-	    }
-	    if (json)
-	        ptr.addJSON(json);
-	    return ptr;
-	};
-
-	/**
-	 * Resolves this namespace's and all its nested objects' type references. Useful to validate a reflection tree, but comes at a cost.
-	 * @returns {Namespace} `this`
-	 */
-	Namespace.prototype.resolveAll = function resolveAll() {
-	    if (!this._needsRecursiveResolve) return this;
-
-	    this._resolveFeaturesRecursive(this._edition);
-
-	    var nested = this.nestedArray, i = 0;
-	    this.resolve();
-	    while (i < nested.length)
-	        if (nested[i] instanceof Namespace)
-	            nested[i++].resolveAll();
-	        else
-	            nested[i++].resolve();
-	    this._needsRecursiveResolve = false;
-	    return this;
-	};
-
-	/**
-	 * @override
-	 */
-	Namespace.prototype._resolveFeaturesRecursive = function _resolveFeaturesRecursive(edition) {
-	    if (!this._needsRecursiveFeatureResolution) return this;
-	    this._needsRecursiveFeatureResolution = false;
-
-	    edition = this._edition || edition;
-
-	    ReflectionObject.prototype._resolveFeaturesRecursive.call(this, edition);
-	    this.nestedArray.forEach(nested => {
-	        nested._resolveFeaturesRecursive(edition);
-	    });
-	    return this;
-	};
-
-	/**
-	 * Recursively looks up the reflection object matching the specified path in the scope of this namespace.
-	 * @param {string|string[]} path Path to look up
-	 * @param {*|Array.<*>} filterTypes Filter types, any combination of the constructors of `protobuf.Type`, `protobuf.Enum`, `protobuf.Service` etc.
-	 * @param {boolean} [parentAlreadyChecked=false] If known, whether the parent has already been checked
-	 * @returns {ReflectionObject|null} Looked up object or `null` if none could be found
-	 */
-	Namespace.prototype.lookup = function lookup(path, filterTypes, parentAlreadyChecked) {
-	    /* istanbul ignore next */
-	    if (typeof filterTypes === "boolean") {
-	        parentAlreadyChecked = filterTypes;
-	        filterTypes = undefined;
-	    } else if (filterTypes && !Array.isArray(filterTypes))
-	        filterTypes = [ filterTypes ];
-
-	    if (util.isString(path) && path.length) {
-	        if (path === ".")
-	            return this.root;
-	        path = path.split(".");
-	    } else if (!path.length)
-	        return this;
-
-	    var flatPath = path.join(".");
-
-	    // Start at root if path is absolute
-	    if (path[0] === "")
-	        return this.root.lookup(path.slice(1), filterTypes);
-
-	    // Early bailout for objects with matching absolute paths
-	    var found = this.root._fullyQualifiedObjects && this.root._fullyQualifiedObjects["." + flatPath];
-	    if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
-	        return found;
-	    }
-
-	    // Do a regular lookup at this namespace and below
-	    found = this._lookupImpl(path, flatPath);
-	    if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
-	        return found;
-	    }
-
-	    if (parentAlreadyChecked)
-	        return null;
-
-	    // If there hasn't been a match, walk up the tree and look more broadly
-	    var current = this;
-	    while (current.parent) {
-	        found = current.parent._lookupImpl(path, flatPath);
-	        if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
-	            return found;
-	        }
-	        current = current.parent;
-	    }
-	    return null;
-	};
-
-	/**
-	 * Internal helper for lookup that handles searching just at this namespace and below along with caching.
-	 * @param {string[]} path Path to look up
-	 * @param {string} flatPath Flattened version of the path to use as a cache key
-	 * @returns {ReflectionObject|null} Looked up object or `null` if none could be found
-	 * @private
-	 */
-	Namespace.prototype._lookupImpl = function lookup(path, flatPath) {
-	    if(Object.prototype.hasOwnProperty.call(this._lookupCache, flatPath)) {
-	        return this._lookupCache[flatPath];
-	    }
-
-	    // Test if the first part matches any nested object, and if so, traverse if path contains more
-	    var found = this.get(path[0]);
-	    var exact = null;
-	    if (found) {
-	        if (path.length === 1) {
-	            exact = found;
-	        } else if (found instanceof Namespace) {
-	            path = path.slice(1);
-	            exact = found._lookupImpl(path, path.join("."));
-	        }
-
-	    // Otherwise try each nested namespace
-	    } else {
-	        for (var i = 0; i < this.nestedArray.length; ++i)
-	            if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path, flatPath)))
-	                exact = found;
-	    }
-
-	    // Set this even when null, so that when we walk up the tree we can quickly bail on repeated checks back down.
-	    this._lookupCache[flatPath] = exact;
-	    return exact;
-	};
-
-	/**
-	 * Looks up the reflection object at the specified path, relative to this namespace.
-	 * @name NamespaceBase#lookup
-	 * @function
-	 * @param {string|string[]} path Path to look up
-	 * @param {boolean} [parentAlreadyChecked=false] Whether the parent has already been checked
-	 * @returns {ReflectionObject|null} Looked up object or `null` if none could be found
-	 * @variation 2
-	 */
-	// lookup(path: string, [parentAlreadyChecked: boolean])
-
-	/**
-	 * Looks up the {@link Type|type} at the specified path, relative to this namespace.
-	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
-	 * @param {string|string[]} path Path to look up
-	 * @returns {Type} Looked up type
-	 * @throws {Error} If `path` does not point to a type
-	 */
-	Namespace.prototype.lookupType = function lookupType(path) {
-	    var found = this.lookup(path, [ Type ]);
-	    if (!found)
-	        throw Error("no such type: " + path);
-	    return found;
-	};
-
-	/**
-	 * Looks up the values of the {@link Enum|enum} at the specified path, relative to this namespace.
-	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
-	 * @param {string|string[]} path Path to look up
-	 * @returns {Enum} Looked up enum
-	 * @throws {Error} If `path` does not point to an enum
-	 */
-	Namespace.prototype.lookupEnum = function lookupEnum(path) {
-	    var found = this.lookup(path, [ Enum ]);
-	    if (!found)
-	        throw Error("no such Enum '" + path + "' in " + this);
-	    return found;
-	};
-
-	/**
-	 * Looks up the {@link Type|type} or {@link Enum|enum} at the specified path, relative to this namespace.
-	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
-	 * @param {string|string[]} path Path to look up
-	 * @returns {Type} Looked up type or enum
-	 * @throws {Error} If `path` does not point to a type or enum
-	 */
-	Namespace.prototype.lookupTypeOrEnum = function lookupTypeOrEnum(path) {
-	    var found = this.lookup(path, [ Type, Enum ]);
-	    if (!found)
-	        throw Error("no such Type or Enum '" + path + "' in " + this);
-	    return found;
-	};
-
-	/**
-	 * Looks up the {@link Service|service} at the specified path, relative to this namespace.
-	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
-	 * @param {string|string[]} path Path to look up
-	 * @returns {Service} Looked up service
-	 * @throws {Error} If `path` does not point to a service
-	 */
-	Namespace.prototype.lookupService = function lookupService(path) {
-	    var found = this.lookup(path, [ Service ]);
-	    if (!found)
-	        throw Error("no such Service '" + path + "' in " + this);
-	    return found;
-	};
-
-	// Sets up cyclic dependencies (called in index-light)
-	Namespace._configure = function(Type_, Service_, Enum_) {
-	    Type    = Type_;
-	    Service = Service_;
-	    Enum    = Enum_;
-	};
-	return namespace;
+var types = {};
+
+var hasRequiredTypes;
+
+function requireTypes () {
+	if (hasRequiredTypes) return types;
+	hasRequiredTypes = 1;
+	(function (exports) {
+
+		/**
+		 * Common type constants.
+		 * @namespace
+		 */
+		var types = exports;
+
+		var util = requireUtil();
+
+		var s = [
+		    "double",   // 0
+		    "float",    // 1
+		    "int32",    // 2
+		    "uint32",   // 3
+		    "sint32",   // 4
+		    "fixed32",  // 5
+		    "sfixed32", // 6
+		    "int64",    // 7
+		    "uint64",   // 8
+		    "sint64",   // 9
+		    "fixed64",  // 10
+		    "sfixed64", // 11
+		    "bool",     // 12
+		    "string",   // 13
+		    "bytes"     // 14
+		];
+
+		function bake(values, offset) {
+		    var i = 0, o = {};
+		    offset |= 0;
+		    while (i < values.length) o[s[i + offset]] = values[i++];
+		    return o;
+		}
+
+		/**
+		 * Basic type wire types.
+		 * @type {Object.<string,number>}
+		 * @const
+		 * @property {number} double=1 Fixed64 wire type
+		 * @property {number} float=5 Fixed32 wire type
+		 * @property {number} int32=0 Varint wire type
+		 * @property {number} uint32=0 Varint wire type
+		 * @property {number} sint32=0 Varint wire type
+		 * @property {number} fixed32=5 Fixed32 wire type
+		 * @property {number} sfixed32=5 Fixed32 wire type
+		 * @property {number} int64=0 Varint wire type
+		 * @property {number} uint64=0 Varint wire type
+		 * @property {number} sint64=0 Varint wire type
+		 * @property {number} fixed64=1 Fixed64 wire type
+		 * @property {number} sfixed64=1 Fixed64 wire type
+		 * @property {number} bool=0 Varint wire type
+		 * @property {number} string=2 Ldelim wire type
+		 * @property {number} bytes=2 Ldelim wire type
+		 */
+		types.basic = bake([
+		    /* double   */ 1,
+		    /* float    */ 5,
+		    /* int32    */ 0,
+		    /* uint32   */ 0,
+		    /* sint32   */ 0,
+		    /* fixed32  */ 5,
+		    /* sfixed32 */ 5,
+		    /* int64    */ 0,
+		    /* uint64   */ 0,
+		    /* sint64   */ 0,
+		    /* fixed64  */ 1,
+		    /* sfixed64 */ 1,
+		    /* bool     */ 0,
+		    /* string   */ 2,
+		    /* bytes    */ 2
+		]);
+
+		/**
+		 * Basic type defaults.
+		 * @type {Object.<string,*>}
+		 * @const
+		 * @property {number} double=0 Double default
+		 * @property {number} float=0 Float default
+		 * @property {number} int32=0 Int32 default
+		 * @property {number} uint32=0 Uint32 default
+		 * @property {number} sint32=0 Sint32 default
+		 * @property {number} fixed32=0 Fixed32 default
+		 * @property {number} sfixed32=0 Sfixed32 default
+		 * @property {number} int64=0 Int64 default
+		 * @property {number} uint64=0 Uint64 default
+		 * @property {number} sint64=0 Sint32 default
+		 * @property {number} fixed64=0 Fixed64 default
+		 * @property {number} sfixed64=0 Sfixed64 default
+		 * @property {boolean} bool=false Bool default
+		 * @property {string} string="" String default
+		 * @property {Array.<number>} bytes=Array(0) Bytes default
+		 * @property {null} message=null Message default
+		 */
+		types.defaults = bake([
+		    /* double   */ 0,
+		    /* float    */ 0,
+		    /* int32    */ 0,
+		    /* uint32   */ 0,
+		    /* sint32   */ 0,
+		    /* fixed32  */ 0,
+		    /* sfixed32 */ 0,
+		    /* int64    */ 0,
+		    /* uint64   */ 0,
+		    /* sint64   */ 0,
+		    /* fixed64  */ 0,
+		    /* sfixed64 */ 0,
+		    /* bool     */ false,
+		    /* string   */ "",
+		    /* bytes    */ util.emptyArray,
+		    /* message  */ null
+		]);
+
+		/**
+		 * Basic long type wire types.
+		 * @type {Object.<string,number>}
+		 * @const
+		 * @property {number} int64=0 Varint wire type
+		 * @property {number} uint64=0 Varint wire type
+		 * @property {number} sint64=0 Varint wire type
+		 * @property {number} fixed64=1 Fixed64 wire type
+		 * @property {number} sfixed64=1 Fixed64 wire type
+		 */
+		types.long = bake([
+		    /* int64    */ 0,
+		    /* uint64   */ 0,
+		    /* sint64   */ 0,
+		    /* fixed64  */ 1,
+		    /* sfixed64 */ 1
+		], 7);
+
+		/**
+		 * Allowed types for map keys with their associated wire type.
+		 * @type {Object.<string,number>}
+		 * @const
+		 * @property {number} int32=0 Varint wire type
+		 * @property {number} uint32=0 Varint wire type
+		 * @property {number} sint32=0 Varint wire type
+		 * @property {number} fixed32=5 Fixed32 wire type
+		 * @property {number} sfixed32=5 Fixed32 wire type
+		 * @property {number} int64=0 Varint wire type
+		 * @property {number} uint64=0 Varint wire type
+		 * @property {number} sint64=0 Varint wire type
+		 * @property {number} fixed64=1 Fixed64 wire type
+		 * @property {number} sfixed64=1 Fixed64 wire type
+		 * @property {number} bool=0 Varint wire type
+		 * @property {number} string=2 Ldelim wire type
+		 */
+		types.mapKey = bake([
+		    /* int32    */ 0,
+		    /* uint32   */ 0,
+		    /* sint32   */ 0,
+		    /* fixed32  */ 5,
+		    /* sfixed32 */ 5,
+		    /* int64    */ 0,
+		    /* uint64   */ 0,
+		    /* sint64   */ 0,
+		    /* fixed64  */ 1,
+		    /* sfixed64 */ 1,
+		    /* bool     */ 0,
+		    /* string   */ 2
+		], 2);
+
+		/**
+		 * Allowed types for packed repeated fields with their associated wire type.
+		 * @type {Object.<string,number>}
+		 * @const
+		 * @property {number} double=1 Fixed64 wire type
+		 * @property {number} float=5 Fixed32 wire type
+		 * @property {number} int32=0 Varint wire type
+		 * @property {number} uint32=0 Varint wire type
+		 * @property {number} sint32=0 Varint wire type
+		 * @property {number} fixed32=5 Fixed32 wire type
+		 * @property {number} sfixed32=5 Fixed32 wire type
+		 * @property {number} int64=0 Varint wire type
+		 * @property {number} uint64=0 Varint wire type
+		 * @property {number} sint64=0 Varint wire type
+		 * @property {number} fixed64=1 Fixed64 wire type
+		 * @property {number} sfixed64=1 Fixed64 wire type
+		 * @property {number} bool=0 Varint wire type
+		 */
+		types.packed = bake([
+		    /* double   */ 1,
+		    /* float    */ 5,
+		    /* int32    */ 0,
+		    /* uint32   */ 0,
+		    /* sint32   */ 0,
+		    /* fixed32  */ 5,
+		    /* sfixed32 */ 5,
+		    /* int64    */ 0,
+		    /* uint64   */ 0,
+		    /* sint64   */ 0,
+		    /* fixed64  */ 1,
+		    /* sfixed64 */ 1,
+		    /* bool     */ 0
+		]); 
+	} (types));
+	return types;
 }
 
 var mapfield;
@@ -4423,638 +4020,6 @@ function requireMessage () {
 	return message;
 }
 
-var decoder_1;
-var hasRequiredDecoder;
-
-function requireDecoder () {
-	if (hasRequiredDecoder) return decoder_1;
-	hasRequiredDecoder = 1;
-	decoder_1 = decoder;
-
-	var Enum    = require_enum(),
-	    types   = requireTypes(),
-	    util    = requireUtil();
-
-	function missing(field) {
-	    return "missing required '" + field.name + "'";
-	}
-
-	/**
-	 * Generates a decoder specific to the specified message type.
-	 * @param {Type} mtype Message type
-	 * @returns {Codegen} Codegen instance
-	 */
-	function decoder(mtype) {
-	    /* eslint-disable no-unexpected-multiline */
-	    var gen = util.codegen(["r", "l", "e"], mtype.name + "$decode")
-	    ("if(!(r instanceof Reader))")
-	        ("r=Reader.create(r)")
-	    ("var c=l===undefined?r.len:r.pos+l,m=new this.ctor" + (mtype.fieldsArray.filter(function(field) { return field.map; }).length ? ",k,value" : ""))
-	    ("while(r.pos<c){")
-	        ("var t=r.uint32()")
-	        ("if(t===e)")
-	            ("break")
-	        ("switch(t>>>3){");
-
-	    var i = 0;
-	    for (; i < /* initializes */ mtype.fieldsArray.length; ++i) {
-	        var field = mtype._fieldsArray[i].resolve(),
-	            type  = field.resolvedType instanceof Enum ? "int32" : field.type,
-	            ref   = "m" + util.safeProp(field.name); gen
-	            ("case %i: {", field.id);
-
-	        // Map fields
-	        if (field.map) { gen
-	                ("if(%s===util.emptyObject)", ref)
-	                    ("%s={}", ref)
-	                ("var c2 = r.uint32()+r.pos");
-
-	            if (types.defaults[field.keyType] !== undefined) gen
-	                ("k=%j", types.defaults[field.keyType]);
-	            else gen
-	                ("k=null");
-
-	            if (types.defaults[type] !== undefined) gen
-	                ("value=%j", types.defaults[type]);
-	            else gen
-	                ("value=null");
-
-	            gen
-	                ("while(r.pos<c2){")
-	                    ("var tag2=r.uint32()")
-	                    ("switch(tag2>>>3){")
-	                        ("case 1: k=r.%s(); break", field.keyType)
-	                        ("case 2:");
-
-	            if (types.basic[type] === undefined) gen
-	                            ("value=types[%i].decode(r,r.uint32())", i); // can't be groups
-	            else gen
-	                            ("value=r.%s()", type);
-
-	            gen
-	                            ("break")
-	                        ("default:")
-	                            ("r.skipType(tag2&7)")
-	                            ("break")
-	                    ("}")
-	                ("}");
-
-	            if (types.long[field.keyType] !== undefined) gen
-	                ("%s[typeof k===\"object\"?util.longToHash(k):k]=value", ref);
-	            else gen
-	                ("%s[k]=value", ref);
-
-	        // Repeated fields
-	        } else if (field.repeated) { gen
-
-	                ("if(!(%s&&%s.length))", ref, ref)
-	                    ("%s=[]", ref);
-
-	            // Packable (always check for forward and backward compatiblity)
-	            if (types.packed[type] !== undefined) gen
-	                ("if((t&7)===2){")
-	                    ("var c2=r.uint32()+r.pos")
-	                    ("while(r.pos<c2)")
-	                        ("%s.push(r.%s())", ref, type)
-	                ("}else");
-
-	            // Non-packed
-	            if (types.basic[type] === undefined) gen(field.delimited
-	                    ? "%s.push(types[%i].decode(r,undefined,((t&~7)|4)))"
-	                    : "%s.push(types[%i].decode(r,r.uint32()))", ref, i);
-	            else gen
-	                    ("%s.push(r.%s())", ref, type);
-
-	        // Non-repeated
-	        } else if (types.basic[type] === undefined) gen(field.delimited
-	                ? "%s=types[%i].decode(r,undefined,((t&~7)|4))"
-	                : "%s=types[%i].decode(r,r.uint32())", ref, i);
-	        else gen
-	                ("%s=r.%s()", ref, type);
-	        gen
-	                ("break")
-	            ("}");
-	        // Unknown fields
-	    } gen
-	            ("default:")
-	                ("r.skipType(t&7)")
-	                ("break")
-
-	        ("}")
-	    ("}");
-
-	    // Field presence
-	    for (i = 0; i < mtype._fieldsArray.length; ++i) {
-	        var rfield = mtype._fieldsArray[i];
-	        if (rfield.required) gen
-	    ("if(!m.hasOwnProperty(%j))", rfield.name)
-	        ("throw util.ProtocolError(%j,{instance:m})", missing(rfield));
-	    }
-
-	    return gen
-	    ("return m");
-	    /* eslint-enable no-unexpected-multiline */
-	}
-	return decoder_1;
-}
-
-var verifier_1;
-var hasRequiredVerifier;
-
-function requireVerifier () {
-	if (hasRequiredVerifier) return verifier_1;
-	hasRequiredVerifier = 1;
-	verifier_1 = verifier;
-
-	var Enum      = require_enum(),
-	    util      = requireUtil();
-
-	function invalid(field, expected) {
-	    return field.name + ": " + expected + (field.repeated && expected !== "array" ? "[]" : field.map && expected !== "object" ? "{k:"+field.keyType+"}" : "") + " expected";
-	}
-
-	/**
-	 * Generates a partial value verifier.
-	 * @param {Codegen} gen Codegen instance
-	 * @param {Field} field Reflected field
-	 * @param {number} fieldIndex Field index
-	 * @param {string} ref Variable reference
-	 * @returns {Codegen} Codegen instance
-	 * @ignore
-	 */
-	function genVerifyValue(gen, field, fieldIndex, ref) {
-	    /* eslint-disable no-unexpected-multiline */
-	    if (field.resolvedType) {
-	        if (field.resolvedType instanceof Enum) { gen
-	            ("switch(%s){", ref)
-	                ("default:")
-	                    ("return%j", invalid(field, "enum value"));
-	            for (var keys = Object.keys(field.resolvedType.values), j = 0; j < keys.length; ++j) gen
-	                ("case %i:", field.resolvedType.values[keys[j]]);
-	            gen
-	                    ("break")
-	            ("}");
-	        } else {
-	            gen
-	            ("{")
-	                ("var e=types[%i].verify(%s);", fieldIndex, ref)
-	                ("if(e)")
-	                    ("return%j+e", field.name + ".")
-	            ("}");
-	        }
-	    } else {
-	        switch (field.type) {
-	            case "int32":
-	            case "uint32":
-	            case "sint32":
-	            case "fixed32":
-	            case "sfixed32": gen
-	                ("if(!util.isInteger(%s))", ref)
-	                    ("return%j", invalid(field, "integer"));
-	                break;
-	            case "int64":
-	            case "uint64":
-	            case "sint64":
-	            case "fixed64":
-	            case "sfixed64": gen
-	                ("if(!util.isInteger(%s)&&!(%s&&util.isInteger(%s.low)&&util.isInteger(%s.high)))", ref, ref, ref, ref)
-	                    ("return%j", invalid(field, "integer|Long"));
-	                break;
-	            case "float":
-	            case "double": gen
-	                ("if(typeof %s!==\"number\")", ref)
-	                    ("return%j", invalid(field, "number"));
-	                break;
-	            case "bool": gen
-	                ("if(typeof %s!==\"boolean\")", ref)
-	                    ("return%j", invalid(field, "boolean"));
-	                break;
-	            case "string": gen
-	                ("if(!util.isString(%s))", ref)
-	                    ("return%j", invalid(field, "string"));
-	                break;
-	            case "bytes": gen
-	                ("if(!(%s&&typeof %s.length===\"number\"||util.isString(%s)))", ref, ref, ref)
-	                    ("return%j", invalid(field, "buffer"));
-	                break;
-	        }
-	    }
-	    return gen;
-	    /* eslint-enable no-unexpected-multiline */
-	}
-
-	/**
-	 * Generates a partial key verifier.
-	 * @param {Codegen} gen Codegen instance
-	 * @param {Field} field Reflected field
-	 * @param {string} ref Variable reference
-	 * @returns {Codegen} Codegen instance
-	 * @ignore
-	 */
-	function genVerifyKey(gen, field, ref) {
-	    /* eslint-disable no-unexpected-multiline */
-	    switch (field.keyType) {
-	        case "int32":
-	        case "uint32":
-	        case "sint32":
-	        case "fixed32":
-	        case "sfixed32": gen
-	            ("if(!util.key32Re.test(%s))", ref)
-	                ("return%j", invalid(field, "integer key"));
-	            break;
-	        case "int64":
-	        case "uint64":
-	        case "sint64":
-	        case "fixed64":
-	        case "sfixed64": gen
-	            ("if(!util.key64Re.test(%s))", ref) // see comment above: x is ok, d is not
-	                ("return%j", invalid(field, "integer|Long key"));
-	            break;
-	        case "bool": gen
-	            ("if(!util.key2Re.test(%s))", ref)
-	                ("return%j", invalid(field, "boolean key"));
-	            break;
-	    }
-	    return gen;
-	    /* eslint-enable no-unexpected-multiline */
-	}
-
-	/**
-	 * Generates a verifier specific to the specified message type.
-	 * @param {Type} mtype Message type
-	 * @returns {Codegen} Codegen instance
-	 */
-	function verifier(mtype) {
-	    /* eslint-disable no-unexpected-multiline */
-
-	    var gen = util.codegen(["m"], mtype.name + "$verify")
-	    ("if(typeof m!==\"object\"||m===null)")
-	        ("return%j", "object expected");
-	    var oneofs = mtype.oneofsArray,
-	        seenFirstField = {};
-	    if (oneofs.length) gen
-	    ("var p={}");
-
-	    for (var i = 0; i < /* initializes */ mtype.fieldsArray.length; ++i) {
-	        var field = mtype._fieldsArray[i].resolve(),
-	            ref   = "m" + util.safeProp(field.name);
-
-	        if (field.optional) gen
-	        ("if(%s!=null&&m.hasOwnProperty(%j)){", ref, field.name); // !== undefined && !== null
-
-	        // map fields
-	        if (field.map) { gen
-	            ("if(!util.isObject(%s))", ref)
-	                ("return%j", invalid(field, "object"))
-	            ("var k=Object.keys(%s)", ref)
-	            ("for(var i=0;i<k.length;++i){");
-	                genVerifyKey(gen, field, "k[i]");
-	                genVerifyValue(gen, field, i, ref + "[k[i]]")
-	            ("}");
-
-	        // repeated fields
-	        } else if (field.repeated) { gen
-	            ("if(!Array.isArray(%s))", ref)
-	                ("return%j", invalid(field, "array"))
-	            ("for(var i=0;i<%s.length;++i){", ref);
-	                genVerifyValue(gen, field, i, ref + "[i]")
-	            ("}");
-
-	        // required or present fields
-	        } else {
-	            if (field.partOf) {
-	                var oneofProp = util.safeProp(field.partOf.name);
-	                if (seenFirstField[field.partOf.name] === 1) gen
-	            ("if(p%s===1)", oneofProp)
-	                ("return%j", field.partOf.name + ": multiple values");
-	                seenFirstField[field.partOf.name] = 1;
-	                gen
-	            ("p%s=1", oneofProp);
-	            }
-	            genVerifyValue(gen, field, i, ref);
-	        }
-	        if (field.optional) gen
-	        ("}");
-	    }
-	    return gen
-	    ("return null");
-	    /* eslint-enable no-unexpected-multiline */
-	}
-	return verifier_1;
-}
-
-var converter = {};
-
-var hasRequiredConverter;
-
-function requireConverter () {
-	if (hasRequiredConverter) return converter;
-	hasRequiredConverter = 1;
-	(function (exports) {
-		/**
-		 * Runtime message from/to plain object converters.
-		 * @namespace
-		 */
-		var converter = exports;
-
-		var Enum = require_enum(),
-		    util = requireUtil();
-
-		/**
-		 * Generates a partial value fromObject conveter.
-		 * @param {Codegen} gen Codegen instance
-		 * @param {Field} field Reflected field
-		 * @param {number} fieldIndex Field index
-		 * @param {string} prop Property reference
-		 * @returns {Codegen} Codegen instance
-		 * @ignore
-		 */
-		function genValuePartial_fromObject(gen, field, fieldIndex, prop) {
-		    var defaultAlreadyEmitted = false;
-		    /* eslint-disable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		    if (field.resolvedType) {
-		        if (field.resolvedType instanceof Enum) { gen
-		            ("switch(d%s){", prop);
-		            for (var values = field.resolvedType.values, keys = Object.keys(values), i = 0; i < keys.length; ++i) {
-		                // enum unknown values passthrough
-		                if (values[keys[i]] === field.typeDefault && !defaultAlreadyEmitted) { gen
-		                    ("default:")
-		                        ("if(typeof(d%s)===\"number\"){m%s=d%s;break}", prop, prop, prop);
-		                    if (!field.repeated) gen // fallback to default value only for
-		                                             // arrays, to avoid leaving holes.
-		                        ("break");           // for non-repeated fields, just ignore
-		                    defaultAlreadyEmitted = true;
-		                }
-		                gen
-		                ("case%j:", keys[i])
-		                ("case %i:", values[keys[i]])
-		                    ("m%s=%j", prop, values[keys[i]])
-		                    ("break");
-		            } gen
-		            ("}");
-		        } else gen
-		            ("if(typeof d%s!==\"object\")", prop)
-		                ("throw TypeError(%j)", field.fullName + ": object expected")
-		            ("m%s=types[%i].fromObject(d%s)", prop, fieldIndex, prop);
-		    } else {
-		        var isUnsigned = false;
-		        switch (field.type) {
-		            case "double":
-		            case "float": gen
-		                ("m%s=Number(d%s)", prop, prop); // also catches "NaN", "Infinity"
-		                break;
-		            case "uint32":
-		            case "fixed32": gen
-		                ("m%s=d%s>>>0", prop, prop);
-		                break;
-		            case "int32":
-		            case "sint32":
-		            case "sfixed32": gen
-		                ("m%s=d%s|0", prop, prop);
-		                break;
-		            case "uint64":
-		                isUnsigned = true;
-		                // eslint-disable-next-line no-fallthrough
-		            case "int64":
-		            case "sint64":
-		            case "fixed64":
-		            case "sfixed64": gen
-		                ("if(util.Long)")
-		                    ("(m%s=util.Long.fromValue(d%s)).unsigned=%j", prop, prop, isUnsigned)
-		                ("else if(typeof d%s===\"string\")", prop)
-		                    ("m%s=parseInt(d%s,10)", prop, prop)
-		                ("else if(typeof d%s===\"number\")", prop)
-		                    ("m%s=d%s", prop, prop)
-		                ("else if(typeof d%s===\"object\")", prop)
-		                    ("m%s=new util.LongBits(d%s.low>>>0,d%s.high>>>0).toNumber(%s)", prop, prop, prop, isUnsigned ? "true" : "");
-		                break;
-		            case "bytes": gen
-		                ("if(typeof d%s===\"string\")", prop)
-		                    ("util.base64.decode(d%s,m%s=util.newBuffer(util.base64.length(d%s)),0)", prop, prop, prop)
-		                ("else if(d%s.length >= 0)", prop)
-		                    ("m%s=d%s", prop, prop);
-		                break;
-		            case "string": gen
-		                ("m%s=String(d%s)", prop, prop);
-		                break;
-		            case "bool": gen
-		                ("m%s=Boolean(d%s)", prop, prop);
-		                break;
-		            /* default: gen
-		                ("m%s=d%s", prop, prop);
-		                break; */
-		        }
-		    }
-		    return gen;
-		    /* eslint-enable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		}
-
-		/**
-		 * Generates a plain object to runtime message converter specific to the specified message type.
-		 * @param {Type} mtype Message type
-		 * @returns {Codegen} Codegen instance
-		 */
-		converter.fromObject = function fromObject(mtype) {
-		    /* eslint-disable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		    var fields = mtype.fieldsArray;
-		    var gen = util.codegen(["d"], mtype.name + "$fromObject")
-		    ("if(d instanceof this.ctor)")
-		        ("return d");
-		    if (!fields.length) return gen
-		    ("return new this.ctor");
-		    gen
-		    ("var m=new this.ctor");
-		    for (var i = 0; i < fields.length; ++i) {
-		        var field  = fields[i].resolve(),
-		            prop   = util.safeProp(field.name);
-
-		        // Map fields
-		        if (field.map) { gen
-		    ("if(d%s){", prop)
-		        ("if(typeof d%s!==\"object\")", prop)
-		            ("throw TypeError(%j)", field.fullName + ": object expected")
-		        ("m%s={}", prop)
-		        ("for(var ks=Object.keys(d%s),i=0;i<ks.length;++i){", prop);
-		            genValuePartial_fromObject(gen, field, /* not sorted */ i, prop + "[ks[i]]")
-		        ("}")
-		    ("}");
-
-		        // Repeated fields
-		        } else if (field.repeated) { gen
-		    ("if(d%s){", prop)
-		        ("if(!Array.isArray(d%s))", prop)
-		            ("throw TypeError(%j)", field.fullName + ": array expected")
-		        ("m%s=[]", prop)
-		        ("for(var i=0;i<d%s.length;++i){", prop);
-		            genValuePartial_fromObject(gen, field, /* not sorted */ i, prop + "[i]")
-		        ("}")
-		    ("}");
-
-		        // Non-repeated fields
-		        } else {
-		            if (!(field.resolvedType instanceof Enum)) gen // no need to test for null/undefined if an enum (uses switch)
-		    ("if(d%s!=null){", prop); // !== undefined && !== null
-		        genValuePartial_fromObject(gen, field, /* not sorted */ i, prop);
-		            if (!(field.resolvedType instanceof Enum)) gen
-		    ("}");
-		        }
-		    } return gen
-		    ("return m");
-		    /* eslint-enable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		};
-
-		/**
-		 * Generates a partial value toObject converter.
-		 * @param {Codegen} gen Codegen instance
-		 * @param {Field} field Reflected field
-		 * @param {number} fieldIndex Field index
-		 * @param {string} prop Property reference
-		 * @returns {Codegen} Codegen instance
-		 * @ignore
-		 */
-		function genValuePartial_toObject(gen, field, fieldIndex, prop) {
-		    /* eslint-disable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		    if (field.resolvedType) {
-		        if (field.resolvedType instanceof Enum) gen
-		            ("d%s=o.enums===String?(types[%i].values[m%s]===undefined?m%s:types[%i].values[m%s]):m%s", prop, fieldIndex, prop, prop, fieldIndex, prop, prop);
-		        else gen
-		            ("d%s=types[%i].toObject(m%s,o)", prop, fieldIndex, prop);
-		    } else {
-		        var isUnsigned = false;
-		        switch (field.type) {
-		            case "double":
-		            case "float": gen
-		            ("d%s=o.json&&!isFinite(m%s)?String(m%s):m%s", prop, prop, prop, prop);
-		                break;
-		            case "uint64":
-		                isUnsigned = true;
-		                // eslint-disable-next-line no-fallthrough
-		            case "int64":
-		            case "sint64":
-		            case "fixed64":
-		            case "sfixed64": gen
-		            ("if(typeof m%s===\"number\")", prop)
-		                ("d%s=o.longs===String?String(m%s):m%s", prop, prop, prop)
-		            ("else") // Long-like
-		                ("d%s=o.longs===String?util.Long.prototype.toString.call(m%s):o.longs===Number?new util.LongBits(m%s.low>>>0,m%s.high>>>0).toNumber(%s):m%s", prop, prop, prop, prop, isUnsigned ? "true": "", prop);
-		                break;
-		            case "bytes": gen
-		            ("d%s=o.bytes===String?util.base64.encode(m%s,0,m%s.length):o.bytes===Array?Array.prototype.slice.call(m%s):m%s", prop, prop, prop, prop, prop);
-		                break;
-		            default: gen
-		            ("d%s=m%s", prop, prop);
-		                break;
-		        }
-		    }
-		    return gen;
-		    /* eslint-enable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		}
-
-		/**
-		 * Generates a runtime message to plain object converter specific to the specified message type.
-		 * @param {Type} mtype Message type
-		 * @returns {Codegen} Codegen instance
-		 */
-		converter.toObject = function toObject(mtype) {
-		    /* eslint-disable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		    var fields = mtype.fieldsArray.slice().sort(util.compareFieldsById);
-		    if (!fields.length)
-		        return util.codegen()("return {}");
-		    var gen = util.codegen(["m", "o"], mtype.name + "$toObject")
-		    ("if(!o)")
-		        ("o={}")
-		    ("var d={}");
-
-		    var repeatedFields = [],
-		        mapFields = [],
-		        normalFields = [],
-		        i = 0;
-		    for (; i < fields.length; ++i)
-		        if (!fields[i].partOf)
-		            ( fields[i].resolve().repeated ? repeatedFields
-		            : fields[i].map ? mapFields
-		            : normalFields).push(fields[i]);
-
-		    if (repeatedFields.length) { gen
-		    ("if(o.arrays||o.defaults){");
-		        for (i = 0; i < repeatedFields.length; ++i) gen
-		        ("d%s=[]", util.safeProp(repeatedFields[i].name));
-		        gen
-		    ("}");
-		    }
-
-		    if (mapFields.length) { gen
-		    ("if(o.objects||o.defaults){");
-		        for (i = 0; i < mapFields.length; ++i) gen
-		        ("d%s={}", util.safeProp(mapFields[i].name));
-		        gen
-		    ("}");
-		    }
-
-		    if (normalFields.length) { gen
-		    ("if(o.defaults){");
-		        for (i = 0; i < normalFields.length; ++i) {
-		            var field = normalFields[i],
-		                prop  = util.safeProp(field.name);
-		            if (field.resolvedType instanceof Enum) gen
-		        ("d%s=o.enums===String?%j:%j", prop, field.resolvedType.valuesById[field.typeDefault], field.typeDefault);
-		            else if (field.long) gen
-		        ("if(util.Long){")
-		            ("var n=new util.Long(%i,%i,%j)", field.typeDefault.low, field.typeDefault.high, field.typeDefault.unsigned)
-		            ("d%s=o.longs===String?n.toString():o.longs===Number?n.toNumber():n", prop)
-		        ("}else")
-		            ("d%s=o.longs===String?%j:%i", prop, field.typeDefault.toString(), field.typeDefault.toNumber());
-		            else if (field.bytes) {
-		                var arrayDefault = "[" + Array.prototype.slice.call(field.typeDefault).join(",") + "]";
-		                gen
-		        ("if(o.bytes===String)d%s=%j", prop, String.fromCharCode.apply(String, field.typeDefault))
-		        ("else{")
-		            ("d%s=%s", prop, arrayDefault)
-		            ("if(o.bytes!==Array)d%s=util.newBuffer(d%s)", prop, prop)
-		        ("}");
-		            } else gen
-		        ("d%s=%j", prop, field.typeDefault); // also messages (=null)
-		        } gen
-		    ("}");
-		    }
-		    var hasKs2 = false;
-		    for (i = 0; i < fields.length; ++i) {
-		        var field = fields[i],
-		            index = mtype._fieldsArray.indexOf(field),
-		            prop  = util.safeProp(field.name);
-		        if (field.map) {
-		            if (!hasKs2) { hasKs2 = true; gen
-		    ("var ks2");
-		            } gen
-		    ("if(m%s&&(ks2=Object.keys(m%s)).length){", prop, prop)
-		        ("d%s={}", prop)
-		        ("for(var j=0;j<ks2.length;++j){");
-		            genValuePartial_toObject(gen, field, /* sorted */ index, prop + "[ks2[j]]")
-		        ("}");
-		        } else if (field.repeated) { gen
-		    ("if(m%s&&m%s.length){", prop, prop)
-		        ("d%s=[]", prop)
-		        ("for(var j=0;j<m%s.length;++j){", prop);
-		            genValuePartial_toObject(gen, field, /* sorted */ index, prop + "[j]")
-		        ("}");
-		        } else { gen
-		    ("if(m%s!=null&&m.hasOwnProperty(%j)){", prop, field.name); // !== undefined && !== null
-		        genValuePartial_toObject(gen, field, /* sorted */ index, prop);
-		        if (field.partOf) gen
-		        ("if(o.oneofs)")
-		            ("d%s=%j", util.safeProp(field.partOf.name), field.name);
-		        }
-		        gen
-		    ("}");
-		    }
-		    return gen
-		    ("return d");
-		    /* eslint-enable no-unexpected-multiline, block-scoped-var, no-redeclare */
-		}; 
-	} (converter));
-	return converter;
-}
-
 var wrappers = {};
 
 var hasRequiredWrappers;
@@ -5189,10 +4154,10 @@ function requireType () {
 	    Reader    = requireReader(),
 	    Writer    = requireWriter(),
 	    util      = requireUtil(),
-	    encoder   = requireEncoder(),
-	    decoder   = requireDecoder(),
-	    verifier  = requireVerifier(),
-	    converter = requireConverter(),
+	    encoder   = requireProtobufjsCodegenNoeval(),
+	    decoder   = requireProtobufjsCodegenNoeval(),
+	    verifier  = requireProtobufjsCodegenNoeval(),
+	    converter = requireProtobufjsCodegenNoeval(),
 	    wrappers  = requireWrappers();
 
 	/**
@@ -6219,7 +5184,7 @@ function requireUtil () {
 	var Type, // cyclic
 	    Enum;
 
-	util$1.codegen = requireCodegen();
+	util$1.codegen = requireProtobufjsCodegenNoeval();
 	util$1.fetch   = requireFetch();
 	util$1.path    = requirePath();
 
@@ -6424,209 +5389,789 @@ function requireUtil () {
 	return util.exports;
 }
 
-var hasRequiredTypes;
+var namespace;
+var hasRequiredNamespace;
 
-function requireTypes () {
-	if (hasRequiredTypes) return types;
-	hasRequiredTypes = 1;
-	(function (exports) {
+function requireNamespace () {
+	if (hasRequiredNamespace) return namespace;
+	hasRequiredNamespace = 1;
+	namespace = Namespace;
 
-		/**
-		 * Common type constants.
-		 * @namespace
-		 */
-		var types = exports;
+	// extends ReflectionObject
+	var ReflectionObject = requireObject();
+	((Namespace.prototype = Object.create(ReflectionObject.prototype)).constructor = Namespace).className = "Namespace";
 
-		var util = requireUtil();
+	var Field    = requireField(),
+	    util     = requireUtil(),
+	    OneOf    = requireOneof();
 
-		var s = [
-		    "double",   // 0
-		    "float",    // 1
-		    "int32",    // 2
-		    "uint32",   // 3
-		    "sint32",   // 4
-		    "fixed32",  // 5
-		    "sfixed32", // 6
-		    "int64",    // 7
-		    "uint64",   // 8
-		    "sint64",   // 9
-		    "fixed64",  // 10
-		    "sfixed64", // 11
-		    "bool",     // 12
-		    "string",   // 13
-		    "bytes"     // 14
-		];
+	var Type,    // cyclic
+	    Service,
+	    Enum;
 
-		function bake(values, offset) {
-		    var i = 0, o = {};
-		    offset |= 0;
-		    while (i < values.length) o[s[i + offset]] = values[i++];
-		    return o;
-		}
+	/**
+	 * Constructs a new namespace instance.
+	 * @name Namespace
+	 * @classdesc Reflected namespace.
+	 * @extends NamespaceBase
+	 * @constructor
+	 * @param {string} name Namespace name
+	 * @param {Object.<string,*>} [options] Declared options
+	 */
 
-		/**
-		 * Basic type wire types.
-		 * @type {Object.<string,number>}
-		 * @const
-		 * @property {number} double=1 Fixed64 wire type
-		 * @property {number} float=5 Fixed32 wire type
-		 * @property {number} int32=0 Varint wire type
-		 * @property {number} uint32=0 Varint wire type
-		 * @property {number} sint32=0 Varint wire type
-		 * @property {number} fixed32=5 Fixed32 wire type
-		 * @property {number} sfixed32=5 Fixed32 wire type
-		 * @property {number} int64=0 Varint wire type
-		 * @property {number} uint64=0 Varint wire type
-		 * @property {number} sint64=0 Varint wire type
-		 * @property {number} fixed64=1 Fixed64 wire type
-		 * @property {number} sfixed64=1 Fixed64 wire type
-		 * @property {number} bool=0 Varint wire type
-		 * @property {number} string=2 Ldelim wire type
-		 * @property {number} bytes=2 Ldelim wire type
-		 */
-		types.basic = bake([
-		    /* double   */ 1,
-		    /* float    */ 5,
-		    /* int32    */ 0,
-		    /* uint32   */ 0,
-		    /* sint32   */ 0,
-		    /* fixed32  */ 5,
-		    /* sfixed32 */ 5,
-		    /* int64    */ 0,
-		    /* uint64   */ 0,
-		    /* sint64   */ 0,
-		    /* fixed64  */ 1,
-		    /* sfixed64 */ 1,
-		    /* bool     */ 0,
-		    /* string   */ 2,
-		    /* bytes    */ 2
-		]);
+	/**
+	 * Constructs a namespace from JSON.
+	 * @memberof Namespace
+	 * @function
+	 * @param {string} name Namespace name
+	 * @param {Object.<string,*>} json JSON object
+	 * @returns {Namespace} Created namespace
+	 * @throws {TypeError} If arguments are invalid
+	 */
+	Namespace.fromJSON = function fromJSON(name, json) {
+	    return new Namespace(name, json.options).addJSON(json.nested);
+	};
 
-		/**
-		 * Basic type defaults.
-		 * @type {Object.<string,*>}
-		 * @const
-		 * @property {number} double=0 Double default
-		 * @property {number} float=0 Float default
-		 * @property {number} int32=0 Int32 default
-		 * @property {number} uint32=0 Uint32 default
-		 * @property {number} sint32=0 Sint32 default
-		 * @property {number} fixed32=0 Fixed32 default
-		 * @property {number} sfixed32=0 Sfixed32 default
-		 * @property {number} int64=0 Int64 default
-		 * @property {number} uint64=0 Uint64 default
-		 * @property {number} sint64=0 Sint32 default
-		 * @property {number} fixed64=0 Fixed64 default
-		 * @property {number} sfixed64=0 Sfixed64 default
-		 * @property {boolean} bool=false Bool default
-		 * @property {string} string="" String default
-		 * @property {Array.<number>} bytes=Array(0) Bytes default
-		 * @property {null} message=null Message default
-		 */
-		types.defaults = bake([
-		    /* double   */ 0,
-		    /* float    */ 0,
-		    /* int32    */ 0,
-		    /* uint32   */ 0,
-		    /* sint32   */ 0,
-		    /* fixed32  */ 0,
-		    /* sfixed32 */ 0,
-		    /* int64    */ 0,
-		    /* uint64   */ 0,
-		    /* sint64   */ 0,
-		    /* fixed64  */ 0,
-		    /* sfixed64 */ 0,
-		    /* bool     */ false,
-		    /* string   */ "",
-		    /* bytes    */ util.emptyArray,
-		    /* message  */ null
-		]);
+	/**
+	 * Converts an array of reflection objects to JSON.
+	 * @memberof Namespace
+	 * @param {ReflectionObject[]} array Object array
+	 * @param {IToJSONOptions} [toJSONOptions] JSON conversion options
+	 * @returns {Object.<string,*>|undefined} JSON object or `undefined` when array is empty
+	 */
+	function arrayToJSON(array, toJSONOptions) {
+	    if (!(array && array.length))
+	        return undefined;
+	    var obj = {};
+	    for (var i = 0; i < array.length; ++i)
+	        obj[array[i].name] = array[i].toJSON(toJSONOptions);
+	    return obj;
+	}
 
-		/**
-		 * Basic long type wire types.
-		 * @type {Object.<string,number>}
-		 * @const
-		 * @property {number} int64=0 Varint wire type
-		 * @property {number} uint64=0 Varint wire type
-		 * @property {number} sint64=0 Varint wire type
-		 * @property {number} fixed64=1 Fixed64 wire type
-		 * @property {number} sfixed64=1 Fixed64 wire type
-		 */
-		types.long = bake([
-		    /* int64    */ 0,
-		    /* uint64   */ 0,
-		    /* sint64   */ 0,
-		    /* fixed64  */ 1,
-		    /* sfixed64 */ 1
-		], 7);
+	Namespace.arrayToJSON = arrayToJSON;
 
-		/**
-		 * Allowed types for map keys with their associated wire type.
-		 * @type {Object.<string,number>}
-		 * @const
-		 * @property {number} int32=0 Varint wire type
-		 * @property {number} uint32=0 Varint wire type
-		 * @property {number} sint32=0 Varint wire type
-		 * @property {number} fixed32=5 Fixed32 wire type
-		 * @property {number} sfixed32=5 Fixed32 wire type
-		 * @property {number} int64=0 Varint wire type
-		 * @property {number} uint64=0 Varint wire type
-		 * @property {number} sint64=0 Varint wire type
-		 * @property {number} fixed64=1 Fixed64 wire type
-		 * @property {number} sfixed64=1 Fixed64 wire type
-		 * @property {number} bool=0 Varint wire type
-		 * @property {number} string=2 Ldelim wire type
-		 */
-		types.mapKey = bake([
-		    /* int32    */ 0,
-		    /* uint32   */ 0,
-		    /* sint32   */ 0,
-		    /* fixed32  */ 5,
-		    /* sfixed32 */ 5,
-		    /* int64    */ 0,
-		    /* uint64   */ 0,
-		    /* sint64   */ 0,
-		    /* fixed64  */ 1,
-		    /* sfixed64 */ 1,
-		    /* bool     */ 0,
-		    /* string   */ 2
-		], 2);
+	/**
+	 * Tests if the specified id is reserved.
+	 * @param {Array.<number[]|string>|undefined} reserved Array of reserved ranges and names
+	 * @param {number} id Id to test
+	 * @returns {boolean} `true` if reserved, otherwise `false`
+	 */
+	Namespace.isReservedId = function isReservedId(reserved, id) {
+	    if (reserved)
+	        for (var i = 0; i < reserved.length; ++i)
+	            if (typeof reserved[i] !== "string" && reserved[i][0] <= id && reserved[i][1] > id)
+	                return true;
+	    return false;
+	};
 
-		/**
-		 * Allowed types for packed repeated fields with their associated wire type.
-		 * @type {Object.<string,number>}
-		 * @const
-		 * @property {number} double=1 Fixed64 wire type
-		 * @property {number} float=5 Fixed32 wire type
-		 * @property {number} int32=0 Varint wire type
-		 * @property {number} uint32=0 Varint wire type
-		 * @property {number} sint32=0 Varint wire type
-		 * @property {number} fixed32=5 Fixed32 wire type
-		 * @property {number} sfixed32=5 Fixed32 wire type
-		 * @property {number} int64=0 Varint wire type
-		 * @property {number} uint64=0 Varint wire type
-		 * @property {number} sint64=0 Varint wire type
-		 * @property {number} fixed64=1 Fixed64 wire type
-		 * @property {number} sfixed64=1 Fixed64 wire type
-		 * @property {number} bool=0 Varint wire type
-		 */
-		types.packed = bake([
-		    /* double   */ 1,
-		    /* float    */ 5,
-		    /* int32    */ 0,
-		    /* uint32   */ 0,
-		    /* sint32   */ 0,
-		    /* fixed32  */ 5,
-		    /* sfixed32 */ 5,
-		    /* int64    */ 0,
-		    /* uint64   */ 0,
-		    /* sint64   */ 0,
-		    /* fixed64  */ 1,
-		    /* sfixed64 */ 1,
-		    /* bool     */ 0
-		]); 
-	} (types));
-	return types;
+	/**
+	 * Tests if the specified name is reserved.
+	 * @param {Array.<number[]|string>|undefined} reserved Array of reserved ranges and names
+	 * @param {string} name Name to test
+	 * @returns {boolean} `true` if reserved, otherwise `false`
+	 */
+	Namespace.isReservedName = function isReservedName(reserved, name) {
+	    if (reserved)
+	        for (var i = 0; i < reserved.length; ++i)
+	            if (reserved[i] === name)
+	                return true;
+	    return false;
+	};
+
+	/**
+	 * Not an actual constructor. Use {@link Namespace} instead.
+	 * @classdesc Base class of all reflection objects containing nested objects. This is not an actual class but here for the sake of having consistent type definitions.
+	 * @exports NamespaceBase
+	 * @extends ReflectionObject
+	 * @abstract
+	 * @constructor
+	 * @param {string} name Namespace name
+	 * @param {Object.<string,*>} [options] Declared options
+	 * @see {@link Namespace}
+	 */
+	function Namespace(name, options) {
+	    ReflectionObject.call(this, name, options);
+
+	    /**
+	     * Nested objects by name.
+	     * @type {Object.<string,ReflectionObject>|undefined}
+	     */
+	    this.nested = undefined; // toJSON
+
+	    /**
+	     * Cached nested objects as an array.
+	     * @type {ReflectionObject[]|null}
+	     * @private
+	     */
+	    this._nestedArray = null;
+
+	    /**
+	     * Cache lookup calls for any objects contains anywhere under this namespace.
+	     * This drastically speeds up resolve for large cross-linked protos where the same
+	     * types are looked up repeatedly.
+	     * @type {Object.<string,ReflectionObject|null>}
+	     * @private
+	     */
+	    this._lookupCache = {};
+
+	    /**
+	     * Whether or not objects contained in this namespace need feature resolution.
+	     * @type {boolean}
+	     * @protected
+	     */
+	    this._needsRecursiveFeatureResolution = true;
+
+	    /**
+	     * Whether or not objects contained in this namespace need a resolve.
+	     * @type {boolean}
+	     * @protected
+	     */
+	    this._needsRecursiveResolve = true;
+	}
+
+	function clearCache(namespace) {
+	    namespace._nestedArray = null;
+	    namespace._lookupCache = {};
+
+	    // Also clear parent caches, since they include nested lookups.
+	    var parent = namespace;
+	    while(parent = parent.parent) {
+	        parent._lookupCache = {};
+	    }
+	    return namespace;
+	}
+
+	/**
+	 * Nested objects of this namespace as an array for iteration.
+	 * @name NamespaceBase#nestedArray
+	 * @type {ReflectionObject[]}
+	 * @readonly
+	 */
+	Object.defineProperty(Namespace.prototype, "nestedArray", {
+	    get: function() {
+	        return this._nestedArray || (this._nestedArray = util.toArray(this.nested));
+	    }
+	});
+
+	/**
+	 * Namespace descriptor.
+	 * @interface INamespace
+	 * @property {Object.<string,*>} [options] Namespace options
+	 * @property {Object.<string,AnyNestedObject>} [nested] Nested object descriptors
+	 */
+
+	/**
+	 * Any extension field descriptor.
+	 * @typedef AnyExtensionField
+	 * @type {IExtensionField|IExtensionMapField}
+	 */
+
+	/**
+	 * Any nested object descriptor.
+	 * @typedef AnyNestedObject
+	 * @type {IEnum|IType|IService|AnyExtensionField|INamespace|IOneOf}
+	 */
+
+	/**
+	 * Converts this namespace to a namespace descriptor.
+	 * @param {IToJSONOptions} [toJSONOptions] JSON conversion options
+	 * @returns {INamespace} Namespace descriptor
+	 */
+	Namespace.prototype.toJSON = function toJSON(toJSONOptions) {
+	    return util.toObject([
+	        "options" , this.options,
+	        "nested"  , arrayToJSON(this.nestedArray, toJSONOptions)
+	    ]);
+	};
+
+	/**
+	 * Adds nested objects to this namespace from nested object descriptors.
+	 * @param {Object.<string,AnyNestedObject>} nestedJson Any nested object descriptors
+	 * @returns {Namespace} `this`
+	 */
+	Namespace.prototype.addJSON = function addJSON(nestedJson) {
+	    var ns = this;
+	    /* istanbul ignore else */
+	    if (nestedJson) {
+	        for (var names = Object.keys(nestedJson), i = 0, nested; i < names.length; ++i) {
+	            nested = nestedJson[names[i]];
+	            ns.add( // most to least likely
+	                ( nested.fields !== undefined
+	                ? Type.fromJSON
+	                : nested.values !== undefined
+	                ? Enum.fromJSON
+	                : nested.methods !== undefined
+	                ? Service.fromJSON
+	                : nested.id !== undefined
+	                ? Field.fromJSON
+	                : Namespace.fromJSON )(names[i], nested)
+	            );
+	        }
+	    }
+	    return this;
+	};
+
+	/**
+	 * Gets the nested object of the specified name.
+	 * @param {string} name Nested object name
+	 * @returns {ReflectionObject|null} The reflection object or `null` if it doesn't exist
+	 */
+	Namespace.prototype.get = function get(name) {
+	    return this.nested && this.nested[name]
+	        || null;
+	};
+
+	/**
+	 * Gets the values of the nested {@link Enum|enum} of the specified name.
+	 * This methods differs from {@link Namespace#get|get} in that it returns an enum's values directly and throws instead of returning `null`.
+	 * @param {string} name Nested enum name
+	 * @returns {Object.<string,number>} Enum values
+	 * @throws {Error} If there is no such enum
+	 */
+	Namespace.prototype.getEnum = function getEnum(name) {
+	    if (this.nested && this.nested[name] instanceof Enum)
+	        return this.nested[name].values;
+	    throw Error("no such enum: " + name);
+	};
+
+	/**
+	 * Adds a nested object to this namespace.
+	 * @param {ReflectionObject} object Nested object to add
+	 * @returns {Namespace} `this`
+	 * @throws {TypeError} If arguments are invalid
+	 * @throws {Error} If there is already a nested object with this name
+	 */
+	Namespace.prototype.add = function add(object) {
+
+	    if (!(object instanceof Field && object.extend !== undefined || object instanceof Type  || object instanceof OneOf || object instanceof Enum || object instanceof Service || object instanceof Namespace))
+	        throw TypeError("object must be a valid nested object");
+
+	    if (!this.nested)
+	        this.nested = {};
+	    else {
+	        var prev = this.get(object.name);
+	        if (prev) {
+	            if (prev instanceof Namespace && object instanceof Namespace && !(prev instanceof Type || prev instanceof Service)) {
+	                // replace plain namespace but keep existing nested elements and options
+	                var nested = prev.nestedArray;
+	                for (var i = 0; i < nested.length; ++i)
+	                    object.add(nested[i]);
+	                this.remove(prev);
+	                if (!this.nested)
+	                    this.nested = {};
+	                object.setOptions(prev.options, true);
+
+	            } else
+	                throw Error("duplicate name '" + object.name + "' in " + this);
+	        }
+	    }
+	    this.nested[object.name] = object;
+
+	    if (!(this instanceof Type || this instanceof Service || this instanceof Enum || this instanceof Field)) {
+	        // This is a package or a root namespace.
+	        if (!object._edition) {
+	            // Make sure that some edition is set if it hasn't already been specified.
+	            object._edition = object._defaultEdition;
+	        }
+	    }
+
+	    this._needsRecursiveFeatureResolution = true;
+	    this._needsRecursiveResolve = true;
+
+	    // Also clear parent caches, since they need to recurse down.
+	    var parent = this;
+	    while(parent = parent.parent) {
+	        parent._needsRecursiveFeatureResolution = true;
+	        parent._needsRecursiveResolve = true;
+	    }
+
+	    object.onAdd(this);
+	    return clearCache(this);
+	};
+
+	/**
+	 * Removes a nested object from this namespace.
+	 * @param {ReflectionObject} object Nested object to remove
+	 * @returns {Namespace} `this`
+	 * @throws {TypeError} If arguments are invalid
+	 * @throws {Error} If `object` is not a member of this namespace
+	 */
+	Namespace.prototype.remove = function remove(object) {
+
+	    if (!(object instanceof ReflectionObject))
+	        throw TypeError("object must be a ReflectionObject");
+	    if (object.parent !== this)
+	        throw Error(object + " is not a member of " + this);
+
+	    delete this.nested[object.name];
+	    if (!Object.keys(this.nested).length)
+	        this.nested = undefined;
+
+	    object.onRemove(this);
+	    return clearCache(this);
+	};
+
+	/**
+	 * Defines additial namespaces within this one if not yet existing.
+	 * @param {string|string[]} path Path to create
+	 * @param {*} [json] Nested types to create from JSON
+	 * @returns {Namespace} Pointer to the last namespace created or `this` if path is empty
+	 */
+	Namespace.prototype.define = function define(path, json) {
+
+	    if (util.isString(path))
+	        path = path.split(".");
+	    else if (!Array.isArray(path))
+	        throw TypeError("illegal path");
+	    if (path && path.length && path[0] === "")
+	        throw Error("path must be relative");
+
+	    var ptr = this;
+	    while (path.length > 0) {
+	        var part = path.shift();
+	        if (ptr.nested && ptr.nested[part]) {
+	            ptr = ptr.nested[part];
+	            if (!(ptr instanceof Namespace))
+	                throw Error("path conflicts with non-namespace objects");
+	        } else
+	            ptr.add(ptr = new Namespace(part));
+	    }
+	    if (json)
+	        ptr.addJSON(json);
+	    return ptr;
+	};
+
+	/**
+	 * Resolves this namespace's and all its nested objects' type references. Useful to validate a reflection tree, but comes at a cost.
+	 * @returns {Namespace} `this`
+	 */
+	Namespace.prototype.resolveAll = function resolveAll() {
+	    if (!this._needsRecursiveResolve) return this;
+
+	    this._resolveFeaturesRecursive(this._edition);
+
+	    var nested = this.nestedArray, i = 0;
+	    this.resolve();
+	    while (i < nested.length)
+	        if (nested[i] instanceof Namespace)
+	            nested[i++].resolveAll();
+	        else
+	            nested[i++].resolve();
+	    this._needsRecursiveResolve = false;
+	    return this;
+	};
+
+	/**
+	 * @override
+	 */
+	Namespace.prototype._resolveFeaturesRecursive = function _resolveFeaturesRecursive(edition) {
+	    if (!this._needsRecursiveFeatureResolution) return this;
+	    this._needsRecursiveFeatureResolution = false;
+
+	    edition = this._edition || edition;
+
+	    ReflectionObject.prototype._resolveFeaturesRecursive.call(this, edition);
+	    this.nestedArray.forEach(nested => {
+	        nested._resolveFeaturesRecursive(edition);
+	    });
+	    return this;
+	};
+
+	/**
+	 * Recursively looks up the reflection object matching the specified path in the scope of this namespace.
+	 * @param {string|string[]} path Path to look up
+	 * @param {*|Array.<*>} filterTypes Filter types, any combination of the constructors of `protobuf.Type`, `protobuf.Enum`, `protobuf.Service` etc.
+	 * @param {boolean} [parentAlreadyChecked=false] If known, whether the parent has already been checked
+	 * @returns {ReflectionObject|null} Looked up object or `null` if none could be found
+	 */
+	Namespace.prototype.lookup = function lookup(path, filterTypes, parentAlreadyChecked) {
+	    /* istanbul ignore next */
+	    if (typeof filterTypes === "boolean") {
+	        parentAlreadyChecked = filterTypes;
+	        filterTypes = undefined;
+	    } else if (filterTypes && !Array.isArray(filterTypes))
+	        filterTypes = [ filterTypes ];
+
+	    if (util.isString(path) && path.length) {
+	        if (path === ".")
+	            return this.root;
+	        path = path.split(".");
+	    } else if (!path.length)
+	        return this;
+
+	    var flatPath = path.join(".");
+
+	    // Start at root if path is absolute
+	    if (path[0] === "")
+	        return this.root.lookup(path.slice(1), filterTypes);
+
+	    // Early bailout for objects with matching absolute paths
+	    var found = this.root._fullyQualifiedObjects && this.root._fullyQualifiedObjects["." + flatPath];
+	    if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
+	        return found;
+	    }
+
+	    // Do a regular lookup at this namespace and below
+	    found = this._lookupImpl(path, flatPath);
+	    if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
+	        return found;
+	    }
+
+	    if (parentAlreadyChecked)
+	        return null;
+
+	    // If there hasn't been a match, walk up the tree and look more broadly
+	    var current = this;
+	    while (current.parent) {
+	        found = current.parent._lookupImpl(path, flatPath);
+	        if (found && (!filterTypes || filterTypes.indexOf(found.constructor) > -1)) {
+	            return found;
+	        }
+	        current = current.parent;
+	    }
+	    return null;
+	};
+
+	/**
+	 * Internal helper for lookup that handles searching just at this namespace and below along with caching.
+	 * @param {string[]} path Path to look up
+	 * @param {string} flatPath Flattened version of the path to use as a cache key
+	 * @returns {ReflectionObject|null} Looked up object or `null` if none could be found
+	 * @private
+	 */
+	Namespace.prototype._lookupImpl = function lookup(path, flatPath) {
+	    if(Object.prototype.hasOwnProperty.call(this._lookupCache, flatPath)) {
+	        return this._lookupCache[flatPath];
+	    }
+
+	    // Test if the first part matches any nested object, and if so, traverse if path contains more
+	    var found = this.get(path[0]);
+	    var exact = null;
+	    if (found) {
+	        if (path.length === 1) {
+	            exact = found;
+	        } else if (found instanceof Namespace) {
+	            path = path.slice(1);
+	            exact = found._lookupImpl(path, path.join("."));
+	        }
+
+	    // Otherwise try each nested namespace
+	    } else {
+	        for (var i = 0; i < this.nestedArray.length; ++i)
+	            if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path, flatPath)))
+	                exact = found;
+	    }
+
+	    // Set this even when null, so that when we walk up the tree we can quickly bail on repeated checks back down.
+	    this._lookupCache[flatPath] = exact;
+	    return exact;
+	};
+
+	/**
+	 * Looks up the reflection object at the specified path, relative to this namespace.
+	 * @name NamespaceBase#lookup
+	 * @function
+	 * @param {string|string[]} path Path to look up
+	 * @param {boolean} [parentAlreadyChecked=false] Whether the parent has already been checked
+	 * @returns {ReflectionObject|null} Looked up object or `null` if none could be found
+	 * @variation 2
+	 */
+	// lookup(path: string, [parentAlreadyChecked: boolean])
+
+	/**
+	 * Looks up the {@link Type|type} at the specified path, relative to this namespace.
+	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
+	 * @param {string|string[]} path Path to look up
+	 * @returns {Type} Looked up type
+	 * @throws {Error} If `path` does not point to a type
+	 */
+	Namespace.prototype.lookupType = function lookupType(path) {
+	    var found = this.lookup(path, [ Type ]);
+	    if (!found)
+	        throw Error("no such type: " + path);
+	    return found;
+	};
+
+	/**
+	 * Looks up the values of the {@link Enum|enum} at the specified path, relative to this namespace.
+	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
+	 * @param {string|string[]} path Path to look up
+	 * @returns {Enum} Looked up enum
+	 * @throws {Error} If `path` does not point to an enum
+	 */
+	Namespace.prototype.lookupEnum = function lookupEnum(path) {
+	    var found = this.lookup(path, [ Enum ]);
+	    if (!found)
+	        throw Error("no such Enum '" + path + "' in " + this);
+	    return found;
+	};
+
+	/**
+	 * Looks up the {@link Type|type} or {@link Enum|enum} at the specified path, relative to this namespace.
+	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
+	 * @param {string|string[]} path Path to look up
+	 * @returns {Type} Looked up type or enum
+	 * @throws {Error} If `path` does not point to a type or enum
+	 */
+	Namespace.prototype.lookupTypeOrEnum = function lookupTypeOrEnum(path) {
+	    var found = this.lookup(path, [ Type, Enum ]);
+	    if (!found)
+	        throw Error("no such Type or Enum '" + path + "' in " + this);
+	    return found;
+	};
+
+	/**
+	 * Looks up the {@link Service|service} at the specified path, relative to this namespace.
+	 * Besides its signature, this methods differs from {@link Namespace#lookup|lookup} in that it throws instead of returning `null`.
+	 * @param {string|string[]} path Path to look up
+	 * @returns {Service} Looked up service
+	 * @throws {Error} If `path` does not point to a service
+	 */
+	Namespace.prototype.lookupService = function lookupService(path) {
+	    var found = this.lookup(path, [ Service ]);
+	    if (!found)
+	        throw Error("no such Service '" + path + "' in " + this);
+	    return found;
+	};
+
+	// Sets up cyclic dependencies (called in index-light)
+	Namespace._configure = function(Type_, Service_, Enum_) {
+	    Type    = Type_;
+	    Service = Service_;
+	    Enum    = Enum_;
+	};
+	return namespace;
+}
+
+var _enum;
+var hasRequired_enum;
+
+function require_enum () {
+	if (hasRequired_enum) return _enum;
+	hasRequired_enum = 1;
+	_enum = Enum;
+
+	// extends ReflectionObject
+	var ReflectionObject = requireObject();
+	((Enum.prototype = Object.create(ReflectionObject.prototype)).constructor = Enum).className = "Enum";
+
+	var Namespace = requireNamespace(),
+	    util = requireUtil();
+
+	/**
+	 * Constructs a new enum instance.
+	 * @classdesc Reflected enum.
+	 * @extends ReflectionObject
+	 * @constructor
+	 * @param {string} name Unique name within its namespace
+	 * @param {Object.<string,number>} [values] Enum values as an object, by name
+	 * @param {Object.<string,*>} [options] Declared options
+	 * @param {string} [comment] The comment for this enum
+	 * @param {Object.<string,string>} [comments] The value comments for this enum
+	 * @param {Object.<string,Object<string,*>>|undefined} [valuesOptions] The value options for this enum
+	 */
+	function Enum(name, values, options, comment, comments, valuesOptions) {
+	    ReflectionObject.call(this, name, options);
+
+	    if (values && typeof values !== "object")
+	        throw TypeError("values must be an object");
+
+	    /**
+	     * Enum values by id.
+	     * @type {Object.<number,string>}
+	     */
+	    this.valuesById = {};
+
+	    /**
+	     * Enum values by name.
+	     * @type {Object.<string,number>}
+	     */
+	    this.values = Object.create(this.valuesById); // toJSON, marker
+
+	    /**
+	     * Enum comment text.
+	     * @type {string|null}
+	     */
+	    this.comment = comment;
+
+	    /**
+	     * Value comment texts, if any.
+	     * @type {Object.<string,string>}
+	     */
+	    this.comments = comments || {};
+
+	    /**
+	     * Values options, if any
+	     * @type {Object<string, Object<string, *>>|undefined}
+	     */
+	    this.valuesOptions = valuesOptions;
+
+	    /**
+	     * Resolved values features, if any
+	     * @type {Object<string, Object<string, *>>|undefined}
+	     */
+	    this._valuesFeatures = {};
+
+	    /**
+	     * Reserved ranges, if any.
+	     * @type {Array.<number[]|string>}
+	     */
+	    this.reserved = undefined; // toJSON
+
+	    // Note that values inherit valuesById on their prototype which makes them a TypeScript-
+	    // compatible enum. This is used by pbts to write actual enum definitions that work for
+	    // static and reflection code alike instead of emitting generic object definitions.
+
+	    if (values)
+	        for (var keys = Object.keys(values), i = 0; i < keys.length; ++i)
+	            if (typeof values[keys[i]] === "number") // use forward entries only
+	                this.valuesById[ this.values[keys[i]] = values[keys[i]] ] = keys[i];
+	}
+
+	/**
+	 * @override
+	 */
+	Enum.prototype._resolveFeatures = function _resolveFeatures(edition) {
+	    edition = this._edition || edition;
+	    ReflectionObject.prototype._resolveFeatures.call(this, edition);
+
+	    Object.keys(this.values).forEach(key => {
+	        var parentFeaturesCopy = Object.assign({}, this._features);
+	        this._valuesFeatures[key] = Object.assign(parentFeaturesCopy, this.valuesOptions && this.valuesOptions[key] && this.valuesOptions[key].features);
+	    });
+
+	    return this;
+	};
+
+	/**
+	 * Enum descriptor.
+	 * @interface IEnum
+	 * @property {Object.<string,number>} values Enum values
+	 * @property {Object.<string,*>} [options] Enum options
+	 */
+
+	/**
+	 * Constructs an enum from an enum descriptor.
+	 * @param {string} name Enum name
+	 * @param {IEnum} json Enum descriptor
+	 * @returns {Enum} Created enum
+	 * @throws {TypeError} If arguments are invalid
+	 */
+	Enum.fromJSON = function fromJSON(name, json) {
+	    var enm = new Enum(name, json.values, json.options, json.comment, json.comments);
+	    enm.reserved = json.reserved;
+	    if (json.edition)
+	        enm._edition = json.edition;
+	    enm._defaultEdition = "proto3";  // For backwards-compatibility.
+	    return enm;
+	};
+
+	/**
+	 * Converts this enum to an enum descriptor.
+	 * @param {IToJSONOptions} [toJSONOptions] JSON conversion options
+	 * @returns {IEnum} Enum descriptor
+	 */
+	Enum.prototype.toJSON = function toJSON(toJSONOptions) {
+	    var keepComments = toJSONOptions ? Boolean(toJSONOptions.keepComments) : false;
+	    return util.toObject([
+	        "edition"       , this._editionToJSON(),
+	        "options"       , this.options,
+	        "valuesOptions" , this.valuesOptions,
+	        "values"        , this.values,
+	        "reserved"      , this.reserved && this.reserved.length ? this.reserved : undefined,
+	        "comment"       , keepComments ? this.comment : undefined,
+	        "comments"      , keepComments ? this.comments : undefined
+	    ]);
+	};
+
+	/**
+	 * Adds a value to this enum.
+	 * @param {string} name Value name
+	 * @param {number} id Value id
+	 * @param {string} [comment] Comment, if any
+	 * @param {Object.<string, *>|undefined} [options] Options, if any
+	 * @returns {Enum} `this`
+	 * @throws {TypeError} If arguments are invalid
+	 * @throws {Error} If there is already a value with this name or id
+	 */
+	Enum.prototype.add = function add(name, id, comment, options) {
+	    // utilized by the parser but not by .fromJSON
+
+	    if (!util.isString(name))
+	        throw TypeError("name must be a string");
+
+	    if (!util.isInteger(id))
+	        throw TypeError("id must be an integer");
+
+	    if (this.values[name] !== undefined)
+	        throw Error("duplicate name '" + name + "' in " + this);
+
+	    if (this.isReservedId(id))
+	        throw Error("id " + id + " is reserved in " + this);
+
+	    if (this.isReservedName(name))
+	        throw Error("name '" + name + "' is reserved in " + this);
+
+	    if (this.valuesById[id] !== undefined) {
+	        if (!(this.options && this.options.allow_alias))
+	            throw Error("duplicate id " + id + " in " + this);
+	        this.values[name] = id;
+	    } else
+	        this.valuesById[this.values[name] = id] = name;
+
+	    if (options) {
+	        if (this.valuesOptions === undefined)
+	            this.valuesOptions = {};
+	        this.valuesOptions[name] = options || null;
+	    }
+
+	    this.comments[name] = comment || null;
+	    return this;
+	};
+
+	/**
+	 * Removes a value from this enum
+	 * @param {string} name Value name
+	 * @returns {Enum} `this`
+	 * @throws {TypeError} If arguments are invalid
+	 * @throws {Error} If `name` is not a name of this enum
+	 */
+	Enum.prototype.remove = function remove(name) {
+
+	    if (!util.isString(name))
+	        throw TypeError("name must be a string");
+
+	    var val = this.values[name];
+	    if (val == null)
+	        throw Error("name '" + name + "' does not exist in " + this);
+
+	    delete this.valuesById[val];
+	    delete this.values[name];
+	    delete this.comments[name];
+	    if (this.valuesOptions)
+	        delete this.valuesOptions[name];
+
+	    return this;
+	};
+
+	/**
+	 * Tests if the specified id is reserved.
+	 * @param {number} id Id to test
+	 * @returns {boolean} `true` if reserved, otherwise `false`
+	 */
+	Enum.prototype.isReservedId = function isReservedId(id) {
+	    return Namespace.isReservedId(this.reserved, id);
+	};
+
+	/**
+	 * Tests if the specified name is reserved.
+	 * @param {string} name Name to test
+	 * @returns {boolean} `true` if reserved, otherwise `false`
+	 */
+	Enum.prototype.isReservedName = function isReservedName(name) {
+	    return Namespace.isReservedName(this.reserved, name);
+	};
+	return _enum;
 }
 
 var field;
@@ -7704,345 +7249,6 @@ function requireObject () {
 	return object;
 }
 
-var _enum;
-var hasRequired_enum;
-
-function require_enum () {
-	if (hasRequired_enum) return _enum;
-	hasRequired_enum = 1;
-	_enum = Enum;
-
-	// extends ReflectionObject
-	var ReflectionObject = requireObject();
-	((Enum.prototype = Object.create(ReflectionObject.prototype)).constructor = Enum).className = "Enum";
-
-	var Namespace = requireNamespace(),
-	    util = requireUtil();
-
-	/**
-	 * Constructs a new enum instance.
-	 * @classdesc Reflected enum.
-	 * @extends ReflectionObject
-	 * @constructor
-	 * @param {string} name Unique name within its namespace
-	 * @param {Object.<string,number>} [values] Enum values as an object, by name
-	 * @param {Object.<string,*>} [options] Declared options
-	 * @param {string} [comment] The comment for this enum
-	 * @param {Object.<string,string>} [comments] The value comments for this enum
-	 * @param {Object.<string,Object<string,*>>|undefined} [valuesOptions] The value options for this enum
-	 */
-	function Enum(name, values, options, comment, comments, valuesOptions) {
-	    ReflectionObject.call(this, name, options);
-
-	    if (values && typeof values !== "object")
-	        throw TypeError("values must be an object");
-
-	    /**
-	     * Enum values by id.
-	     * @type {Object.<number,string>}
-	     */
-	    this.valuesById = {};
-
-	    /**
-	     * Enum values by name.
-	     * @type {Object.<string,number>}
-	     */
-	    this.values = Object.create(this.valuesById); // toJSON, marker
-
-	    /**
-	     * Enum comment text.
-	     * @type {string|null}
-	     */
-	    this.comment = comment;
-
-	    /**
-	     * Value comment texts, if any.
-	     * @type {Object.<string,string>}
-	     */
-	    this.comments = comments || {};
-
-	    /**
-	     * Values options, if any
-	     * @type {Object<string, Object<string, *>>|undefined}
-	     */
-	    this.valuesOptions = valuesOptions;
-
-	    /**
-	     * Resolved values features, if any
-	     * @type {Object<string, Object<string, *>>|undefined}
-	     */
-	    this._valuesFeatures = {};
-
-	    /**
-	     * Reserved ranges, if any.
-	     * @type {Array.<number[]|string>}
-	     */
-	    this.reserved = undefined; // toJSON
-
-	    // Note that values inherit valuesById on their prototype which makes them a TypeScript-
-	    // compatible enum. This is used by pbts to write actual enum definitions that work for
-	    // static and reflection code alike instead of emitting generic object definitions.
-
-	    if (values)
-	        for (var keys = Object.keys(values), i = 0; i < keys.length; ++i)
-	            if (typeof values[keys[i]] === "number") // use forward entries only
-	                this.valuesById[ this.values[keys[i]] = values[keys[i]] ] = keys[i];
-	}
-
-	/**
-	 * @override
-	 */
-	Enum.prototype._resolveFeatures = function _resolveFeatures(edition) {
-	    edition = this._edition || edition;
-	    ReflectionObject.prototype._resolveFeatures.call(this, edition);
-
-	    Object.keys(this.values).forEach(key => {
-	        var parentFeaturesCopy = Object.assign({}, this._features);
-	        this._valuesFeatures[key] = Object.assign(parentFeaturesCopy, this.valuesOptions && this.valuesOptions[key] && this.valuesOptions[key].features);
-	    });
-
-	    return this;
-	};
-
-	/**
-	 * Enum descriptor.
-	 * @interface IEnum
-	 * @property {Object.<string,number>} values Enum values
-	 * @property {Object.<string,*>} [options] Enum options
-	 */
-
-	/**
-	 * Constructs an enum from an enum descriptor.
-	 * @param {string} name Enum name
-	 * @param {IEnum} json Enum descriptor
-	 * @returns {Enum} Created enum
-	 * @throws {TypeError} If arguments are invalid
-	 */
-	Enum.fromJSON = function fromJSON(name, json) {
-	    var enm = new Enum(name, json.values, json.options, json.comment, json.comments);
-	    enm.reserved = json.reserved;
-	    if (json.edition)
-	        enm._edition = json.edition;
-	    enm._defaultEdition = "proto3";  // For backwards-compatibility.
-	    return enm;
-	};
-
-	/**
-	 * Converts this enum to an enum descriptor.
-	 * @param {IToJSONOptions} [toJSONOptions] JSON conversion options
-	 * @returns {IEnum} Enum descriptor
-	 */
-	Enum.prototype.toJSON = function toJSON(toJSONOptions) {
-	    var keepComments = toJSONOptions ? Boolean(toJSONOptions.keepComments) : false;
-	    return util.toObject([
-	        "edition"       , this._editionToJSON(),
-	        "options"       , this.options,
-	        "valuesOptions" , this.valuesOptions,
-	        "values"        , this.values,
-	        "reserved"      , this.reserved && this.reserved.length ? this.reserved : undefined,
-	        "comment"       , keepComments ? this.comment : undefined,
-	        "comments"      , keepComments ? this.comments : undefined
-	    ]);
-	};
-
-	/**
-	 * Adds a value to this enum.
-	 * @param {string} name Value name
-	 * @param {number} id Value id
-	 * @param {string} [comment] Comment, if any
-	 * @param {Object.<string, *>|undefined} [options] Options, if any
-	 * @returns {Enum} `this`
-	 * @throws {TypeError} If arguments are invalid
-	 * @throws {Error} If there is already a value with this name or id
-	 */
-	Enum.prototype.add = function add(name, id, comment, options) {
-	    // utilized by the parser but not by .fromJSON
-
-	    if (!util.isString(name))
-	        throw TypeError("name must be a string");
-
-	    if (!util.isInteger(id))
-	        throw TypeError("id must be an integer");
-
-	    if (this.values[name] !== undefined)
-	        throw Error("duplicate name '" + name + "' in " + this);
-
-	    if (this.isReservedId(id))
-	        throw Error("id " + id + " is reserved in " + this);
-
-	    if (this.isReservedName(name))
-	        throw Error("name '" + name + "' is reserved in " + this);
-
-	    if (this.valuesById[id] !== undefined) {
-	        if (!(this.options && this.options.allow_alias))
-	            throw Error("duplicate id " + id + " in " + this);
-	        this.values[name] = id;
-	    } else
-	        this.valuesById[this.values[name] = id] = name;
-
-	    if (options) {
-	        if (this.valuesOptions === undefined)
-	            this.valuesOptions = {};
-	        this.valuesOptions[name] = options || null;
-	    }
-
-	    this.comments[name] = comment || null;
-	    return this;
-	};
-
-	/**
-	 * Removes a value from this enum
-	 * @param {string} name Value name
-	 * @returns {Enum} `this`
-	 * @throws {TypeError} If arguments are invalid
-	 * @throws {Error} If `name` is not a name of this enum
-	 */
-	Enum.prototype.remove = function remove(name) {
-
-	    if (!util.isString(name))
-	        throw TypeError("name must be a string");
-
-	    var val = this.values[name];
-	    if (val == null)
-	        throw Error("name '" + name + "' does not exist in " + this);
-
-	    delete this.valuesById[val];
-	    delete this.values[name];
-	    delete this.comments[name];
-	    if (this.valuesOptions)
-	        delete this.valuesOptions[name];
-
-	    return this;
-	};
-
-	/**
-	 * Tests if the specified id is reserved.
-	 * @param {number} id Id to test
-	 * @returns {boolean} `true` if reserved, otherwise `false`
-	 */
-	Enum.prototype.isReservedId = function isReservedId(id) {
-	    return Namespace.isReservedId(this.reserved, id);
-	};
-
-	/**
-	 * Tests if the specified name is reserved.
-	 * @param {string} name Name to test
-	 * @returns {boolean} `true` if reserved, otherwise `false`
-	 */
-	Enum.prototype.isReservedName = function isReservedName(name) {
-	    return Namespace.isReservedName(this.reserved, name);
-	};
-	return _enum;
-}
-
-var encoder_1;
-var hasRequiredEncoder;
-
-function requireEncoder () {
-	if (hasRequiredEncoder) return encoder_1;
-	hasRequiredEncoder = 1;
-	encoder_1 = encoder;
-
-	var Enum     = require_enum(),
-	    types    = requireTypes(),
-	    util     = requireUtil();
-
-	/**
-	 * Generates a partial message type encoder.
-	 * @param {Codegen} gen Codegen instance
-	 * @param {Field} field Reflected field
-	 * @param {number} fieldIndex Field index
-	 * @param {string} ref Variable reference
-	 * @returns {Codegen} Codegen instance
-	 * @ignore
-	 */
-	function genTypePartial(gen, field, fieldIndex, ref) {
-	    return field.delimited
-	        ? gen("types[%i].encode(%s,w.uint32(%i)).uint32(%i)", fieldIndex, ref, (field.id << 3 | 3) >>> 0, (field.id << 3 | 4) >>> 0)
-	        : gen("types[%i].encode(%s,w.uint32(%i).fork()).ldelim()", fieldIndex, ref, (field.id << 3 | 2) >>> 0);
-	}
-
-	/**
-	 * Generates an encoder specific to the specified message type.
-	 * @param {Type} mtype Message type
-	 * @returns {Codegen} Codegen instance
-	 */
-	function encoder(mtype) {
-	    /* eslint-disable no-unexpected-multiline, block-scoped-var, no-redeclare */
-	    var gen = util.codegen(["m", "w"], mtype.name + "$encode")
-	    ("if(!w)")
-	        ("w=Writer.create()");
-
-	    var i, ref;
-
-	    // "when a message is serialized its known fields should be written sequentially by field number"
-	    var fields = /* initializes */ mtype.fieldsArray.slice().sort(util.compareFieldsById);
-
-	    for (var i = 0; i < fields.length; ++i) {
-	        var field    = fields[i].resolve(),
-	            index    = mtype._fieldsArray.indexOf(field),
-	            type     = field.resolvedType instanceof Enum ? "int32" : field.type,
-	            wireType = types.basic[type];
-	            ref      = "m" + util.safeProp(field.name);
-
-	        // Map fields
-	        if (field.map) {
-	            gen
-	    ("if(%s!=null&&Object.hasOwnProperty.call(m,%j)){", ref, field.name) // !== undefined && !== null
-	        ("for(var ks=Object.keys(%s),i=0;i<ks.length;++i){", ref)
-	            ("w.uint32(%i).fork().uint32(%i).%s(ks[i])", (field.id << 3 | 2) >>> 0, 8 | types.mapKey[field.keyType], field.keyType);
-	            if (wireType === undefined) gen
-	            ("types[%i].encode(%s[ks[i]],w.uint32(18).fork()).ldelim().ldelim()", index, ref); // can't be groups
-	            else gen
-	            (".uint32(%i).%s(%s[ks[i]]).ldelim()", 16 | wireType, type, ref);
-	            gen
-	        ("}")
-	    ("}");
-
-	            // Repeated fields
-	        } else if (field.repeated) { gen
-	    ("if(%s!=null&&%s.length){", ref, ref); // !== undefined && !== null
-
-	            // Packed repeated
-	            if (field.packed && types.packed[type] !== undefined) { gen
-
-	        ("w.uint32(%i).fork()", (field.id << 3 | 2) >>> 0)
-	        ("for(var i=0;i<%s.length;++i)", ref)
-	            ("w.%s(%s[i])", type, ref)
-	        ("w.ldelim()");
-
-	            // Non-packed
-	            } else { gen
-
-	        ("for(var i=0;i<%s.length;++i)", ref);
-	                if (wireType === undefined)
-	            genTypePartial(gen, field, index, ref + "[i]");
-	                else gen
-	            ("w.uint32(%i).%s(%s[i])", (field.id << 3 | wireType) >>> 0, type, ref);
-
-	            } gen
-	    ("}");
-
-	        // Non-repeated
-	        } else {
-	            if (field.optional) gen
-	    ("if(%s!=null&&Object.hasOwnProperty.call(m,%j))", ref, field.name); // !== undefined && !== null
-
-	            if (wireType === undefined)
-	        genTypePartial(gen, field, index, ref);
-	            else gen
-	        ("w.uint32(%i).%s(%s)", (field.id << 3 | wireType) >>> 0, type, ref);
-
-	        }
-	    }
-
-	    return gen
-	    ("return w");
-	    /* eslint-enable no-unexpected-multiline, block-scoped-var, no-redeclare */
-	}
-	return encoder_1;
-}
-
 var hasRequiredIndexLight;
 
 function requireIndexLight () {
@@ -8121,10 +7327,10 @@ function requireIndexLight () {
 	protobuf.loadSync = loadSync;
 
 	// Serialization
-	protobuf.encoder          = requireEncoder();
-	protobuf.decoder          = requireDecoder();
-	protobuf.verifier         = requireVerifier();
-	protobuf.converter        = requireConverter();
+	protobuf.encoder          = requireProtobufjsCodegenNoeval();
+	protobuf.decoder          = requireProtobufjsCodegenNoeval();
+	protobuf.verifier         = requireProtobufjsCodegenNoeval();
+	protobuf.converter        = requireProtobufjsCodegenNoeval();
 
 	// Reflection
 	protobuf.ReflectionObject = requireObject();
@@ -8154,1845 +7360,700 @@ function requireIndexLight () {
 	return indexLight.exports;
 }
 
-var tokenize_1;
-var hasRequiredTokenize;
+var light$1;
+var hasRequiredLight;
 
-function requireTokenize () {
-	if (hasRequiredTokenize) return tokenize_1;
-	hasRequiredTokenize = 1;
-	tokenize_1 = tokenize;
-
-	var delimRe        = /[\s{}=;:[\],'"()<>]/g,
-	    stringDoubleRe = /(?:"([^"\\]*(?:\\.[^"\\]*)*)")/g,
-	    stringSingleRe = /(?:'([^'\\]*(?:\\.[^'\\]*)*)')/g;
-
-	var setCommentRe = /^ *[*/]+ */,
-	    setCommentAltRe = /^\s*\*?\/*/,
-	    setCommentSplitRe = /\n/g,
-	    whitespaceRe = /\s/,
-	    unescapeRe = /\\(.?)/g;
-
-	var unescapeMap = {
-	    "0": "\0",
-	    "r": "\r",
-	    "n": "\n",
-	    "t": "\t"
-	};
-
-	/**
-	 * Unescapes a string.
-	 * @param {string} str String to unescape
-	 * @returns {string} Unescaped string
-	 * @property {Object.<string,string>} map Special characters map
-	 * @memberof tokenize
-	 */
-	function unescape(str) {
-	    return str.replace(unescapeRe, function($0, $1) {
-	        switch ($1) {
-	            case "\\":
-	            case "":
-	                return $1;
-	            default:
-	                return unescapeMap[$1] || "";
-	        }
-	    });
-	}
-
-	tokenize.unescape = unescape;
-
-	/**
-	 * Gets the next token and advances.
-	 * @typedef TokenizerHandleNext
-	 * @type {function}
-	 * @returns {string|null} Next token or `null` on eof
-	 */
-
-	/**
-	 * Peeks for the next token.
-	 * @typedef TokenizerHandlePeek
-	 * @type {function}
-	 * @returns {string|null} Next token or `null` on eof
-	 */
-
-	/**
-	 * Pushes a token back to the stack.
-	 * @typedef TokenizerHandlePush
-	 * @type {function}
-	 * @param {string} token Token
-	 * @returns {undefined}
-	 */
-
-	/**
-	 * Skips the next token.
-	 * @typedef TokenizerHandleSkip
-	 * @type {function}
-	 * @param {string} expected Expected token
-	 * @param {boolean} [optional=false] If optional
-	 * @returns {boolean} Whether the token matched
-	 * @throws {Error} If the token didn't match and is not optional
-	 */
-
-	/**
-	 * Gets the comment on the previous line or, alternatively, the line comment on the specified line.
-	 * @typedef TokenizerHandleCmnt
-	 * @type {function}
-	 * @param {number} [line] Line number
-	 * @returns {string|null} Comment text or `null` if none
-	 */
-
-	/**
-	 * Handle object returned from {@link tokenize}.
-	 * @interface ITokenizerHandle
-	 * @property {TokenizerHandleNext} next Gets the next token and advances (`null` on eof)
-	 * @property {TokenizerHandlePeek} peek Peeks for the next token (`null` on eof)
-	 * @property {TokenizerHandlePush} push Pushes a token back to the stack
-	 * @property {TokenizerHandleSkip} skip Skips a token, returns its presence and advances or, if non-optional and not present, throws
-	 * @property {TokenizerHandleCmnt} cmnt Gets the comment on the previous line or the line comment on the specified line, if any
-	 * @property {number} line Current line number
-	 */
-
-	/**
-	 * Tokenizes the given .proto source and returns an object with useful utility functions.
-	 * @param {string} source Source contents
-	 * @param {boolean} alternateCommentMode Whether we should activate alternate comment parsing mode.
-	 * @returns {ITokenizerHandle} Tokenizer handle
-	 */
-	function tokenize(source, alternateCommentMode) {
-	    /* eslint-disable callback-return */
-	    source = source.toString();
-
-	    var offset = 0,
-	        length = source.length,
-	        line = 1,
-	        lastCommentLine = 0,
-	        comments = {};
-
-	    var stack = [];
-
-	    var stringDelim = null;
-
-	    /* istanbul ignore next */
-	    /**
-	     * Creates an error for illegal syntax.
-	     * @param {string} subject Subject
-	     * @returns {Error} Error created
-	     * @inner
-	     */
-	    function illegal(subject) {
-	        return Error("illegal " + subject + " (line " + line + ")");
-	    }
-
-	    /**
-	     * Reads a string till its end.
-	     * @returns {string} String read
-	     * @inner
-	     */
-	    function readString() {
-	        var re = stringDelim === "'" ? stringSingleRe : stringDoubleRe;
-	        re.lastIndex = offset - 1;
-	        var match = re.exec(source);
-	        if (!match)
-	            throw illegal("string");
-	        offset = re.lastIndex;
-	        push(stringDelim);
-	        stringDelim = null;
-	        return unescape(match[1]);
-	    }
-
-	    /**
-	     * Gets the character at `pos` within the source.
-	     * @param {number} pos Position
-	     * @returns {string} Character
-	     * @inner
-	     */
-	    function charAt(pos) {
-	        return source.charAt(pos);
-	    }
-
-	    /**
-	     * Sets the current comment text.
-	     * @param {number} start Start offset
-	     * @param {number} end End offset
-	     * @param {boolean} isLeading set if a leading comment
-	     * @returns {undefined}
-	     * @inner
-	     */
-	    function setComment(start, end, isLeading) {
-	        var comment = {
-	            type: source.charAt(start++),
-	            lineEmpty: false,
-	            leading: isLeading,
-	        };
-	        var lookback;
-	        if (alternateCommentMode) {
-	            lookback = 2;  // alternate comment parsing: "//" or "/*"
-	        } else {
-	            lookback = 3;  // "///" or "/**"
-	        }
-	        var commentOffset = start - lookback,
-	            c;
-	        do {
-	            if (--commentOffset < 0 ||
-	                    (c = source.charAt(commentOffset)) === "\n") {
-	                comment.lineEmpty = true;
-	                break;
-	            }
-	        } while (c === " " || c === "\t");
-	        var lines = source
-	            .substring(start, end)
-	            .split(setCommentSplitRe);
-	        for (var i = 0; i < lines.length; ++i)
-	            lines[i] = lines[i]
-	                .replace(alternateCommentMode ? setCommentAltRe : setCommentRe, "")
-	                .trim();
-	        comment.text = lines
-	            .join("\n")
-	            .trim();
-
-	        comments[line] = comment;
-	        lastCommentLine = line;
-	    }
-
-	    function isDoubleSlashCommentLine(startOffset) {
-	        var endOffset = findEndOfLine(startOffset);
-
-	        // see if remaining line matches comment pattern
-	        var lineText = source.substring(startOffset, endOffset);
-	        var isComment = /^\s*\/\//.test(lineText);
-	        return isComment;
-	    }
-
-	    function findEndOfLine(cursor) {
-	        // find end of cursor's line
-	        var endOffset = cursor;
-	        while (endOffset < length && charAt(endOffset) !== "\n") {
-	            endOffset++;
-	        }
-	        return endOffset;
-	    }
-
-	    /**
-	     * Obtains the next token.
-	     * @returns {string|null} Next token or `null` on eof
-	     * @inner
-	     */
-	    function next() {
-	        if (stack.length > 0)
-	            return stack.shift();
-	        if (stringDelim)
-	            return readString();
-	        var repeat,
-	            prev,
-	            curr,
-	            start,
-	            isDoc,
-	            isLeadingComment = offset === 0;
-	        do {
-	            if (offset === length)
-	                return null;
-	            repeat = false;
-	            while (whitespaceRe.test(curr = charAt(offset))) {
-	                if (curr === "\n") {
-	                    isLeadingComment = true;
-	                    ++line;
-	                }
-	                if (++offset === length)
-	                    return null;
-	            }
-
-	            if (charAt(offset) === "/") {
-	                if (++offset === length) {
-	                    throw illegal("comment");
-	                }
-	                if (charAt(offset) === "/") { // Line
-	                    if (!alternateCommentMode) {
-	                        // check for triple-slash comment
-	                        isDoc = charAt(start = offset + 1) === "/";
-
-	                        while (charAt(++offset) !== "\n") {
-	                            if (offset === length) {
-	                                return null;
-	                            }
-	                        }
-	                        ++offset;
-	                        if (isDoc) {
-	                            setComment(start, offset - 1, isLeadingComment);
-	                            // Trailing comment cannot not be multi-line,
-	                            // so leading comment state should be reset to handle potential next comments
-	                            isLeadingComment = true;
-	                        }
-	                        ++line;
-	                        repeat = true;
-	                    } else {
-	                        // check for double-slash comments, consolidating consecutive lines
-	                        start = offset;
-	                        isDoc = false;
-	                        if (isDoubleSlashCommentLine(offset - 1)) {
-	                            isDoc = true;
-	                            do {
-	                                offset = findEndOfLine(offset);
-	                                if (offset === length) {
-	                                    break;
-	                                }
-	                                offset++;
-	                                if (!isLeadingComment) {
-	                                    // Trailing comment cannot not be multi-line
-	                                    break;
-	                                }
-	                            } while (isDoubleSlashCommentLine(offset));
-	                        } else {
-	                            offset = Math.min(length, findEndOfLine(offset) + 1);
-	                        }
-	                        if (isDoc) {
-	                            setComment(start, offset, isLeadingComment);
-	                            isLeadingComment = true;
-	                        }
-	                        line++;
-	                        repeat = true;
-	                    }
-	                } else if ((curr = charAt(offset)) === "*") { /* Block */
-	                    // check for /** (regular comment mode) or /* (alternate comment mode)
-	                    start = offset + 1;
-	                    isDoc = alternateCommentMode || charAt(start) === "*";
-	                    do {
-	                        if (curr === "\n") {
-	                            ++line;
-	                        }
-	                        if (++offset === length) {
-	                            throw illegal("comment");
-	                        }
-	                        prev = curr;
-	                        curr = charAt(offset);
-	                    } while (prev !== "*" || curr !== "/");
-	                    ++offset;
-	                    if (isDoc) {
-	                        setComment(start, offset - 2, isLeadingComment);
-	                        isLeadingComment = true;
-	                    }
-	                    repeat = true;
-	                } else {
-	                    return "/";
-	                }
-	            }
-	        } while (repeat);
-
-	        // offset !== length if we got here
-
-	        var end = offset;
-	        delimRe.lastIndex = 0;
-	        var delim = delimRe.test(charAt(end++));
-	        if (!delim)
-	            while (end < length && !delimRe.test(charAt(end)))
-	                ++end;
-	        var token = source.substring(offset, offset = end);
-	        if (token === "\"" || token === "'")
-	            stringDelim = token;
-	        return token;
-	    }
-
-	    /**
-	     * Pushes a token back to the stack.
-	     * @param {string} token Token
-	     * @returns {undefined}
-	     * @inner
-	     */
-	    function push(token) {
-	        stack.push(token);
-	    }
-
-	    /**
-	     * Peeks for the next token.
-	     * @returns {string|null} Token or `null` on eof
-	     * @inner
-	     */
-	    function peek() {
-	        if (!stack.length) {
-	            var token = next();
-	            if (token === null)
-	                return null;
-	            push(token);
-	        }
-	        return stack[0];
-	    }
-
-	    /**
-	     * Skips a token.
-	     * @param {string} expected Expected token
-	     * @param {boolean} [optional=false] Whether the token is optional
-	     * @returns {boolean} `true` when skipped, `false` if not
-	     * @throws {Error} When a required token is not present
-	     * @inner
-	     */
-	    function skip(expected, optional) {
-	        var actual = peek(),
-	            equals = actual === expected;
-	        if (equals) {
-	            next();
-	            return true;
-	        }
-	        if (!optional)
-	            throw illegal("token '" + actual + "', '" + expected + "' expected");
-	        return false;
-	    }
-
-	    /**
-	     * Gets a comment.
-	     * @param {number} [trailingLine] Line number if looking for a trailing comment
-	     * @returns {string|null} Comment text
-	     * @inner
-	     */
-	    function cmnt(trailingLine) {
-	        var ret = null;
-	        var comment;
-	        if (trailingLine === undefined) {
-	            comment = comments[line - 1];
-	            delete comments[line - 1];
-	            if (comment && (alternateCommentMode || comment.type === "*" || comment.lineEmpty)) {
-	                ret = comment.leading ? comment.text : null;
-	            }
-	        } else {
-	            /* istanbul ignore else */
-	            if (lastCommentLine < trailingLine) {
-	                peek();
-	            }
-	            comment = comments[trailingLine];
-	            delete comments[trailingLine];
-	            if (comment && !comment.lineEmpty && (alternateCommentMode || comment.type === "/")) {
-	                ret = comment.leading ? null : comment.text;
-	            }
-	        }
-	        return ret;
-	    }
-
-	    return Object.defineProperty({
-	        next: next,
-	        peek: peek,
-	        push: push,
-	        skip: skip,
-	        cmnt: cmnt
-	    }, "line", {
-	        get: function() { return line; }
-	    });
-	    /* eslint-enable callback-return */
-	}
-	return tokenize_1;
+function requireLight () {
+	if (hasRequiredLight) return light$1;
+	hasRequiredLight = 1;
+	light$1 = requireIndexLight();
+	return light$1;
 }
 
-var parse_1;
-var hasRequiredParse;
-
-function requireParse () {
-	if (hasRequiredParse) return parse_1;
-	hasRequiredParse = 1;
-	parse_1 = parse;
-
-	parse.filename = null;
-	parse.defaults = { keepCase: false };
-
-	var tokenize  = requireTokenize(),
-	    Root      = requireRoot(),
-	    Type      = requireType(),
-	    Field     = requireField(),
-	    MapField  = requireMapfield(),
-	    OneOf     = requireOneof(),
-	    Enum      = require_enum(),
-	    Service   = requireService(),
-	    Method    = requireMethod(),
-	    ReflectionObject = requireObject(),
-	    types     = requireTypes(),
-	    util      = requireUtil();
-
-	var base10Re    = /^[1-9][0-9]*$/,
-	    base10NegRe = /^-?[1-9][0-9]*$/,
-	    base16Re    = /^0[x][0-9a-fA-F]+$/,
-	    base16NegRe = /^-?0[x][0-9a-fA-F]+$/,
-	    base8Re     = /^0[0-7]+$/,
-	    base8NegRe  = /^-?0[0-7]+$/,
-	    numberRe    = /^(?![eE])[0-9]*(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?$/,
-	    nameRe      = /^[a-zA-Z_][a-zA-Z_0-9]*$/,
-	    typeRefRe   = /^(?:\.?[a-zA-Z_][a-zA-Z_0-9]*)(?:\.[a-zA-Z_][a-zA-Z_0-9]*)*$/;
-
-	/**
-	 * Result object returned from {@link parse}.
-	 * @interface IParserResult
-	 * @property {string|undefined} package Package name, if declared
-	 * @property {string[]|undefined} imports Imports, if any
-	 * @property {string[]|undefined} weakImports Weak imports, if any
-	 * @property {Root} root Populated root instance
-	 */
-
-	/**
-	 * Options modifying the behavior of {@link parse}.
-	 * @interface IParseOptions
-	 * @property {boolean} [keepCase=false] Keeps field casing instead of converting to camel case
-	 * @property {boolean} [alternateCommentMode=false] Recognize double-slash comments in addition to doc-block comments.
-	 * @property {boolean} [preferTrailingComment=false] Use trailing comment when both leading comment and trailing comment exist.
-	 */
-
-	/**
-	 * Options modifying the behavior of JSON serialization.
-	 * @interface IToJSONOptions
-	 * @property {boolean} [keepComments=false] Serializes comments.
-	 */
-
-	/**
-	 * Parses the given .proto source and returns an object with the parsed contents.
-	 * @param {string} source Source contents
-	 * @param {Root} root Root to populate
-	 * @param {IParseOptions} [options] Parse options. Defaults to {@link parse.defaults} when omitted.
-	 * @returns {IParserResult} Parser result
-	 * @property {string} filename=null Currently processing file name for error reporting, if known
-	 * @property {IParseOptions} defaults Default {@link IParseOptions}
-	 */
-	function parse(source, root, options) {
-	    /* eslint-disable callback-return */
-	    if (!(root instanceof Root)) {
-	        options = root;
-	        root = new Root();
-	    }
-	    if (!options)
-	        options = parse.defaults;
-
-	    var preferTrailingComment = options.preferTrailingComment || false;
-	    var tn = tokenize(source, options.alternateCommentMode || false),
-	        next = tn.next,
-	        push = tn.push,
-	        peek = tn.peek,
-	        skip = tn.skip,
-	        cmnt = tn.cmnt;
-
-	    var head = true,
-	        pkg,
-	        imports,
-	        weakImports,
-	        edition = "proto2";
-
-	    var ptr = root;
-
-	    var topLevelObjects = [];
-	    var topLevelOptions = {};
-
-	    var applyCase = options.keepCase ? function(name) { return name; } : util.camelCase;
-
-	    function resolveFileFeatures() {
-	        topLevelObjects.forEach(obj => {
-	            obj._edition = edition;
-	            Object.keys(topLevelOptions).forEach(opt => {
-	                if (obj.getOption(opt) !== undefined) return;
-	                obj.setOption(opt, topLevelOptions[opt], true);
-	            });
-	        });
-	    }
-
-	    /* istanbul ignore next */
-	    function illegal(token, name, insideTryCatch) {
-	        var filename = parse.filename;
-	        if (!insideTryCatch)
-	            parse.filename = null;
-	        return Error("illegal " + (name || "token") + " '" + token + "' (" + (filename ? filename + ", " : "") + "line " + tn.line + ")");
-	    }
-
-	    function readString() {
-	        var values = [],
-	            token;
-	        do {
-	            /* istanbul ignore if */
-	            if ((token = next()) !== "\"" && token !== "'")
-	                throw illegal(token);
-
-	            values.push(next());
-	            skip(token);
-	            token = peek();
-	        } while (token === "\"" || token === "'");
-	        return values.join("");
-	    }
-
-	    function readValue(acceptTypeRef) {
-	        var token = next();
-	        switch (token) {
-	            case "'":
-	            case "\"":
-	                push(token);
-	                return readString();
-	            case "true": case "TRUE":
-	                return true;
-	            case "false": case "FALSE":
-	                return false;
-	        }
-	        try {
-	            return parseNumber(token, /* insideTryCatch */ true);
-	        } catch (e) {
-	            /* istanbul ignore else */
-	            if (typeRefRe.test(token))
-	                return token;
-
-	            /* istanbul ignore next */
-	            throw illegal(token, "value");
-	        }
-	    }
-
-	    function readRanges(target, acceptStrings) {
-	        var token, start;
-	        do {
-	            if (acceptStrings && ((token = peek()) === "\"" || token === "'")) {
-	                var str = readString();
-	                target.push(str);
-	                if (edition >= 2023) {
-	                    throw illegal(str, "id");
-	                }
-	            } else {
-	                try {
-	                    target.push([ start = parseId(next()), skip("to", true) ? parseId(next()) : start ]);
-	                } catch (err) {
-	                    if (acceptStrings && typeRefRe.test(token) && edition >= 2023) {
-	                        target.push(token);
-	                    } else {
-	                        throw err;
-	                    }
-	                }
-	            }
-	        } while (skip(",", true));
-	        var dummy = {options: undefined};
-	        dummy.setOption = function(name, value) {
-	          if (this.options === undefined) this.options = {};
-	          this.options[name] = value;
-	        };
-	        ifBlock(
-	            dummy,
-	            function parseRange_block(token) {
-	              /* istanbul ignore else */
-	              if (token === "option") {
-	                parseOption(dummy, token);  // skip
-	                skip(";");
-	              } else
-	                throw illegal(token);
-	            },
-	            function parseRange_line() {
-	              parseInlineOptions(dummy);  // skip
-	            });
-	    }
-
-	    function parseNumber(token, insideTryCatch) {
-	        var sign = 1;
-	        if (token.charAt(0) === "-") {
-	            sign = -1;
-	            token = token.substring(1);
-	        }
-	        switch (token) {
-	            case "inf": case "INF": case "Inf":
-	                return sign * Infinity;
-	            case "nan": case "NAN": case "Nan": case "NaN":
-	                return NaN;
-	            case "0":
-	                return 0;
-	        }
-	        if (base10Re.test(token))
-	            return sign * parseInt(token, 10);
-	        if (base16Re.test(token))
-	            return sign * parseInt(token, 16);
-	        if (base8Re.test(token))
-	            return sign * parseInt(token, 8);
-
-	        /* istanbul ignore else */
-	        if (numberRe.test(token))
-	            return sign * parseFloat(token);
-
-	        /* istanbul ignore next */
-	        throw illegal(token, "number", insideTryCatch);
-	    }
-
-	    function parseId(token, acceptNegative) {
-	        switch (token) {
-	            case "max": case "MAX": case "Max":
-	                return 536870911;
-	            case "0":
-	                return 0;
-	        }
-
-	        /* istanbul ignore if */
-	        if (!acceptNegative && token.charAt(0) === "-")
-	            throw illegal(token, "id");
-
-	        if (base10NegRe.test(token))
-	            return parseInt(token, 10);
-	        if (base16NegRe.test(token))
-	            return parseInt(token, 16);
-
-	        /* istanbul ignore else */
-	        if (base8NegRe.test(token))
-	            return parseInt(token, 8);
-
-	        /* istanbul ignore next */
-	        throw illegal(token, "id");
-	    }
-
-	    function parsePackage() {
-	        /* istanbul ignore if */
-	        if (pkg !== undefined)
-	            throw illegal("package");
-
-	        pkg = next();
-
-	        /* istanbul ignore if */
-	        if (!typeRefRe.test(pkg))
-	            throw illegal(pkg, "name");
-
-	        ptr = ptr.define(pkg);
-
-	        skip(";");
-	    }
-
-	    function parseImport() {
-	        var token = peek();
-	        var whichImports;
-	        switch (token) {
-	            case "weak":
-	                whichImports = weakImports || (weakImports = []);
-	                next();
-	                break;
-	            case "public":
-	                next();
-	                // eslint-disable-next-line no-fallthrough
-	            default:
-	                whichImports = imports || (imports = []);
-	                break;
-	        }
-	        token = readString();
-	        skip(";");
-	        whichImports.push(token);
-	    }
-
-	    function parseSyntax() {
-	        skip("=");
-	        edition = readString();
-
-	        /* istanbul ignore if */
-	        if (edition < 2023)
-	            throw illegal(edition, "syntax");
-
-	        skip(";");
-	    }
-
-	    function parseEdition() {
-	        skip("=");
-	        edition = readString();
-	        const supportedEditions = ["2023"];
-
-	        /* istanbul ignore if */
-	        if (!supportedEditions.includes(edition))
-	            throw illegal(edition, "edition");
-
-	        skip(";");
-	    }
-
-
-	    function parseCommon(parent, token) {
-	        switch (token) {
-
-	            case "option":
-	                parseOption(parent, token);
-	                skip(";");
-	                return true;
-
-	            case "message":
-	                parseType(parent, token);
-	                return true;
-
-	            case "enum":
-	                parseEnum(parent, token);
-	                return true;
-
-	            case "service":
-	                parseService(parent, token);
-	                return true;
-
-	            case "extend":
-	                parseExtension(parent, token);
-	                return true;
-	        }
-	        return false;
-	    }
-
-	    function ifBlock(obj, fnIf, fnElse) {
-	        var trailingLine = tn.line;
-	        if (obj) {
-	            if(typeof obj.comment !== "string") {
-	              obj.comment = cmnt(); // try block-type comment
-	            }
-	            obj.filename = parse.filename;
-	        }
-	        if (skip("{", true)) {
-	            var token;
-	            while ((token = next()) !== "}")
-	                fnIf(token);
-	            skip(";", true);
-	        } else {
-	            if (fnElse)
-	                fnElse();
-	            skip(";");
-	            if (obj && (typeof obj.comment !== "string" || preferTrailingComment))
-	                obj.comment = cmnt(trailingLine) || obj.comment; // try line-type comment
-	        }
-	    }
-
-	    function parseType(parent, token) {
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(token = next()))
-	            throw illegal(token, "type name");
-
-	        var type = new Type(token);
-	        ifBlock(type, function parseType_block(token) {
-	            if (parseCommon(type, token))
-	                return;
-
-	            switch (token) {
-
-	                case "map":
-	                    parseMapField(type);
-	                    break;
-
-	                case "required":
-	                    if (edition !== "proto2")
-	                        throw illegal(token);
-	                /* eslint-disable no-fallthrough */
-	                case "repeated":
-	                    parseField(type, token);
-	                    break;
-
-	                case "optional":
-	                    /* istanbul ignore if */
-	                    if (edition === "proto3") {
-	                        parseField(type, "proto3_optional");
-	                    } else if (edition !== "proto2") {
-	                        throw illegal(token);
-	                    } else {
-	                        parseField(type, "optional");
-	                    }
-	                    break;
-
-	                case "oneof":
-	                    parseOneOf(type, token);
-	                    break;
-
-	                case "extensions":
-	                    readRanges(type.extensions || (type.extensions = []));
-	                    break;
-
-	                case "reserved":
-	                    readRanges(type.reserved || (type.reserved = []), true);
-	                    break;
-
-	                default:
-	                    /* istanbul ignore if */
-	                    if (edition === "proto2" || !typeRefRe.test(token)) {
-	                        throw illegal(token);
-	                    }
-
-	                    push(token);
-	                    parseField(type, "optional");
-	                    break;
-	            }
-	        });
-	        parent.add(type);
-	        if (parent === ptr) {
-	            topLevelObjects.push(type);
-	        }
-	    }
-
-	    function parseField(parent, rule, extend) {
-	        var type = next();
-	        if (type === "group") {
-	            parseGroup(parent, rule);
-	            return;
-	        }
-	        // Type names can consume multiple tokens, in multiple variants:
-	        //    package.subpackage   field       tokens: "package.subpackage" [TYPE NAME ENDS HERE] "field"
-	        //    package . subpackage field       tokens: "package" "." "subpackage" [TYPE NAME ENDS HERE] "field"
-	        //    package.  subpackage field       tokens: "package." "subpackage" [TYPE NAME ENDS HERE] "field"
-	        //    package  .subpackage field       tokens: "package" ".subpackage" [TYPE NAME ENDS HERE] "field"
-	        // Keep reading tokens until we get a type name with no period at the end,
-	        // and the next token does not start with a period.
-	        while (type.endsWith(".") || peek().startsWith(".")) {
-	            type += next();
-	        }
-
-	        /* istanbul ignore if */
-	        if (!typeRefRe.test(type))
-	            throw illegal(type, "type");
-
-	        var name = next();
-
-	        /* istanbul ignore if */
-
-	        if (!nameRe.test(name))
-	            throw illegal(name, "name");
-
-	        name = applyCase(name);
-	        skip("=");
-
-	        var field = new Field(name, parseId(next()), type, rule, extend);
-
-	        ifBlock(field, function parseField_block(token) {
-
-	            /* istanbul ignore else */
-	            if (token === "option") {
-	                parseOption(field, token);
-	                skip(";");
-	            } else
-	                throw illegal(token);
-
-	        }, function parseField_line() {
-	            parseInlineOptions(field);
-	        });
-
-	        if (rule === "proto3_optional") {
-	            // for proto3 optional fields, we create a single-member Oneof to mimic "optional" behavior
-	            var oneof = new OneOf("_" + name);
-	            field.setOption("proto3_optional", true);
-	            oneof.add(field);
-	            parent.add(oneof);
-	        } else {
-	            parent.add(field);
-	        }
-	        if (parent === ptr) {
-	            topLevelObjects.push(field);
-	        }
-	    }
-
-	    function parseGroup(parent, rule) {
-	        if (edition >= 2023) {
-	            throw illegal("group");
-	        }
-	        var name = next();
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(name))
-	            throw illegal(name, "name");
-
-	        var fieldName = util.lcFirst(name);
-	        if (name === fieldName)
-	            name = util.ucFirst(name);
-	        skip("=");
-	        var id = parseId(next());
-	        var type = new Type(name);
-	        type.group = true;
-	        var field = new Field(fieldName, id, name, rule);
-	        field.filename = parse.filename;
-	        ifBlock(type, function parseGroup_block(token) {
-	            switch (token) {
-
-	                case "option":
-	                    parseOption(type, token);
-	                    skip(";");
-	                    break;
-	                case "required":
-	                case "repeated":
-	                    parseField(type, token);
-	                    break;
-
-	                case "optional":
-	                    /* istanbul ignore if */
-	                    if (edition === "proto3") {
-	                        parseField(type, "proto3_optional");
-	                    } else {
-	                        parseField(type, "optional");
-	                    }
-	                    break;
-
-	                case "message":
-	                    parseType(type, token);
-	                    break;
-
-	                case "enum":
-	                    parseEnum(type, token);
-	                    break;
-
-	                case "reserved":
-	                    readRanges(type.reserved || (type.reserved = []), true);
-	                    break;
-
-	                /* istanbul ignore next */
-	                default:
-	                    throw illegal(token); // there are no groups with proto3 semantics
-	            }
-	        });
-	        parent.add(type)
-	              .add(field);
-	    }
-
-	    function parseMapField(parent) {
-	        skip("<");
-	        var keyType = next();
-
-	        /* istanbul ignore if */
-	        if (types.mapKey[keyType] === undefined)
-	            throw illegal(keyType, "type");
-
-	        skip(",");
-	        var valueType = next();
-
-	        /* istanbul ignore if */
-	        if (!typeRefRe.test(valueType))
-	            throw illegal(valueType, "type");
-
-	        skip(">");
-	        var name = next();
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(name))
-	            throw illegal(name, "name");
-
-	        skip("=");
-	        var field = new MapField(applyCase(name), parseId(next()), keyType, valueType);
-	        ifBlock(field, function parseMapField_block(token) {
-
-	            /* istanbul ignore else */
-	            if (token === "option") {
-	                parseOption(field, token);
-	                skip(";");
-	            } else
-	                throw illegal(token);
-
-	        }, function parseMapField_line() {
-	            parseInlineOptions(field);
-	        });
-	        parent.add(field);
-	    }
-
-	    function parseOneOf(parent, token) {
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(token = next()))
-	            throw illegal(token, "name");
-
-	        var oneof = new OneOf(applyCase(token));
-	        ifBlock(oneof, function parseOneOf_block(token) {
-	            if (token === "option") {
-	                parseOption(oneof, token);
-	                skip(";");
-	            } else {
-	                push(token);
-	                parseField(oneof, "optional");
-	            }
-	        });
-	        parent.add(oneof);
-	    }
-
-	    function parseEnum(parent, token) {
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(token = next()))
-	            throw illegal(token, "name");
-
-	        var enm = new Enum(token);
-	        ifBlock(enm, function parseEnum_block(token) {
-	          switch(token) {
-	            case "option":
-	              parseOption(enm, token);
-	              skip(";");
-	              break;
-
-	            case "reserved":
-	              readRanges(enm.reserved || (enm.reserved = []), true);
-	              if(enm.reserved === undefined) enm.reserved = [];
-	              break;
-
-	            default:
-	              parseEnumValue(enm, token);
-	          }
-	        });
-	        parent.add(enm);
-	        if (parent === ptr) {
-	            topLevelObjects.push(enm);
-	        }
-	    }
-
-	    function parseEnumValue(parent, token) {
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(token))
-	            throw illegal(token, "name");
-
-	        skip("=");
-	        var value = parseId(next(), true),
-	            dummy = {
-	                options: undefined
-	            };
-	        dummy.getOption = function(name) {
-	            return this.options[name];
-	        };
-	        dummy.setOption = function(name, value) {
-	            ReflectionObject.prototype.setOption.call(dummy, name, value);
-	        };
-	        dummy.setParsedOption = function() {
-	            return undefined;
-	        };
-	        ifBlock(dummy, function parseEnumValue_block(token) {
-
-	            /* istanbul ignore else */
-	            if (token === "option") {
-	                parseOption(dummy, token); // skip
-	                skip(";");
-	            } else
-	                throw illegal(token);
-
-	        }, function parseEnumValue_line() {
-	            parseInlineOptions(dummy); // skip
-	        });
-	        parent.add(token, value, dummy.comment, dummy.parsedOptions || dummy.options);
-	    }
-
-	    function parseOption(parent, token) {
-	            var option;
-	            var propName;
-	            var isOption = true;
-	            if (token === "option") {
-	                token = next();
-	            }
-
-	            while (token !== "=") {
-	                if (token === "(") {
-	                    var parensValue = next();
-	                    skip(")");
-	                    token = "(" + parensValue + ")";
-	                }
-	                if (isOption) {
-	                    isOption = false;
-	                    if (token.includes(".") && !token.includes("(")) {
-	                        var tokens = token.split(".");
-	                        option = tokens[0] + ".";
-	                        token = tokens[1];
-	                        continue;
-	                    }
-	                    option = token;
-	                } else {
-	                    propName = propName ? propName += token : token;
-	                }
-	                token = next();
-	            }
-	            var name = propName ? option.concat(propName) : option;
-	            var optionValue = parseOptionValue(parent, name);
-	            propName = propName && propName[0] === "." ? propName.slice(1) : propName;
-	            option = option && option[option.length - 1] === "." ? option.slice(0, -1) : option;
-	            setParsedOption(parent, option, optionValue, propName);
-	    }
-
-	    function parseOptionValue(parent, name) {
-	        // { a: "foo" b { c: "bar" } }
-	        if (skip("{", true)) {
-	            var objectResult = {};
-
-	            while (!skip("}", true)) {
-	                /* istanbul ignore if */
-	                if (!nameRe.test(token = next())) {
-	                    throw illegal(token, "name");
-	                }
-	                if (token === null) {
-	                  throw illegal(token, "end of input");
-	                }
-
-	                var value;
-	                var propName = token;
-
-	                skip(":", true);
-
-	                if (peek() === "{") {
-	                    // option (my_option) = {
-	                    //     repeated_value: [ "foo", "bar" ]
-	                    // };
-	                    value = parseOptionValue(parent, name + "." + token);
-	                } else if (peek() === "[") {
-	                    value = [];
-	                    var lastValue;
-	                    if (skip("[", true)) {
-	                        do {
-	                            lastValue = readValue();
-	                            value.push(lastValue);
-	                        } while (skip(",", true));
-	                        skip("]");
-	                        if (typeof lastValue !== "undefined") {
-	                            setOption(parent, name + "." + token, lastValue);
-	                        }
-	                    }
-	                } else {
-	                    value = readValue();
-	                    setOption(parent, name + "." + token, value);
-	                }
-
-	                var prevValue = objectResult[propName];
-
-	                if (prevValue)
-	                    value = [].concat(prevValue).concat(value);
-
-	                objectResult[propName] = value;
-
-	                // Semicolons and commas can be optional
-	                skip(",", true);
-	                skip(";", true);
-	            }
-
-	            return objectResult;
-	        }
-
-	        var simpleValue = readValue();
-	        setOption(parent, name, simpleValue);
-	        return simpleValue;
-	        // Does not enforce a delimiter to be universal
-	    }
-
-	    function setOption(parent, name, value) {
-	        if (ptr === parent && /^features\./.test(name)) {
-	            topLevelOptions[name] = value;
-	            return;
-	        }
-	        if (parent.setOption)
-	            parent.setOption(name, value);
-	    }
-
-	    function setParsedOption(parent, name, value, propName) {
-	        if (parent.setParsedOption)
-	            parent.setParsedOption(name, value, propName);
-	    }
-
-	    function parseInlineOptions(parent) {
-	        if (skip("[", true)) {
-	            do {
-	                parseOption(parent, "option");
-	            } while (skip(",", true));
-	            skip("]");
-	        }
-	        return parent;
-	    }
-
-	    function parseService(parent, token) {
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(token = next()))
-	            throw illegal(token, "service name");
-
-	        var service = new Service(token);
-	        ifBlock(service, function parseService_block(token) {
-	            if (parseCommon(service, token)) {
-	                return;
-	            }
-
-	            /* istanbul ignore else */
-	            if (token === "rpc")
-	                parseMethod(service, token);
-	            else
-	                throw illegal(token);
-	        });
-	        parent.add(service);
-	        if (parent === ptr) {
-	            topLevelObjects.push(service);
-	        }
-	    }
-
-	    function parseMethod(parent, token) {
-	        // Get the comment of the preceding line now (if one exists) in case the
-	        // method is defined across multiple lines.
-	        var commentText = cmnt();
-
-	        var type = token;
-
-	        /* istanbul ignore if */
-	        if (!nameRe.test(token = next()))
-	            throw illegal(token, "name");
-
-	        var name = token,
-	            requestType, requestStream,
-	            responseType, responseStream;
-
-	        skip("(");
-	        if (skip("stream", true))
-	            requestStream = true;
-
-	        /* istanbul ignore if */
-	        if (!typeRefRe.test(token = next()))
-	            throw illegal(token);
-
-	        requestType = token;
-	        skip(")"); skip("returns"); skip("(");
-	        if (skip("stream", true))
-	            responseStream = true;
-
-	        /* istanbul ignore if */
-	        if (!typeRefRe.test(token = next()))
-	            throw illegal(token);
-
-	        responseType = token;
-	        skip(")");
-
-	        var method = new Method(name, type, requestType, responseType, requestStream, responseStream);
-	        method.comment = commentText;
-	        ifBlock(method, function parseMethod_block(token) {
-
-	            /* istanbul ignore else */
-	            if (token === "option") {
-	                parseOption(method, token);
-	                skip(";");
-	            } else
-	                throw illegal(token);
-
-	        });
-	        parent.add(method);
-	    }
-
-	    function parseExtension(parent, token) {
-
-	        /* istanbul ignore if */
-	        if (!typeRefRe.test(token = next()))
-	            throw illegal(token, "reference");
-
-	        var reference = token;
-	        ifBlock(null, function parseExtension_block(token) {
-	            switch (token) {
-
-	                case "required":
-	                case "repeated":
-	                    parseField(parent, token, reference);
-	                    break;
-
-	                case "optional":
-	                    /* istanbul ignore if */
-	                    if (edition === "proto3") {
-	                        parseField(parent, "proto3_optional", reference);
-	                    } else {
-	                        parseField(parent, "optional", reference);
-	                    }
-	                    break;
-
-	                default:
-	                    /* istanbul ignore if */
-	                    if (edition === "proto2" || !typeRefRe.test(token))
-	                        throw illegal(token);
-	                    push(token);
-	                    parseField(parent, "optional", reference);
-	                    break;
-	            }
-	        });
-	    }
-
-	    var token;
-	    while ((token = next()) !== null) {
-	        switch (token) {
-
-	            case "package":
-
-	                /* istanbul ignore if */
-	                if (!head)
-	                    throw illegal(token);
-
-	                parsePackage();
-	                break;
-
-	            case "import":
-
-	                /* istanbul ignore if */
-	                if (!head)
-	                    throw illegal(token);
-
-	                parseImport();
-	                break;
-
-	            case "syntax":
-
-	                /* istanbul ignore if */
-	                if (!head)
-	                    throw illegal(token);
-
-	                parseSyntax();
-	                break;
-
-	            case "edition":
-	                /* istanbul ignore if */
-	                if (!head)
-	                    throw illegal(token);
-	                parseEdition();
-	                break;
-
-	            case "option":
-	                parseOption(ptr, token);
-	                skip(";", true);
-	                break;
-
-	            default:
-
-	                /* istanbul ignore else */
-	                if (parseCommon(ptr, token)) {
-	                    head = false;
-	                    continue;
-	                }
-
-	                /* istanbul ignore next */
-	                throw illegal(token);
-	        }
-	    }
-
-	    resolveFileFeatures();
-
-	    parse.filename = null;
-	    return {
-	        "package"     : pkg,
-	        "imports"     : imports,
-	         weakImports  : weakImports,
-	         root         : root
-	    };
-	}
-
-	/**
-	 * Parses the given .proto source and returns an object with the parsed contents.
-	 * @name parse
-	 * @function
-	 * @param {string} source Source contents
-	 * @param {IParseOptions} [options] Parse options. Defaults to {@link parse.defaults} when omitted.
-	 * @returns {IParserResult} Parser result
-	 * @property {string} filename=null Currently processing file name for error reporting, if known
-	 * @property {IParseOptions} defaults Default {@link IParseOptions}
-	 * @variation 2
-	 */
-	return parse_1;
+var lightExports = requireLight();
+var light = /*@__PURE__*/getDefaultExportFromCjs(lightExports);
+
+var protobufjs = /*#__PURE__*/_mergeNamespaces({
+    __proto__: null,
+    default: light
+}, [lightExports]);
+
+const REFLECTION_PATCHED_FLAG = "__flReflectionSetupInstalled";
+/**
+ * 为 `protobufjs/light` 安装零 `Function()` / 零 `eval()` 的纯闭包反射编解码内核。
+ * 完全对齐 `protobufjs` 标准 wire 协议（标量、64 位 Long、Enum、嵌套消息、repeated packed/unpacked、map、oneof、required 校验与 wrappers），
+ * 确保微信/抖音小游戏平台运行与代码安全提审 100% 通过。
+ * @param pb `protobufjs` 命名空间对象。
+ */
+function installProtobufReflectionRuntime(pb = protobufjs) {
+    const TypeProto = pb.Type?.prototype;
+    if (!TypeProto || TypeProto[REFLECTION_PATCHED_FLAG]) {
+        return;
+    }
+    const { Writer, Reader, Enum, types, util, wrappers } = pb;
+    pb.Type.generateConstructor = function generateReflectionConstructor(mtype) {
+        const buildCtor = () => {
+            const mapFieldNames = [];
+            const repeatedFieldNames = [];
+            const fields = mtype.fieldsArray;
+            for (let i = 0; i < fields.length; i++) {
+                const field = fields[i];
+                if (field.map) {
+                    mapFieldNames.push(field.name);
+                }
+                else if (field.repeated) {
+                    repeatedFieldNames.push(field.name);
+                }
+            }
+            const ReflectedMessage = function (properties) {
+                for (let i = 0; i < mapFieldNames.length; i++) {
+                    this[mapFieldNames[i]] = {};
+                }
+                for (let i = 0; i < repeatedFieldNames.length; i++) {
+                    this[repeatedFieldNames[i]] = [];
+                }
+                if (properties) {
+                    const keys = Object.keys(properties);
+                    for (let i = 0; i < keys.length; i++) {
+                        const key = keys[i];
+                        if (properties[key] != null) {
+                            this[key] = properties[key];
+                        }
+                    }
+                }
+            };
+            try {
+                Object.defineProperty(ReflectedMessage, "name", { value: mtype.name, configurable: true });
+            }
+            catch {
+                // Ignore environments where Function.name is non-configurable.
+            }
+            return ReflectedMessage;
+        };
+        const generator = (() => buildCtor());
+        generator.eof = buildCtor;
+        generator.str = () => "";
+        return generator;
+    };
+    TypeProto.setup = function setupReflection() {
+        const rawFields = this.fieldsArray;
+        const sortedFields = rawFields.slice().sort(util.compareFieldsById);
+        const prepareField = (rawField) => {
+            const f = rawField.resolve();
+            const isEnum = f.resolvedType instanceof Enum;
+            const effectiveType = isEnum ? "int32" : f.type;
+            const wireType = types.basic[effectiveType];
+            const packedWireType = types.packed[effectiveType];
+            const mapField = f;
+            const keyType = mapField.keyType ?? "string";
+            const mapKeyWire = types.mapKey[keyType] ?? 2;
+            return {
+                field: f,
+                name: f.name,
+                id: f.id,
+                type: effectiveType,
+                wireType,
+                packedWireType,
+                isEnum,
+                enumType: isEnum ? f.resolvedType : null,
+                messageType: !isEnum && f.resolvedType ? f.resolvedType : null,
+                repeated: Boolean(f.repeated),
+                packed: Boolean(f.packed),
+                map: Boolean(f.map),
+                keyType,
+                mapKeyWireType: mapKeyWire,
+                delimited: Boolean(f.delimited),
+                optional: Boolean(f.optional),
+                required: Boolean(f.required),
+                long: Boolean(f.long),
+                bytes: Boolean(f.bytes),
+                typeDefault: f.typeDefault,
+                partOfName: f.partOf ? f.partOf.name : null,
+                tagWire: wireType !== undefined ? ((f.id << 3) | wireType) >>> 0 : 0,
+                tagLengthDelimited: ((f.id << 3) | 2) >>> 0,
+                tagGroupStart: ((f.id << 3) | 3) >>> 0,
+                tagGroupEnd: ((f.id << 3) | 4) >>> 0
+            };
+        };
+        const orderedMeta = sortedFields.map(prepareField);
+        const byIdMeta = new Map();
+        const requiredMeta = [];
+        const repeatedTopMeta = [];
+        const mapTopMeta = [];
+        const normalTopMeta = [];
+        for (let i = 0; i < orderedMeta.length; i++) {
+            const meta = orderedMeta[i];
+            byIdMeta.set(meta.id, meta);
+            if (meta.required) {
+                requiredMeta.push(meta);
+            }
+            if (!meta.partOfName) {
+                if (meta.repeated) {
+                    repeatedTopMeta.push(meta);
+                }
+                else if (meta.map) {
+                    mapTopMeta.push(meta);
+                }
+                else {
+                    normalTopMeta.push(meta);
+                }
+            }
+        }
+        const encodeNestedValue = (meta, val, w) => {
+            const childType = meta.messageType;
+            if (meta.delimited) {
+                childType.encode(val, w.uint32(meta.tagGroupStart)).uint32(meta.tagGroupEnd);
+            }
+            else {
+                childType.encode(val, w.uint32(meta.tagLengthDelimited).fork()).ldelim();
+            }
+        };
+        const writeScalar = (w, typeName, val) => {
+            w[typeName](val);
+        };
+        const readScalar = (r, typeName) => {
+            return r[typeName]();
+        };
+        this.encode = function encodeMessage(message, writer) {
+            const w = writer || Writer.create();
+            const m = message || {};
+            for (let i = 0; i < orderedMeta.length; i++) {
+                const meta = orderedMeta[i];
+                const val = m[meta.name];
+                if (meta.map) {
+                    if (val != null && Object.prototype.hasOwnProperty.call(m, meta.name)) {
+                        const keys = Object.keys(val);
+                        const keyTag = (8 | meta.mapKeyWireType) >>> 0;
+                        for (let k = 0; k < keys.length; k++) {
+                            const mapKey = keys[k];
+                            const mapVal = val[mapKey];
+                            w.uint32(meta.tagLengthDelimited).fork().uint32(keyTag);
+                            writeScalar(w, meta.keyType, mapKey);
+                            if (meta.wireType === undefined) {
+                                meta.messageType.encode(mapVal, w.uint32(18).fork()).ldelim().ldelim();
+                            }
+                            else {
+                                w.uint32((16 | meta.wireType) >>> 0);
+                                writeScalar(w, meta.type, mapVal);
+                                w.ldelim();
+                            }
+                        }
+                    }
+                }
+                else if (meta.repeated) {
+                    if (val != null && val.length) {
+                        if (meta.packed && meta.packedWireType !== undefined) {
+                            w.uint32(meta.tagLengthDelimited).fork();
+                            for (let j = 0; j < val.length; j++) {
+                                writeScalar(w, meta.type, val[j]);
+                            }
+                            w.ldelim();
+                        }
+                        else if (meta.wireType === undefined) {
+                            for (let j = 0; j < val.length; j++) {
+                                encodeNestedValue(meta, val[j], w);
+                            }
+                        }
+                        else {
+                            for (let j = 0; j < val.length; j++) {
+                                w.uint32(meta.tagWire);
+                                writeScalar(w, meta.type, val[j]);
+                            }
+                        }
+                    }
+                }
+                else {
+                    if (meta.optional && !(val != null && Object.prototype.hasOwnProperty.call(m, meta.name))) {
+                        continue;
+                    }
+                    if (meta.wireType === undefined) {
+                        encodeNestedValue(meta, val, w);
+                    }
+                    else {
+                        w.uint32(meta.tagWire);
+                        writeScalar(w, meta.type, val);
+                    }
+                }
+            }
+            return w;
+        };
+        this.decode = function decodeMessage(reader, length, endGroupTag) {
+            const r = reader instanceof Reader ? reader : Reader.create(reader);
+            const endPos = length === undefined ? r.len : r.pos + length;
+            const m = new this.ctor();
+            while (r.pos < endPos) {
+                const tag = r.uint32();
+                if (endGroupTag !== undefined && tag === endGroupTag) {
+                    break;
+                }
+                const fieldId = tag >>> 3;
+                const wire = tag & 7;
+                const meta = byIdMeta.get(fieldId);
+                if (!meta) {
+                    r.skipType(wire);
+                    continue;
+                }
+                if (meta.map) {
+                    if (m[meta.name] === util.emptyObject || !m[meta.name]) {
+                        m[meta.name] = {};
+                    }
+                    const mapEnd = r.uint32() + r.pos;
+                    const keyDefault = types.defaults[meta.keyType];
+                    const valDefault = types.defaults[meta.type];
+                    let mapKey = keyDefault !== undefined ? keyDefault : null;
+                    let mapValue = valDefault !== undefined ? valDefault : null;
+                    while (r.pos < mapEnd) {
+                        const tag2 = r.uint32();
+                        switch (tag2 >>> 3) {
+                            case 1:
+                                mapKey = readScalar(r, meta.keyType);
+                                break;
+                            case 2:
+                                mapValue = meta.wireType === undefined
+                                    ? meta.messageType.decode(r, r.uint32())
+                                    : readScalar(r, meta.type);
+                                break;
+                            default:
+                                r.skipType(tag2 & 7);
+                                break;
+                        }
+                    }
+                    const normalizedKey = types.long[meta.keyType] !== undefined && typeof mapKey === "object" && mapKey !== null
+                        ? util.longToHash(mapKey)
+                        : mapKey;
+                    m[meta.name][normalizedKey] = mapValue;
+                }
+                else if (meta.repeated) {
+                    if (!(m[meta.name] && m[meta.name].length)) {
+                        m[meta.name] = [];
+                    }
+                    const targetArr = m[meta.name];
+                    if (meta.packedWireType !== undefined && wire === 2) {
+                        const packedEnd = r.uint32() + r.pos;
+                        while (r.pos < packedEnd) {
+                            targetArr.push(readScalar(r, meta.type));
+                        }
+                    }
+                    else if (meta.wireType === undefined) {
+                        targetArr.push(meta.delimited
+                            ? meta.messageType.decode(r, undefined, ((tag & -8) | 4) >>> 0)
+                            : meta.messageType.decode(r, r.uint32()));
+                    }
+                    else {
+                        targetArr.push(readScalar(r, meta.type));
+                    }
+                }
+                else if (meta.wireType === undefined) {
+                    m[meta.name] = meta.delimited
+                        ? meta.messageType.decode(r, undefined, ((tag & -8) | 4) >>> 0)
+                        : meta.messageType.decode(r, r.uint32());
+                }
+                else {
+                    m[meta.name] = readScalar(r, meta.type);
+                }
+            }
+            for (let i = 0; i < requiredMeta.length; i++) {
+                const req = requiredMeta[i];
+                if (!Object.prototype.hasOwnProperty.call(m, req.name)) {
+                    throw new util.ProtocolError(`missing required '${req.name}'`, { instance: m });
+                }
+            }
+            return m;
+        };
+        const convertSingleFromObject = (meta, rawVal, isArrayItem) => {
+            if (meta.isEnum && meta.enumType) {
+                const enumValues = meta.enumType.values;
+                if (typeof rawVal === "string" && Object.prototype.hasOwnProperty.call(enumValues, rawVal)) {
+                    return { hasValue: true, value: enumValues[rawVal] };
+                }
+                if (typeof rawVal === "number") {
+                    return { hasValue: true, value: rawVal };
+                }
+                if (isArrayItem) {
+                    return { hasValue: true, value: meta.typeDefault };
+                }
+                return { hasValue: false, value: undefined };
+            }
+            if (meta.messageType) {
+                if (typeof rawVal !== "object" || rawVal === null) {
+                    throw TypeError(`${meta.field.fullName}: object expected`);
+                }
+                return { hasValue: true, value: meta.messageType.fromObject(rawVal) };
+            }
+            const isUnsigned = meta.field.type === "uint64" || meta.field.type === "fixed64";
+            switch (meta.field.type) {
+                case "double":
+                case "float":
+                    return { hasValue: true, value: Number(rawVal) };
+                case "uint32":
+                case "fixed32":
+                    return { hasValue: true, value: rawVal >>> 0 };
+                case "int32":
+                case "sint32":
+                case "sfixed32":
+                    return { hasValue: true, value: rawVal | 0 };
+                case "uint64":
+                case "int64":
+                case "sint64":
+                case "fixed64":
+                case "sfixed64": {
+                    if (util.Long) {
+                        const longVal = util.Long.fromValue(rawVal);
+                        longVal.unsigned = isUnsigned;
+                        return { hasValue: true, value: longVal };
+                    }
+                    if (typeof rawVal === "string") {
+                        return { hasValue: true, value: parseInt(rawVal, 10) };
+                    }
+                    if (typeof rawVal === "number") {
+                        return { hasValue: true, value: rawVal };
+                    }
+                    if (typeof rawVal === "object" && rawVal !== null) {
+                        return { hasValue: true, value: new util.LongBits(rawVal.low >>> 0, rawVal.high >>> 0).toNumber(isUnsigned) };
+                    }
+                    return { hasValue: true, value: rawVal };
+                }
+                case "bytes": {
+                    if (typeof rawVal === "string") {
+                        const buf = util.newBuffer(util.base64.length(rawVal));
+                        util.base64.decode(rawVal, buf, 0);
+                        return { hasValue: true, value: buf };
+                    }
+                    if (rawVal && rawVal.length >= 0) {
+                        return { hasValue: true, value: rawVal };
+                    }
+                    return { hasValue: false, value: undefined };
+                }
+                case "string":
+                    return { hasValue: true, value: String(rawVal) };
+                case "bool":
+                    return { hasValue: true, value: Boolean(rawVal) };
+                default:
+                    return { hasValue: true, value: rawVal };
+            }
+        };
+        this.fromObject = function fromPlainObject(object) {
+            if (object instanceof this.ctor) {
+                return object;
+            }
+            const m = new this.ctor();
+            if (!object || orderedMeta.length === 0) {
+                return m;
+            }
+            for (let i = 0; i < orderedMeta.length; i++) {
+                const meta = orderedMeta[i];
+                const rawProp = object[meta.name];
+                if (meta.map) {
+                    if (rawProp) {
+                        if (typeof rawProp !== "object") {
+                            throw TypeError(`${meta.field.fullName}: object expected`);
+                        }
+                        const mapOut = {};
+                        const keys = Object.keys(rawProp);
+                        for (let k = 0; k < keys.length; k++) {
+                            const key = keys[k];
+                            const converted = convertSingleFromObject(meta, rawProp[key], false);
+                            if (converted.hasValue) {
+                                mapOut[key] = converted.value;
+                            }
+                        }
+                        m[meta.name] = mapOut;
+                    }
+                }
+                else if (meta.repeated) {
+                    if (rawProp) {
+                        if (!Array.isArray(rawProp)) {
+                            throw TypeError(`${meta.field.fullName}: array expected`);
+                        }
+                        const arrOut = [];
+                        for (let j = 0; j < rawProp.length; j++) {
+                            const converted = convertSingleFromObject(meta, rawProp[j], true);
+                            if (converted.hasValue) {
+                                arrOut.push(converted.value);
+                            }
+                        }
+                        m[meta.name] = arrOut;
+                    }
+                }
+                else if (meta.isEnum || rawProp != null) {
+                    const converted = convertSingleFromObject(meta, rawProp, false);
+                    if (converted.hasValue) {
+                        m[meta.name] = converted.value;
+                    }
+                }
+            }
+            return m;
+        };
+        const convertSingleToObject = (meta, val, o) => {
+            if (meta.isEnum && meta.enumType) {
+                if (o.enums === String) {
+                    const byId = meta.enumType.valuesById[val];
+                    return byId === undefined ? val : byId;
+                }
+                return val;
+            }
+            if (meta.messageType) {
+                return meta.messageType.toObject(val, o);
+            }
+            const isUnsigned = meta.field.type === "uint64" || meta.field.type === "fixed64";
+            switch (meta.field.type) {
+                case "double":
+                case "float":
+                    return o.json && !Number.isFinite(val) ? String(val) : val;
+                case "uint64":
+                case "int64":
+                case "sint64":
+                case "fixed64":
+                case "sfixed64": {
+                    if (typeof val === "number") {
+                        return o.longs === String ? String(val) : val;
+                    }
+                    if (o.longs === String) {
+                        return util.Long
+                            ? util.Long.prototype.toString.call(val)
+                            : String(new util.LongBits(val.low >>> 0, val.high >>> 0).toNumber(isUnsigned));
+                    }
+                    if (o.longs === Number) {
+                        return new util.LongBits(val.low >>> 0, val.high >>> 0).toNumber(isUnsigned);
+                    }
+                    return val;
+                }
+                case "bytes":
+                    if (o.bytes === String) {
+                        return util.base64.encode(val, 0, val.length);
+                    }
+                    if (o.bytes === Array) {
+                        return Array.prototype.slice.call(val);
+                    }
+                    return val;
+                default:
+                    return val;
+            }
+        };
+        this.toObject = function toPlainObject(message, options) {
+            if (orderedMeta.length === 0) {
+                return {};
+            }
+            const o = options || {};
+            const m = (message || {});
+            const d = {};
+            if (o.arrays || o.defaults) {
+                for (let i = 0; i < repeatedTopMeta.length; i++) {
+                    d[repeatedTopMeta[i].name] = [];
+                }
+            }
+            if (o.objects || o.defaults) {
+                for (let i = 0; i < mapTopMeta.length; i++) {
+                    d[mapTopMeta[i].name] = {};
+                }
+            }
+            if (o.defaults) {
+                for (let i = 0; i < normalTopMeta.length; i++) {
+                    const meta = normalTopMeta[i];
+                    if (meta.isEnum && meta.enumType) {
+                        d[meta.name] = o.enums === String ? meta.enumType.valuesById[meta.typeDefault] : meta.typeDefault;
+                    }
+                    else if (meta.long) {
+                        if (util.Long && meta.typeDefault && typeof meta.typeDefault === "object") {
+                            const n = new util.Long(meta.typeDefault.low, meta.typeDefault.high, meta.typeDefault.unsigned);
+                            d[meta.name] = o.longs === String
+                                ? n.toString()
+                                : o.longs === Number
+                                    ? (typeof n.toNumber === "function" ? n.toNumber() : new util.LongBits(n.low >>> 0, n.high >>> 0).toNumber(Boolean(n.unsigned)))
+                                    : n;
+                        }
+                        else if (meta.typeDefault != null) {
+                            d[meta.name] = o.longs === String ? String(meta.typeDefault) : Number(meta.typeDefault);
+                        }
+                        else {
+                            d[meta.name] = o.longs === String ? "0" : 0;
+                        }
+                    }
+                    else if (meta.bytes) {
+                        const rawBytes = meta.typeDefault || [];
+                        if (o.bytes === String) {
+                            d[meta.name] = util.base64.encode(rawBytes, 0, rawBytes.length);
+                        }
+                        else {
+                            const cloned = Array.prototype.slice.call(rawBytes);
+                            d[meta.name] = o.bytes === Array ? cloned : util.newBuffer(cloned);
+                        }
+                    }
+                    else {
+                        d[meta.name] = meta.typeDefault;
+                    }
+                }
+            }
+            for (let i = 0; i < orderedMeta.length; i++) {
+                const meta = orderedMeta[i];
+                const val = m[meta.name];
+                if (meta.map) {
+                    const keys = val ? Object.keys(val) : null;
+                    if (keys && keys.length > 0) {
+                        const mapOut = {};
+                        for (let k = 0; k < keys.length; k++) {
+                            const key = keys[k];
+                            mapOut[key] = convertSingleToObject(meta, val[key], o);
+                        }
+                        d[meta.name] = mapOut;
+                    }
+                }
+                else if (meta.repeated) {
+                    if (val && val.length > 0) {
+                        const arrOut = [];
+                        for (let j = 0; j < val.length; j++) {
+                            arrOut.push(convertSingleToObject(meta, val[j], o));
+                        }
+                        d[meta.name] = arrOut;
+                    }
+                }
+                else if (val != null && Object.prototype.hasOwnProperty.call(m, meta.name)) {
+                    d[meta.name] = convertSingleToObject(meta, val, o);
+                    if (meta.partOfName && o.oneofs) {
+                        d[meta.partOfName] = meta.name;
+                    }
+                }
+            }
+            return d;
+        };
+        const formatInvalid = (meta, expected) => {
+            const suffix = meta.repeated && expected !== "array"
+                ? "[]"
+                : meta.map && expected !== "object"
+                    ? `{k:${meta.keyType}}`
+                    : "";
+            return `${meta.name}: ${expected}${suffix} expected`;
+        };
+        const verifyKey = (meta, key) => {
+            switch (meta.keyType) {
+                case "int32":
+                case "uint32":
+                case "sint32":
+                case "fixed32":
+                case "sfixed32":
+                    return util.key32Re.test(key) ? null : formatInvalid(meta, "integer key");
+                case "int64":
+                case "uint64":
+                case "sint64":
+                case "fixed64":
+                case "sfixed64":
+                    return util.key64Re.test(key) ? null : formatInvalid(meta, "integer|Long key");
+                case "bool":
+                    return util.key2Re.test(key) ? null : formatInvalid(meta, "boolean key");
+                default:
+                    return null;
+            }
+        };
+        const verifySingleValue = (meta, val) => {
+            if (meta.isEnum && meta.enumType) {
+                return meta.enumType.valuesById[val] !== undefined ? null : formatInvalid(meta, "enum value");
+            }
+            if (meta.messageType) {
+                const nestedErr = meta.messageType.verify(val);
+                return nestedErr ? `${meta.name}.${nestedErr}` : null;
+            }
+            switch (meta.field.type) {
+                case "int32":
+                case "uint32":
+                case "sint32":
+                case "fixed32":
+                case "sfixed32":
+                    return util.isInteger(val) ? null : formatInvalid(meta, "integer");
+                case "int64":
+                case "uint64":
+                case "sint64":
+                case "fixed64":
+                case "sfixed64":
+                    return util.isInteger(val) || Boolean(val && util.isInteger(val.low) && util.isInteger(val.high))
+                        ? null
+                        : formatInvalid(meta, "integer|Long");
+                case "float":
+                case "double":
+                    return typeof val === "number" ? null : formatInvalid(meta, "number");
+                case "bool":
+                    return typeof val === "boolean" ? null : formatInvalid(meta, "boolean");
+                case "string":
+                    return util.isString(val) ? null : formatInvalid(meta, "string");
+                case "bytes":
+                    return Boolean((val && typeof val.length === "number") || util.isString(val))
+                        ? null
+                        : formatInvalid(meta, "buffer");
+                default:
+                    return null;
+            }
+        };
+        this.verify = function verifyMessage(message) {
+            if (typeof message !== "object" || message === null) {
+                return "object expected";
+            }
+            const seenOneof = {};
+            for (let i = 0; i < orderedMeta.length; i++) {
+                const meta = orderedMeta[i];
+                const val = message[meta.name];
+                if (meta.optional && !(val != null && Object.prototype.hasOwnProperty.call(message, meta.name))) {
+                    continue;
+                }
+                if (meta.map) {
+                    if (!util.isObject(val)) {
+                        return formatInvalid(meta, "object");
+                    }
+                    const keys = Object.keys(val);
+                    for (let k = 0; k < keys.length; k++) {
+                        const keyErr = verifyKey(meta, keys[k]);
+                        if (keyErr) {
+                            return keyErr;
+                        }
+                        const valErr = verifySingleValue(meta, val[keys[k]]);
+                        if (valErr) {
+                            return valErr;
+                        }
+                    }
+                }
+                else if (meta.repeated) {
+                    if (!Array.isArray(val)) {
+                        return formatInvalid(meta, "array");
+                    }
+                    for (let j = 0; j < val.length; j++) {
+                        const itemErr = verifySingleValue(meta, val[j]);
+                        if (itemErr) {
+                            return itemErr;
+                        }
+                    }
+                }
+                else {
+                    if (meta.partOfName) {
+                        if (seenOneof[meta.partOfName] === 1) {
+                            return `${meta.partOfName}: multiple values`;
+                        }
+                        seenOneof[meta.partOfName] = 1;
+                    }
+                    const singleErr = verifySingleValue(meta, val);
+                    if (singleErr) {
+                        return singleErr;
+                    }
+                }
+            }
+            return null;
+        };
+        const wrapper = wrappers?.[this.fullName];
+        if (wrapper) {
+            const originalThis = Object.create(this);
+            if (wrapper.fromObject) {
+                originalThis.fromObject = this.fromObject;
+                this.fromObject = wrapper.fromObject.bind(originalThis);
+            }
+            if (wrapper.toObject) {
+                originalThis.toObject = this.toObject;
+                this.toObject = wrapper.toObject.bind(originalThis);
+            }
+        }
+        return this;
+    };
+    TypeProto[REFLECTION_PATCHED_FLAG] = true;
 }
+installProtobufReflectionRuntime(protobufjs);
 
-var common_1;
-var hasRequiredCommon;
-
-function requireCommon () {
-	if (hasRequiredCommon) return common_1;
-	hasRequiredCommon = 1;
-	common_1 = common;
-
-	var commonRe = /\/|\./;
-
-	/**
-	 * Provides common type definitions.
-	 * Can also be used to provide additional google types or your own custom types.
-	 * @param {string} name Short name as in `google/protobuf/[name].proto` or full file name
-	 * @param {Object.<string,*>} json JSON definition within `google.protobuf` if a short name, otherwise the file's root definition
-	 * @returns {undefined}
-	 * @property {INamespace} google/protobuf/any.proto Any
-	 * @property {INamespace} google/protobuf/duration.proto Duration
-	 * @property {INamespace} google/protobuf/empty.proto Empty
-	 * @property {INamespace} google/protobuf/field_mask.proto FieldMask
-	 * @property {INamespace} google/protobuf/struct.proto Struct, Value, NullValue and ListValue
-	 * @property {INamespace} google/protobuf/timestamp.proto Timestamp
-	 * @property {INamespace} google/protobuf/wrappers.proto Wrappers
-	 * @example
-	 * // manually provides descriptor.proto (assumes google/protobuf/ namespace and .proto extension)
-	 * protobuf.common("descriptor", descriptorJson);
-	 *
-	 * // manually provides a custom definition (uses my.foo namespace)
-	 * protobuf.common("my/foo/bar.proto", myFooBarJson);
-	 */
-	function common(name, json) {
-	    if (!commonRe.test(name)) {
-	        name = "google/protobuf/" + name + ".proto";
-	        json = { nested: { google: { nested: { protobuf: { nested: json } } } } };
-	    }
-	    common[name] = json;
-	}
-
-	// Not provided because of limited use (feel free to discuss or to provide yourself):
-	//
-	// google/protobuf/descriptor.proto
-	// google/protobuf/source_context.proto
-	// google/protobuf/type.proto
-	//
-	// Stripped and pre-parsed versions of these non-bundled files are instead available as part of
-	// the repository or package within the google/protobuf directory.
-
-	common("any", {
-
-	    /**
-	     * Properties of a google.protobuf.Any message.
-	     * @interface IAny
-	     * @type {Object}
-	     * @property {string} [typeUrl]
-	     * @property {Uint8Array} [bytes]
-	     * @memberof common
-	     */
-	    Any: {
-	        fields: {
-	            type_url: {
-	                type: "string",
-	                id: 1
-	            },
-	            value: {
-	                type: "bytes",
-	                id: 2
-	            }
-	        }
-	    }
-	});
-
-	var timeType;
-
-	common("duration", {
-
-	    /**
-	     * Properties of a google.protobuf.Duration message.
-	     * @interface IDuration
-	     * @type {Object}
-	     * @property {number|Long} [seconds]
-	     * @property {number} [nanos]
-	     * @memberof common
-	     */
-	    Duration: timeType = {
-	        fields: {
-	            seconds: {
-	                type: "int64",
-	                id: 1
-	            },
-	            nanos: {
-	                type: "int32",
-	                id: 2
-	            }
-	        }
-	    }
-	});
-
-	common("timestamp", {
-
-	    /**
-	     * Properties of a google.protobuf.Timestamp message.
-	     * @interface ITimestamp
-	     * @type {Object}
-	     * @property {number|Long} [seconds]
-	     * @property {number} [nanos]
-	     * @memberof common
-	     */
-	    Timestamp: timeType
-	});
-
-	common("empty", {
-
-	    /**
-	     * Properties of a google.protobuf.Empty message.
-	     * @interface IEmpty
-	     * @memberof common
-	     */
-	    Empty: {
-	        fields: {}
-	    }
-	});
-
-	common("struct", {
-
-	    /**
-	     * Properties of a google.protobuf.Struct message.
-	     * @interface IStruct
-	     * @type {Object}
-	     * @property {Object.<string,IValue>} [fields]
-	     * @memberof common
-	     */
-	    Struct: {
-	        fields: {
-	            fields: {
-	                keyType: "string",
-	                type: "Value",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.Value message.
-	     * @interface IValue
-	     * @type {Object}
-	     * @property {string} [kind]
-	     * @property {0} [nullValue]
-	     * @property {number} [numberValue]
-	     * @property {string} [stringValue]
-	     * @property {boolean} [boolValue]
-	     * @property {IStruct} [structValue]
-	     * @property {IListValue} [listValue]
-	     * @memberof common
-	     */
-	    Value: {
-	        oneofs: {
-	            kind: {
-	                oneof: [
-	                    "nullValue",
-	                    "numberValue",
-	                    "stringValue",
-	                    "boolValue",
-	                    "structValue",
-	                    "listValue"
-	                ]
-	            }
-	        },
-	        fields: {
-	            nullValue: {
-	                type: "NullValue",
-	                id: 1
-	            },
-	            numberValue: {
-	                type: "double",
-	                id: 2
-	            },
-	            stringValue: {
-	                type: "string",
-	                id: 3
-	            },
-	            boolValue: {
-	                type: "bool",
-	                id: 4
-	            },
-	            structValue: {
-	                type: "Struct",
-	                id: 5
-	            },
-	            listValue: {
-	                type: "ListValue",
-	                id: 6
-	            }
-	        }
-	    },
-
-	    NullValue: {
-	        values: {
-	            NULL_VALUE: 0
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.ListValue message.
-	     * @interface IListValue
-	     * @type {Object}
-	     * @property {Array.<IValue>} [values]
-	     * @memberof common
-	     */
-	    ListValue: {
-	        fields: {
-	            values: {
-	                rule: "repeated",
-	                type: "Value",
-	                id: 1
-	            }
-	        }
-	    }
-	});
-
-	common("wrappers", {
-
-	    /**
-	     * Properties of a google.protobuf.DoubleValue message.
-	     * @interface IDoubleValue
-	     * @type {Object}
-	     * @property {number} [value]
-	     * @memberof common
-	     */
-	    DoubleValue: {
-	        fields: {
-	            value: {
-	                type: "double",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.FloatValue message.
-	     * @interface IFloatValue
-	     * @type {Object}
-	     * @property {number} [value]
-	     * @memberof common
-	     */
-	    FloatValue: {
-	        fields: {
-	            value: {
-	                type: "float",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.Int64Value message.
-	     * @interface IInt64Value
-	     * @type {Object}
-	     * @property {number|Long} [value]
-	     * @memberof common
-	     */
-	    Int64Value: {
-	        fields: {
-	            value: {
-	                type: "int64",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.UInt64Value message.
-	     * @interface IUInt64Value
-	     * @type {Object}
-	     * @property {number|Long} [value]
-	     * @memberof common
-	     */
-	    UInt64Value: {
-	        fields: {
-	            value: {
-	                type: "uint64",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.Int32Value message.
-	     * @interface IInt32Value
-	     * @type {Object}
-	     * @property {number} [value]
-	     * @memberof common
-	     */
-	    Int32Value: {
-	        fields: {
-	            value: {
-	                type: "int32",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.UInt32Value message.
-	     * @interface IUInt32Value
-	     * @type {Object}
-	     * @property {number} [value]
-	     * @memberof common
-	     */
-	    UInt32Value: {
-	        fields: {
-	            value: {
-	                type: "uint32",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.BoolValue message.
-	     * @interface IBoolValue
-	     * @type {Object}
-	     * @property {boolean} [value]
-	     * @memberof common
-	     */
-	    BoolValue: {
-	        fields: {
-	            value: {
-	                type: "bool",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.StringValue message.
-	     * @interface IStringValue
-	     * @type {Object}
-	     * @property {string} [value]
-	     * @memberof common
-	     */
-	    StringValue: {
-	        fields: {
-	            value: {
-	                type: "string",
-	                id: 1
-	            }
-	        }
-	    },
-
-	    /**
-	     * Properties of a google.protobuf.BytesValue message.
-	     * @interface IBytesValue
-	     * @type {Object}
-	     * @property {Uint8Array} [value]
-	     * @memberof common
-	     */
-	    BytesValue: {
-	        fields: {
-	            value: {
-	                type: "bytes",
-	                id: 1
-	            }
-	        }
-	    }
-	});
-
-	common("field_mask", {
-
-	    /**
-	     * Properties of a google.protobuf.FieldMask message.
-	     * @interface IDoubleValue
-	     * @type {Object}
-	     * @property {number} [value]
-	     * @memberof common
-	     */
-	    FieldMask: {
-	        fields: {
-	            paths: {
-	                rule: "repeated",
-	                type: "string",
-	                id: 1
-	            }
-	        }
-	    }
-	});
-
-	/**
-	 * Gets the root definition of the specified common proto file.
-	 *
-	 * Bundled definitions are:
-	 * - google/protobuf/any.proto
-	 * - google/protobuf/duration.proto
-	 * - google/protobuf/empty.proto
-	 * - google/protobuf/field_mask.proto
-	 * - google/protobuf/struct.proto
-	 * - google/protobuf/timestamp.proto
-	 * - google/protobuf/wrappers.proto
-	 *
-	 * @param {string} file Proto file name
-	 * @returns {INamespace|null} Root definition or `null` if not defined
-	 */
-	common.get = function get(file) {
-	    return common[file] || null;
-	};
-	return common_1;
-}
-
-var hasRequiredSrc;
-
-function requireSrc () {
-	if (hasRequiredSrc) return src.exports;
-	hasRequiredSrc = 1;
-	var protobuf = src.exports = requireIndexLight();
-
-	protobuf.build = "full";
-
-	// Parser
-	protobuf.tokenize         = requireTokenize();
-	protobuf.parse            = requireParse();
-	protobuf.common           = requireCommon();
-
-	// Configure parser
-	protobuf.Root._configure(protobuf.Type, protobuf.parse, protobuf.common);
-	return src.exports;
-}
-
-var protobufjs;
-var hasRequiredProtobufjs;
-
-function requireProtobufjs () {
-	if (hasRequiredProtobufjs) return protobufjs;
-	hasRequiredProtobufjs = 1;
-	protobufjs = requireSrc();
-	return protobufjs;
-}
-
-var protobufjsExports = requireProtobufjs();
-
+installProtobufReflectionRuntime(protobufjs);
 /**
  * Protobuf 网络通道辅助器。
  * 负责在 protobuf 消息定义和框架网络通道之间建立命令号、消息类型与消息体的映射关系。
@@ -10021,7 +8082,7 @@ class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
      * @param pbJson protobufjs 可识别的 JSON namespace 描述对象。
      */
     initProtocol(pbJson) {
-        const root = protobufjsExports.Root.fromJSON(pbJson);
+        const root = lightExports.Root.fromJSON(pbJson);
         const nestedKeys = Object.keys(pbJson.nested || {});
         for (const key of nestedKeys) {
             this._lookupMap[key] = root.lookup(key);
@@ -10040,11 +8101,11 @@ class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
         const messageType = this.getMessageType(this.getMessageNameByCmd(cmd));
         const buffer = messageType.encode(request.message).finish();
         sendStream.setNetData(buffer);
-        return this._channel.messageSendHandler?.handler(sendStream, request) ?? false;
+        return this._channel?.messageSendHandler?.handler(sendStream, request) ?? false;
     }
     deserializeMessageHeader(data) {
-        const result = this._channel.messageReceiveHeaderHandler?.handler(data) ?? false;
-        if (!result || !this._channel.messageReceiveHeaderHandler) {
+        const result = this._channel?.messageReceiveHeaderHandler?.handler(data) ?? false;
+        if (!result || !this._channel?.messageReceiveHeaderHandler) {
             return result;
         }
         const headerHandler = this._channel.messageReceiveHeaderHandler;
@@ -10062,7 +8123,7 @@ class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
         if (!message.errorCode) {
             message.errorCode = responseObject.getErrorCode();
         }
-        return this._channel.messageReceiveBodyHandler?.handler(message, responseObject) ?? false;
+        return this._channel?.messageReceiveBodyHandler?.handler(message, responseObject) ?? false;
     }
     /**
      * 根据消息枚举名查询对应命令号。
@@ -10164,7 +8225,7 @@ class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
             throw new FlFrameworkException("Protobuf message name is invalid.");
         }
         const messageType = this._lookupMap[name];
-        if (!messageType || !(messageType instanceof protobufjsExports.Type)) {
+        if (!messageType || !(messageType instanceof lightExports.Type)) {
             throw new FlFrameworkException(`Can not find protobuf message type ${name}.`);
         }
         return messageType;
@@ -10188,7 +8249,8 @@ var index = /*#__PURE__*/Object.freeze({
     ProtobufMessageReceiveBodyHandler: ProtobufMessageReceiveBodyHandler,
     ProtobufMessageReceiveHeaderHandler: ProtobufMessageReceiveHeaderHandler,
     ProtobufMessageSendHandler: ProtobufMessageSendHandler,
-    ProtobufNetworkChannelHelper: ProtobufNetworkChannelHelper
+    ProtobufNetworkChannelHelper: ProtobufNetworkChannelHelper,
+    installProtobufReflectionRuntime: installProtobufReflectionRuntime
 });
 
-export { ProtobufMessageReceiveBodyHandler, ProtobufMessageReceiveHeaderHandler, ProtobufMessageSendHandler, ProtobufNetworkChannelHelper, index as protobuf };
+export { ProtobufMessageReceiveBodyHandler, ProtobufMessageReceiveHeaderHandler, ProtobufMessageSendHandler, ProtobufNetworkChannelHelper, installProtobufReflectionRuntime, index as protobuf };

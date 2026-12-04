@@ -9,6 +9,10 @@ import { ILocalizationSource } from "./i-localization-source";
 import { ILocalizationStorage } from "./i-localization-storage";
 import { LanguageType } from "./language-type";
 
+const VALID_LANGUAGE_VALUES: ReadonlySet<number> = /*#__PURE__*/ new Set(
+    Object.values(LanguageType).filter((value): value is number => typeof value === "number")
+);
+
 export class LocalizationModule extends FLFrameworkModule implements ILocalizationModule {
     private readonly _textMap: Map<LanguageType, Map<string, string>> = new Map();
     private readonly _languageChangedEventHandler: FCEventHandler<LocalizationLanguageChangedEventArgs> = new FCEventHandler();
@@ -17,10 +21,11 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
     private _storage: ILocalizationStorage | null = null;
     private _language: LanguageType = LanguageType.Unspecified;
     private _fallbackLanguage: LanguageType = LanguageType.English;
+    private _lifecycleEpoch = 0;
 
     languageChangedEvent: FLEventHandlerType<LocalizationLanguageChangedEventArgs> = {
         add: (value: FLEventHandler<LocalizationLanguageChangedEventArgs>) => {
-            this._languageChangedEventHandler.subscribe(value);
+            return this._languageChangedEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<LocalizationLanguageChangedEventArgs>) => {
             this._languageChangedEventHandler.unsubscribe(value);
@@ -39,6 +44,7 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
     }
 
     public override destroy(): void {
+        this._lifecycleEpoch++;
         this._textMap.clear();
         this._languageChangedEventHandler.clear();
         this._helper = null;
@@ -165,6 +171,7 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
             throw new FlFrameworkException("Localization source is invalid.");
         }
 
+        const epoch = this._lifecycleEpoch;
         const resolvedLanguage = this.resolveLanguage(language);
         const texts = await Promise.resolve(this._source.loadTexts(resolvedLanguage));
         if (texts != null && !this.isLocalizationTextMap(texts)) {
@@ -172,7 +179,9 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
         }
 
         const normalizedTexts = texts ?? {};
-        this.addTexts(resolvedLanguage, normalizedTexts, replace);
+        if (epoch === this._lifecycleEpoch) {
+            this.addTexts(resolvedLanguage, normalizedTexts, replace);
+        }
         return normalizedTexts;
     }
 
@@ -181,7 +190,11 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
     }
 
     async restoreLanguageAsync(defaultLanguage?: LanguageType): Promise<LanguageType> {
+        const epoch = this._lifecycleEpoch;
         const storedLanguage = await Promise.resolve(this._storage?.loadLanguage() ?? null);
+        if (epoch !== this._lifecycleEpoch) {
+            return this._language;
+        }
         if (storedLanguage != null && this.isLanguageValue(storedLanguage) && storedLanguage !== LanguageType.Unspecified) {
             this.setLanguage(storedLanguage);
             return this._language;
@@ -274,7 +287,7 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
     }
 
     private isLanguageValue(language: LanguageType): boolean {
-        return Number.isInteger(language) && language >= LanguageType.Unspecified && language <= LanguageType.Vietnamese;
+        return VALID_LANGUAGE_VALUES.has(language);
     }
 
     private isLocalizationTextMap(texts: LocalizationTextMap): boolean {

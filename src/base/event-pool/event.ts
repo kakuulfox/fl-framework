@@ -14,8 +14,8 @@ export class FLEvent<T extends BaseEventArgs>{
     private _sender:Object;
     private _eventArgs:T;
     constructor(){
-        this._sender = null;
-        this._eventArgs = null;
+        this._sender = null!;
+        this._eventArgs = null!;
     }
 
     get sender():Object{
@@ -34,7 +34,7 @@ export class FLEvent<T extends BaseEventArgs>{
     }
 
     clear():void{
-        this._sender = null;
-        this._eventArgs = null;
+        this._sender = null!;
+        this._eventArgs = null!;
     }
 }

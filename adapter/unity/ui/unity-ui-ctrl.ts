@@ -28,7 +28,7 @@ export interface UnityUIHandle {
 export class UnityUICtrl implements fl.ui.IUICtrl {
     private _uiid = 0;
     private _assetName = "";
-    private _group: fl.ui.IUIGroup = null;
+    private _group: fl.ui.IUIGroup = null!;
     private _pauseCoveredUICtrl = false;
     private _depthInGroup = 0;
 

@@ -34,9 +34,9 @@ export interface IFsmModule {
      * 获取指定类型和名称的状态机。
      * @param type Owner 类型。
      * @param name 状态机名称。
-     * @returns 状态机实例。
+     * @returns 状态机实例，不存在时返回 `null`。
      */
-    getFsm<T>(type: Constructor<T>, name?: string): IFsm<T>;
+    getFsm<T>(type: Constructor<T>, name?: string): IFsm<T> | null;
 
     /**
      * 获取全部状态机。

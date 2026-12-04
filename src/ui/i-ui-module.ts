@@ -172,9 +172,9 @@ export interface IUIModule {
     /**
      * 获取指定界面组。
      * @param uiGroupName 界面组名称。
-     * @returns 界面组实例。
+     * @returns 界面组实例，不存在时返回 `null`。
      */
-    getUIGroup(uiGroupName: string): IUIGroup;
+    getUIGroup(uiGroupName: string): IUIGroup | null;
 
     /**
      * 检查界面组是否存在。
@@ -223,23 +223,23 @@ export interface IUIModule {
     /**
      * 按资源名获取界面实例。
      * @param uiCtrlAssetName 界面资源名称。
-     * @returns 界面实例。
+     * @returns 界面实例，不存在时返回 `null`。
      */
-    getUICtrl(uiCtrlAssetName: string): IUICtrl;
+    getUICtrl(uiCtrlAssetName: string): IUICtrl | null;
 
     /**
      * 按编号获取界面实例。
      * @param serialId 界面编号。
-     * @returns 界面实例。
+     * @returns 界面实例，不存在时返回 `null`。
      */
-    getUICtrl(serialId: number): IUICtrl;
+    getUICtrl(serialId: number): IUICtrl | null;
 
     /**
      * 按资源名或编号获取界面实例。
      * @param serialId 界面编号或资源名称。
-     * @returns 界面实例。
+     * @returns 界面实例，不存在时返回 `null`。
      */
-    getUICtrl(serialId: number | string): IUICtrl;
+    getUICtrl(serialId: number | string): IUICtrl | null;
 
     /**
      * 获取指定资源名对应的全部界面实例。

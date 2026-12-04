@@ -1,10 +1,240 @@
-import type { Control } from "godot";
 import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 
 declare const require: ((moduleId: string) => unknown) | undefined;
 
 /**
- * 纯 JS 层的 Godot 资源加载宿主契约（兼容官方 GodotJS 与自研类 GodotJS 运行时）。
+ * 纯 TypeScript 结构化的 Godot 节点最小契约（同时兼容官方 GodotJS `Node`、自研类 GodotJS 绑定与纯单元测试对象）。
+ */
+export interface GodotHostNodeLike {
+    /** 节点名称。 */
+    name?: string;
+    /** 节点可见性。 */
+    visible?: boolean;
+    /** 下划线风格 2D 渲染深度。 */
+    z_index?: number;
+    /** 驼峰风格 2D 渲染深度。 */
+    zIndex?: number;
+    /** 节点位置。 */
+    position?: Object;
+    /** 节点旋转。 */
+    rotation?: number | Object;
+    /** 节点缩放。 */
+    scale?: Object;
+    /** 节点变换矩阵。 */
+    transform?: Object;
+    /** 节点调制颜色。 */
+    modulate?: Object;
+    /**
+     * 添加子节点（下划线风格）。
+     * @param node 子节点。
+     */
+    add_child?(node: GodotHostNodeLike): void;
+    /**
+     * 添加子节点（驼峰风格）。
+     * @param node 子节点。
+     */
+    addChild?(node: GodotHostNodeLike): void;
+    /**
+     * 移除子节点（下划线风格）。
+     * @param node 子节点。
+     */
+    remove_child?(node: GodotHostNodeLike): void;
+    /**
+     * 移除子节点（驼峰风格）。
+     * @param node 子节点。
+     */
+    removeChild?(node: GodotHostNodeLike): void;
+    /**
+     * 调整子节点顺序（下划线风格）。
+     * @param node 子节点。
+     * @param toIndex 目标索引。
+     */
+    move_child?(node: GodotHostNodeLike, toIndex: number): void;
+    /**
+     * 调整子节点顺序（驼峰风格）。
+     * @param node 子节点。
+     * @param toIndex 目标索引。
+     */
+    moveChild?(node: GodotHostNodeLike, toIndex: number): void;
+    /**
+     * 获取父节点（下划线风格）。
+     * @returns 父节点或 `null`。
+     */
+    get_parent?(): GodotHostNodeLike | null;
+    /**
+     * 获取父节点（驼峰风格）。
+     * @returns 父节点或 `null`。
+     */
+    getParent?(): GodotHostNodeLike | null;
+    /**
+     * 获取子节点数量（下划线风格）。
+     * @returns 子节点数。
+     */
+    get_child_count?(): number;
+    /**
+     * 获取子节点数量（驼峰风格）。
+     * @returns 子节点数。
+     */
+    getChildCount?(): number;
+    /**
+     * 按索引获取子节点（下划线风格）。
+     * @param index 子节点索引。
+     * @returns 子节点或 `null`。
+     */
+    get_child?(index: number): GodotHostNodeLike | null;
+    /**
+     * 按索引获取子节点（驼峰风格）。
+     * @param index 子节点索引。
+     * @returns 子节点或 `null`。
+     */
+    getChild?(index: number): GodotHostNodeLike | null;
+    /**
+     * 按路径安全获取节点（下划线风格）。
+     * @param path 节点路径。
+     * @returns 节点或 `null`。
+     */
+    get_node_or_null?(path: string): GodotHostNodeLike | null;
+    /**
+     * 按路径安全获取节点（驼峰风格）。
+     * @param path 节点路径。
+     * @returns 节点或 `null`。
+     */
+    getNodeOrNull?(path: string): GodotHostNodeLike | null;
+    /**
+     * 查找匹配名称的子节点（下划线风格）。
+     * @param pattern 匹配模式。
+     * @param recursive 是否递归查找。
+     * @param owned 是否仅限拥有节点。
+     * @returns 匹配节点或 `null`。
+     */
+    find_child?(pattern: string, recursive?: boolean, owned?: boolean): GodotHostNodeLike | null;
+    /**
+     * 查找匹配名称的子节点（驼峰风格）。
+     * @param pattern 匹配模式。
+     * @param recursive 是否递归查找。
+     * @param owned 是否仅限拥有节点。
+     * @returns 匹配节点或 `null`。
+     */
+    findChild?(pattern: string, recursive?: boolean, owned?: boolean): GodotHostNodeLike | null;
+    /**
+     * 派发 Godot 信号（下划线风格）。
+     * @param signal 信号名。
+     * @param args 信号参数。
+     */
+    emit_signal?(signal: string, ...args: unknown[]): void;
+    /**
+     * 派发 Godot 信号（驼峰风格）。
+     * @param signal 信号名。
+     * @param args 信号参数。
+     */
+    emitSignal?(signal: string, ...args: unknown[]): void;
+    /**
+     * 连接信号监听器。
+     * @param signal 信号名。
+     * @param listener 回调函数。
+     * @returns 连接状态或返回值。
+     */
+    connect?(signal: string, listener: (...args: any[]) => void): unknown;
+    /**
+     * 断开信号监听器。
+     * @param signal 信号名。
+     * @param listener 回调函数。
+     * @returns 断开状态或返回值。
+     */
+    disconnect?(signal: string, listener: (...args: any[]) => void): unknown;
+    /**
+     * 将节点加入帧末安全销毁队列（下划线风格）。
+     */
+    queue_free?(): void;
+    /**
+     * 将节点加入帧末安全销毁队列（驼峰风格）。
+     */
+    queueFree?(): void;
+    /**
+     * 判断节点是否已处于待销毁状态（下划线风格）。
+     * @returns 已标记销毁时返回 `true`。
+     */
+    is_queued_for_deletion?(): boolean;
+    /**
+     * 判断节点是否已处于待销毁状态（驼峰风格）。
+     * @returns 已标记销毁时返回 `true`。
+     */
+    isQueuedForDeletion?(): boolean;
+}
+
+/**
+ * 纯 TypeScript 结构化的 Godot `Control` 契约。
+ */
+export interface GodotHostControlLike extends GodotHostNodeLike {
+    /** 控件尺寸对象。 */
+    size?: Object;
+    /** 下划线风格鼠标事件过滤模式。 */
+    mouse_filter?: number;
+    /** 驼峰风格鼠标事件过滤模式。 */
+    mouseFilter?: number;
+    /** 左锚点。 */
+    anchor_left?: number;
+    /** 上锚点。 */
+    anchor_top?: number;
+    /** 右锚点。 */
+    anchor_right?: number;
+    /** 下锚点。 */
+    anchor_bottom?: number;
+    /** 左偏移。 */
+    offset_left?: number;
+    /** 上偏移。 */
+    offset_top?: number;
+    /** 右偏移。 */
+    offset_right?: number;
+    /** 下偏移。 */
+    offset_bottom?: number;
+    /** 水平扩展方向。 */
+    grow_horizontal?: number;
+    /** 垂直扩展方向。 */
+    grow_vertical?: number;
+}
+
+/**
+ * 纯 TypeScript 结构化的 Godot `ColorRect` 契约。
+ */
+export interface GodotHostColorRectLike extends GodotHostControlLike {
+    /** 矩形填充颜色。 */
+    color?: Object;
+}
+
+/**
+ * 纯 TypeScript 结构化的 Godot `PackedScene` 契约。
+ */
+export interface GodotHostPackedSceneLike {
+    /**
+     * 检查场景资源是否可实例化（下划线风格）。
+     * @returns 可实例化时返回 `true`。
+     */
+    can_instantiate?(): boolean;
+    /**
+     * 检查场景资源是否可实例化（驼峰风格）。
+     * @returns 可实例化时返回 `true`。
+     */
+    canInstantiate?(): boolean;
+    /**
+     * 实例化场景根节点。
+     * @returns 新节点实例。
+     */
+    instantiate?(): unknown;
+}
+
+/**
+ * Godot `ResourceLoader` 多线程加载状态常量（对应 Godot 4 `ResourceLoader.ThreadLoadStatus`）。
+ */
+export enum GodotThreadLoadStatus {
+    InvalidResource = 0,
+    InProgress = 1,
+    Failed = 2,
+    Loaded = 3
+}
+
+/**
+ * 纯 JS 层的 Godot 资源加载宿主契约（兼容官方 GodotJS 与自研类 GodotJS 运行时，支持同步 `load` 与异步多线程 `load_threaded_*`）。
  */
 export interface GodotResourceLoaderHost {
     /**
@@ -37,6 +267,56 @@ export interface GodotResourceLoaderHost {
      * @returns 加载出的资源对象或 `null`。
      */
     load<T = Object>(path: string, typeHint?: string, cacheMode?: number): T | null;
+
+    /**
+     * 发起后台多线程资源加载请求（Godot `ResourceLoader.load_threaded_request`）。
+     * @param path 资源路径。
+     * @param typeHint 可选资源类型提示。
+     * @param useSubThreads 是否使用多子线程。
+     * @param cacheMode 可选缓存策略枚举值。
+     * @returns Godot 错误码（`0` 表示成功）。
+     */
+    load_threaded_request?(path: string, typeHint?: string, useSubThreads?: boolean, cacheMode?: number): number;
+
+    /**
+     * 驼峰风格的后台多线程资源加载请求方法。
+     * @param path 资源路径。
+     * @param typeHint 可选资源类型提示。
+     * @param useSubThreads 是否使用多子线程。
+     * @param cacheMode 可选缓存策略枚举值。
+     * @returns Godot 错误码（`0` 表示成功）。
+     */
+    loadThreadedRequest?(path: string, typeHint?: string, useSubThreads?: boolean, cacheMode?: number): number;
+
+    /**
+     * 查询后台多线程资源加载状态与进度（Godot `ResourceLoader.load_threaded_get_status`）。
+     * @param path 资源路径。
+     * @param progress 可选单元素进度输出数组 `[0..1]`。
+     * @returns 线程加载状态枚举值。
+     */
+    load_threaded_get_status?(path: string, progress?: number[]): number;
+
+    /**
+     * 驼峰风格的后台多线程资源加载状态查询方法。
+     * @param path 资源路径。
+     * @param progress 可选单元素进度输出数组 `[0..1]`。
+     * @returns 线程加载状态枚举值。
+     */
+    loadThreadedGetStatus?(path: string, progress?: number[]): number;
+
+    /**
+     * 获取已完成后台加载的资源实例（Godot `ResourceLoader.load_threaded_get`）。
+     * @param path 资源路径。
+     * @returns 加载出的资源对象或 `null`。
+     */
+    load_threaded_get?<T = Object>(path: string): T | null;
+
+    /**
+     * 驼峰风格的后台加载结果提取方法。
+     * @param path 资源路径。
+     * @returns 加载出的资源对象或 `null`。
+     */
+    loadThreadedGet?<T = Object>(path: string): T | null;
 }
 
 /**
@@ -46,12 +326,12 @@ export interface GodotMaskHostBindings {
     /**
      * 创建遮罩节点工厂（未提供时回退使用 `ColorRect` 构造器）。
      */
-    createMaskNode?: (nodeName: string) => Control;
+    createMaskNode?: (nodeName: string) => GodotHostColorRectLike;
 
     /**
      * 可选的 `ColorRect` 构造函数（用于复用已有遮罩节点判定与默认创建）。
      */
-    ColorRect?: new (...args: any[]) => Control;
+    ColorRect?: new (...args: any[]) => GodotHostColorRectLike;
 
     /**
      * 创建颜色对象的工厂函数（未提供时回退使用 `Color` 构造器或 `{ r, g, b, a }` 纯对象）。
@@ -77,7 +357,7 @@ export interface GodotMaskHostBindings {
 /**
  * Godot 适配层纯 JS 宿主全局绑定配置。
  * 允许项目在未知或自定义的 JS 暴露方式下（如 `globalThis`、自定义模块名、驼峰/下划线 API）一次性完成注入，
- * 框架包自身不包含任何顶层运行时 `import ... from "godot"`。
+ * 框架包自身不包含任何顶层运行时或声明层 `import ... from "godot"`。
  */
 export interface GodotHostBindings extends GodotMaskHostBindings {
     /**
@@ -150,8 +430,8 @@ export function resolveGodotMaskHost(explicit?: GodotMaskHostBindings): Required
 
     const ColorRectCtor = explicit?.ColorRect
         ?? configuredHostBindings?.ColorRect
-        ?? (ambient?.ColorRect as (new (...args: any[]) => Control) | undefined)
-        ?? (globalObj.ColorRect as (new (...args: any[]) => Control) | undefined);
+        ?? (ambient?.ColorRect as (new (...args: any[]) => GodotHostColorRectLike) | undefined)
+        ?? (globalObj.ColorRect as (new (...args: any[]) => GodotHostColorRectLike) | undefined);
 
     const ColorCtor = explicit?.Color
         ?? configuredHostBindings?.Color
@@ -183,7 +463,7 @@ export function resolveGodotMaskHost(explicit?: GodotMaskHostBindings): Required
         ?? configuredHostBindings?.createMaskNode
         ?? (ColorRectCtor ? ((nodeName: string) => {
             const rect = new ColorRectCtor();
-            (rect as unknown as { name?: string }).name = nodeName;
+            rect.name = nodeName;
             return rect;
         }) : undefined);
 

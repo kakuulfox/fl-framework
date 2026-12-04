@@ -46,9 +46,12 @@ export class GodotUICtrlHelper implements fl.ui.IUICtrlHelper {
         const handle = uiCtrlInstance as GodotUIHandle;
         const resolvedUIID = context?.sourceUIID || context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
         const config = resolvedUIID ? this._registry[resolvedUIID] : undefined;
-        const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData);
+        const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData) ?? new GodotUICtrl(handle);
+        if (typeof (ctrl as { setCreateContext?: (ctx?: fl.ui.IUICtrlCreateContext) => void }).setCreateContext === "function") {
+            (ctrl as { setCreateContext: (ctx?: fl.ui.IUICtrlCreateContext) => void }).setCreateContext(context);
+        }
         handle.reparent?.((uiGroup.groupHelper as { hostRoot?: Object }).hostRoot ?? null);
-        return ctrl ?? new GodotUICtrl(handle);
+        return ctrl;
     }
 
     releaseUICtrl(uiCtrlAsset: Object, uiCtrlInstance: Object): void {

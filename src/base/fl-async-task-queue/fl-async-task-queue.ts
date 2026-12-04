@@ -216,8 +216,8 @@ export class FLAsyncTaskData implements IReference {
      * 清理内部状态。
      */
     clear(): void {
-        this._name = null;
-        this._runner = null;
+        this._name = null!;
+        this._runner = null!;
         this._weight = 0;
         this._delay = 0;
         this._timeout = 0;

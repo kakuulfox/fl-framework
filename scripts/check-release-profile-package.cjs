@@ -5,7 +5,7 @@ const rootDir = path.resolve(__dirname, "..");
 const packageJsonPath = path.join(rootDir, "package.json");
 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
 const releaseProfiles = ["core", "unity", "godot", "all", "cocos"];
-const subpathNames = ["mvvm", "protobuf", "profiler", "hot-update", "full"];
+const subpathNames = ["mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
 const requireDist = process.argv.includes("--require-dist");
 const failures = [];
 

@@ -7,11 +7,11 @@ import { INetRpcRequest } from "../interface/i-net-rpc-request";
  */
 export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> implements INetRpcRequest<TResult> {
     private readonly _task: Promise<TResult>;
-    private _resolve: (value: TResult) => void;
-    private _reject: (reason?: unknown) => void;
+    private _resolve: ((value: TResult) => void) | null = null;
+    private _reject: ((reason?: unknown) => void) | null = null;
     private _isCompleted = false;
     private _isCancelled = false;
-    private _timeoutTimer: ReturnType<typeof setTimeout> = null;
+    private _timeoutTimer: ReturnType<typeof setTimeout> | null = null;
     private _cleanup: (() => void) | null;
 
     /**
@@ -33,8 +33,8 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
             this._reject = null;
         });
 
-        if (timeout > 0) {
-            this._timeoutTimer = setTimeout(() => {
+        if (timeout > 0 && typeof globalThis.setTimeout === "function") {
+            this._timeoutTimer = globalThis.setTimeout(() => {
                 this._timeoutTimer = null;
                 this.reject(new Error("Async task timeout."));
             }, timeout);
@@ -76,6 +76,7 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
         }
 
         this._isCompleted = true;
+        this._clearTimer();
         this._resolve?.(data);
         return true;
     }
@@ -91,6 +92,7 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
         }
 
         this._isCompleted = true;
+        this._clearTimer();
         this._reject?.(reason ?? new Error("Async task failed."));
         return true;
     }
@@ -110,8 +112,8 @@ export class NetRpcRequest<TResult extends IResponseMessage = IResponseMessage> 
     }
 
     private _clearTimer(): void {
-        if (this._timeoutTimer) {
-            clearTimeout(this._timeoutTimer);
+        if (this._timeoutTimer && typeof globalThis.clearTimeout === "function") {
+            globalThis.clearTimeout(this._timeoutTimer);
             this._timeoutTimer = null;
         }
     }

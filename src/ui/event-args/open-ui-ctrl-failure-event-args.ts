@@ -1,22 +1,13 @@
 import { FlFrameworkEventArgs } from "../../base/framework/core/fl-framework-event-args";
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:42:37
- * @LastEditTime: 2025-03-29 17:02:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-failure-event-args.ts
- * @Description: 
- */
 export class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
-
-    private _serialId: number;
-    private _uiCtrlAssetName: string;
-    private _uiGroupName: string;
-    private _pauseCoveredUICtrl: boolean;
-    private _errorMsg: string;
-    private _userData: Object;
+    private _serialId: number = 0;
+    private _uiCtrlAssetName: string = "";
+    private _uiGroupName: string = "";
+    private _pauseCoveredUICtrl: boolean = false;
+    private _errorMsg: string = "";
+    private _userData: Object | null = null;
 
     constructor() {
         super();
@@ -52,13 +43,12 @@ export class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
         return this._errorMsg;
     }
 
-    public get userData(): Object {
+    public get userData(): Object | null {
         return this._userData;
     }
 
     /**
      * 创建事件。
-     * 
      * @param serialId 界面序列ID。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
@@ -66,17 +56,15 @@ export class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
      * @param errorMsg 错误信息。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
-     * 
-    **/
-    static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object): OpenUICtrlFailureEventArgs {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
+     */
+    static create(serialId: number, uiCtrlAssetName: string, uiGroupName: string, pauseCoveredUICtrl: boolean, errorMsg: string, userData?: Object | null): OpenUICtrlFailureEventArgs {
+        const eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
         eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._errorMsg = errorMsg;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
-
 }

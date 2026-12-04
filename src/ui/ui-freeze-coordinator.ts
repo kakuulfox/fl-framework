@@ -36,12 +36,13 @@ export interface UIFreezeCoordinatorLifecycle {
 export class UIFreezeCoordinator {
     private readonly _activeSessionMap: Map<IUICtrl, ActiveFreezeSessionRecord>;
     private readonly _lifecycle: UIFreezeCoordinatorLifecycle | null;
-    private readonly _operationVersionMap: Map<IUICtrl, number>;
+    private _operationVersionMap: WeakMap<IUICtrl, number>;
+    private _globalEpoch = 0;
 
     constructor(lifecycle?: UIFreezeCoordinatorLifecycle | null) {
         this._activeSessionMap = new Map();
         this._lifecycle = lifecycle ?? null;
-        this._operationVersionMap = new Map();
+        this._operationVersionMap = new WeakMap();
     }
 
     /**
@@ -105,11 +106,8 @@ export class UIFreezeCoordinator {
     public releaseAll(): void {
         const records = [...this._activeSessionMap.values()];
         this._activeSessionMap.clear();
-
-        for (const uiCtrl of this._operationVersionMap.keys()) {
-            this.bumpOperationVersion(uiCtrl);
-        }
-        this._operationVersionMap.clear();
+        this._globalEpoch += 1;
+        this._operationVersionMap = new WeakMap();
 
         for (const record of records) {
             this.releaseSessionRecord(record);
@@ -127,7 +125,7 @@ export class UIFreezeCoordinator {
 
         const showConfig = resolveShowConfig(uiCtrl);
         const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
-        if (!layer || layer !== UILayerName.Page) {
+        if (!layer) {
             return null;
         }
 
@@ -171,6 +169,7 @@ export class UIFreezeCoordinator {
             return;
         }
 
+        const operationEpoch = this._globalEpoch;
         const operationVersion = this.bumpOperationVersion(uiCtrl);
         let created = null;
         try {
@@ -189,7 +188,7 @@ export class UIFreezeCoordinator {
                     return;
                 }
 
-                if (this.getOperationVersion(uiCtrl) !== operationVersion) {
+                if (this._globalEpoch !== operationEpoch || this.getOperationVersion(uiCtrl) !== operationVersion) {
                     this.tryReleaseLooseSession(backend, session);
                     return;
                 }

@@ -4,6 +4,7 @@ import { IAssetRecordInfo } from "../interface/i-asset-record-info";
 export class FLAssetRecord {
     private readonly _ownerRefCounts: Map<string, number> = new Map();
     private readonly _parentAssetKeys: Set<string> = new Set();
+    private _refCount = 0;
     private _state = FLAssetRecordState.Loaded;
     private _lastAccessTime = Date.now();
     private _releasedAt: number | null = null;
@@ -38,11 +39,7 @@ export class FLAssetRecord {
     }
 
     get refCount(): number {
-        let total = 0;
-        for (const count of this._ownerRefCounts.values()) {
-            total += count;
-        }
-        return total;
+        return this._refCount;
     }
 
     get isHistoryRecord(): boolean {
@@ -100,50 +97,55 @@ export class FLAssetRecord {
     }
 
     retain(scopeId: string): { refCountBefore: number; refCountAfter: number } {
-        const refCountBefore = this.refCount;
+        const refCountBefore = this._refCount;
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         this._ownerRefCounts.set(scopeId, currentCount + 1);
         const refCountAfter = refCountBefore + 1;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(FLAssetRecordState.Retained);
         return { refCountBefore, refCountAfter };
     }
 
-    release(scopeId: string): { refCountBefore: number; refCountAfter: number; released: boolean } {
+    release(scopeId: string): { refCountBefore: number; refCountAfter: number; released: boolean; scopeExhausted: boolean } {
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         if (currentCount <= 0) {
             return {
-                refCountAfter: this.refCount,
-                refCountBefore: this.refCount,
-                released: false
+                refCountAfter: this._refCount,
+                refCountBefore: this._refCount,
+                released: false,
+                scopeExhausted: false
             };
         }
 
-        const refCountBefore = this.refCount;
-        if (currentCount === 1) {
+        const refCountBefore = this._refCount;
+        const scopeExhausted = currentCount === 1;
+        if (scopeExhausted) {
             this._ownerRefCounts.delete(scopeId);
         } else {
             this._ownerRefCounts.set(scopeId, currentCount - 1);
         }
         const refCountAfter = refCountBefore - 1;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(refCountAfter > 0 ? FLAssetRecordState.Retained : FLAssetRecordState.Idle);
-        return { refCountBefore, refCountAfter, released: true };
+        return { refCountBefore, refCountAfter, released: true, scopeExhausted };
     }
 
     releaseScope(scopeId: string): { refCountBefore: number; refCountAfter: number; releasedCount: number } {
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         if (currentCount <= 0) {
             return {
-                refCountAfter: this.refCount,
-                refCountBefore: this.refCount,
+                refCountAfter: this._refCount,
+                refCountBefore: this._refCount,
                 releasedCount: 0
             };
         }
 
-        const refCountBefore = this.refCount;
+        const refCountBefore = this._refCount;
         this._ownerRefCounts.delete(scopeId);
         const refCountAfter = refCountBefore - currentCount;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(refCountAfter > 0 ? FLAssetRecordState.Retained : FLAssetRecordState.Idle);
         return { refCountBefore, refCountAfter, releasedCount: currentCount };
@@ -151,6 +153,7 @@ export class FLAssetRecord {
 
     markReleased(): void {
         this._ownerRefCounts.clear();
+        this._refCount = 0;
         this._parentAssetKeys.clear();
         this._isBackendRetained = false;
         this.enterReleasedHistory();

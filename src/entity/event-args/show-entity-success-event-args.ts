@@ -1,21 +1,12 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:34:00
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-success-event-args.ts
- * @Description: 
-*/
-
 import { FlFrameworkEventArgs } from "../../base/framework/core/fl-framework-event-args";
 import { ReferencePool } from "../../base/index";
 import { IEntity } from "../interface/i-entity";
 
 export class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
+    private _entity: IEntity = null!;
+    private _duration: number = 0;
+    private _userData: Object | null = null;
 
-    private _entity: IEntity;
-    private _duration: number;
-    private _userData: Object;
     constructor() {
         super();
         this.clear();
@@ -29,7 +20,7 @@ export class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
         return this._duration;
     }
 
-    get userData(): Object {
+    get userData(): Object | null {
         return this._userData;
     }
 
@@ -39,19 +30,18 @@ export class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
      * @param duration 显示耗时。
      * @param userData 用户自定义数据。
      * @returns 创建的显示实体成功事件。
-    */
-    static create(entity: IEntity, duration: number, userData: Object): ShowEntitySuccessEventArgs {
-        let eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
+     */
+    static create(entity: IEntity, duration: number, userData?: Object | null): ShowEntitySuccessEventArgs {
+        const eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
         eventArgs._entity = entity;
         eventArgs._duration = duration;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
 
     override clear(): void {
-        this._entity = null;
+        this._entity = null!;
         this._duration = 0;
         this._userData = null;
     }
-
 }

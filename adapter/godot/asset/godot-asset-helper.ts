@@ -1,4 +1,5 @@
 ﻿import * as fl from "../../../src/fl-framework-core";
+import { FlFrameworkException } from "../../../src/base/framework/core/fl-framework-exception";
 import {
     AssetAddressOperation,
     createAssetCacheKey,
@@ -7,6 +8,7 @@ import {
     LogicalAssetAddressResolver,
     ResolvedAssetAddress
 } from "../../common/asset-address-resolver";
+import { resolveGodotNode } from "../runtime/godot-native-node-handle";
 
 /**
  * Godot 侧解析后的资源地址。
@@ -24,6 +26,17 @@ export interface GodotResolvedAssetAddress extends ResolvedAssetAddress {
 export type GodotAssetAddressResolver = IAssetAddressResolver<GodotResolvedAssetAddress>;
 
 /**
+ * Godot 节点级资源绑定选项。
+ */
+export interface GodotNodeAssetBindingOptions {
+    /** 同一节点上的逻辑槽位名（同一槽位重复绑定会自动释放旧租约），默认 `"default"`。 */
+    slot?: string;
+
+    /** 可选显式指定外部作用域；不传则使用该节点专属作用域。 */
+    scope?: fl.asset.IAssetScope | string | null;
+}
+
+/**
  * Godot 资源桥接接口。
  */
 export interface GodotAssetBridge {
@@ -31,16 +44,25 @@ export interface GodotAssetBridge {
      * 加载普通资源。
      * @param address 解析后的资源地址。
      * @param assetType 资源类型。
+     * @param onProgress 可选加载进度回调 `[0, 1]`。
      * @returns 资源对象。
      */
-    loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
+    loadAsset<T>(
+        address: GodotResolvedAssetAddress,
+        assetType: fl.Constructor<T>,
+        onProgress?: (progress: number) => void
+    ): Promise<T>;
 
     /**
      * 加载场景或预制体资源。
      * @param address 解析后的资源地址。
+     * @param onProgress 可选加载进度回调 `[0, 1]`。
      * @returns 资源对象。
      */
-    loadPrefab(address: GodotResolvedAssetAddress): Promise<Object>;
+    loadPrefab(
+        address: GodotResolvedAssetAddress,
+        onProgress?: (progress: number) => void
+    ): Promise<Object>;
 
     /**
      * 加载资源包或资源分组。
@@ -67,16 +89,25 @@ export interface GodotAssetBridgeHooks {
      * 加载普通资源。
      * @param address 解析后的资源地址。
      * @param assetType 资源类型。
+     * @param onProgress 可选加载进度回调。
      * @returns 资源对象。
      */
-    loadAsset?<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T>;
+    loadAsset?<T>(
+        address: GodotResolvedAssetAddress,
+        assetType: fl.Constructor<T>,
+        onProgress?: (progress: number) => void
+    ): Promise<T>;
 
     /**
      * 加载场景或预制体资源。
      * @param address 解析后的资源地址。
+     * @param onProgress 可选加载进度回调。
      * @returns 场景或预制体对象。
      */
-    loadPrefab?(address: GodotResolvedAssetAddress): Promise<Object>;
+    loadPrefab?(
+        address: GodotResolvedAssetAddress,
+        onProgress?: (progress: number) => void
+    ): Promise<Object>;
 
     /**
      * 加载资源包或资源分组。
@@ -136,6 +167,11 @@ export interface GodotAssetHelperOptions {
     addressResolver?: GodotAssetAddressResolver;
 
     /**
+     * 可选绑定的资源模块实例（用于支持 `bindNodeAssetScope` 与 `assignAssetToNode`）。
+     */
+    assetModule?: fl.asset.IFLAssetModule | null;
+
+    /**
      * 缺失桥接实现时的错误消息工厂。
      */
     missingBridgeMessageFactory?: GodotMissingAssetBridgeMessageFactory;
@@ -149,6 +185,12 @@ export interface DefaultGodotAssetAddressResolverOptions {
      */
     stripPackagePrefixFromAssetPath?: boolean;
 }
+
+type NodeBindingRecord = {
+    ownedScope: fl.asset.IAssetScope | null;
+    slotLeaseMap: Map<string, fl.asset.IAssetLease<Object>>;
+    cleanupSignalDisconnects: Array<() => void>;
+};
 
 /**
  * Godot 默认资源地址解析器。
@@ -198,9 +240,13 @@ export class ConfigurableGodotAssetBridge implements GodotAssetBridge {
     ) {
     }
 
-    loadAsset<T>(address: GodotResolvedAssetAddress, assetType: fl.Constructor<T>): Promise<T> {
+    loadAsset<T>(
+        address: GodotResolvedAssetAddress,
+        assetType: fl.Constructor<T>,
+        onProgress?: (progress: number) => void
+    ): Promise<T> {
         if (this._hooks.loadAsset) {
-            return this._hooks.loadAsset(address, assetType);
+            return this._hooks.loadAsset(address, assetType, onProgress);
         }
 
         return Promise.reject(this.createMissingBridgeError({
@@ -209,9 +255,12 @@ export class ConfigurableGodotAssetBridge implements GodotAssetBridge {
         }));
     }
 
-    loadPrefab(address: GodotResolvedAssetAddress): Promise<Object> {
+    loadPrefab(
+        address: GodotResolvedAssetAddress,
+        onProgress?: (progress: number) => void
+    ): Promise<Object> {
         if (this._hooks.loadPrefab) {
-            return this._hooks.loadPrefab(address);
+            return this._hooks.loadPrefab(address, onProgress);
         }
 
         return Promise.reject(this.createMissingBridgeError({
@@ -266,6 +315,8 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
     private readonly _errorEventHandler = new fl.FCEventHandler<fl.asset.event.LoadAssetAgentHelperErrorEventArgs>();
     private readonly _bridge: GodotAssetBridge;
     private readonly _addressResolver: GodotAssetAddressResolver;
+    private _assetModule: fl.asset.IFLAssetModule | null = null;
+    private _nodeBindingMap = new WeakMap<Object, NodeBindingRecord>();
 
     constructor(options?: GodotAssetHelperOptions | GodotAssetBridge) {
         const directBridge = options;
@@ -278,6 +329,7 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
         const helperOptions = options as GodotAssetHelperOptions | undefined;
         this._bridge = this.resolveBridge(helperOptions);
         this._addressResolver = helperOptions?.addressResolver ?? new DefaultGodotAssetAddressResolver();
+        this._assetModule = helperOptions?.assetModule ?? null;
     }
 
     LoadAssetAgentHelperUpdate: fl.FLEventHandlerType<fl.asset.event.LoadAssetAgentHelperUpdateEventArgs> = {
@@ -295,6 +347,119 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
         remove: (handler) => this._errorEventHandler.unsubscribe(handler)
     };
 
+    /**
+     * 绑定框架资源模块，以启用节点级作用域与租约自动释放能力。
+     * @param assetModule 资源模块实例。
+     */
+    bindAssetModule(assetModule: fl.asset.IFLAssetModule | null): void {
+        this._assetModule = assetModule;
+    }
+
+    /**
+     * 获取或创建绑定在目标 Godot 节点上的专属资源作用域。
+     * 仅在节点真正销毁（`predelete` 或 `tree_exited` 且 `is_queued_for_deletion()` 为真）时自动释放，
+     * 普通对象池回收触发的 `remove_child` 不会误释放节点绑定的资源。
+     * @param nodeOrHandle Godot 节点或句柄。
+     * @param autoCreate 未绑定时是否自动创建，默认 `true`。
+     * @returns 节点专属作用域或 `null`。
+     */
+    bindNodeAssetScope(nodeOrHandle: Object, autoCreate = true): fl.asset.IAssetScope | null {
+        const target = this.resolveBindingTarget(nodeOrHandle);
+        const binding = this.ensureNodeBinding(target);
+        if (binding.ownedScope && !binding.ownedScope.isDisposed) {
+            return binding.ownedScope;
+        }
+
+        if (!autoCreate) {
+            return null;
+        }
+
+        const assetModule = this.requireAssetModule();
+        const nodeName = (target as { name?: string }).name || "GodotNode";
+        binding.ownedScope = assetModule.createAssetScope(`godot-node:${nodeName}`);
+        return binding.ownedScope;
+    }
+
+    /**
+     * 主动释放节点绑定的全部资源租约并销毁其专属作用域。
+     * @param nodeOrHandle Godot 节点或句柄。
+     * @returns 本次是否存在可释放的租约或作用域。
+     */
+    disposeNodeAssetScope(nodeOrHandle: Object): boolean {
+        if (!nodeOrHandle || typeof nodeOrHandle !== "object") {
+            return false;
+        }
+        const target = this.resolveBindingTarget(nodeOrHandle);
+        const binding = this._nodeBindingMap.get(target);
+        if (!binding) {
+            return false;
+        }
+
+        const hasLease = binding.slotLeaseMap.size > 0;
+        for (const lease of binding.slotLeaseMap.values()) {
+            if (!lease.isReleased) {
+                lease.release();
+            }
+        }
+        binding.slotLeaseMap.clear();
+
+        for (const disconnect of binding.cleanupSignalDisconnects) {
+            try {
+                disconnect();
+            } catch {
+            }
+        }
+        binding.cleanupSignalDisconnects.length = 0;
+
+        const scope = binding.ownedScope;
+        binding.ownedScope = null;
+        this._nodeBindingMap.delete(target);
+
+        const scopeDisposed = Boolean(scope && !scope.isDisposed && scope.dispose());
+        return hasLease || scopeDisposed;
+    }
+
+    /**
+     * 将已加载资源绑定到指定 Godot 节点槽位（同槽位重复赋值自动释放旧租约）。
+     * @param assetOrKey 资源实例或资源键；传 `null` 清空该槽位。
+     * @param nodeOrHandle Godot 节点或句柄。
+     * @param options 槽位与作用域选项。
+     * @returns 资源持有句柄或 `null`。
+     */
+    assignAssetToNode<T extends Object = Object>(
+        assetOrKey: T | string | null,
+        nodeOrHandle: Object,
+        options?: GodotNodeAssetBindingOptions
+    ): fl.asset.IAssetLease<T> | null {
+        const target = this.resolveBindingTarget(nodeOrHandle);
+        const binding = this.ensureNodeBinding(target);
+        const slot = options?.slot ?? "default";
+        const previousLease = binding.slotLeaseMap.get(slot);
+        if (previousLease) {
+            binding.slotLeaseMap.delete(slot);
+            if (!previousLease.isReleased) {
+                previousLease.release();
+            }
+        }
+
+        if (assetOrKey == null) {
+            return null;
+        }
+
+        const scopeOrId = options?.scope ?? this.bindNodeAssetScope(target, true);
+        if (!scopeOrId) {
+            throw new FlFrameworkException("Godot node asset scope is invalid.");
+        }
+
+        const lease = this.requireAssetModule().retainLoadedAsset(assetOrKey, scopeOrId);
+        if (!lease) {
+            return null;
+        }
+
+        binding.slotLeaseMap.set(slot, lease as fl.asset.IAssetLease<Object>);
+        return lease;
+    }
+
     loadAsset<T>(bundleName: string, assetName: string, assetType: fl.Constructor<T>, loadAssetCallback: fl.asset.type.FLLoadCompleteCallback): void {
         void this.loadAssetAsync(bundleName, assetName, assetType)
             .then((handle) => loadAssetCallback?.(handle))
@@ -302,9 +467,9 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
     }
 
     async loadAssetAsync<T>(bundleName: string, assetName: string, assetType: fl.Constructor<T>): Promise<fl.asset.FLAssetHandle<T>> {
-        return this.wrapAssetLoad(fl.asset.FLLoadAssetProgressType.LoadAsset, async () => {
+        return this.wrapAssetLoad(fl.asset.FLLoadAssetProgressType.LoadAsset, async (reportProgress) => {
             const address = this.resolveAddress(bundleName, assetName, "asset");
-            return this._bridge.loadAsset<T>(address, assetType);
+            return this._bridge.loadAsset<T>(address, assetType, reportProgress);
         });
     }
 
@@ -315,9 +480,9 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
     }
 
     async loadPrefabAsync(bundleName: string, assetName: string): Promise<fl.asset.FLAssetHandle> {
-        return this.wrapAssetLoad(fl.asset.FLLoadAssetProgressType.LoadAsset, async () => {
+        return this.wrapAssetLoad(fl.asset.FLLoadAssetProgressType.LoadAsset, async (reportProgress) => {
             const address = this.resolveAddress(bundleName, assetName, "prefab");
-            return this._bridge.loadPrefab(address);
+            return this._bridge.loadPrefab(address, reportProgress);
         });
     }
 
@@ -383,12 +548,19 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
         return new ConfigurableGodotAssetBridge(bridge, options?.missingBridgeMessageFactory);
     }
 
-    private async wrapAssetLoad<T>(progressType: fl.asset.FLLoadAssetProgressType, runner: () => Promise<T>): Promise<fl.asset.FLAssetHandle<T>> {
+    private async wrapAssetLoad<T>(
+        progressType: fl.asset.FLLoadAssetProgressType,
+        runner: (reportProgress: (progress: number) => void) => Promise<T>
+    ): Promise<fl.asset.FLAssetHandle<T>> {
         const startTime = Date.now();
         this.emitUpdate(progressType, 0);
 
         try {
-            const loadedAsset = await runner();
+            const loadedAsset = await runner((progress) => {
+                if (progress > 0 && progress < 1) {
+                    this.emitUpdate(progressType, progress);
+                }
+            });
             const duration = Date.now() - startTime;
             this.emitUpdate(progressType, 1);
             this.emitLoadComplete(loadedAsset as Object);
@@ -397,6 +569,61 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
             this.emitError(this.mapStatus(error), this.formatError(error));
             throw this.withDuration(error, startTime);
         }
+    }
+
+    private requireAssetModule(): fl.asset.IFLAssetModule {
+        const resolved = this._assetModule ?? fl.FLFrameworkLaunch.getModule(fl.asset.FLAssetModule);
+        if (!resolved) {
+            throw new FlFrameworkException("GodotAssetHelper requires FLAssetModule to manage node asset scopes.");
+        }
+        return resolved;
+    }
+
+    private resolveBindingTarget(nodeOrHandle: Object): Object {
+        if (!nodeOrHandle || typeof nodeOrHandle !== "object") {
+            throw new FlFrameworkException("Godot node for asset scope binding is invalid.");
+        }
+        return resolveGodotNode(nodeOrHandle) ?? nodeOrHandle;
+    }
+
+    private ensureNodeBinding(target: Object): NodeBindingRecord {
+        let existing = this._nodeBindingMap.get(target);
+        if (existing) {
+            return existing;
+        }
+
+        const record: NodeBindingRecord = {
+            ownedScope: null,
+            slotLeaseMap: new Map(),
+            cleanupSignalDisconnects: []
+        };
+        this._nodeBindingMap.set(target, record);
+
+        const onPredelete = (): void => {
+            this.disposeNodeAssetScope(target);
+        };
+        const onTreeExited = (): void => {
+            const candidate = target as {
+                is_queued_for_deletion?: () => boolean;
+                isQueuedForDeletion?: () => boolean;
+            };
+            const deleting = candidate.is_queued_for_deletion?.() === true || candidate.isQueuedForDeletion?.() === true;
+            if (deleting) {
+                this.disposeNodeAssetScope(target);
+            }
+        };
+
+        const predeleteOff = connectNodeLifecycleSignal(target, "predelete", onPredelete);
+        if (predeleteOff) {
+            record.cleanupSignalDisconnects.push(predeleteOff);
+        }
+        const treeExitedOff = connectNodeLifecycleSignal(target, "tree_exited", onTreeExited)
+            ?? connectNodeLifecycleSignal(target, "treeExited", onTreeExited);
+        if (treeExitedOff) {
+            record.cleanupSignalDisconnects.push(treeExitedOff);
+        }
+
+        return record;
     }
 
     private emitUpdate(type: fl.asset.FLLoadAssetProgressType, progress: number): void {
@@ -443,4 +670,27 @@ export class GodotAssetHelper implements fl.asset.IFLLoadAssetAgentHelper {
             && typeof candidate.loadBundle === "function"
             && typeof candidate.loadRemote === "function";
     }
+}
+
+function connectNodeLifecycleSignal(target: Object, signalName: string, listener: () => void): (() => void) | null {
+    const signalProp = (target as Record<string, { connect?: (fn: () => void) => void; disconnect?: (fn: () => void) => void } | undefined>)[signalName];
+    if (typeof signalProp?.connect === "function") {
+        signalProp.connect(listener);
+        return () => signalProp.disconnect?.(listener);
+    }
+
+    const emitter = target as {
+        connect?: (sig: string, fn: () => void) => void;
+        disconnect?: (sig: string, fn: () => void) => void;
+    };
+    if (typeof emitter.connect === "function") {
+        try {
+            emitter.connect(signalName, listener);
+            return () => emitter.disconnect?.(signalName, listener);
+        } catch {
+            return null;
+        }
+    }
+
+    return null;
 }

@@ -1,27 +1,26 @@
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 17:58:33
- * @LastEditTime: 2025-03-19 18:01:10
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\data-struct\identifiable .ts
- * @Description: 唯一type类型标识，替代c# Type.getHash
+/**
+ * 唯一类型标识基类（替代 C# `Type` 哈希标识）。
  */
-// 基类定义
 export abstract class Identifiable {
-    // 静态符号存储
-    private static readonly _typeSymbols = new WeakMap<Function, symbol>()
+    private static _typeSymbolsCache: WeakMap<Function, symbol> | null = null;
 
-    // 获取类标识符（类方法）
-    static get typeId(): symbol {
-        if (!this._typeSymbols.has(this)) {
-            this._typeSymbols.set(this, Symbol(this.name))
-        }
-        return this._typeSymbols.get(this)!
+    private static get _typeSymbols(): WeakMap<Function, symbol> {
+        return (Identifiable._typeSymbolsCache ??= new WeakMap<Function, symbol>());
     }
 
-    // 实例访问类标识符
+    /** 获取当前构造函数对应的唯一类型 `symbol`。 */
+    static get typeId(): symbol {
+        const map = Identifiable._typeSymbols;
+        let sym = map.get(this);
+        if (!sym) {
+            sym = Symbol(this.name);
+            map.set(this, sym);
+        }
+        return sym;
+    }
+
+    /** 实例访问所属类的唯一类型 `symbol`。 */
     get typeId(): symbol {
         return (this.constructor as typeof Identifiable).typeId;
     }
 }
-

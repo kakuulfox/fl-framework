@@ -1,4 +1,5 @@
 ﻿import * as fl from "../../../src/fl-framework-core";
+import { isGodotNodeLike, syncGodotSiblingOrderBySortDepth } from "../runtime/godot-native-node-handle";
 
 /**
  * Godot UI 分组帮助器构造参数。
@@ -17,14 +18,20 @@ export interface GodotUIGroupHelperOptions {
      * @param hostRoot 宿主侧 UI 分组根对象。
      */
     setDepth?: (depth: number, hostRoot?: Object) => void;
+
+    /**
+     * 当未传入自定义 `setDepth` 时，是否自动对 `CanvasLayer.layer` 或节点 `z_index` + 子节点序同步分组深度（默认 `true`）。
+     */
+    applyDefaultDepth?: boolean;
 }
 
 /**
  * Godot UI 分组帮助器。
- * 默认只缓存深度值；如果项目传入 `setDepth`，则会在深度变化时同步通知宿主层。
+ * 若传入自定义 `setDepth` 则调用自定义回调；否则默认将分组深度自动同步至 `CanvasLayer.layer` 或 `Control.z_index` 与父节点子序。
  */
 export class GodotUIGroupHelper implements fl.ui.IUIGroupHelper {
     private readonly _setDepthHandler?: GodotUIGroupHelperOptions["setDepth"];
+    private readonly _applyDefaultDepth: boolean;
     private _depth = 0;
 
     /**
@@ -40,10 +47,12 @@ export class GodotUIGroupHelper implements fl.ui.IUIGroupHelper {
         if (this.isOptions(options)) {
             this.hostRoot = options.hostRoot;
             this._setDepthHandler = options.setDepth;
+            this._applyDefaultDepth = options.applyDefaultDepth ?? true;
             return;
         }
 
         this.hostRoot = options;
+        this._applyDefaultDepth = true;
     }
 
     /**
@@ -52,7 +61,38 @@ export class GodotUIGroupHelper implements fl.ui.IUIGroupHelper {
      */
     setDepth(depth: number): void {
         this._depth = depth;
-        this._setDepthHandler?.(depth, this.hostRoot);
+        if (this._setDepthHandler) {
+            this._setDepthHandler(depth, this.hostRoot);
+            return;
+        }
+
+        if (!this._applyDefaultDepth || !this.hostRoot || typeof this.hostRoot !== "object") {
+            return;
+        }
+
+        const record = this.hostRoot as Record<string, unknown>;
+        if ("layer" in record && typeof record.layer === "number") {
+            try {
+                record.layer = depth;
+            } catch {
+            }
+            return;
+        }
+
+        if (isGodotNodeLike(this.hostRoot) || "z_index" in record || "zIndex" in record) {
+            record.__flSortOrder = depth;
+            try {
+                if ("zIndex" in record && !("z_index" in record)) {
+                    record.zIndex = depth;
+                } else {
+                    record.z_index = depth;
+                }
+            } catch {
+            }
+            if (isGodotNodeLike(this.hostRoot)) {
+                syncGodotSiblingOrderBySortDepth(this.hostRoot, depth);
+            }
+        }
     }
 
     /**
@@ -70,6 +110,6 @@ export class GodotUIGroupHelper implements fl.ui.IUIGroupHelper {
     private isOptions(value?: Object | GodotUIGroupHelperOptions): value is GodotUIGroupHelperOptions {
         return typeof value === "object"
             && value != null
-            && ("hostRoot" in value || "setDepth" in value);
+            && ("hostRoot" in value || "setDepth" in value || "applyDefaultDepth" in value);
     }
 }

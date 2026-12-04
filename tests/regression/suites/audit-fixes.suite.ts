@@ -508,7 +508,7 @@ async function testNetworkReconnectAfterInitialFailureStreamDestroyAndUint16Prot
     const req = NetRequestObject.create({} as any, 45000, NetMessageType.Notify, 99);
     try {
         assert.equal(sendHandler.handler(stream, req), true);
-        assert.equal(recvHeaderHandler.handler(stream.getNetData()), true);
+        assert.equal(recvHeaderHandler.handler(stream.getNetData()!), true);
         assert.equal(recvHeaderHandler.id, 45000);
         assert.equal(recvHeaderHandler.sequence, 99);
     } finally {

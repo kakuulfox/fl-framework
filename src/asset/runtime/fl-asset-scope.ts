@@ -2,6 +2,7 @@ import { IAssetScope } from "../interface/i-asset-scope";
 
 export class FLAssetScope implements IAssetScope {
     private _isDisposed = false;
+    private readonly _ownedAssetKeys = new Set<string>();
 
     readonly id: string;
     readonly name: string;
@@ -13,6 +14,24 @@ export class FLAssetScope implements IAssetScope {
 
     get isDisposed(): boolean {
         return this._isDisposed;
+    }
+
+    get ownedAssetKeys(): ReadonlySet<string> {
+        return this._ownedAssetKeys;
+    }
+
+    addAssetKey(assetKey: string): void {
+        if (assetKey) {
+            this._ownedAssetKeys.add(assetKey);
+        }
+    }
+
+    removeAssetKey(assetKey: string): void {
+        this._ownedAssetKeys.delete(assetKey);
+    }
+
+    clearAssetKeys(): void {
+        this._ownedAssetKeys.clear();
     }
 
     markDisposed(): void {

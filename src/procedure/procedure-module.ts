@@ -24,8 +24,8 @@ import { ProcedureBase } from "./procedure-base";
  * 流程模块实现。
  */
 export class ProcedureModule extends FLFrameworkModule implements IProcedureModule {
-    private _fsmManager: IFsmModule;
-    private _procedureFsm: IFsm<IProcedureModule>;
+    private _fsmManager: IFsmModule | null;
+    private _procedureFsm: IFsm<IProcedureModule> | null;
 
     constructor() {
         super();
@@ -50,7 +50,7 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
      */
     get currentProcedure(): ProcedureBase {
         this.ensureRunning();
-        return this._procedureFsm.currentState as ProcedureBase;
+        return this._procedureFsm!.currentState as ProcedureBase;
     }
 
     /**
@@ -58,7 +58,7 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
      */
     get currentProcedureStayTime(): number {
         this.ensureRunning();
-        return this._procedureFsm.currentStateTime;
+        return this._procedureFsm!.currentStateTime;
     }
 
     /**
@@ -79,7 +79,7 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
                 procedureName: procedureType.name
             }
         });
-        this._procedureFsm.start(procedureType);
+        this._procedureFsm!.start(procedureType);
         recordRuntimeProfilerTimelineEvent({
             category: "procedure",
             name: "procedure.started",
@@ -100,17 +100,17 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
      */
     hasProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): boolean {
         this.ensureInitialized();
-        return this._procedureFsm.hasState(procedureType);
+        return this._procedureFsm!.hasState(procedureType);
     }
 
     /**
      * 获取指定流程实例。
      * @param procedureType 流程类型。
-     * @returns 流程实例。
+     * @returns 流程实例，不存在时返回 `null`。
      */
-    getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase {
+    getProcedure<T extends ProcedureBase>(procedureType: Constructor<T>): ProcedureBase | null {
         this.ensureInitialized();
-        return this._procedureFsm.getState(procedureType) as ProcedureBase;
+        return (this._procedureFsm!.getState(procedureType) as ProcedureBase | null) ?? null;
     }
 
     /**
@@ -240,7 +240,7 @@ export class ProcedureModule extends FLFrameworkModule implements IProcedureModu
      */
     private ensureRunning(): void {
         this.ensureInitialized();
-        if (!this._procedureFsm.isRunning) {
+        if (!this._procedureFsm!.isRunning) {
             throw new FlFrameworkException("Procedure has not started yet.");
         }
     }

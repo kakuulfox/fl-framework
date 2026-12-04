@@ -2,24 +2,11 @@ import { FlFrameworkEventArgs } from "../../base/framework/core/fl-framework-eve
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
 import { IUIGroup } from "../i-ui-group";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-24 18:28:50
- * @LastEditTime: 2025-04-30 14:17:30
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\close-ui-ctrl-complete-event-args.ts
- * @Description: 
- */
 export class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
-
-    private _serialId: number;
-    private _uiCtrlAssetName: string;
-    private _uiGroup: IUIGroup;
-    private _userData: Object;
-
-
-    private _uiBundleName: string;
-    private _uiPrefabName: string;
+    private _serialId: number = 0;
+    private _uiCtrlAssetName: string = null!;
+    private _uiGroup: IUIGroup = null!;
+    private _userData: Object | null = null;
 
     constructor() {
         super();
@@ -38,7 +25,7 @@ export class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
         return this._uiGroup;
     }
 
-    public get userData(): Object {
+    public get userData(): Object | null {
         return this._userData;
     }
 
@@ -48,24 +35,21 @@ export class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroup 界面所属的界面组。
      * @param userData 用户自定义数据。
-     * @return {CloseUICtrlCompleteEventArgs} 事件参数。
+     * @returns 事件参数。
      */
-    static create(serialId: number, uiCtrlAssetName: string, uiGroup: IUIGroup, userData?: Object): CloseUICtrlCompleteEventArgs {
-        let args = ReferencePool.acquire(CloseUICtrlCompleteEventArgs);
+    static create(serialId: number, uiCtrlAssetName: string, uiGroup: IUIGroup, userData?: Object | null): CloseUICtrlCompleteEventArgs {
+        const args = ReferencePool.acquire(CloseUICtrlCompleteEventArgs);
         args._serialId = serialId;
         args._uiCtrlAssetName = uiCtrlAssetName;
         args._uiGroup = uiGroup;
-        args._userData = userData;
+        args._userData = userData ?? null;
         return args;
     }
 
     override clear(): void {
         this._serialId = 0;
-        this._uiCtrlAssetName = null;
-        this._uiGroup = null;
+        this._uiCtrlAssetName = null!;
+        this._uiGroup = null!;
         this._userData = null;
     }
-
-
-
 }

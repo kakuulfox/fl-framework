@@ -18,7 +18,7 @@ import { FLAsyncTaskData, FLAsyncTaskProgressor } from "./fl-async-task-queue";
  */
 export abstract class FLAsyncTaskBase implements IReference {
     /** 任务名称。 */
-    protected _name: string = null;
+    protected _name: string = null!;
     /** 任务权重，用于进度计算。 */
     protected _weight: number = 1;
     /** 任务配置，由业务层按需定义。 */
@@ -207,7 +207,7 @@ export abstract class FLAsyncTaskBase implements IReference {
      * 清理引用对象状态。
      */
     clear(): void {
-        this._name = null;
+        this._name = null!;
         this._weight = 1;
         this._config = null;
         this._taskData = null;

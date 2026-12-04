@@ -52,8 +52,12 @@ export interface FLFrameworkDiagnosticsSnapshot {
 }
 
 export class FLFrameworkLaunch {
-    private static readonly _frameworkModuleList: FLFrameworkLinkedList<FLFrameworkModule> = new FLFrameworkLinkedList<FLFrameworkModule>();
+    private static _frameworkModuleListCache: FLFrameworkLinkedList<FLFrameworkModule> | null = null;
     private static _isUpdating = false;
+
+    private static get _frameworkModuleList(): FLFrameworkLinkedList<FLFrameworkModule> {
+        return (this._frameworkModuleListCache ??= new FLFrameworkLinkedList<FLFrameworkModule>());
+    }
 
     /**
      * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。

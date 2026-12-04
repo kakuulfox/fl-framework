@@ -154,9 +154,21 @@ class ConsoleFLLogger implements IFLLogger {
  * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
  */
 export class FLLogger {
-    private static _logger: IFLLogger = new ConsoleFLLogger();
-    private static readonly _logSinks: Set<IFLLogSink> = new Set();
+    private static _loggerInstance: IFLLogger | null = null;
+    private static _logSinksCache: Set<IFLLogSink> | null = null;
     private static _logSequence = 0;
+
+    private static get _logger(): IFLLogger {
+        return (this._loggerInstance ??= new ConsoleFLLogger());
+    }
+
+    private static set _logger(value: IFLLogger) {
+        this._loggerInstance = value;
+    }
+
+    private static get _logSinks(): Set<IFLLogSink> {
+        return (this._logSinksCache ??= new Set<IFLLogSink>());
+    }
 
     /**
      * 获取当前日志实现。

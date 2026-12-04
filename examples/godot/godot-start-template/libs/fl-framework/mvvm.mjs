@@ -29,9 +29,7 @@ var getDescriptor = Object.getOwnPropertyDescriptor;
 var defineProperty = Object.defineProperty;
 var objectPrototype = Object.prototype;
 var EMPTY_ARRAY = [];
-Object.freeze(EMPTY_ARRAY);
 var EMPTY_OBJECT = {};
-Object.freeze(EMPTY_OBJECT);
 var hasProxy = typeof Proxy !== "undefined";
 var plainObjectString = /*#__PURE__*/ Object.toString();
 function assertProxies() {
@@ -885,7 +883,6 @@ var defaultCreateObservableOptions = {
     defaultDecorator: undefined,
     proxy: true
 };
-Object.freeze(defaultCreateObservableOptions);
 function asCreateObservableOptions(thing) {
     return thing || defaultCreateObservableOptions;
 }
@@ -1492,7 +1489,7 @@ ComputedValue.isPendingUnobservationMask_ = 8;
 ComputedValue.diffValueMask_ = 16;
 var isComputedValue = /*#__PURE__*/ createInstanceofPredicate("ComputedValue", ComputedValue);
 var IDerivationState_;
-(function (IDerivationState_) {
+/*#__PURE__*/ (function (IDerivationState_) {
     // before being run or (outside batch and not being observed)
     // at this point derivation is not holding any data about dependency tree
     IDerivationState_[IDerivationState_["NOT_TRACKING_"] = -1] = "NOT_TRACKING_";
@@ -1512,7 +1509,7 @@ var IDerivationState_;
     IDerivationState_[IDerivationState_["STALE_"] = 2] = "STALE_";
 })(IDerivationState_ || (IDerivationState_ = {}));
 var TraceMode;
-(function (TraceMode) {
+/*#__PURE__*/ (function (TraceMode) {
     TraceMode[TraceMode["NONE"] = 0] = "NONE";
     TraceMode[TraceMode["LOG"] = 1] = "LOG";
     TraceMode[TraceMode["BREAK"] = 2] = "BREAK";

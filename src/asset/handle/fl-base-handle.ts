@@ -11,15 +11,15 @@ import { FLLoadAssetStatus } from "../enum/fl-load-asset-status";
  */
 export abstract class FLBaseHandle<T> implements IReference {
 
-    private _status: FLLoadAssetStatus;
+    private _status: FLLoadAssetStatus = FLLoadAssetStatus.NotExist;
 
-    private _asset: Object;
+    private _asset: Object | null = null;
 
-    private _duration: number;
+    private _duration: number = 0;
 
-    private _error: Error;
+    private _error: Error | null = null;
 
-    set asset(value: Object) {
+    set asset(value: Object | null) {
         this._asset = value;
     }
     get asset(): T {
@@ -45,11 +45,11 @@ export abstract class FLBaseHandle<T> implements IReference {
         this._duration = value;
     }
 
-    set error(value: Error) {
+    set error(value: Error | null) {
         this._error = value;
     }
 
-    get error(): Error {
+    get error(): Error | null {
         return this._error;
     }
 

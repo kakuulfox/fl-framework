@@ -1,3 +1,4 @@
+import { LinkedListNode } from "../../../util/linked-list";
 import { FLFrameworkLinkedList } from "./fl-framework-linkedlist";
 import { FLFrameworkLinkedListRange } from "./fl-framework-linkedlist-range";
 
@@ -32,11 +33,12 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; re
     }
 
     add(key: T, value: K): void {
-        if (this._keyMap.has(key)) {
-            this._linkedList.addBefore(this._keyMap.get(key).terminal, value);
+        const existingRange = this._keyMap.get(key);
+        if (existingRange) {
+            this._linkedList.addBefore(existingRange.terminal, value);
         } else {
             const first = this._linkedList.addLast(value);
-            const terminal = this._linkedList.addLast(null);
+            const terminal = this._linkedList.addLast(null as unknown as K);
             const linkedListRange = new FLFrameworkLinkedListRange<K>(first, terminal);
             this._keyMap.set(key, linkedListRange);
         }
@@ -52,7 +54,7 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; re
             return false;
         }
 
-        for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
+        for (let current: LinkedListNode<K> | null = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
             if (current.value === value) {
                 const isFirst = linkedListRange.first === current;
                 const next = current.next;
@@ -64,7 +66,7 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; re
                     return true;
                 }
 
-                if (isFirst) {
+                if (isFirst && next) {
                     this._keyMap.set(key, new FLFrameworkLinkedListRange<K>(next, linkedListRange.terminal));
                 }
 
@@ -76,14 +78,14 @@ export class FLFrameworkMultiMap<T, K> implements Iterable<{ readonly key: T; re
     }
 
     removeAll(key: T): boolean {
-        if (this._keyMap.has(key)) {
-            const linkedListRange = this._keyMap.get(key);
+        const linkedListRange = this._keyMap.get(key);
+        if (linkedListRange) {
             this._keyMap.delete(key);
-            let current = linkedListRange.first;
+            let current: LinkedListNode<K> | null = linkedListRange.first;
             while (current != null) {
-                const next = current != linkedListRange.terminal ? current.next : null;
+                const nextNode: LinkedListNode<K> | null = current != linkedListRange.terminal ? current.next : null;
                 this._linkedList.remove(current);
-                current = next;
+                current = nextNode;
             }
             return true;
         }

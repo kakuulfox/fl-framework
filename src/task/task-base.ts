@@ -26,7 +26,7 @@ export abstract class TaskBase implements IReference {
     private _serialId: number;
 
     private _status: TaskStatus;
-    private _userData: Object;
+    private _userData: Object | null;
 
     constructor() {
         this._priority = this.defaultPriority;
@@ -59,11 +59,11 @@ export abstract class TaskBase implements IReference {
     /**
      * 获取任务用户数据。
      */
-    public get userData() {
+    public get userData(): Object | null {
         return this._userData;
     }
 
-    public set userData(value: Object) {
+    public set userData(value: Object | null) {
         this._userData = value;
     }
 
@@ -80,7 +80,7 @@ export abstract class TaskBase implements IReference {
      * @param serialId 任务序列号。
      * @param priority 任务优先级。
      */
-    init(serialId: number, priority: number): void {
+    init(serialId: number, priority?: number): void {
         this._serialId = serialId;
         this._priority = priority ?? this.defaultPriority;
     }

@@ -11,7 +11,7 @@ export class CocosEntity extends Component implements Entity.IEntity {
     private _entityId = 0;
     private _bundleName = "";
     private _entityAssetName = "";
-    private _entityGroup: Entity.IEntityGroup = null;
+    private _entityGroup: Entity.IEntityGroup = null!;
 
     /** 获取实体编号。 */
     get id(): number {
@@ -46,12 +46,25 @@ export class CocosEntity extends Component implements Entity.IEntity {
      * @param isNewInstance 是否为新实例。
      * @param userData 用户数据。
      */
+    /**
+     * 注入运行时创建上下文中的逻辑包名。
+     * @param bundleName 逻辑包名。
+     */
+    setRuntimeBundleName(bundleName?: string | null): void {
+        if (bundleName) {
+            this._bundleName = bundleName;
+        }
+    }
+
     onInit(entityId: number, entityAssetName: string, entityGroup: Entity.IEntityGroup, isNewInstance: boolean, userData: Object): void {
         void isNewInstance;
         this._entityId = entityId;
         this._entityAssetName = entityAssetName;
         this._entityGroup = entityGroup;
-        this._bundleName = (userData as { bundleName?: string } | undefined)?.bundleName ?? "";
+        const userBundle = (userData as { bundleName?: string } | undefined)?.bundleName;
+        if (userBundle) {
+            this._bundleName = userBundle;
+        }
         this.node.active = true;
     }
 

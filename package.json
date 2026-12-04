@@ -3,7 +3,7 @@
     "version": "1.2.2",
     "description": "Engine-agnostic TypeScript game framework core",
     "main": "./dist/fl-framework.mjs",
-    "module": "./dist/fl-framework.mjs",
+    "module": "./dist/esm/src/entries/fl-framework.cocos.mjs",
     "types": "./dist/fl-framework.d.ts",
     "sideEffects": [
         "./dist/full.mjs",
@@ -13,11 +13,12 @@
     ],
     "repository": {
         "type": "git",
-        "url": "https://github.com/fl-framework"
+        "url": "https://cnb.cool/godmud-2026/fl-framework"
     },
     "exports": {
         ".": {
             "types": "./dist/fl-framework.d.ts",
+            "bundler": "./dist/esm/src/entries/fl-framework.cocos.mjs",
             "import": "./dist/fl-framework.mjs",
             "default": "./dist/fl-framework.mjs"
         },
@@ -41,6 +42,11 @@
             "import": "./dist/hot-update.mjs",
             "default": "./dist/hot-update.mjs"
         },
+        "./minigame": {
+            "types": "./dist/minigame.d.ts",
+            "import": "./dist/minigame.mjs",
+            "default": "./dist/minigame.mjs"
+        },
         "./full": {
             "types": "./dist/full.d.ts",
             "import": "./dist/full.mjs",
@@ -48,6 +54,7 @@
         },
         "./profiles/core": {
             "types": "./dist/profiles/core/fl-framework.d.ts",
+            "bundler": "./dist/profiles/core/esm/src/entries/fl-framework.core.mjs",
             "import": "./dist/profiles/core/fl-framework.mjs",
             "default": "./dist/profiles/core/fl-framework.mjs"
         },
@@ -71,6 +78,11 @@
             "import": "./dist/profiles/core/hot-update.mjs",
             "default": "./dist/profiles/core/hot-update.mjs"
         },
+        "./profiles/core/minigame": {
+            "types": "./dist/profiles/core/minigame.d.ts",
+            "import": "./dist/profiles/core/minigame.mjs",
+            "default": "./dist/profiles/core/minigame.mjs"
+        },
         "./profiles/core/full": {
             "types": "./dist/profiles/core/full.d.ts",
             "import": "./dist/profiles/core/full.mjs",
@@ -78,6 +90,7 @@
         },
         "./profiles/cocos": {
             "types": "./dist/profiles/cocos/fl-framework.d.ts",
+            "bundler": "./dist/profiles/cocos/esm/src/entries/fl-framework.cocos.mjs",
             "import": "./dist/profiles/cocos/fl-framework.mjs",
             "default": "./dist/profiles/cocos/fl-framework.mjs"
         },
@@ -101,6 +114,11 @@
             "import": "./dist/profiles/cocos/hot-update.mjs",
             "default": "./dist/profiles/cocos/hot-update.mjs"
         },
+        "./profiles/cocos/minigame": {
+            "types": "./dist/profiles/cocos/minigame.d.ts",
+            "import": "./dist/profiles/cocos/minigame.mjs",
+            "default": "./dist/profiles/cocos/minigame.mjs"
+        },
         "./profiles/cocos/full": {
             "types": "./dist/profiles/cocos/full.d.ts",
             "import": "./dist/profiles/cocos/full.mjs",
@@ -108,6 +126,7 @@
         },
         "./profiles/unity": {
             "types": "./dist/profiles/unity/fl-framework.d.ts",
+            "bundler": "./dist/profiles/unity/esm/src/entries/fl-framework.unity.mjs",
             "import": "./dist/profiles/unity/fl-framework.mjs",
             "default": "./dist/profiles/unity/fl-framework.mjs"
         },
@@ -131,6 +150,11 @@
             "import": "./dist/profiles/unity/hot-update.mjs",
             "default": "./dist/profiles/unity/hot-update.mjs"
         },
+        "./profiles/unity/minigame": {
+            "types": "./dist/profiles/unity/minigame.d.ts",
+            "import": "./dist/profiles/unity/minigame.mjs",
+            "default": "./dist/profiles/unity/minigame.mjs"
+        },
         "./profiles/unity/full": {
             "types": "./dist/profiles/unity/full.d.ts",
             "import": "./dist/profiles/unity/full.mjs",
@@ -138,6 +162,7 @@
         },
         "./profiles/godot": {
             "types": "./dist/profiles/godot/fl-framework.d.ts",
+            "bundler": "./dist/profiles/godot/esm/src/entries/fl-framework.godot.mjs",
             "import": "./dist/profiles/godot/fl-framework.mjs",
             "default": "./dist/profiles/godot/fl-framework.mjs"
         },
@@ -161,6 +186,11 @@
             "import": "./dist/profiles/godot/hot-update.mjs",
             "default": "./dist/profiles/godot/hot-update.mjs"
         },
+        "./profiles/godot/minigame": {
+            "types": "./dist/profiles/godot/minigame.d.ts",
+            "import": "./dist/profiles/godot/minigame.mjs",
+            "default": "./dist/profiles/godot/minigame.mjs"
+        },
         "./profiles/godot/full": {
             "types": "./dist/profiles/godot/full.d.ts",
             "import": "./dist/profiles/godot/full.mjs",
@@ -168,6 +198,7 @@
         },
         "./profiles/all": {
             "types": "./dist/profiles/all/fl-framework.d.ts",
+            "bundler": "./dist/profiles/all/esm/src/entries/fl-framework.all.mjs",
             "import": "./dist/profiles/all/fl-framework.mjs",
             "default": "./dist/profiles/all/fl-framework.mjs"
         },
@@ -190,6 +221,11 @@
             "types": "./dist/profiles/all/hot-update.d.ts",
             "import": "./dist/profiles/all/hot-update.mjs",
             "default": "./dist/profiles/all/hot-update.mjs"
+        },
+        "./profiles/all/minigame": {
+            "types": "./dist/profiles/all/minigame.d.ts",
+            "import": "./dist/profiles/all/minigame.mjs",
+            "default": "./dist/profiles/all/minigame.mjs"
         },
         "./profiles/all/full": {
             "types": "./dist/profiles/all/full.d.ts",
@@ -217,9 +253,13 @@
         "dist/hot-update.mjs",
         "dist/hot-update.min.mjs",
         "dist/hot-update.d.ts",
+        "dist/minigame.mjs",
+        "dist/minigame.min.mjs",
+        "dist/minigame.d.ts",
         "dist/full.mjs",
         "dist/full.min.mjs",
         "dist/full.d.ts",
+        "dist/esm/**",
         "dist/profiles/**"
     ],
     "scripts": {
@@ -231,6 +271,8 @@
         "build-script:godot": "node scripts/run-gulp-build.js godot",
         "build-script:all": "node scripts/run-gulp-build.js all",
         "build-script:release": "node scripts/build-release-profiles.js",
+        "typecheck": "tsc --noEmit",
+        "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
         "check:jsdoc": "node scripts/check-interface-jsdoc.js",
         "check:adapter": "node scripts/check-adapter-exports.js",
         "check:no-eval": "node scripts/check-no-eval-in-artifacts.js",
@@ -256,14 +298,11 @@
     "devDependencies": {
         "@rollup/plugin-commonjs": "^29.0.2",
         "@rollup/plugin-node-resolve": "^16.0.3",
-        "@types/node": "^14.0.1",
+        "@types/node": "^14.18.63",
         "dts-bundle-generator": "^9.5.1",
         "gulp": "^4.0.2",
-        "gulp-inject-string": "^1.1.2",
-        "gulp-rename": "^2.0.0",
-        "gulp-typescript": "^6.0.0-alpha.1",
-        "gulp-uglify-es": "^3.0.0",
         "rollup": "^4.40.0",
+        "terser": "^5.39.0",
         "ts-node": "^10.9.2",
         "typedoc": "^0.27.9",
         "typescript": "^5.8.2"

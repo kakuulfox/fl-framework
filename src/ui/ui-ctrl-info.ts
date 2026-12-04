@@ -3,18 +3,10 @@ import { IReference } from "../base/reference-pool/i-reference";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
 import { IUICtrl } from "./i-ui-ctrl";
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 13:53:58
- * @LastEditTime: 2025-03-25 13:56:21
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\ui-ctrl-info.ts
- * @Description: 
- */
 export class UICtrlInfo implements IReference {
-    private _uiCtrl: IUICtrl;
-    private _paused: boolean;
-    private _covered: boolean;
+    private _uiCtrl: IUICtrl = null!;
+    private _paused: boolean = false;
+    private _covered: boolean = false;
 
     constructor() {
         this.clear();
@@ -50,9 +42,8 @@ export class UICtrlInfo implements IReference {
     }
 
     clear(): void {
-        this._uiCtrl = null;
+        this._uiCtrl = null!;
         this._paused = false;
         this._covered = false;
     }
-
 }

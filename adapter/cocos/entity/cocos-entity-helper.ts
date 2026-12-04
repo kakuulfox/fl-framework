@@ -37,6 +37,9 @@ export class CocosEntityHelper implements Entity.IEntityHelper {
         const config = this.resolveConfig(context);
         const entity = config?.entityFactory?.(node, entityGroup, userData)
             ?? this.resolveEntityComponent(node, this.resolveConfiguredComponentType(config?.component));
+        if (entity instanceof CocosEntity) {
+            entity.setRuntimeBundleName(context?.bundleName ?? config?.bundleName ?? null);
+        }
 
         node.setParent((entityGroup.helper as { root?: Node }).root ?? null);
         return entity;

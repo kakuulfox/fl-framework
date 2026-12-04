@@ -6,7 +6,8 @@ const adapterDir = path.join(rootDir, "adapter");
 const targetIndexFiles = [
     path.join(adapterDir, "cocos", "index.ts"),
     path.join(adapterDir, "unity", "index.ts"),
-    path.join(adapterDir, "godot", "index.ts")
+    path.join(adapterDir, "godot", "index.ts"),
+    path.join(adapterDir, "minigame", "index.ts")
 ];
 
 function collectMissingExports(indexFilePath) {

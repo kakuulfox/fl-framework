@@ -8,7 +8,7 @@
  */
 
 import { FCEventHandler, FLEventHandler, FLEventHandlerType } from "../../base/data-struct/type";
-import { recordRuntimeProfilerTimelineEvent } from "../../base/fl-runtime-profiler-trace";
+import { hasRuntimeProfilerTraceSinks, recordRuntimeProfilerTimelineEvent } from "../../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../../base/framework/core/fl-framework-exception";
 import { FLFrameworkModule } from "../../base/framework/fl-framework-module";
 import { ReferencePool } from "../../base/reference-pool/reference-pool";
@@ -93,7 +93,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
 
     networkConnectedEvent: FLEventHandlerType<NetworkConnectedEventArgs> = {
         add: (value: FLEventHandler<NetworkConnectedEventArgs>) => {
-            this._networkConnectedEventHandler.subscribe(value);
+            return this._networkConnectedEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<NetworkConnectedEventArgs>) => {
             this._networkConnectedEventHandler.unsubscribe(value);
@@ -101,7 +101,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     };
     networkClosedEvent: FLEventHandlerType<NetworkClosedEventArgs> = {
         add: (value: FLEventHandler<NetworkClosedEventArgs>) => {
-            this._networkClosedEventHandler.subscribe(value);
+            return this._networkClosedEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<NetworkClosedEventArgs>) => {
             this._networkClosedEventHandler.unsubscribe(value);
@@ -109,7 +109,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     };
     networkMissHeartBeatEvent: FLEventHandlerType<NetworkMissHeartBeatEventArgs> = {
         add: (value: FLEventHandler<NetworkMissHeartBeatEventArgs>) => {
-            this._networkMissHeartBeatEventHandler.subscribe(value);
+            return this._networkMissHeartBeatEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<NetworkMissHeartBeatEventArgs>) => {
             this._networkMissHeartBeatEventHandler.unsubscribe(value);
@@ -117,7 +117,7 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     };
     networkErrorEvent: FLEventHandlerType<NetworkErrorEventArgs> = {
         add: (value: FLEventHandler<NetworkErrorEventArgs>) => {
-            this._networkErrorEventHandler.subscribe(value);
+            return this._networkErrorEventHandler.subscribe(value);
         },
         remove: (value: FLEventHandler<NetworkErrorEventArgs>) => {
             this._networkErrorEventHandler.unsubscribe(value);
@@ -125,9 +125,9 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     };
 
     public override update(elapseSeconds: number, realElapseSec: number): void {
-        this._channelMap.forEach(channel => {
+        for (const channel of this._channelMap.values()) {
             channel.update(elapseSeconds, realElapseSec);
-        });
+        }
         this._updateReconnects(realElapseSec);
     }
 
@@ -136,13 +136,13 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     }
 
     shutdown(): void {
-        this._channelMap.forEach(channel => {
-            channel.onNetChannelConnected = null;
-            channel.onNetChannelClosed = null;
-            channel.onNetChannelMissedHeartBeat = null;
-            channel.onNetChannelError = null;
+        for (const channel of this._channelMap.values()) {
+            channel.onNetChannelConnected = undefined;
+            channel.onNetChannelClosed = undefined;
+            channel.onNetChannelMissedHeartBeat = undefined;
+            channel.onNetChannelError = undefined;
             channel.destroy(true);
-        });
+        }
         this._channelMap.clear();
         this._pendingReconnectMap.clear();
         this._channelErrorMap.clear();
@@ -241,10 +241,10 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         }
         const channel = this._channelMap.get(channelId);
         if (channel) {
-            channel.onNetChannelConnected = null;
-            channel.onNetChannelClosed = null;
-            channel.onNetChannelMissedHeartBeat = null;
-            channel.onNetChannelError = null;
+            channel.onNetChannelConnected = undefined;
+            channel.onNetChannelClosed = undefined;
+            channel.onNetChannelMissedHeartBeat = undefined;
+            channel.onNetChannelError = undefined;
             channel.destroy(true);
         }
         this._pendingReconnectMap.delete(channelId);
@@ -335,7 +335,9 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
     private _onNetChannelConnected(channel: NetChannelBase): void {
         this._pendingReconnectMap.delete(channel.channelId);
         this._channelErrorMap.delete(channel.channelId);
-        this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
+        }
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -343,17 +345,21 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
 
     private _onNetChannelClosed(channel: NetChannelBase): void {
         this._scheduleReconnect(channel);
-        this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
+        }
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
 
     private _onNetChannelMissedHeartBeat(channel: NetChannelBase, missCount: number): void {
-        this.traceNetworkEvent("network.heartbeat.missed", {
-            ...this.createChannelTraceData(channel),
-            missCount
-        }, "warning");
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.heartbeat.missed", {
+                ...this.createChannelTraceData(channel),
+                missCount
+            }, "warning");
+        }
         const eventArgs = NetworkMissHeartBeatEventArgs.create(channel, missCount);
         this._networkMissHeartBeatEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -364,11 +370,13 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             errorCode,
             errorMsg: errorMsg ?? null
         });
-        this.traceNetworkEvent("network.channel.error", {
-            ...this.createChannelTraceData(channel),
-            errorCode,
-            errorMsg
-        }, "error");
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.error", {
+                ...this.createChannelTraceData(channel),
+                errorCode,
+                errorMsg
+            }, "error");
+        }
         const eventArgs = NetworkErrorEventArgs.create(channel, errorCode, errorMsg);
         this._networkErrorEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -379,7 +387,8 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
             return;
         }
 
-        for (const [channelId, record] of Array.from(this._pendingReconnectMap.entries())) {
+        let readyList: Array<[number, PendingReconnectRecord]> | null = null;
+        for (const [channelId, record] of this._pendingReconnectMap) {
             if (record.isConnecting) {
                 continue;
             }
@@ -389,7 +398,15 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
                 continue;
             }
 
-            void this._tryReconnect(channelId, record);
+            readyList ??= [];
+            readyList.push([channelId, record]);
+        }
+
+        if (readyList) {
+            for (let i = 0; i < readyList.length; i++) {
+                const [channelId, record] = readyList[i];
+                void this._tryReconnect(channelId, record);
+            }
         }
     }
 
@@ -525,6 +542,9 @@ export class NetworkModule extends FLFrameworkModule implements INetworkModule {
         data: Readonly<Record<string, unknown>>,
         severity: "info" | "warning" | "error" = "info"
     ): void {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "network",
             data,

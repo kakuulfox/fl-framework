@@ -92,13 +92,13 @@ export interface IEntityGroup {
      * @param entityId 实体编号。
      * @returns 结果对象。
      */
-    getEntity(entityId: number): IEntity;
+    getEntity(entityId: number): IEntity | null;
                             /**
      * 获取实体。
      * @param entityAssetName 实体资源名称。
      * @returns 结果对象。
      */
-    getEntity(entityAssetName: string): IEntity;
+    getEntity(entityAssetName: string): IEntity | null;
 
                         /**
      * 获取实体列表。

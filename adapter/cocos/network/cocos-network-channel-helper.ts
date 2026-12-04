@@ -61,7 +61,7 @@ export class CocosNetworkChannelHelper extends net.adapter.BaseNetworkChannelHel
         super();
     }
 
-    override get binaryType(): BinaryType {
+    override get binaryType(): net.NetBinaryType {
         return "arraybuffer";
     }
 
@@ -127,7 +127,7 @@ class CocosMessageReceiveHeaderHandler implements net.IMessageReceiveHeaderHandl
     messageType = net.NetMessageType.Unknown;
     errorCode = 0;
     errorMessage: string | null = null;
-    bodyData: net.NetDataType = null;
+    bodyData: net.NetDataType | null = null;
 
     constructor(private readonly _codec: NetworkCodec) {
     }

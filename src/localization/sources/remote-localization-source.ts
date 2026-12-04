@@ -8,6 +8,55 @@ import { LocalizationTextMap } from "../i-localization-module";
 import { LanguageType } from "../language-type";
 
 /**
+ * 跨平台 `fetch` 请求初始化参数契约（兼容标准 `RequestInit` 且不依赖全局 `DOM` 类型库）。
+ */
+export interface RemoteLocalizationRequestInit {
+    /** 请求方法。 */
+    method?: string;
+    /** 请求头集合。 */
+    headers?: Record<string, string> | [string, string][] | object;
+    /** 请求体载荷。 */
+    body?: string | ArrayBuffer | ArrayBufferView | object | null;
+    /** 跨域模式。 */
+    mode?: string;
+    /** 凭证携带策略。 */
+    credentials?: string;
+    /** 缓存模式。 */
+    cache?: string;
+    /** 重定向策略。 */
+    redirect?: string;
+    /** 引用来源。 */
+    referrer?: string;
+    /** 中止信号对象。 */
+    signal?: object | null;
+}
+
+/**
+ * 跨平台 `fetch` 响应最小契约。
+ */
+export interface RemoteLocalizationFetchResponse {
+    /** 状态码是否在 200-299 范围内。 */
+    readonly ok: boolean;
+    /** HTTP 状态码。 */
+    readonly status: number;
+    /** HTTP 状态描述文本。 */
+    readonly statusText: string;
+    /**
+     * 解析 JSON 响应体。
+     * @returns 解析后的 JSON 数据。
+     */
+    json(): Promise<unknown>;
+}
+
+/**
+ * 跨平台自定义 `fetch` 请求函数签名。
+ */
+export type RemoteLocalizationFetcher = (
+    input: string,
+    init?: RemoteLocalizationRequestInit
+) => Promise<RemoteLocalizationFetchResponse>;
+
+/**
  * 远程本地化数据源配置接口。
  */
 export interface RemoteLocalizationSourceOptions {
@@ -24,12 +73,12 @@ export interface RemoteLocalizationSourceOptions {
     /**
      * 基于 `fetch` 时的请求初始化参数。
      */
-    requestInit?: RequestInit;
+    requestInit?: RemoteLocalizationRequestInit;
 
     /**
      * 自定义 `fetch` 请求器。
      */
-    fetcher?: typeof fetch;
+    fetcher?: RemoteLocalizationFetcher;
 
     /**
      * 可选的框架 `IHttpModule` 实例（用于无全局 `fetch` 的小游戏或 GodotJS 宿主）。
@@ -55,8 +104,8 @@ export interface RemoteLocalizationSourceOptions {
 export class RemoteLocalizationSource implements ILocalizationSource {
     private readonly _urlBuilder: (language: LanguageType) => string;
     private readonly _transform: (data: unknown, language: LanguageType) => LocalizationTextMap;
-    private readonly _requestInit?: RequestInit;
-    private readonly _fetcher?: typeof fetch;
+    private readonly _requestInit?: RemoteLocalizationRequestInit;
+    private readonly _fetcher?: RemoteLocalizationFetcher;
     private readonly _httpModule?: IHttpModule;
     private readonly _httpBackend?: IHttpTransportBackend;
     private readonly _headers?: HttpRequestHeaders;
@@ -135,8 +184,8 @@ export class RemoteLocalizationSource implements ILocalizationSource {
         return response.json();
     }
 
-    private resolveDefaultFetcher(): typeof fetch {
-        const globalFetch = (globalThis as { fetch?: typeof fetch }).fetch;
+    private resolveDefaultFetcher(): RemoteLocalizationFetcher {
+        const globalFetch = (globalThis as { fetch?: RemoteLocalizationFetcher }).fetch;
         if (typeof globalFetch !== "function") {
             throw new FlFrameworkException("Localization fetcher is invalid.");
         }

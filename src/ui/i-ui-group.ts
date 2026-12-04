@@ -55,7 +55,7 @@ export interface IUIGroup {
      * 获取current界面控制器。
      * @returns 结果对象。
      */
-    get currentUICtrl(): IUICtrl;
+    get currentUICtrl(): IUICtrl | null;
 
                         /**
      * 获取group辅助器。
@@ -87,19 +87,19 @@ export interface IUIGroup {
      * @param serialId 序列编号。
      * @returns 结果对象。
      */
-    getUICtrl(serialId: number): IUICtrl;
+    getUICtrl(serialId: number): IUICtrl | null;
                             /**
      * 获取界面控制器。
      * @param uiAssetName 界面资源名称。
      * @returns 结果对象。
      */
-    getUICtrl(uiAssetName: string): IUICtrl;
+    getUICtrl(uiAssetName: string): IUICtrl | null;
                             /**
      * 获取界面控制器。
      * @param uiCtrl 界面控制器实例。
      * @returns 结果对象。
      */
-    getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl;
+    getUICtrl<T extends IUICtrl>(uiCtrl: Constructor<T>): IUICtrl | null;
 
                         /**
      * 获取uictrls。

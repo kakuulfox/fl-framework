@@ -20,8 +20,8 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
 
     private _owner: T;
     private readonly _stateMap: Map<Constructor<FsmState<T>>, FsmState<T>>;
-    private _currentState: FsmState<T>;
-    private _dataMap: Map<string, Variable>;
+    private _currentState: FsmState<T> | null;
+    private _dataMap: Map<string, Variable> | null;
     private _currentStateTime: number;
     private _isDestroyed: boolean;
 
@@ -32,7 +32,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
         this._currentStateTime = 0;
         this._isDestroyed = false;
         this._currentState = null;
-        this._owner = null;
+        this._owner = null!;
     }
 
     /**
@@ -67,7 +67,7 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
     /**
      * 获取当前有限状态机状态。
      */
-    get currentState(): FsmState<T> {
+    get currentState(): FsmState<T> | null {
         return this._currentState;
     }
 
@@ -149,8 +149,8 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
             }
         });
 
-        this.name = null;
-        this._owner = null;
+        this.name = "";
+        this._owner = null!;
         this._stateMap.clear();
 
         if (this._dataMap) {
@@ -215,8 +215,8 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      * @param stateType 有限状态机状态类型。
      * @returns 有限状态机状态。
      */
-    getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T> {
-        return this._stateMap.get(state);
+    getState<TState extends Constructor<FsmState<T>>>(state: TState): FsmState<T> | null {
+        return this._stateMap.get(state) ?? null;
     }
 
     /**
@@ -252,14 +252,14 @@ export class Fsm<T> extends FsmBase implements IFsm<T>{
      * @param key 有限状态机数据键。
      * @returns 有限状态机数据。
      */
-    getData<TData extends Variable = Variable>(key: string): TData {
+    getData<TData extends Variable = Variable>(key: string): TData | null {
         if(!key){
             throw new FlFrameworkException("FSM data key is invalid.");
         }
         if(!this._dataMap){
             return null;
         }
-        return <TData>this._dataMap.get(key);
+        return (this._dataMap.get(key) as TData | undefined) ?? null;
     }
 
     /**

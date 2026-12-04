@@ -69,7 +69,7 @@ export abstract class NetChannelBase implements INetChannel {
      * 心跳超时时长，单位为秒。
      */
     heartBeatTimeoutSeconds: number;
-    private _messageHeartbeatHandler: IMessageHeartbeatHandler;
+    private _messageHeartbeatHandler: IMessageHeartbeatHandler | null;
     private _heartBeatElapseSeconds: number;
     private _lastReceiveElapseSeconds: number;
 
@@ -294,7 +294,7 @@ export abstract class NetChannelBase implements INetChannel {
     /**
      * 当前频道使用的 socket。
     */
-    socket: INetSocket;
+    socket: INetSocket | null;
 
     /**
      * 成功发送的消息数量。
@@ -315,14 +315,12 @@ export abstract class NetChannelBase implements INetChannel {
     channelId: number;
 
     /**
-     * 获取是否正在连接。
-     * @description 当频道正在连接时，返回 true。
-     * @returns {boolean}
+     * 获取是否正在连接（当频道正在连接时为 `true`）。
      */
     isConnecting: boolean = false;
 
 
-    private _isDestroyed: boolean;
+    protected _isDestroyed: boolean = false;
 
     private _isActive: boolean = false;
 
@@ -435,7 +433,7 @@ export abstract class NetChannelBase implements INetChannel {
 
 
     get messageHeartbeatHandler(): IMessageHeartbeatHandler {
-        return this._messageHeartbeatHandler;
+        return this._messageHeartbeatHandler!;
     }
     get messageReceiveHeaderHandler(): IMessageReceiveHeaderHandler {
         return this._messageReceiveHeaderHandler;
@@ -508,7 +506,7 @@ export abstract class NetChannelBase implements INetChannel {
             return false;
         }
         while (this._sendMessagePoolQueue.size) {
-            let msg = this._sendMessagePoolQueue.dequeue();
+            const msg = this._sendMessagePoolQueue.dequeue()!;
             let serializeResult: boolean = false;
             try {
                 serializeResult = this._processSendMessage(msg);
@@ -560,15 +558,15 @@ export abstract class NetChannelBase implements INetChannel {
                     continue;
                 }
                 // 执行消息处理器回调。
-                let handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
-                handlers.forEach((handler) => {
+                const handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
+                for (let i = 0; i < handlers.length; i++) {
+                    const handler = handlers[i];
                     try {
                         handler.func.call(handler.target, msg.messageData);
                     } catch (error) {
                         FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
                     }
-
-                });
+                }
 
                 // 执行业务回调。
                 // 已支持同步调用，这里不再额外提供回调包装形式，避免频繁创建匿名函数。
@@ -576,15 +574,8 @@ export abstract class NetChannelBase implements INetChannel {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 FLLogger.error(`_processReceive error:${errorMessage}`, error);
             }
-            // finally {
 
-            // }
-
-            const obj = this._executionMessageLinkedList.removeFirst();
-            if (obj && obj.value) {
-                // ReferencePool.release(obj.value);
-                // obj.value = null;
-            }
+            this._executionMessageLinkedList.removeFirst();
             ReferencePool.release(msg);
         }
     }
@@ -654,9 +645,10 @@ export abstract class NetChannelBase implements INetChannel {
 
     protected _releasePendingReceiveMessages(): void {
         while (this._executionMessageLinkedList.first) {
-            const node = this._executionMessageLinkedList.removeFirst();
-            if (node?.value) {
-                ReferencePool.release(node.value);
+            const msg = this._executionMessageLinkedList.first.value;
+            this._executionMessageLinkedList.removeFirst();
+            if (msg) {
+                ReferencePool.release(msg);
             }
         }
     }

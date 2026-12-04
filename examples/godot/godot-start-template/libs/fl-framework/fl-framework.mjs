@@ -32,26 +32,25 @@ class FCEventHandler {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 17:58:33
- * @LastEditTime: 2025-03-19 18:01:10
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\data-struct\identifiable .ts
- * @Description: 唯一type类型标识，替代c# Type.getHash
+/**
+ * 唯一类型标识基类（替代 C# `Type` 哈希标识）。
  */
-// 基类定义
 class Identifiable {
-    // 静态符号存储
-    static _typeSymbols = new WeakMap();
-    // 获取类标识符（类方法）
-    static get typeId() {
-        if (!this._typeSymbols.has(this)) {
-            this._typeSymbols.set(this, Symbol(this.name));
-        }
-        return this._typeSymbols.get(this);
+    static _typeSymbolsCache = null;
+    static get _typeSymbols() {
+        return (Identifiable._typeSymbolsCache ??= new WeakMap());
     }
-    // 实例访问类标识符
+    /** 获取当前构造函数对应的唯一类型 `symbol`。 */
+    static get typeId() {
+        const map = Identifiable._typeSymbols;
+        let sym = map.get(this);
+        if (!sym) {
+            sym = Symbol(this.name);
+            map.set(this, sym);
+        }
+        return sym;
+    }
+    /** 实例访问所属类的唯一类型 `symbol`。 */
     get typeId() {
         return this.constructor.typeId;
     }
@@ -133,9 +132,18 @@ class ConsoleFLLogger {
  * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
  */
 class FLLogger {
-    static _logger = new ConsoleFLLogger();
-    static _logSinks = new Set();
+    static _loggerInstance = null;
+    static _logSinksCache = null;
     static _logSequence = 0;
+    static get _logger() {
+        return (this._loggerInstance ??= new ConsoleFLLogger());
+    }
+    static set _logger(value) {
+        this._loggerInstance = value;
+    }
+    static get _logSinks() {
+        return (this._logSinksCache ??= new Set());
+    }
     /**
      * 获取当前日志实现。
      */
@@ -662,9 +670,12 @@ class ReferencePoolInfo {
 }
 
 class ReferencePool {
-    static _referenceMap = new Map();
+    static _referenceMapCache = null;
     /** 开启严格检测，重复回收引用将会抛出异常 */
     static _enableStrictCheck = false;
+    static get _referenceMap() {
+        return (this._referenceMapCache ??= new Map());
+    }
     static get enableStrictCheck() {
         return this._enableStrictCheck;
     }
@@ -1260,15 +1271,15 @@ class FLFrameworkLinkedList {
         const node = this._linkedList.first;
         if (node) {
             this._linkedList.remove(node);
+            this.releaseNode(node);
         }
-        return node;
     }
     removeLast() {
         const node = this._linkedList.last;
         if (node) {
             this._linkedList.remove(node);
+            this.releaseNode(node);
         }
-        return node;
     }
     getEnumerator() {
         return this._linkedList[Symbol.iterator]();
@@ -1387,7 +1398,10 @@ class FLFrameworkModule {
 
 class FLSingleton {
     static _instance = undefined;
-    static _instanceMap = new Map();
+    static _instanceMapCache = null;
+    static get _instanceMap() {
+        return (this._instanceMapCache ??= new Map());
+    }
     static Instance(c, ...data) {
         let instance = this._instanceMap.get(c);
         if (instance === undefined) {
@@ -1407,7 +1421,7 @@ class FLSingleton {
      * 清空全部已缓存的单例实例（在框架 `shutdown()` 时自动调用以保证状态隔离）。
      */
     static clearAll() {
-        this._instanceMap.clear();
+        this._instanceMapCache?.clear();
         this._instance = undefined;
     }
 }
@@ -1421,8 +1435,11 @@ class FLSingleton {
  * @Description:
  */
 class FLFrameworkLaunch {
-    static _frameworkModuleList = new FLFrameworkLinkedList();
+    static _frameworkModuleListCache = null;
     static _isUpdating = false;
+    static get _frameworkModuleList() {
+        return (this._frameworkModuleListCache ??= new FLFrameworkLinkedList());
+    }
     /**
      * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。
      */
@@ -1629,6 +1646,9 @@ function resolveBootstrappedRuntimeProfiler(explicit) {
     }
     return defaultProfilerBootstrapResolver?.() ?? null;
 }
+function hasRuntimeProfilerTraceSinks() {
+    return runtimeProfilerTraceSinks.size > 0;
+}
 function addRuntimeProfilerTraceSink(sink) {
     if (!sink) {
         return;
@@ -1680,7 +1700,7 @@ function safeDispatch(callback) {
  * 任务队列执行模式。
  */
 var FLAsyncTaskExecuteMode;
-(function (FLAsyncTaskExecuteMode) {
+/*#__PURE__*/ (function (FLAsyncTaskExecuteMode) {
     /**
      * 顺序执行。
     */
@@ -3123,22 +3143,21 @@ class Stack {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-23 11:52:16
- * @LastEditTime: 2025-09-02 11:09:34
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\util\uuid-generator.ts
- * @Description: UUID生成器
+/**
+ * 自增序列号生成器。
  */
 class UUIDGenerator {
-    static _uuidMap = new Map();
+    static _uuidMapCache = null;
+    static get _uuidMap() {
+        return (this._uuidMapCache ??= new Map());
+    }
     static getNextUUID(name) {
-        if (!this._uuidMap.get(name)) {
+        const current = this._uuidMap.get(name);
+        if (!current) {
             this._uuidMap.set(name, 1);
             return 1;
         }
-        const nextId = this._uuidMap.get(name) + 1;
+        const nextId = current + 1;
         this._uuidMap.set(name, nextId);
         return nextId;
     }
@@ -3587,7 +3606,7 @@ class Fsm extends FsmBase {
                 clearError ??= error;
             }
         });
-        this.name = null;
+        this.name = "";
         this._owner = null;
         this._stateMap.clear();
         if (this._dataMap) {
@@ -3650,7 +3669,7 @@ class Fsm extends FsmBase {
      * @returns 有限状态机状态。
      */
     getState(state) {
-        return this._stateMap.get(state);
+        return this._stateMap.get(state) ?? null;
     }
     /**
      * 获取有限状态机状态集合。
@@ -3690,7 +3709,7 @@ class Fsm extends FsmBase {
         if (!this._dataMap) {
             return null;
         }
-        return this._dataMap.get(key);
+        return this._dataMap.get(key) ?? null;
     }
     /**
      * 设置有限状态机数据。
@@ -3796,10 +3815,12 @@ class FsmModule extends FLFrameworkModule {
         this.shutdown();
     }
     _fsmMap;
+    _keyIndex;
     _tempFsmList;
     constructor() {
         super();
         this._fsmMap = new Map();
+        this._keyIndex = new Map();
         this._tempFsmList = [];
     }
     /**
@@ -3827,9 +3848,9 @@ class FsmModule extends FLFrameworkModule {
         if (this._fsmMap.size <= 0) {
             return;
         }
-        this._fsmMap.forEach((fsm) => {
+        for (const fsm of this._fsmMap.values()) {
             this._tempFsmList.push(fsm);
-        });
+        }
         for (let i = 0; i < this._tempFsmList.length; i++) {
             const fsm = this._tempFsmList[i];
             if (fsm.isDestroyed) {
@@ -3843,15 +3864,16 @@ class FsmModule extends FLFrameworkModule {
      */
     shutdown() {
         let shutdownError = null;
-        this._fsmMap.forEach((fsm) => {
+        for (const fsm of this._fsmMap.values()) {
             try {
                 fsm.shutdown();
             }
             catch (error) {
                 shutdownError ??= error;
             }
-        });
+        }
         this._fsmMap.clear();
+        this._keyIndex.clear();
         this._tempFsmList.length = 0;
         if (shutdownError != null) {
             throw shutdownError;
@@ -3864,7 +3886,10 @@ class FsmModule extends FLFrameworkModule {
      * @returns 是否存在匹配的状态机。
      */
     hasFsm(type, name) {
-        return this.internalHasFsm(new TypeNamePair(type, name));
+        if (!type) {
+            throw new FlFrameworkException("Type is invalid.");
+        }
+        return this.findIndexedKey(type, name) != null;
     }
     /**
      * 获取指定类型和名称的状态机。
@@ -3873,7 +3898,11 @@ class FsmModule extends FLFrameworkModule {
      * @returns 状态机实例；不存在时返回 `null`。
      */
     getFsm(type, name) {
-        return this.internalGetFsm(new TypeNamePair(type, name));
+        if (!type) {
+            throw new FlFrameworkException("Type is invalid.");
+        }
+        const key = this.findIndexedKey(type, name);
+        return (key ? this._fsmMap.get(key) ?? null : null);
     }
     /**
      * 获取全部状态机。
@@ -3911,12 +3940,14 @@ class FsmModule extends FLFrameworkModule {
                 states.unshift(name);
             }
         }
-        const typeNamePair = new TypeNamePair(ownerType, fsmName);
         if (this.hasFsm(ownerType, fsmName)) {
-            throw new FlFrameworkException(`FSM ${typeNamePair.name} already exists.`);
+            const existingKey = this.findIndexedKey(ownerType, fsmName);
+            throw new FlFrameworkException(`FSM ${existingKey?.name ?? fsmName} already exists.`);
         }
+        const typeNamePair = new TypeNamePair(ownerType, fsmName);
         const fsm = Fsm.create(fsmName, owner, ...states);
         this._fsmMap.set(typeNamePair, fsm);
+        this.registerIndexedKey(ownerType, fsmName, typeNamePair);
         return fsm;
     }
     /**
@@ -3930,13 +3961,10 @@ class FsmModule extends FLFrameworkModule {
             if (arg1.isDestroyed || !arg1.ownerType) {
                 return false;
             }
-            return this.internalDestroyFsm(new TypeNamePair(arg1.ownerType, arg1.name));
+            return this.destroyByOwnerTypeAndName(arg1.ownerType, arg1.name);
         }
-        else if (typeof arg1 === "function" && typeof arg2 === "string") {
-            return this.internalDestroyFsm(new TypeNamePair(arg1, arg2));
-        }
-        else if (typeof arg1 === "function" && arg2 === undefined) {
-            return this.internalDestroyFsm(new TypeNamePair(arg1, ""));
+        else if (typeof arg1 === "function" && (typeof arg2 === "string" || arg2 === undefined)) {
+            return this.destroyByOwnerTypeAndName(arg1, arg2 ?? "");
         }
         throw new FlFrameworkException("Invalid arguments for destroyFsm.");
     }
@@ -3955,7 +3983,7 @@ class FsmModule extends FLFrameworkModule {
      */
     internalGetFsm(type) {
         const fsmKey = this.findTypeNamePair(type);
-        return fsmKey ? this._fsmMap.get(fsmKey) : null;
+        return fsmKey ? (this._fsmMap.get(fsmKey) ?? null) : null;
     }
     /**
      * 销毁内部状态机实例。
@@ -3967,6 +3995,48 @@ class FsmModule extends FLFrameworkModule {
         if (!fsmKey) {
             return false;
         }
+        return this.destroyByResolvedKey(fsmKey);
+    }
+    /**
+     * 根据语义键查找已注册的实际键实例。
+     * @param typeNamePair 状态机语义键。
+     * @returns 实际存储的键；未找到时返回 `null`。
+     */
+    findTypeNamePair(typeNamePair) {
+        if (!typeNamePair) {
+            return null;
+        }
+        return this.findIndexedKey(typeNamePair.type, typeNamePair.name);
+    }
+    findIndexedKey(type, name) {
+        return this._keyIndex.get(type)?.get(name ?? "") ?? null;
+    }
+    registerIndexedKey(type, name, key) {
+        let byName = this._keyIndex.get(type);
+        if (!byName) {
+            byName = new Map();
+            this._keyIndex.set(type, byName);
+        }
+        byName.set(name ?? "", key);
+    }
+    unregisterIndexedKey(key) {
+        const byName = this._keyIndex.get(key.type);
+        if (!byName) {
+            return;
+        }
+        byName.delete(key.name);
+        if (byName.size === 0) {
+            this._keyIndex.delete(key.type);
+        }
+    }
+    destroyByOwnerTypeAndName(type, name) {
+        const fsmKey = this.findIndexedKey(type, name);
+        if (!fsmKey) {
+            return false;
+        }
+        return this.destroyByResolvedKey(fsmKey);
+    }
+    destroyByResolvedKey(fsmKey) {
         const fsm = this._fsmMap.get(fsmKey);
         if (!fsm) {
             return false;
@@ -3979,23 +4049,11 @@ class FsmModule extends FLFrameworkModule {
             destroyError = error;
         }
         const deleted = this._fsmMap.delete(fsmKey);
+        this.unregisterIndexedKey(fsmKey);
         if (destroyError != null) {
             throw destroyError;
         }
         return deleted;
-    }
-    /**
-     * 根据语义键查找已注册的实际键实例。
-     * @param typeNamePair 状态机语义键。
-     * @returns 实际存储的键；未找到时返回 `null`。
-     */
-    findTypeNamePair(typeNamePair) {
-        for (const key of this._fsmMap.keys()) {
-            if (key.equals(typeNamePair)) {
-                return key;
-            }
-        }
-        return null;
     }
 }
 
@@ -4015,23 +4073,17 @@ var index$q = /*#__PURE__*/Object.freeze({
     FsmState: FsmState
 });
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 14:21:01
- * @LastEditTime: 2025-03-31 17:22:13
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\event-pool\base-event-args.ts
- * @Description:
+/**
+ * 事件参数抽象基类。
  */
 class BaseEventArgs extends Identifiable {
-    static EVENT_ID = BaseEventArgs.typeId;
+    static EVENT_ID = Symbol("BaseEventArgs");
     /**
-     * 事件类型编号
+     * 事件类型唯一标识。
      */
     get id() {
         return this.typeId;
     }
-    ;
 }
 
 /*
@@ -4069,7 +4121,7 @@ class FLFrameworkLinkedListRange {
             return 0;
         }
         let count = 0;
-        for (let node = this._first; node !== this._terminal; node = node.next) {
+        for (let node = this._first; node && node !== this._terminal; node = node.next) {
             count++;
         }
         return count;
@@ -4161,8 +4213,9 @@ class FLFrameworkMultiMap {
         return this._keyMap.has(key);
     }
     add(key, value) {
-        if (this._keyMap.has(key)) {
-            this._linkedList.addBefore(this._keyMap.get(key).terminal, value);
+        const existingRange = this._keyMap.get(key);
+        if (existingRange) {
+            this._linkedList.addBefore(existingRange.terminal, value);
         }
         else {
             const first = this._linkedList.addLast(value);
@@ -4189,7 +4242,7 @@ class FLFrameworkMultiMap {
                     this._keyMap.delete(key);
                     return true;
                 }
-                if (isFirst) {
+                if (isFirst && next) {
                     this._keyMap.set(key, new FLFrameworkLinkedListRange(next, linkedListRange.terminal));
                 }
                 this._linkedList.remove(current);
@@ -4199,14 +4252,14 @@ class FLFrameworkMultiMap {
         return false;
     }
     removeAll(key) {
-        if (this._keyMap.has(key)) {
-            const linkedListRange = this._keyMap.get(key);
+        const linkedListRange = this._keyMap.get(key);
+        if (linkedListRange) {
             this._keyMap.delete(key);
             let current = linkedListRange.first;
             while (current != null) {
-                const next = current != linkedListRange.terminal ? current.next : null;
+                const nextNode = current != linkedListRange.terminal ? current.next : null;
                 this._linkedList.remove(current);
-                current = next;
+                current = nextNode;
             }
             return true;
         }
@@ -4265,6 +4318,7 @@ class EventPool {
     _eventQueue;
     _cacheNodeMap;
     _tempNodeMap;
+    _ownerSubscriptions;
     _eventPoolModeType;
     _defaultEventHandler;
     constructor(eventPoolModeType) {
@@ -4272,6 +4326,7 @@ class EventPool {
         this._eventQueue = new Queue();
         this._cacheNodeMap = new Map();
         this._tempNodeMap = new Map();
+        this._ownerSubscriptions = new Map();
         this._eventPoolModeType = eventPoolModeType;
         this._defaultEventHandler = null;
     }
@@ -4290,9 +4345,11 @@ class EventPool {
     update(elapseSeconds, realElapseSeconds) {
         if (this._eventQueue.size > 0) {
             let updateError = null;
-            let event;
             while (this._eventQueue.size > 0) {
-                event = this._eventQueue.dequeue();
+                const event = this._eventQueue.dequeue();
+                if (!event) {
+                    continue;
+                }
                 try {
                     this.handleEvent(event.sender, event.eventArgs);
                 }
@@ -4313,6 +4370,7 @@ class EventPool {
         this._eventHandlerMap.clear();
         this._cacheNodeMap.clear();
         this._tempNodeMap.clear();
+        this._ownerSubscriptions.clear();
         this._defaultEventHandler = null;
     }
     clear() {
@@ -4338,12 +4396,13 @@ class EventPool {
         return this._eventHandlerMap.contains(id, handler);
     }
     /**
-     * @description: 订阅事件处理函数。
-     * @param {number} id 事件类型编号。
-     * @param {FLEventHandler<T>} handler 要订阅的事件处理函数。
-     * @return {*}
+     * 订阅事件处理函数，返回幂等取消订阅闭包。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 要订阅的事件处理函数。
+     * @param owner 可选宿主对象或字符串标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+     * @returns 幂等退订函数。
      */
-    subscribe(id, handler) {
+    subscribe(id, handler, owner) {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
@@ -4351,41 +4410,128 @@ class EventPool {
             this._eventHandlerMap.add(id, handler);
         }
         else if ((this._eventPoolModeType & 2 /* EventPoolModeType.AllowMultiHandler */) !== 2 /* EventPoolModeType.AllowMultiHandler */) {
-            throw new FlFrameworkException(`Event ${id.description} not allow multi handler.`);
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow multi handler.`);
         }
         else if ((this._eventPoolModeType & 4 /* EventPoolModeType.AllowDuplicateHandler */) !== 4 /* EventPoolModeType.AllowDuplicateHandler */ && this.check(id, handler)) {
-            throw new FlFrameworkException(`Event ${id.description} not allow duplicate handler.`);
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow duplicate handler.`);
         }
         else {
             this._eventHandlerMap.add(id, handler);
         }
+        if (owner != null) {
+            let list = this._ownerSubscriptions.get(owner);
+            if (!list) {
+                list = [];
+                this._ownerSubscriptions.set(owner, list);
+            }
+            list.push({ id, handler });
+        }
+        let unsubscribed = false;
+        return () => {
+            if (unsubscribed) {
+                return;
+            }
+            unsubscribed = true;
+            this.tryUnsubscribe(id, handler, owner);
+        };
     }
     /**
-     * @description: 取消订阅事件处理函数。
-     * @param {number} id 事件类型编号。
-     * @param {FLEventHandler<T>} handler 要取消订阅的事件处理函数。
-     * @return {*}
+     * 尝试移除事件处理函数（不抛异常）。
+     * @param id 事件标识。
+     * @param handler 要移除的事件处理函数。
+     * @param owner 可选宿主对象。
+     * @returns 实际移除成功时返回 `true`。
+     */
+    tryUnsubscribe(id, handler, owner) {
+        if (!handler) {
+            return false;
+        }
+        if (this._cacheNodeMap.size > 0) {
+            for (const [key, node] of this._cacheNodeMap) {
+                if (node && key?.id === id && node.value === handler) {
+                    this._tempNodeMap.set(key, node.next);
+                }
+            }
+            if (this._tempNodeMap.size > 0) {
+                for (const [key, node] of this._tempNodeMap) {
+                    this._cacheNodeMap.set(key, node);
+                }
+                this._tempNodeMap.clear();
+            }
+        }
+        const removed = this._eventHandlerMap.remove(id, handler);
+        if (removed) {
+            this.removeOwnerSubscriptionRecord(id, handler, owner);
+        }
+        return removed;
+    }
+    /**
+     * 取消订阅事件处理函数（未找到时抛出异常）。
+     * @param id 事件类型编号。
+     * @param handler 要取消订阅的事件处理函数。
      */
     unsubscribe(id, handler) {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
-        if (this._cacheNodeMap.size > 0) {
-            this._cacheNodeMap.forEach((node, key) => {
-                if (node && key?.id === id && node.value === handler) {
-                    this._tempNodeMap.set(key, node.next);
-                }
-            });
-            if (this._tempNodeMap.size > 0) {
-                this._tempNodeMap.forEach((node, key) => {
-                    this._cacheNodeMap.set(key, node);
-                });
-                this._tempNodeMap.clear();
+        if (!this.tryUnsubscribe(id, handler)) {
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not exists specified handler.`);
+        }
+    }
+    /**
+     * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+     * @param owner 宿主对象或字符串标识。
+     * @returns 实际退订的监听器数量。
+     */
+    unsubscribeByOwner(owner) {
+        if (owner == null) {
+            return 0;
+        }
+        const records = this._ownerSubscriptions.get(owner);
+        if (!records || records.length === 0) {
+            this._ownerSubscriptions.delete(owner);
+            return 0;
+        }
+        this._ownerSubscriptions.delete(owner);
+        let removedCount = 0;
+        for (let i = 0; i < records.length; i++) {
+            const record = records[i];
+            if (this.tryUnsubscribe(record.id, record.handler)) {
+                removedCount++;
             }
         }
-        if (!this._eventHandlerMap.remove(id, handler)) {
-            throw new FlFrameworkException(`Event ${id.description} not exists specified handler.`);
+        return removedCount;
+    }
+    removeOwnerSubscriptionRecord(id, handler, ownerHint) {
+        if (this._ownerSubscriptions.size === 0) {
+            return;
         }
+        if (ownerHint != null) {
+            const list = this._ownerSubscriptions.get(ownerHint);
+            if (list && this.spliceSingleRecord(list, id, handler)) {
+                if (list.length === 0) {
+                    this._ownerSubscriptions.delete(ownerHint);
+                }
+                return;
+            }
+        }
+        for (const [owner, list] of this._ownerSubscriptions) {
+            if (this.spliceSingleRecord(list, id, handler)) {
+                if (list.length === 0) {
+                    this._ownerSubscriptions.delete(owner);
+                }
+                return;
+            }
+        }
+    }
+    spliceSingleRecord(list, id, handler) {
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id && list[i].handler === handler) {
+                list.splice(i, 1);
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * @description: 设置默认事件处理函数。
@@ -4461,6 +4607,10 @@ class EventPool {
     }
 }
 
+/**
+ * 事件管理模块。
+ * 支持幂等退订闭包、按宿主对象批量清理（`unsubscribeByOwner`）以及安全尝试退订（`tryUnsubscribe`）。
+ */
 class EventModule extends FLFrameworkModule {
     _eventPool;
     constructor() {
@@ -4482,56 +4632,80 @@ class EventModule extends FLFrameworkModule {
         return 100;
     }
     /**
-     * 轮询事件
-     * @param elapseSeconds 逻辑流逝时间
-     * @param realElapseSeconds 真实流逝时间
+     * 轮询事件队列。
+     * @param elapseSeconds 逻辑流逝时间。
+     * @param realElapseSeconds 真实流逝时间。
      */
     update(elapseSeconds, realElapseSeconds) {
         this._eventPool.update(elapseSeconds, realElapseSeconds);
     }
+    /**
+     * 关闭并清空事件池与全部监听。
+     */
     shutdown() {
         this._eventPool.shutDown();
     }
     /**
-     * 获取事件处理器数量
-     * @param id 事件id
+     * 获取指定事件 ID 下注册的处理器数量。
+     * @param id 事件标识（`symbol`）。
+     * @returns 处理器数量。
      */
     count(id) {
         return this._eventPool.getCount(id);
     }
     /**
-     * 检查事件处理器是否存在
-     * @param id 事件id
-     * @param handler 事件处理器
+     * 检查事件处理器是否存在。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理器。
+     * @returns 已注册时返回 `true`。
      */
     check(id, handler) {
         return this._eventPool.check(id, handler);
     }
     /**
-     * 订阅事件处理函数。
-     * @param id
-     * @param handler
+     * 订阅事件处理函数，返回幂等取消订阅闭包。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理函数。
+     * @param owner 可选宿主对象或标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+     * @returns 幂等取消订阅闭包。
      */
-    subscribe(id, handler) {
-        this._eventPool.subscribe(id, handler);
+    subscribe(id, handler, owner) {
+        return this._eventPool.subscribe(id, handler, owner);
     }
     /**
-     * 移除事件处理函数。
-     * @param id
-     * @param handler
+     * 移除事件处理函数（未找到时抛出异常）。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理函数。
      */
     unsubscribe(id, handler) {
         this._eventPool.unsubscribe(id, handler);
     }
     /**
+     * 安全尝试移除事件处理函数（未找到时不抛异常）。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理函数。
+     * @returns 移除成功时返回 `true`。
+     */
+    tryUnsubscribe(id, handler) {
+        return this._eventPool.tryUnsubscribe(id, handler);
+    }
+    /**
+     * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+     * @param owner 业务宿主对象或标识。
+     * @returns 实际退订的监听器数量。
+     */
+    unsubscribeByOwner(owner) {
+        return this._eventPool.unsubscribeByOwner(owner);
+    }
+    /**
      * 设置默认事件处理函数。
-     * @param handler
+     * @param handler 默认事件处理函数。
      */
     setDefaultHandler(handler) {
         this._eventPool.setDefaultHandler(handler);
     }
     /**
-     * 触发事件。(下一帧触发)
+     * 触发事件（下一帧触发）。
      * @param sender 事件发送者。
      * @param eventArgs 事件参数。
      */
@@ -4539,7 +4713,7 @@ class EventModule extends FLFrameworkModule {
         this._eventPool.fire(sender, eventArgs);
     }
     /**
-     * 触发事件。(立即触发)
+     * 触发事件（立即触发）。
      * @param sender 事件发送者。
      * @param eventArgs 事件参数。
      */
@@ -4567,7 +4741,7 @@ var index$p = /*#__PURE__*/Object.freeze({
  * Bundle 释放策略。
  */
 var FLBundleReleasePolicy;
-(function (FLBundleReleasePolicy) {
+/*#__PURE__*/ (function (FLBundleReleasePolicy) {
     /**
      * 常驻策略。
      * 不参与自动卸载，也不允许在非强制模式下手动卸载。
@@ -4589,7 +4763,7 @@ var FLBundleReleasePolicy;
  * 资源记录状态。
  */
 var FLAssetRecordState;
-(function (FLAssetRecordState) {
+/*#__PURE__*/ (function (FLAssetRecordState) {
     /**
      * 已加载，但当前还没有被任何 scope 持有。
      */
@@ -4641,6 +4815,7 @@ class FLAssetLease {
 class FLAssetRecord {
     _ownerRefCounts = new Map();
     _parentAssetKeys = new Set();
+    _refCount = 0;
     _state = FLAssetRecordState.Loaded;
     _lastAccessTime = Date.now();
     _releasedAt = null;
@@ -4669,11 +4844,7 @@ class FLAssetRecord {
         return this._isBackendRetained;
     }
     get refCount() {
-        let total = 0;
-        for (const count of this._ownerRefCounts.values()) {
-            total += count;
-        }
-        return total;
+        return this._refCount;
     }
     get isHistoryRecord() {
         return this._state === FLAssetRecordState.Released;
@@ -4722,10 +4893,11 @@ class FLAssetRecord {
         this.touch();
     }
     retain(scopeId) {
-        const refCountBefore = this.refCount;
+        const refCountBefore = this._refCount;
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         this._ownerRefCounts.set(scopeId, currentCount + 1);
         const refCountAfter = refCountBefore + 1;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(FLAssetRecordState.Retained);
         return { refCountBefore, refCountAfter };
@@ -4734,41 +4906,46 @@ class FLAssetRecord {
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         if (currentCount <= 0) {
             return {
-                refCountAfter: this.refCount,
-                refCountBefore: this.refCount,
-                released: false
+                refCountAfter: this._refCount,
+                refCountBefore: this._refCount,
+                released: false,
+                scopeExhausted: false
             };
         }
-        const refCountBefore = this.refCount;
-        if (currentCount === 1) {
+        const refCountBefore = this._refCount;
+        const scopeExhausted = currentCount === 1;
+        if (scopeExhausted) {
             this._ownerRefCounts.delete(scopeId);
         }
         else {
             this._ownerRefCounts.set(scopeId, currentCount - 1);
         }
         const refCountAfter = refCountBefore - 1;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(refCountAfter > 0 ? FLAssetRecordState.Retained : FLAssetRecordState.Idle);
-        return { refCountBefore, refCountAfter, released: true };
+        return { refCountBefore, refCountAfter, released: true, scopeExhausted };
     }
     releaseScope(scopeId) {
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         if (currentCount <= 0) {
             return {
-                refCountAfter: this.refCount,
-                refCountBefore: this.refCount,
+                refCountAfter: this._refCount,
+                refCountBefore: this._refCount,
                 releasedCount: 0
             };
         }
-        const refCountBefore = this.refCount;
+        const refCountBefore = this._refCount;
         this._ownerRefCounts.delete(scopeId);
         const refCountAfter = refCountBefore - currentCount;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(refCountAfter > 0 ? FLAssetRecordState.Retained : FLAssetRecordState.Idle);
         return { refCountBefore, refCountAfter, releasedCount: currentCount };
     }
     markReleased() {
         this._ownerRefCounts.clear();
+        this._refCount = 0;
         this._parentAssetKeys.clear();
         this._isBackendRetained = false;
         this.enterReleasedHistory();
@@ -4810,6 +4987,7 @@ class FLAssetRecord {
 class FLAssetScope {
     _onDispose;
     _isDisposed = false;
+    _ownedAssetKeys = new Set();
     id;
     name;
     constructor(id, name, _onDispose) {
@@ -4819,6 +4997,20 @@ class FLAssetScope {
     }
     get isDisposed() {
         return this._isDisposed;
+    }
+    get ownedAssetKeys() {
+        return this._ownedAssetKeys;
+    }
+    addAssetKey(assetKey) {
+        if (assetKey) {
+            this._ownedAssetKeys.add(assetKey);
+        }
+    }
+    removeAssetKey(assetKey) {
+        this._ownedAssetKeys.delete(assetKey);
+    }
+    clearAssetKeys() {
+        this._ownedAssetKeys.clear();
     }
     markDisposed() {
         this._isDisposed = true;
@@ -5173,6 +5365,9 @@ class FLAssetModule extends FLFrameworkModule {
     addLoadAssetAgentHelper(helper) {
         this._assetHelper = helper;
     }
+    setLoadAssetAgentHelper(helper) {
+        this._assetHelper = helper;
+    }
     setReleaseBackend(backend) {
         this._releaseBackend = backend ?? new EmptyAssetReleaseBackend();
     }
@@ -5310,7 +5505,11 @@ class FLAssetModule extends FLFrameworkModule {
             return false;
         }
         scope.markDisposed();
-        for (const record of this._assetRecordMap.values()) {
+        for (const assetKey of scope.ownedAssetKeys) {
+            const record = this._assetRecordMap.get(assetKey);
+            if (!record) {
+                continue;
+            }
             const releaseResult = record.releaseScope(scopeId);
             if (releaseResult.releasedCount <= 0) {
                 continue;
@@ -5318,6 +5517,7 @@ class FLAssetModule extends FLFrameworkModule {
             this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
             this.releaseTrackedLeases(record.assetKey, scopeId);
         }
+        scope.clearAssetKeys();
         this._assetScopeMap.delete(scopeId);
         return true;
     }
@@ -5345,6 +5545,7 @@ class FLAssetModule extends FLFrameworkModule {
             return null;
         }
         const retainResult = record.retain(scopeId);
+        scope.addAssetKey(record.assetKey);
         this.afterRecordRetain(record, retainResult.refCountBefore, retainResult.refCountAfter);
         let lease;
         lease = new FLAssetLease(record.assetKey, record.asset, scopeId, () => this.releaseAsset(lease));
@@ -5360,6 +5561,9 @@ class FLAssetModule extends FLFrameworkModule {
             const releaseResult = record.release(assetOrLease.scopeId);
             if (!releaseResult.released) {
                 return false;
+            }
+            if (releaseResult.scopeExhausted) {
+                this._assetScopeMap.get(assetOrLease.scopeId)?.removeAssetKey(record.assetKey);
             }
             this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
             this.unregisterTrackedLease(assetOrLease);
@@ -5377,6 +5581,9 @@ class FLAssetModule extends FLFrameworkModule {
         const releaseResult = record.release(scopeId);
         if (!releaseResult.released) {
             return false;
+        }
+        if (releaseResult.scopeExhausted) {
+            this._assetScopeMap.get(scopeId)?.removeAssetKey(record.assetKey);
         }
         this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
         this.releaseOneTrackedLease(record.assetKey, scopeId);
@@ -5407,9 +5614,10 @@ class FLAssetModule extends FLFrameworkModule {
             return null;
         }
         const assetKeys = [];
-        for (const record of this._assetRecordMap.values()) {
-            if (record.ownerScopeIds.includes(scopeId)) {
-                assetKeys.push(record.assetKey);
+        for (const assetKey of scope.ownedAssetKeys) {
+            const record = this._assetRecordMap.get(assetKey);
+            if (record && record.ownerScopeIds.includes(scopeId)) {
+                assetKeys.push(assetKey);
             }
         }
         assetKeys.sort();
@@ -6031,19 +6239,24 @@ class FLAssetModule extends FLFrameworkModule {
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
         this.removeAssetProfilerAttribution(bundleAssetKey);
-        recordRuntimeProfilerTimelineEvent({
-            category: "asset",
-            data: {
-                bundleName: bundleRecord.bundleName
-            },
-            name: "asset.bundle.released",
-            ownerId: bundleRecord.bundleName,
-            ownerType: "bundle",
-            source: "FLAssetModule",
-            tags: ["asset", "bundle"]
-        });
+        if (hasRuntimeProfilerTraceSinks()) {
+            recordRuntimeProfilerTimelineEvent({
+                category: "asset",
+                data: {
+                    bundleName: bundleRecord.bundleName
+                },
+                name: "asset.bundle.released",
+                ownerId: bundleRecord.bundleName,
+                ownerType: "bundle",
+                source: "FLAssetModule",
+                tags: ["asset", "bundle"]
+            });
+        }
     }
     traceAssetCached(assetKey, eventName) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         const record = this._assetRecordMap.get(assetKey);
         if (!record) {
             return;
@@ -6052,7 +6265,7 @@ class FLAssetModule extends FLFrameworkModule {
         this.traceAssetEvent(eventName, record, "info");
     }
     upsertAssetProfilerAttribution(record) {
-        if (!record.asset) {
+        if (!record.asset || !hasRuntimeProfilerTraceSinks()) {
             return;
         }
         upsertRuntimeProfilerResourceAttribution({
@@ -6077,9 +6290,15 @@ class FLAssetModule extends FLFrameworkModule {
         });
     }
     removeAssetProfilerAttribution(assetKey) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         removeRuntimeProfilerResourceAttribution(this.createAssetProfilerAttributionId(assetKey));
     }
     traceAssetEvent(name, record, severity = "info", data) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "asset",
             data: {
@@ -6386,7 +6605,7 @@ class FLAssetModule extends FLFrameworkModule {
  * @Description:
 */
 var FLLoadAssetProgressType;
-(function (FLLoadAssetProgressType) {
+/*#__PURE__*/ (function (FLLoadAssetProgressType) {
     /**
      * 未知类型。
     */
@@ -6414,10 +6633,10 @@ var FLLoadAssetProgressType;
  * @Description:
  */
 class FLBaseHandle {
-    _status;
-    _asset;
-    _duration;
-    _error;
+    _status = 1 /* FLLoadAssetStatus.NotExist */;
+    _asset = null;
+    _duration = 0;
+    _error = null;
     set asset(value) {
         this._asset = value;
     }
@@ -6453,17 +6672,12 @@ class FLBaseHandle {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-05-19 09:37:49
- * @LastEditTime: 2025-06-09 21:53:10
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\handle\fl-asset-handle.ts
- * @Description:
-*/
+/**
+ * 资源加载完成句柄。
+ */
 class FLAssetHandle extends FLBaseHandle {
     static create(asset, duration, error) {
-        let handle = ReferencePool.acquire((FLAssetHandle));
+        const handle = ReferencePool.acquire((FLAssetHandle));
         handle.asset = asset;
         handle.duration = duration;
         handle.error = error;
@@ -6483,25 +6697,21 @@ class FLAssetHandle extends FLBaseHandle {
 class FlFrameworkEventArgs {
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-04-30 14:05:01
- * @LastEditTime: 2025-04-30 14:16:23
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\event-args\load-asset-agent-helper-error-event-args.ts
- * @Description:
-*/
 class LoadAssetAgentHelperErrorEventArgs extends FlFrameworkEventArgs {
-    _status;
-    _errorMessage;
+    _status = 0 /* FLLoadAssetStatus.Success */;
+    _errorMessage = null;
     /**
      * 获取加载资源状态。
-    */
-    get status() { return this._status; }
+     */
+    get status() {
+        return this._status;
+    }
     /**
      * 获取错误信息。
-    */
-    get errorMessage() { return this._errorMessage; }
+     */
+    get errorMessage() {
+        return this._errorMessage;
+    }
     constructor() {
         super();
         this.clear();
@@ -6515,32 +6725,21 @@ class LoadAssetAgentHelperErrorEventArgs extends FlFrameworkEventArgs {
      * @param status 加载资源状态。
      * @param errorMessage 错误信息。
      * @returns 创建的加载资源代理辅助器错误事件。
-    */
+     */
     static create(status, errorMessage) {
-        let eventArgs = ReferencePool.acquire(LoadAssetAgentHelperErrorEventArgs);
+        const eventArgs = ReferencePool.acquire(LoadAssetAgentHelperErrorEventArgs);
         eventArgs._status = status;
         eventArgs._errorMessage = errorMessage;
         return eventArgs;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-04-30 14:00:44
- * @LastEditTime: 2025-04-30 14:03:18
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\event-args\load-asset-agent-helper-load-complete-event-args.ts
- * @Description:
-*/
 class LoadAssetAgentHelperLoadCompleteEventArgs extends FlFrameworkEventArgs {
-    /**
-     * 资源类型
-    */
-    _asset;
+    _asset = null;
     /**
      * 获取加载的资源。
      * @returns 资源。
-    */
+     */
     get asset() {
         return this._asset;
     }
@@ -6558,9 +6757,9 @@ class LoadAssetAgentHelperLoadCompleteEventArgs extends FlFrameworkEventArgs {
      * 创建加载资源代理辅助器更新事件。
      * @param asset 加载完成的资源对象。
      * @returns 创建的加载资源代理辅助器更新事件。
-    */
+     */
     static create(asset) {
-        let eventArgs = ReferencePool.acquire(LoadAssetAgentHelperLoadCompleteEventArgs);
+        const eventArgs = ReferencePool.acquire(LoadAssetAgentHelperLoadCompleteEventArgs);
         eventArgs.asset = asset;
         return eventArgs;
     }
@@ -7350,11 +7549,13 @@ class FLObjectPoolModule extends FLFrameworkModule {
     _defaultExpiredTime = Number.MAX_SAFE_INTEGER;
     _defaultPriority = 0;
     _objectPoolMap;
+    _keyIndex;
     _cachedAllObjectPools;
     _objectPoolSortFunction;
     constructor() {
         super();
         this._objectPoolMap = new Map();
+        this._keyIndex = new Map();
         this._cachedAllObjectPools = [];
         this._objectPoolSortFunction = this.defaultObjectPoolSortFunction;
     }
@@ -7392,6 +7593,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
             objectPool.shutdown();
         }
         this._objectPoolMap.clear();
+        this._keyIndex.clear();
         this._cachedAllObjectPools.length = 0;
     }
     hasObjectPool(type, name) {
@@ -7399,9 +7601,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
             throw new FlFrameworkException("type is null");
         }
         if (typeof type === 'function' && type.prototype && type.prototype.constructor === type) {
-            // 处理 Constructor<T> 的情况
-            const typeNamePair = new TypeNamePair(type, name);
-            return this.internalHasObjectPool(typeNamePair);
+            return this.findIndexedKey(type, name) != null;
         }
         else if (typeof type === 'function') {
             // 处理 Predicate<T> 的情况
@@ -7418,9 +7618,8 @@ class FLObjectPoolModule extends FLFrameworkModule {
             throw new FlFrameworkException("type is null");
         }
         if (typeof type === 'function' && type.prototype && type.prototype.constructor === type) {
-            // 处理 Constructor<T> 的情况
-            const typeNamePair = new TypeNamePair(type, name);
-            return this.internalGetObjectPool(typeNamePair);
+            const key = this.findIndexedKey(type, name);
+            return (key ? (this._objectPoolMap.get(key) ?? null) : null);
         }
         else if (typeof type === 'function') {
             // 处理 Predicate<T> 的情况
@@ -7533,14 +7732,13 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (!objectType) {
             throw new FlFrameworkException("objectType is null");
         }
-        let typeNamePair;
-        if (objectType instanceof ObjectPoolBase) {
-            typeNamePair = new TypeNamePair(objectType.objectType, objectType.name);
+        const resolvedKey = objectType instanceof ObjectPoolBase
+            ? this.findIndexedKey(objectType.objectType, objectType.name)
+            : this.findIndexedKey(objectType, name);
+        if (!resolvedKey) {
+            return false;
         }
-        else {
-            typeNamePair = new TypeNamePair(objectType, name);
-        }
-        return this.internalDestroyObjectPool(typeNamePair);
+        return this.destroyByResolvedKey(resolvedKey);
     }
     internalDestroyObjectPool(typeNamePair) {
         if (!typeNamePair) {
@@ -7550,23 +7748,20 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (!objectPoolKey) {
             return false;
         }
+        return this.destroyByResolvedKey(objectPoolKey);
+    }
+    destroyByResolvedKey(objectPoolKey) {
         const objectPool = this._objectPoolMap.get(objectPoolKey);
         if (objectPool) {
             objectPool.shutdown();
             const removed = this._objectPoolMap.delete(objectPoolKey);
+            this.unregisterIndexedKey(objectPoolKey);
             if (removed) {
                 this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
             }
             return removed;
         }
         return false;
-    }
-    internalHasObjectPool(typeNamePair) {
-        return this.findTypeNamePair(typeNamePair) != null;
-    }
-    internalGetObjectPool(typeNamePair) {
-        const objectPoolKey = this.findTypeNamePair(typeNamePair);
-        return objectPoolKey ? this._objectPoolMap.get(objectPoolKey) : null;
     }
     internalCreateObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority) {
         if (!type) {
@@ -7575,23 +7770,48 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (this.hasObjectPool(type, name)) {
             throw new FlFrameworkException(`ObjectPool ${type.name} is already exists.`);
         }
-        const objectPool = new ObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
-        this._objectPoolMap.set(new TypeNamePair(type, name), objectPool);
+        const poolName = name ?? "";
+        const key = new TypeNamePair(type, poolName);
+        const objectPool = new ObjectPool(type, poolName, Boolean(allowMultiSpawn), autoReleaseInterval ?? this._defaultAutoReleaseInterval, capacity ?? this._defaultCapacity, expiredTime ?? this._defaultExpiredTime, priority ?? this._defaultPriority);
+        this._objectPoolMap.set(key, objectPool);
+        this.registerIndexedKey(type, poolName, key);
         this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;
     }
     findTypeNamePair(typeNamePair) {
-        for (const key of this._objectPoolMap.keys()) {
-            if (key.equals(typeNamePair)) {
-                return key;
-            }
+        if (!typeNamePair) {
+            return null;
         }
-        return null;
+        return this.findIndexedKey(typeNamePair.type, typeNamePair.name);
+    }
+    findIndexedKey(type, name) {
+        return this._keyIndex.get(type)?.get(name ?? "") ?? null;
+    }
+    registerIndexedKey(type, name, key) {
+        let byName = this._keyIndex.get(type);
+        if (!byName) {
+            byName = new Map();
+            this._keyIndex.set(type, byName);
+        }
+        byName.set(name ?? "", key);
+    }
+    unregisterIndexedKey(key) {
+        const byName = this._keyIndex.get(key.type);
+        if (!byName) {
+            return;
+        }
+        byName.delete(key.name);
+        if (byName.size === 0) {
+            this._keyIndex.delete(key.type);
+        }
     }
     defaultObjectPoolSortFunction(a, b) {
         return a.priority - b.priority;
     }
     traceObjectPoolEvent(name, objectPool) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "objectPool",
             data: {
@@ -7659,7 +7879,7 @@ var index$m = /*#__PURE__*/Object.freeze({
  * 商业 UI 运行时使用的语义化 UI 类型。
  */
 var UIKind;
-(function (UIKind) {
+/*#__PURE__*/ (function (UIKind) {
     UIKind[UIKind["Page"] = 1] = "Page";
     UIKind[UIKind["HUD"] = 2] = "HUD";
     UIKind[UIKind["Popup"] = 3] = "Popup";
@@ -7670,7 +7890,7 @@ var UIKind;
  * 标准化商业 UI 层级名称。
  */
 var UILayerName;
-(function (UILayerName) {
+/*#__PURE__*/ (function (UILayerName) {
     UILayerName[UILayerName["Page"] = 1] = "Page";
     UILayerName[UILayerName["HUD"] = 2] = "HUD";
     UILayerName[UILayerName["Popup"] = 3] = "Popup";
@@ -7681,7 +7901,7 @@ var UILayerName;
  * UI 打开意图。
  */
 var UINavigationIntent;
-(function (UINavigationIntent) {
+/*#__PURE__*/ (function (UINavigationIntent) {
     UINavigationIntent[UINavigationIntent["Auto"] = 1] = "Auto";
     UINavigationIntent[UINavigationIntent["Push"] = 2] = "Push";
     UINavigationIntent[UINavigationIntent["Replace"] = 3] = "Replace";
@@ -7693,7 +7913,7 @@ var UINavigationIntent;
  * 重复打开同一个 UIID 时的处理策略。
  */
 var UIDuplicateOpenPolicy;
-(function (UIDuplicateOpenPolicy) {
+/*#__PURE__*/ (function (UIDuplicateOpenPolicy) {
     UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["Reject"] = 1] = "Reject";
     UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["FocusExisting"] = 2] = "FocusExisting";
     UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["ReplaceExisting"] = 3] = "ReplaceExisting";
@@ -7965,7 +8185,8 @@ function cloneUINavigationPolicy(policy) {
  * @returns 默认遮罩策略。
  */
 function getDefaultUIMaskPolicy(uiKind, layer) {
-    return cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolved]) : undefined;
 }
 /**
  * 根据语义类型或层级获取默认模态策略。
@@ -7974,7 +8195,8 @@ function getDefaultUIMaskPolicy(uiKind, layer) {
  * @returns 默认模态策略。
  */
 function getDefaultUIModalPolicy(uiKind, layer) {
-    return cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolved]) : undefined;
 }
 /**
  * 根据语义类型或层级获取默认关闭策略。
@@ -7983,7 +8205,8 @@ function getDefaultUIModalPolicy(uiKind, layer) {
  * @returns 默认关闭策略。
  */
 function getDefaultUIClosePolicy(uiKind, layer) {
-    return cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolved]) : undefined;
 }
 /**
  * 根据语义类型或层级获取默认运行时特性开关。
@@ -7992,7 +8215,8 @@ function getDefaultUIClosePolicy(uiKind, layer) {
  * @returns 默认运行时特性开关。
  */
 function getDefaultUIRuntimeFeatures(uiKind, layer) {
-    return cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolved]) : undefined;
 }
 /**
  * 根据语义类型或层级获取默认导航策略。
@@ -8001,7 +8225,8 @@ function getDefaultUIRuntimeFeatures(uiKind, layer) {
  * @returns 默认导航策略。
  */
 function getDefaultUINavigationPolicy(uiKind, layer) {
-    return cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolved]) : undefined;
 }
 /**
  * 解析兼容旧同组覆盖逻辑的默认暂停标记。
@@ -8093,18 +8318,10 @@ function mergeNavigationPolicy(defaults, config, overrides) {
     return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 13:53:58
- * @LastEditTime: 2025-03-25 13:56:21
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\ui-ctrl-info.ts
- * @Description:
- */
 class UICtrlInfo {
-    _uiCtrl;
-    _paused;
-    _covered;
+    _uiCtrl = null;
+    _paused = false;
+    _covered = false;
     constructor() {
         this.clear();
     }
@@ -8140,21 +8357,11 @@ class UICtrlInfo {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-24 18:28:50
- * @LastEditTime: 2025-04-30 14:17:30
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\close-ui-ctrl-complete-event-args.ts
- * @Description:
- */
 class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroup;
-    _userData;
-    _uiBundleName;
-    _uiPrefabName;
+    _serialId = 0;
+    _uiCtrlAssetName = null;
+    _uiGroup = null;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -8177,14 +8384,14 @@ class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroup 界面所属的界面组。
      * @param userData 用户自定义数据。
-     * @return {CloseUICtrlCompleteEventArgs} 事件参数。
+     * @returns 事件参数。
      */
     static create(serialId, uiCtrlAssetName, uiGroup, userData) {
-        let args = ReferencePool.acquire(CloseUICtrlCompleteEventArgs);
+        const args = ReferencePool.acquire(CloseUICtrlCompleteEventArgs);
         args._serialId = serialId;
         args._uiCtrlAssetName = uiCtrlAssetName;
         args._uiGroup = uiGroup;
-        args._userData = userData;
+        args._userData = userData ?? null;
         return args;
     }
     clear() {
@@ -8195,107 +8402,89 @@ class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:26:03
- * @LastEditTime: 2025-03-25 10:38:52
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-dependency-asset-event-args.ts
- * @Description:
- */
 class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroupName;
-    _pauseCoverdUiCtrl;
-    _dependencyAssetName;
-    _loadedCount;
-    _totalCount;
-    _userData;
+    _serialId = 0;
+    _uiCtrlAssetName = null;
+    _uiGroupName = null;
+    _pauseCoverdUiCtrl = false;
+    _dependencyAssetName = null;
+    _loadedCount = 0;
+    _totalCount = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
     }
     /**
      * 获取序列ID。
-     *
      * @returns 返回序列ID。
-    */
+     */
     get serialId() {
         return this._serialId;
     }
     /**
      * 获取UI控件资源名称。
-     *
      * @returns 返回UI控件资源名称。
-    */
+     */
     get uiCtrlAssetName() {
         return this._uiCtrlAssetName;
     }
     /**
      * 获取UI组名称。
-     *
      * @returns 返回UI组名称。
-    */
+     */
     get uiGroupName() {
         return this._uiGroupName;
     }
     /**
      * 获取是否暂停覆盖的UI控件。
-     *
      * @returns 返回是否暂停覆盖的UI控件。
-    */
+     */
     get pauseCoverdUiCtrl() {
         return this._pauseCoverdUiCtrl;
     }
     /**
      * 获取依赖资源名称。
-     *
      * @returns 返回依赖资源名称。
-    */
+     */
     get dependencyAssetName() {
         return this._dependencyAssetName;
     }
     /**
      * 获取已加载的资源数量。
-     *
      * @returns 返回已加载的资源数量。
-    */
+     */
     get loadedCount() {
         return this._loadedCount;
     }
     /**
      * 获取总资源数量。
-     *
      * @returns 返回总资源数量。
-    */
+     */
     get totalCount() {
         return this._totalCount;
     }
     /**
      * 获取用户自定义数据。
-     *
      * @returns 返回用户自定义数据。
-    */
+     */
     get userData() {
         return this._userData;
     }
     /**
      * 创建打开界面时加载依赖资源事件。
-     *
-     * @param serialId - 序列ID，用于标识事件的唯一性。
-     * @param uiCtrlAssetName - UI控件资源名称，表示与事件相关的UI控件资源。
-     * @param uiGroupName - UI组名称，表示UI控件所属的组。
-     * @param pauseCoverdUiCtrl - 是否暂停覆盖的UI控件，控制UI控件的显示行为。
-     * @param dependencyAssetName - 依赖资源名称，表示UI控件所依赖的资源。
-     * @param loadedCount - 已加载的资源数量，用于跟踪资源加载进度。
-     * @param totalCount - 总资源数量，表示需要加载的资源总数。
-     * @param userData - 用户自定义数据，可选参数，用于传递额外的用户信息。
-     *
+     * @param serialId 序列ID。
+     * @param uiCtrlAssetName UI控件资源名称。
+     * @param uiGroupName UI组名称。
+     * @param pauseCoverdUiCtrl 是否暂停覆盖的UI控件。
+     * @param dependencyAssetName 依赖资源名称。
+     * @param loadedCount 已加载的资源数量。
+     * @param totalCount 总资源数量。
+     * @param userData 用户自定义数据。
      * @returns 返回一个初始化后的 `OpenUICtrlDependencyAssetEventArgs` 实例。
-    */
+     */
     static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoverdUiCtrl, dependencyAssetName, loadedCount, totalCount, userData) {
-        let evt = ReferencePool.acquire(OpenUICtrlDependencyAssetEventArgs);
+        const evt = ReferencePool.acquire(OpenUICtrlDependencyAssetEventArgs);
         evt._serialId = serialId;
         evt._uiCtrlAssetName = uiCtrlAssetName;
         evt._uiGroupName = uiGroupName;
@@ -8303,7 +8492,7 @@ class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
         evt._dependencyAssetName = dependencyAssetName;
         evt._loadedCount = loadedCount;
         evt._totalCount = totalCount;
-        evt._userData = userData;
+        evt._userData = userData ?? null;
         return evt;
     }
     clear() {
@@ -8318,21 +8507,13 @@ class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:42:37
- * @LastEditTime: 2025-03-29 17:02:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-failure-event-args.ts
- * @Description:
- */
 class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroupName;
-    _pauseCoveredUICtrl;
-    _errorMsg;
-    _userData;
+    _serialId = 0;
+    _uiCtrlAssetName = "";
+    _uiGroupName = "";
+    _pauseCoveredUICtrl = false;
+    _errorMsg = "";
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -8365,7 +8546,6 @@ class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
     }
     /**
      * 创建事件。
-     *
      * @param serialId 界面序列ID。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
@@ -8373,67 +8553,57 @@ class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
      * @param errorMsg 错误信息。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
-     *
-    **/
+     */
     static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUICtrl, errorMsg, userData) {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
+        const eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
         eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._errorMsg = errorMsg;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:38:38
- * @LastEditTime: 2025-03-25 10:41:14
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-success-event-args.ts
- * @Description: 打开界面成功事件。
- */
 class OpenUICtrlSuccessEventArgs extends FlFrameworkEventArgs {
-    _uiCtrl;
-    _duration;
-    _userData;
+    _uiCtrl = null;
+    _duration = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
     }
     /**
      * 获取打开成功的界面。
-    */
+     */
     get uiCtrl() {
         return this._uiCtrl;
     }
     /**
      * 获取打开界面耗时。
-    */
+     */
     get duration() {
         return this._duration;
     }
     /**
      * 获取用户自定义数据。
-    */
+     */
     get userData() {
         return this._userData;
     }
     /**
      * 创建事件。
-     *
      * @param uiCtrl 要打开的界面。
      * @param duration 打开界面耗时。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
-    */
+     */
     static create(uiCtrl, duration, userData) {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlSuccessEventArgs);
+        const eventArgs = ReferencePool.acquire(OpenUICtrlSuccessEventArgs);
         eventArgs._uiCtrl = uiCtrl;
         eventArgs._duration = duration;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -8443,76 +8613,61 @@ class OpenUICtrlSuccessEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 11:10:40
- * @LastEditTime: 2025-04-22 11:03:57
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-update-event-args.ts
- * @Description:
-*/
 class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroupName;
-    _pauseCoveredUICtrl;
-    _progress;
-    _userData;
+    _serialId = 0;
+    _uiCtrlAssetName = null;
+    _uiGroupName = null;
+    _pauseCoveredUICtrl = false;
+    _progress = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
     }
     /**
      * 获取界面组序列号。
-     *
      * @returns 返回界面组序列号。
-    **/
+     */
     get serialId() {
         return this._serialId;
     }
     /**
      * 获取界面资源名称。
-     *
      * @returns 返回界面资源名称。
-    **/
+     */
     get uiCtrlAssetName() {
         return this._uiCtrlAssetName;
     }
     /**
      * 获取界面组名称。
-     *
      * @returns 返回界面组名称。
-    **/
+     */
     get uiGroupName() {
         return this._uiGroupName;
     }
     /**
      * 获取是否暂停被覆盖的界面。
-     *
      * @returns 返回是否暂停被覆盖的界面。
-    **/
+     */
     get pauseCoveredUICtrl() {
         return this._pauseCoveredUICtrl;
     }
     /**
      * 获取进度。
-     *
      * @returns 返回进度。
-    **/
+     */
     get progress() {
         return this._progress;
     }
     /**
      * 获取用户自定义数据。
-     *
      * @returns 返回用户自定义数据。
-    **/
+     */
     get userData() {
         return this._userData;
     }
     /**
      * 创建事件参数。
-     *
      * @param serialId 界面组序列号。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
@@ -8520,15 +8675,15 @@ class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
      * @param progress 进度。
      * @param userData 用户自定义数据。
      * @returns 返回事件参数。
-    **/
+     */
     static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUICtrl, progress, userData) {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlUpdateEventArgs);
+        const eventArgs = ReferencePool.acquire(OpenUICtrlUpdateEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
         eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._progress = progress;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -8550,13 +8705,13 @@ class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
  * @Description:
  */
 class OpenUICtrlInfo {
-    _uiid;
-    _sourceUIID;
-    _loadSerialId;
-    _uiGroup;
-    _pauseCoveredUICtrl;
-    _userData;
-    _showConfig;
+    _uiid = 0;
+    _sourceUIID = 0;
+    _loadSerialId = 0;
+    _uiGroup = null;
+    _pauseCoveredUICtrl = false;
+    _userData = null;
+    _showConfig = null;
     constructor() {
         this.clear();
     }
@@ -8588,7 +8743,7 @@ class OpenUICtrlInfo {
         openUICtrlInfo._loadSerialId = loadSerialId;
         openUICtrlInfo._uiGroup = uiGroup;
         openUICtrlInfo._pauseCoveredUICtrl = pauseCoveredUICtrl;
-        openUICtrlInfo._userData = userData;
+        openUICtrlInfo._userData = userData ?? null;
         openUICtrlInfo._showConfig = showConfig ?? null;
         return openUICtrlInfo;
     }
@@ -8604,9 +8759,9 @@ class OpenUICtrlInfo {
 }
 
 class UICtrlInstanceObject extends FLObjectBase {
-    _uiCtrlAsset;
-    _uiCtrlHelper;
-    _instanceScope;
+    _uiCtrlAsset = null;
+    _uiCtrlHelper = null;
+    _instanceScope = null;
     constructor() {
         super();
         this._uiCtrlAsset = null;
@@ -8676,6 +8831,7 @@ class UIGroup {
         this._uiGroupHelper = uiGroupHelper;
         this._uiCtrlInfoList = new FLFrameworkLinkedList();
         this._cacheNode = null;
+        this._uiGroupHelper.setDepth(this._depth);
     }
     /**
      * @description: 获取界面组名称。
@@ -8725,7 +8881,7 @@ class UIGroup {
      * @return {IUICtrl}
     */
     get currentUICtrl() {
-        return this._uiCtrlInfoList.first?.value?.uiCtrl;
+        return this._uiCtrlInfoList.first?.value?.uiCtrl ?? null;
     }
     /**
      * @description: 获取界面组辅助器。
@@ -8900,15 +9056,17 @@ class UIGroup {
      * @return {void}
     */
     refresh() {
+        let bottomCursor = this._uiCtrlInfoList.last;
+        let ascendingDepth = 1;
+        while (bottomCursor && bottomCursor.value) {
+            const nextTowardTop = bottomCursor.prev;
+            bottomCursor.value.uiCtrl.onDepthChanged(this.depth, ascendingDepth++);
+            bottomCursor = nextTowardTop;
+        }
         let current = this._uiCtrlInfoList.first;
         let pause = this._pause;
         let cover = false;
-        let depth = this.uiCtrlCount;
         while (current && current.value) {
-            current.value.uiCtrl.onDepthChanged(this.depth, depth--);
-            if (!current.value) {
-                return;
-            }
             if (pause) {
                 if (!current.value.covered) {
                     current.value.covered = true;
@@ -8933,7 +9091,8 @@ class UIGroup {
                         return;
                     }
                 }
-                if (current.value.uiCtrl.pauseCoverdUICtrl) {
+                const ctrlWithAlias = current.value.uiCtrl;
+                if (ctrlWithAlias.pauseCoveredUICtrl ?? current.value.uiCtrl.pauseCoverdUICtrl) {
                     pause = true;
                 }
                 if (cover) {
@@ -9001,10 +9160,11 @@ class UIFreezeCoordinator {
     _activeSessionMap;
     _lifecycle;
     _operationVersionMap;
+    _globalEpoch = 0;
     constructor(lifecycle) {
         this._activeSessionMap = new Map();
         this._lifecycle = lifecycle ?? null;
-        this._operationVersionMap = new Map();
+        this._operationVersionMap = new WeakMap();
     }
     /**
      * 对齐当前存活 UI 控制器期望的 freeze 状态。
@@ -9054,10 +9214,8 @@ class UIFreezeCoordinator {
     releaseAll() {
         const records = [...this._activeSessionMap.values()];
         this._activeSessionMap.clear();
-        for (const uiCtrl of this._operationVersionMap.keys()) {
-            this.bumpOperationVersion(uiCtrl);
-        }
-        this._operationVersionMap.clear();
+        this._globalEpoch += 1;
+        this._operationVersionMap = new WeakMap();
         for (const record of records) {
             this.releaseSessionRecord(record);
         }
@@ -9068,7 +9226,7 @@ class UIFreezeCoordinator {
         }
         const showConfig = resolveShowConfig(uiCtrl);
         const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
-        if (!layer || layer !== UILayerName.Page) {
+        if (!layer) {
             return null;
         }
         const layerState = layerStateMap.get(layer);
@@ -9104,6 +9262,7 @@ class UIFreezeCoordinator {
         if (!capability?.supported || capability.mode === "none") {
             return;
         }
+        const operationEpoch = this._globalEpoch;
         const operationVersion = this.bumpOperationVersion(uiCtrl);
         let created = null;
         try {
@@ -9120,7 +9279,7 @@ class UIFreezeCoordinator {
                 if (!session) {
                     return;
                 }
-                if (this.getOperationVersion(uiCtrl) !== operationVersion) {
+                if (this._globalEpoch !== operationEpoch || this.getOperationVersion(uiCtrl) !== operationVersion) {
                     this.tryReleaseLooseSession(backend, session);
                     return;
                 }
@@ -9306,6 +9465,8 @@ class UIModule extends FLFrameworkModule {
     _uiCtrlRuntimeConfigMap;
     _uiCtrlSourceUIIDMap;
     _uiCtrlLoadingSourceMap;
+    _uiCtrlLoadingPromiseMap;
+    _uiCtrlLoadingListenersMap;
     _uiCtrlPendingPopupQueueMap;
     _uiCtrlAppliedModalStateMap;
     _uiNavigationEntryMap;
@@ -9343,6 +9504,8 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlRuntimeConfigMap = new Map();
         this._uiCtrlSourceUIIDMap = new Map();
         this._uiCtrlLoadingSourceMap = new Map();
+        this._uiCtrlLoadingPromiseMap = new Map();
+        this._uiCtrlLoadingListenersMap = new Map();
         this._uiCtrlPendingPopupQueueMap = new Map();
         this._uiCtrlAppliedModalStateMap = new Map();
         this._uiNavigationEntryMap = new Map();
@@ -9426,7 +9589,7 @@ class UIModule extends FLFrameworkModule {
     }
     openUICtrlSuccess = {
         add: (value) => {
-            this._openUICtrlSuccessEventHandler.subscribe(value);
+            return this._openUICtrlSuccessEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlSuccessEventHandler.unsubscribe(value);
@@ -9434,7 +9597,7 @@ class UIModule extends FLFrameworkModule {
     };
     openUICtrlFail = {
         add: (value) => {
-            this._openUICtrlFailureEventHandler.subscribe(value);
+            return this._openUICtrlFailureEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlFailureEventHandler.unsubscribe(value);
@@ -9442,7 +9605,7 @@ class UIModule extends FLFrameworkModule {
     };
     openUICtrlUpdate = {
         add: (value) => {
-            this._openUICtrlUpdateEventHandler.subscribe(value);
+            return this._openUICtrlUpdateEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlUpdateEventHandler.unsubscribe(value);
@@ -9450,7 +9613,7 @@ class UIModule extends FLFrameworkModule {
     };
     closeUICtrlComplete = {
         add: (value) => {
-            this._closeUICtrlCompleteEventHandler.subscribe(value);
+            return this._closeUICtrlCompleteEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._closeUICtrlCompleteEventHandler.unsubscribe(value);
@@ -9458,7 +9621,7 @@ class UIModule extends FLFrameworkModule {
     };
     openUICtrlDependencyAsset = {
         add: (value) => {
-            this._openUICtrlDependencyAssetEventHandler.subscribe(value);
+            return this._openUICtrlDependencyAssetEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlDependencyAssetEventHandler.unsubscribe(value);
@@ -9505,6 +9668,8 @@ class UIModule extends FLFrameworkModule {
             this._uiCtrlRuntimeConfigMap.clear();
             this._uiCtrlSourceUIIDMap.clear();
             this._uiCtrlLoadingSourceMap.clear();
+            this.rejectAndClearLoadingListeners("UIModule destroyed while UI was loading.");
+            this._uiCtrlLoadingPromiseMap.clear();
             this._uiCtrlPendingPopupQueueMap.clear();
             this._uiCtrlAppliedModalStateMap.clear();
             this._uiNavigationEntryMap.clear();
@@ -9583,7 +9748,7 @@ class UIModule extends FLFrameworkModule {
         if (!uiGroupName) {
             throw new FlFrameworkException("uiGroupName is invalid.");
         }
-        return this._uiGroupMap.get(uiGroupName);
+        return this._uiGroupMap.get(uiGroupName) ?? null;
     }
     /**
      * 是否存在界面组。
@@ -9734,7 +9899,7 @@ class UIModule extends FLFrameworkModule {
                     depthInGroup: uiCtrl.depthInGroup,
                     groupName: uiGroup.name,
                     heavyEffectsSuspended: modalState?.heavyEffectsSuspended ?? false,
-                    pauseCoveredUICtrl: uiCtrl.pauseCoverdUICtrl,
+                    pauseCoveredUICtrl: uiCtrl.pauseCoveredUICtrl ?? uiCtrl.pauseCoverdUICtrl,
                     paused: uiCtrlInfo?.paused ?? false,
                     sourceUIId: this.resolveSourceUIID(uiCtrl),
                     uiId: uiCtrl.UIID
@@ -9816,7 +9981,7 @@ class UIModule extends FLFrameworkModule {
         return true;
     }
     popToPage(UIID, userData) {
-        return this.popToPageByPredicate((uiCtrl) => uiCtrl.UIID === UIID, userData);
+        return this.popToPageByPredicate((uiCtrl) => uiCtrl.UIID === UIID || this.resolveSourceUIID(uiCtrl) === UIID, userData);
     }
     popToRoute(routeKey, userData) {
         if (!routeKey) {
@@ -9876,6 +10041,11 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
         const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        const loadingRuntimeId = this.findLoadingRuntimeUIIDBySourceUIID(UIID);
+        if (loadingRuntimeId !== null && duplicatePolicy === UIDuplicateOpenPolicy.FocusExisting) {
+            return loadingRuntimeId;
+        }
         const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
         if (duplicateUICtrl) {
             return duplicateUICtrl.UIID;
@@ -9903,6 +10073,19 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
         const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        const loadingRuntimeId = this.findLoadingRuntimeUIIDBySourceUIID(UIID);
+        if (loadingRuntimeId !== null && duplicatePolicy === UIDuplicateOpenPolicy.FocusExisting) {
+            const inFlight = this._uiCtrlLoadingPromiseMap.get(loadingRuntimeId);
+            if (inFlight) {
+                return inFlight;
+            }
+            return new Promise((resolve, reject) => {
+                const list = this._uiCtrlLoadingListenersMap.get(loadingRuntimeId) ?? [];
+                list.push({ resolve, reject });
+                this._uiCtrlLoadingListenersMap.set(loadingRuntimeId, list);
+            });
+        }
         const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
         if (duplicateUICtrl) {
             return duplicateUICtrl;
@@ -10129,7 +10312,7 @@ class UIModule extends FLFrameworkModule {
             throw error;
         }
         try {
-            return this.internalOpenUICtrl(UIID, openUICtrlInfo.sourceUIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
+            return this.internalOpenUICtrl(UIID, openUICtrlInfo.sourceUIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig ?? undefined);
         }
         finally {
             ReferencePool.release(openUICtrlInfo);
@@ -10228,7 +10411,7 @@ class UIModule extends FLFrameworkModule {
             this._uiNavigationEntryMap.set(uiCtrl, this.createRuntimeNavigationEntry(sourceUIID, runtimeShowConfig.navigationPolicy, queueMeta));
             uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUICtrl, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
-            uiCtrl.onShow(userData);
+            uiCtrl.onShow(userData ?? undefined);
             uiGroup.refresh();
             this.refreshModalState();
             if (!this._openUICtrlSuccessEventHandler.isEmpty) {
@@ -10257,7 +10440,7 @@ class UIModule extends FLFrameworkModule {
             }
             this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
-                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUICtrl, error.toString(), userData);
+                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUICtrl, error instanceof Error ? error.toString() : String(error), userData);
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
@@ -10303,11 +10486,19 @@ class UIModule extends FLFrameworkModule {
             try {
                 this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
                     loadCallbackInvoked = true;
-                    if (handle?.isSucceed) {
-                        this.loadAssetSuccessCallback(runtimeUIID, assetPath, handle.asset, handle.duration, showData);
+                    const isSucceed = Boolean(handle?.isSucceed);
+                    const loadedAsset = handle?.asset;
+                    const loadedDuration = handle?.duration ?? 0;
+                    const failStatus = handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */;
+                    const failMsg = handle?.error?.message ?? "Load UI ctrl failure.";
+                    this.releaseAssetHandleSafely(handle);
+                    if (isSucceed) {
+                        const opened = this.loadAssetSuccessCallback(runtimeUIID, assetPath, loadedAsset, loadedDuration, showData);
+                        this.settleLoadingListeners(runtimeUIID, opened, opened ? null : new FlFrameworkException(`UI ctrl ${runtimeUIID} open was cancelled.`));
                     }
                     else {
-                        this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
+                        this.loadAssetFailureCallback(assetPath, failStatus, failMsg, showData);
+                        this.settleLoadingListeners(runtimeUIID, null, new FlFrameworkException(failMsg));
                     }
                 });
             }
@@ -10317,6 +10508,7 @@ class UIModule extends FLFrameworkModule {
                 }
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+                this.settleLoadingListeners(runtimeUIID, null, error);
             }
             return null;
         }
@@ -10352,24 +10544,48 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlLoadingSerialMap.set(runtimeUIID, loadSerialId);
         this._uiCtrlLoadingLayerMap.set(runtimeUIID, targetLayer);
         const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID, loadSerialId);
-        let handle;
-        try {
-            handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
-        }
-        catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
-            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${5 /* FLLoadAssetStatus.AssetError */}, error message ${errorMessage}.`);
-        }
-        if (handle?.isSucceed) {
-            const uiCtrl = this.loadAssetSuccessCallback(runtimeUIID, assetPath, handle.asset, handle.duration, showData);
-            if (uiCtrl) {
-                return uiCtrl;
+        const loadPromise = (async () => {
+            let handle;
+            try {
+                handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
             }
-            throw new FlFrameworkException(`UI ctrl ${runtimeUIID} open was cancelled.`);
+            catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+                const ex = new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${5 /* FLLoadAssetStatus.AssetError */}, error message ${errorMessage}.`);
+                this.settleLoadingListeners(runtimeUIID, null, ex);
+                throw ex;
+            }
+            const isSucceed = Boolean(handle?.isSucceed);
+            const loadedAsset = handle?.asset;
+            const loadedDuration = handle?.duration ?? 0;
+            const failStatus = handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */;
+            const failMsg = handle?.error?.message ?? "Load UI ctrl failure.";
+            this.releaseAssetHandleSafely(handle);
+            if (isSucceed) {
+                const uiCtrl = this.loadAssetSuccessCallback(runtimeUIID, assetPath, loadedAsset, loadedDuration, showData);
+                if (uiCtrl) {
+                    this.settleLoadingListeners(runtimeUIID, uiCtrl, null);
+                    return uiCtrl;
+                }
+                const cancelEx = new FlFrameworkException(`UI ctrl ${runtimeUIID} open was cancelled.`);
+                this.settleLoadingListeners(runtimeUIID, null, cancelEx);
+                throw cancelEx;
+            }
+            this.loadAssetFailureCallback(assetPath, failStatus, failMsg, showData);
+            const failEx = new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${failStatus}, error message ${failMsg}.`);
+            this.settleLoadingListeners(runtimeUIID, null, failEx);
+            throw failEx;
+        })();
+        this._uiCtrlLoadingPromiseMap.set(runtimeUIID, loadPromise);
+        try {
+            return await loadPromise;
         }
-        this.loadAssetFailureCallback(assetPath, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load UI ctrl failure.", showData);
-        throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */}.`);
+        finally {
+            if (this._uiCtrlLoadingPromiseMap.get(runtimeUIID) === loadPromise) {
+                this._uiCtrlLoadingPromiseMap.delete(runtimeUIID);
+            }
+        }
     }
     resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, legacyUserData, legacyPauseCoveredUICtrl) {
         const normalizedShowConfig = normalizeUIShowConfig(showConfig);
@@ -10599,8 +10815,14 @@ class UIModule extends FLFrameworkModule {
     }
     prepareDuplicateOpen(sourceUIID, openOptions) {
         const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
-        if (this.isSourceUIIDLoading(sourceUIID) && duplicatePolicy !== UIDuplicateOpenPolicy.StackNew) {
-            throw new FlFrameworkException(`UI ctrl ${sourceUIID} is loading.`);
+        const loadingRuntimeId = this.findLoadingRuntimeUIIDBySourceUIID(sourceUIID);
+        if (loadingRuntimeId !== null && duplicatePolicy !== UIDuplicateOpenPolicy.StackNew) {
+            if (duplicatePolicy === UIDuplicateOpenPolicy.ReplaceExisting) {
+                this.closeUICtrl(loadingRuntimeId, openOptions.userData);
+            }
+            else {
+                throw new FlFrameworkException(`UI ctrl ${sourceUIID} is loading.`);
+            }
         }
         const existingUICtrl = this.getLoadedUICtrlsBySourceUIID(sourceUIID)[0] ?? null;
         if (!existingUICtrl) {
@@ -10677,12 +10899,40 @@ class UIModule extends FLFrameworkModule {
         return this._uiCtrlSourceUIIDMap.get(uiCtrl) ?? uiCtrl.UIID;
     }
     isSourceUIIDLoading(sourceUIID) {
-        for (const loadingSourceUIID of this._uiCtrlLoadingSourceMap.values()) {
+        return this.findLoadingRuntimeUIIDBySourceUIID(sourceUIID) !== null;
+    }
+    findLoadingRuntimeUIIDBySourceUIID(sourceUIID) {
+        for (const [runtimeUIID, loadingSourceUIID] of this._uiCtrlLoadingSourceMap.entries()) {
             if (loadingSourceUIID === sourceUIID) {
-                return true;
+                return runtimeUIID;
             }
         }
-        return false;
+        return null;
+    }
+    settleLoadingListeners(runtimeUIID, uiCtrl, error) {
+        const listeners = this._uiCtrlLoadingListenersMap.get(runtimeUIID);
+        if (!listeners || listeners.length === 0) {
+            return;
+        }
+        this._uiCtrlLoadingListenersMap.delete(runtimeUIID);
+        for (const listener of listeners) {
+            if (uiCtrl) {
+                listener.resolve(uiCtrl);
+            }
+            else {
+                listener.reject(error ?? new FlFrameworkException(`UI ctrl ${runtimeUIID} failed to open.`));
+            }
+        }
+    }
+    releaseAssetHandleSafely(handle) {
+        if (handle && typeof handle.clear === "function") {
+            try {
+                ReferencePool.release(handle);
+            }
+            catch {
+                // Ignore plain non-pooled mock handles in unit tests.
+            }
+        }
     }
     getLoadedUICtrlsBySourceUIID(sourceUIID) {
         return this.getAllLoadedUICtrls()
@@ -10849,21 +11099,33 @@ class UIModule extends FLFrameworkModule {
         this.rejectPopupQueueEntry(targetEntry, new FlFrameworkException(`Queued popup ${targetEntry.runtimeUIID} was cancelled.`), eventName);
     }
     dropExpiredPopupQueueEntries() {
-        if (this._popupQueue.length <= 0) {
+        const len = this._popupQueue.length;
+        if (len <= 0) {
             return;
         }
         const now = Date.now();
-        const aliveEntries = [];
-        for (const entry of this._popupQueue) {
+        let hasExpired = false;
+        for (let i = 0; i < len; i += 1) {
+            const exp = this._popupQueue[i].expiresAt;
+            if (exp != null && exp <= now) {
+                hasExpired = true;
+                break;
+            }
+        }
+        if (!hasExpired) {
+            return;
+        }
+        let writeIndex = 0;
+        for (let i = 0; i < len; i += 1) {
+            const entry = this._popupQueue[i];
             if (entry.expiresAt != null && entry.expiresAt <= now) {
                 this.rejectPopupQueueEntry(entry, new FlFrameworkException(`Queued popup ${entry.runtimeUIID} expired.`), "ui.popup.expired");
             }
             else {
-                aliveEntries.push(entry);
+                this._popupQueue[writeIndex++] = entry;
             }
         }
-        this._popupQueue.length = 0;
-        this._popupQueue.push(...aliveEntries);
+        this._popupQueue.length = writeIndex;
     }
     processPopupQueue() {
         if (this._isShutdown || this._isProcessingPopupQueue || this._isInterruptingPopup || this._popupQueue.length <= 0) {
@@ -10893,6 +11155,18 @@ class UIModule extends FLFrameworkModule {
             this._isProcessingPopupQueue = false;
             this.processPopupQueue();
         });
+    }
+    rejectAndClearLoadingListeners(reason) {
+        if (this._uiCtrlLoadingListenersMap.size <= 0) {
+            return;
+        }
+        const error = new FlFrameworkException(reason);
+        for (const listeners of this._uiCtrlLoadingListenersMap.values()) {
+            for (const listener of listeners) {
+                listener.reject(error);
+            }
+        }
+        this._uiCtrlLoadingListenersMap.clear();
     }
     rejectAndClearPopupQueue(reason) {
         if (this._popupQueue.length <= 0) {
@@ -11167,6 +11441,9 @@ class UIModule extends FLFrameworkModule {
         this.disposeAssetScopeSafely(sessionScope);
     }
     traceUIEvent(name, data, severity = "info") {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "ui",
             data,
@@ -11207,79 +11484,310 @@ function contextToShowConfig(context) {
     });
 }
 
-function calculateVirtualListRange(viewport) {
+function normalizePositiveSize(raw, fallback) {
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+function normalizeNonNegative(raw) {
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+function normalizeLayout(viewport) {
     const rawItemCount = Number.isFinite(viewport.itemCount) ? viewport.itemCount : 0;
-    const rawItemSize = Number.isFinite(viewport.itemSize) ? viewport.itemSize : 1;
-    const rawViewportSize = Number.isFinite(viewport.viewportSize) ? viewport.viewportSize : 0;
-    const rawScrollOffset = Number.isFinite(viewport.scrollOffset) ? viewport.scrollOffset : 0;
     const rawOverscan = Number.isFinite(viewport.overscan) ? viewport.overscan : 1;
-    const itemCount = Math.max(0, Math.floor(rawItemCount));
-    const itemSize = Math.max(1, rawItemSize);
-    const viewportSize = Math.max(0, rawViewportSize);
-    const scrollOffset = Math.max(0, rawScrollOffset);
-    const overscan = Math.max(0, Math.floor(rawOverscan));
-    if (itemCount === 0 || viewportSize === 0) {
+    const rawColumns = Number.isFinite(viewport.columns) ? viewport.columns : 1;
+    return {
+        itemCount: Math.max(0, Math.floor(rawItemCount)),
+        itemSize: normalizePositiveSize(viewport.itemSize, 1),
+        viewportSize: normalizeNonNegative(viewport.viewportSize),
+        scrollOffset: normalizeNonNegative(viewport.scrollOffset),
+        overscan: Math.max(0, Math.floor(rawOverscan)),
+        columns: Math.max(1, Math.floor(rawColumns)),
+        rowGap: normalizeNonNegative(viewport.rowGap),
+        columnGap: normalizeNonNegative(viewport.columnGap),
+        crossItemSize: normalizeNonNegative(viewport.crossItemSize),
+        paddingStart: normalizeNonNegative(viewport.paddingStart),
+        paddingEnd: normalizeNonNegative(viewport.paddingEnd),
+        itemSizeResolver: typeof viewport.itemSizeResolver === "function" ? viewport.itemSizeResolver : undefined
+    };
+}
+function buildVariableOffsets(itemCount, defaultSize, rowGap, paddingStart, resolver) {
+    const offsets = new Float64Array(itemCount);
+    const sizes = new Float64Array(itemCount);
+    let cursor = paddingStart;
+    for (let i = 0; i < itemCount; i++) {
+        const resolved = resolver(i);
+        const size = typeof resolved === "number" && Number.isFinite(resolved) && resolved > 0 ? resolved : defaultSize;
+        offsets[i] = cursor;
+        sizes[i] = size;
+        cursor += size + (i + 1 < itemCount ? rowGap : 0);
+    }
+    return { offsets, sizes, contentEnd: cursor };
+}
+function findFirstVisibleVariableIndex(offsets, sizes, targetScroll) {
+    let low = 0;
+    let high = offsets.length - 1;
+    let answer = offsets.length - 1;
+    while (low <= high) {
+        const mid = (low + high) >>> 1;
+        if (offsets[mid] + sizes[mid] > targetScroll) {
+            answer = mid;
+            high = mid - 1;
+        }
+        else {
+            low = mid + 1;
+        }
+    }
+    return answer;
+}
+function findLastVisibleVariableIndex(offsets, viewportEnd, minIndex) {
+    let low = minIndex;
+    let high = offsets.length - 1;
+    let answer = minIndex;
+    while (low <= high) {
+        const mid = (low + high) >>> 1;
+        if (offsets[mid] < viewportEnd) {
+            answer = mid;
+            low = mid + 1;
+        }
+        else {
+            high = mid - 1;
+        }
+    }
+    return answer;
+}
+/**
+ * 计算虚拟列表可见区间（纯函数，支持单列、多列网格与不等高模式）。
+ * @param viewport 视口与布局参数。
+ * @returns 可见范围描述。
+ */
+function calculateVirtualListRange(viewport) {
+    const layout = normalizeLayout(viewport);
+    const { itemCount, itemSize, viewportSize, scrollOffset, overscan, columns, rowGap, paddingStart, paddingEnd, itemSizeResolver } = layout;
+    if (itemCount === 0) {
         return {
             startIndex: 0,
             endIndex: -1,
             visibleCount: 0,
-            totalSize: itemCount * itemSize,
+            totalSize: paddingStart + paddingEnd,
             offsetBefore: 0
         };
     }
-    const rawStart = Math.floor(scrollOffset / itemSize);
-    const rawVisibleCount = Math.ceil(viewportSize / itemSize);
-    const startIndex = Math.max(0, rawStart - overscan);
-    const endIndex = Math.min(itemCount - 1, rawStart + rawVisibleCount + overscan);
+    if (columns === 1 && itemSizeResolver) {
+        const { offsets, sizes, contentEnd } = buildVariableOffsets(itemCount, itemSize, rowGap, paddingStart, itemSizeResolver);
+        const totalSize = contentEnd + paddingEnd;
+        if (viewportSize === 0) {
+            return {
+                startIndex: 0,
+                endIndex: -1,
+                visibleCount: 0,
+                totalSize,
+                offsetBefore: 0
+            };
+        }
+        const firstRaw = findFirstVisibleVariableIndex(offsets, sizes, scrollOffset);
+        const lastRaw = findLastVisibleVariableIndex(offsets, scrollOffset + viewportSize, firstRaw);
+        const startIndex = Math.max(0, firstRaw - overscan);
+        const endIndex = Math.min(itemCount - 1, lastRaw + overscan);
+        return {
+            startIndex,
+            endIndex,
+            visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
+            totalSize,
+            offsetBefore: offsets[startIndex]
+        };
+    }
+    const rowCount = Math.ceil(itemCount / columns);
+    const rowStride = itemSize + rowGap;
+    const totalSize = paddingStart + rowCount * itemSize + Math.max(0, rowCount - 1) * rowGap + paddingEnd;
+    if (viewportSize === 0) {
+        return {
+            startIndex: 0,
+            endIndex: -1,
+            visibleCount: 0,
+            totalSize,
+            offsetBefore: 0
+        };
+    }
+    const adjustedScroll = Math.max(0, scrollOffset - paddingStart);
+    const rawStartRow = Math.min(rowCount - 1, Math.floor(adjustedScroll / rowStride));
+    const viewportEnd = Math.max(0, scrollOffset + viewportSize - paddingStart);
+    const rawEndRow = Math.min(rowCount - 1, Math.max(rawStartRow, Math.floor(viewportEnd / rowStride)));
+    const startRow = Math.max(0, rawStartRow - overscan);
+    const endRow = Math.min(rowCount - 1, rawEndRow + overscan);
+    const startIndex = startRow * columns;
+    const endIndex = Math.min(itemCount - 1, (endRow + 1) * columns - 1);
+    const offsetBefore = startRow === 0 && paddingStart === 0 ? 0 : paddingStart + startRow * rowStride;
     return {
         startIndex,
         endIndex,
         visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
-        totalSize: itemCount * itemSize,
-        offsetBefore: startIndex * itemSize
+        totalSize,
+        offsetBefore
     };
 }
+/**
+ * 跨引擎虚拟列表/虚拟网格状态控制器。
+ * 在滚动未跨越可见索引边界且数据源未变化时自动复用上一帧渲染结果，实现滚动热路径零对象分配。
+ */
 class VirtualListController {
     _items = [];
     _getKey = (_, index) => index;
+    _dataVersion = 0;
+    _cachedMeasureKey = "";
+    _cachedMeasureResolver;
+    _cachedOffsets = null;
+    _cachedSizes = null;
+    _cachedContentEnd = 0;
+    _cachedFrameSignature = "";
+    _cachedFrameResolver;
+    _cachedFrame = null;
+    /**
+     * 绑定或更新完整数据源（自动触发测量与渲染缓存失效）。
+     * @param source 数据源描述。
+     */
     setDataSource(source) {
         this._items = source.items;
         this._getKey = source.getKey ?? ((_, index) => index);
+        this.invalidate();
     }
+    /**
+     * 当外部原地修改数组内容或不等高尺寸发生变化时，手动标记缓存失效。
+     */
+    invalidate() {
+        this._dataVersion += 1;
+        this._cachedOffsets = null;
+        this._cachedSizes = null;
+        this._cachedFrame = null;
+    }
+    /** 当前数据源总条数。 */
     get itemCount() {
         return this._items.length;
     }
+    /**
+     * 根据当前视口采样输出可见条目视图帧。
+     * @param viewport 视口与布局配置。
+     * @returns 可见范围与条目描述。
+     */
     render(viewport) {
-        const safeItemSize = Math.max(1, Number.isFinite(viewport.itemSize) ? viewport.itemSize : 1);
-        const range = calculateVirtualListRange({
+        const layout = normalizeLayout({
             ...viewport,
-            itemSize: safeItemSize,
             itemCount: this._items.length
         });
+        let range;
+        let varOffsets = null;
+        let varSizes = null;
+        if (layout.columns === 1 && layout.itemSizeResolver && layout.itemCount > 0) {
+            const measureKey = `${this._dataVersion}|${layout.itemCount}|${layout.itemSize}|${layout.rowGap}|${layout.paddingStart}`;
+            if (this._cachedOffsets &&
+                this._cachedSizes &&
+                this._cachedMeasureKey === measureKey &&
+                this._cachedMeasureResolver === layout.itemSizeResolver) {
+                varOffsets = this._cachedOffsets;
+                varSizes = this._cachedSizes;
+            }
+            else {
+                const built = buildVariableOffsets(layout.itemCount, layout.itemSize, layout.rowGap, layout.paddingStart, layout.itemSizeResolver);
+                varOffsets = built.offsets;
+                varSizes = built.sizes;
+                this._cachedOffsets = varOffsets;
+                this._cachedSizes = varSizes;
+                this._cachedContentEnd = built.contentEnd;
+                this._cachedMeasureKey = measureKey;
+                this._cachedMeasureResolver = layout.itemSizeResolver;
+            }
+            const totalSize = this._cachedContentEnd + layout.paddingEnd;
+            if (layout.viewportSize === 0) {
+                range = {
+                    startIndex: 0,
+                    endIndex: -1,
+                    visibleCount: 0,
+                    totalSize,
+                    offsetBefore: 0
+                };
+            }
+            else {
+                const firstRaw = findFirstVisibleVariableIndex(varOffsets, varSizes, layout.scrollOffset);
+                const lastRaw = findLastVisibleVariableIndex(varOffsets, layout.scrollOffset + layout.viewportSize, firstRaw);
+                const startIndex = Math.max(0, firstRaw - layout.overscan);
+                const endIndex = Math.min(layout.itemCount - 1, lastRaw + layout.overscan);
+                range = {
+                    startIndex,
+                    endIndex,
+                    visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
+                    totalSize,
+                    offsetBefore: varOffsets[startIndex]
+                };
+            }
+        }
+        else {
+            range = calculateVirtualListRange(layout);
+        }
+        const frameSignature = `${this._dataVersion}|${range.startIndex}|${range.endIndex}|${range.totalSize}|${range.offsetBefore}|${layout.itemSize}|${layout.columns}|${layout.rowGap}|${layout.columnGap}|${layout.crossItemSize}|${layout.paddingStart}`;
+        if (this._cachedFrame &&
+            this._cachedFrameSignature === frameSignature &&
+            this._cachedFrameResolver === layout.itemSizeResolver) {
+            return this._cachedFrame;
+        }
         const views = [];
+        const rowStride = layout.itemSize + layout.rowGap;
+        const colStride = layout.crossItemSize + layout.columnGap;
         for (let index = range.startIndex; index <= range.endIndex; index += 1) {
             const item = this._items[index];
             if (item === undefined) {
                 continue;
             }
+            const rowIndex = layout.columns === 1 ? index : Math.floor(index / layout.columns);
+            const columnIndex = layout.columns === 1 ? 0 : index % layout.columns;
+            const offset = varOffsets ? varOffsets[index] : layout.paddingStart + rowIndex * rowStride;
+            const size = varSizes ? varSizes[index] : layout.itemSize;
+            const crossOffset = columnIndex === 0 ? 0 : columnIndex * colStride;
             views.push({
                 index,
                 item,
                 key: this._getKey(item, index),
-                offset: index * safeItemSize,
-                size: safeItemSize
+                offset,
+                size,
+                rowIndex,
+                columnIndex,
+                crossOffset
             });
         }
-        return {
+        const frame = {
             range,
             items: views
         };
+        this._cachedFrameSignature = frameSignature;
+        this._cachedFrameResolver = layout.itemSizeResolver;
+        this._cachedFrame = frame;
+        return frame;
     }
-    getScrollOffsetForIndex(index, itemSize) {
+    /**
+     * 计算滚动至指定数据下标所需的主轴偏移量。
+     * @param index 目标数据下标。
+     * @param itemSizeOrOptions 单条尺寸或完整布局参数（含 `columns` / `rowGap` / `itemSizeResolver`）。
+     * @returns 目标滚动偏移量。
+     */
+    getScrollOffsetForIndex(index, itemSizeOrOptions) {
+        if (this._items.length === 0) {
+            return 0;
+        }
         const safeIndex = Number.isFinite(index) ? Math.floor(index) : 0;
-        const safeItemSize = Math.max(1, Number.isFinite(itemSize) ? itemSize : 1);
-        const normalizedIndex = Math.min(Math.max(0, safeIndex), Math.max(0, this._items.length - 1));
-        return normalizedIndex * safeItemSize;
+        const normalizedIndex = Math.min(Math.max(0, safeIndex), this._items.length - 1);
+        if (typeof itemSizeOrOptions === "number") {
+            const safeItemSize = normalizePositiveSize(itemSizeOrOptions, 1);
+            return normalizedIndex * safeItemSize;
+        }
+        const layout = normalizeLayout({
+            ...itemSizeOrOptions,
+            itemCount: this._items.length,
+            scrollOffset: 0,
+            viewportSize: 1
+        });
+        if (layout.columns === 1 && layout.itemSizeResolver) {
+            const { offsets } = buildVariableOffsets(layout.itemCount, layout.itemSize, layout.rowGap, layout.paddingStart, layout.itemSizeResolver);
+            return offsets[normalizedIndex];
+        }
+        const rowIndex = Math.floor(normalizedIndex / layout.columns);
+        return layout.paddingStart + rowIndex * (layout.itemSize + layout.rowGap);
     }
 }
 
@@ -11328,18 +11836,10 @@ var index$l = /*#__PURE__*/Object.freeze({
     resolveUILayerName: resolveUILayerName
 });
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-30 17:35:45
- * @LastEditTime: 2025-03-31 16:32:59
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\entity-instance-object.ts
- * @Description:
- */
 class EntityInstanceObject extends FLObjectBase {
-    _entityAsset;
-    _entityHelper;
-    _instanceScope;
+    _entityAsset = null;
+    _entityHelper = null;
+    _instanceScope = null;
     constructor() {
         super();
         this._entityAsset = null;
@@ -11353,7 +11853,7 @@ class EntityInstanceObject extends FLObjectBase {
         if (!entityHelper) {
             throw new FlFrameworkException("EntityInstanceObject entityHelper is invalid.");
         }
-        let instanceObject = ReferencePool.acquire(EntityInstanceObject);
+        const instanceObject = ReferencePool.acquire(EntityInstanceObject);
         instanceObject.init(entityInstance, name);
         instanceObject._entityAsset = entityAsset;
         instanceObject._entityHelper = entityHelper;
@@ -11590,19 +12090,11 @@ class EntityGroup {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-30 17:03:38
- * @LastEditTime: 2025-03-31 16:53:32
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\entity-info.ts
- * @Description: 实体信息。
-*/
 class EntityInfo {
-    _entity;
-    _status;
-    _parentEntity;
-    _childEntities;
+    _entity = null;
+    _status = 0 /* EntityStatus.Unknown */;
+    _parentEntity = null;
+    _childEntities = [];
     constructor(entity) {
         this._entity = entity;
         this._status = 0 /* EntityStatus.Unknown */;
@@ -11674,19 +12166,11 @@ class EntityInfo {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:52:28
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\hide-entity-complete-event-args.ts
- * @Description:
-*/
 class HideEntityCompleteEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroup;
-    _userData;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroup = null;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -11710,13 +12194,13 @@ class HideEntityCompleteEventArgs extends FlFrameworkEventArgs {
      * @param entityGroup 实体所属的实体组。
      * @param userData 用户自定义数据。
      * @returns 创建的隐藏实体完成事件。
-    */
+     */
     static create(entityId, entityAssetName, entityGroup, userData) {
-        let eventArgs = ReferencePool.acquire(HideEntityCompleteEventArgs);
+        const eventArgs = ReferencePool.acquire(HideEntityCompleteEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroup = entityGroup;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -11727,22 +12211,14 @@ class HideEntityCompleteEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:52:57
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-dependency-event-args.ts
- * @Description:
-*/
 class ShowEntityDependencyAssetEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroupName;
-    _dependencyAssetName;
-    _loadedCount;
-    _totalCount;
-    _userData;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroupName = null;
+    _dependencyAssetName = null;
+    _loadedCount = 0;
+    _totalCount = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -11778,16 +12254,16 @@ class ShowEntityDependencyAssetEventArgs extends FlFrameworkEventArgs {
      * @param totalCount 总共加载依赖资源数量。
      * @param userData 用户自定义数据。
      * @returns 创建的显示实体时加载依赖资源事件。
-    */
+     */
     static create(entityId, entityAssetName, entityGroupName, dependencyAssetName, loadedCount, totalCount, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntityDependencyAssetEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntityDependencyAssetEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._dependencyAssetName = dependencyAssetName;
         eventArgs._loadedCount = loadedCount;
         eventArgs._totalCount = totalCount;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -11801,20 +12277,12 @@ class ShowEntityDependencyAssetEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:51:34
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-failure-event-args.ts
- * @Description:
-*/
 class ShowEntityFailureEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroupName;
-    _userData;
-    _errorMessage;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroupName = null;
+    _userData = null;
+    _errorMessage = null;
     constructor() {
         super();
         this.clear();
@@ -11835,21 +12303,21 @@ class ShowEntityFailureEventArgs extends FlFrameworkEventArgs {
         return this._userData;
     }
     /**
-     * 创建隐藏实体完成事件。
+     * 创建显示实体失败事件。
      * @param entityId 实体编号。
      * @param entityAssetName 实体资源名称。
      * @param entityGroupName 实体所属的实体组名称。
      * @param errorMessage 错误信息。
      * @param userData 用户自定义数据。
-     * @returns 创建的隐藏实体完成事件。
-    */
+     * @returns 创建的显示实体失败事件。
+     */
     static create(entityId, entityAssetName, entityGroupName, errorMessage, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntityFailureEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntityFailureEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._errorMessage = errorMessage;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -11861,18 +12329,10 @@ class ShowEntityFailureEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:34:00
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-success-event-args.ts
- * @Description:
-*/
 class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
-    _entity;
-    _duration;
-    _userData;
+    _entity = null;
+    _duration = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -11892,12 +12352,12 @@ class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
      * @param duration 显示耗时。
      * @param userData 用户自定义数据。
      * @returns 创建的显示实体成功事件。
-    */
+     */
     static create(entity, duration, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
         eventArgs._entity = entity;
         eventArgs._duration = duration;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -11907,20 +12367,12 @@ class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:51:25
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-update-event-args.ts
- * @Description:
-*/
 class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroupName;
-    _userData;
-    _progress;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroupName = null;
+    _userData = null;
+    _progress = 0;
     constructor() {
         super();
         this.clear();
@@ -11941,21 +12393,21 @@ class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
         return this._entityAssetName;
     }
     /**
-     * 创建隐藏实体完成事件。
+     * 创建显示实体进度更新事件。
      * @param entityId 实体编号。
      * @param entityAssetName 实体资源名称。
      * @param entityGroupName 实体所属的实体组名称。
      * @param progress 显示实体进度。
      * @param userData 用户自定义数据。
-     * @returns 创建的隐藏实体完成事件。
-    */
+     * @returns 创建的显示实体进度更新事件。
+     */
     static create(entityId, entityAssetName, entityGroupName, progress, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntityUpdateEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntityUpdateEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._progress = progress;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -11979,12 +12431,12 @@ class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
  * 实体显示请求上下文。
  */
 class ShowEntityInfo {
-    _serialId;
-    _entityId;
-    _entityGroup;
-    _userData;
-    _entityAssetName;
-    _prefabLoadConfig;
+    _serialId = 0;
+    _entityId = 0;
+    _entityGroup = null;
+    _userData = null;
+    _entityAssetName = "";
+    _prefabLoadConfig = null;
     constructor() {
         this.clear();
     }
@@ -12027,7 +12479,7 @@ class ShowEntityInfo {
         info._serialId = serialId;
         info._entityId = entityId;
         info._entityGroup = entityGroup;
-        info._userData = userData;
+        info._userData = userData ?? null;
         info._entityAssetName = entityAssetName ?? "";
         info._prefabLoadConfig = prefabLoadConfig ?? null;
         return info;
@@ -12106,7 +12558,7 @@ class EntityModule extends FLFrameworkModule {
     }
     showEntitySuccess = {
         add: (value) => {
-            this._showEntitySuccessEventHandler.subscribe(value);
+            return this._showEntitySuccessEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntitySuccessEventHandler.unsubscribe(value);
@@ -12114,7 +12566,7 @@ class EntityModule extends FLFrameworkModule {
     };
     showEntityFailure = {
         add: (value) => {
-            this._showEntityFailureEventHandler.subscribe(value);
+            return this._showEntityFailureEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntityFailureEventHandler.unsubscribe(value);
@@ -12122,7 +12574,7 @@ class EntityModule extends FLFrameworkModule {
     };
     showEntityUpdate = {
         add: (value) => {
-            this._showEntityUpdateEventHandler.subscribe(value);
+            return this._showEntityUpdateEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntityUpdateEventHandler.unsubscribe(value);
@@ -12130,7 +12582,7 @@ class EntityModule extends FLFrameworkModule {
     };
     showEntityDependencyAsset = {
         add: (value) => {
-            this._showEntityDependencyAssetEventHandler.subscribe(value);
+            return this._showEntityDependencyAssetEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntityDependencyAssetEventHandler.unsubscribe(value);
@@ -12138,7 +12590,7 @@ class EntityModule extends FLFrameworkModule {
     };
     hideEntityComplete = {
         add: (value) => {
-            this._hideEntityCompleteEventHandler.subscribe(value);
+            return this._hideEntityCompleteEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._hideEntityCompleteEventHandler.unsubscribe(value);
@@ -12196,11 +12648,17 @@ class EntityModule extends FLFrameworkModule {
         }
         this._objectPoolManager = objectPoolManager;
     }
+    setObjectPoolModule(objectPoolManager) {
+        this.setObjectPoolManager(objectPoolManager);
+    }
     setFLAssetManager(assetManager) {
         if (!assetManager) {
             throw new FlFrameworkException("FLAssetManager is invalid.");
         }
         this._assetManager = assetManager;
+    }
+    setAssetModule(assetManager) {
+        this.setFLAssetManager(assetManager);
     }
     setEntityHelper(entityHelper) {
         if (!entityHelper) {
@@ -12218,7 +12676,7 @@ class EntityModule extends FLFrameworkModule {
         if (!entityGroupName) {
             throw new FlFrameworkException("Entity group name is invalid.");
         }
-        return this._entityGroupMap.get(entityGroupName);
+        return this._entityGroupMap.get(entityGroupName) ?? null;
     }
     getAllEntityGroups(outList) {
         outList = outList || [];
@@ -12402,13 +12860,19 @@ class EntityModule extends FLFrameworkModule {
             const showEntityInfo = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
             let loadCallbackInvoked = false;
             try {
-                this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
+                this._assetManager.loadPrefab(loadBundleName ?? "", loadPrefabPath, (handle) => {
                     loadCallbackInvoked = true;
-                    if (handle?.isSucceed) {
-                        this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, showEntityInfo);
+                    const isSucceed = Boolean(handle?.isSucceed);
+                    const loadedAsset = handle?.asset;
+                    const loadedDuration = handle?.duration ?? 0;
+                    const failStatus = handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */;
+                    const failMsg = handle?.error?.message ?? "Load entity failure.";
+                    this.releaseAssetHandleSafely(handle);
+                    if (isSucceed) {
+                        this.loadAssetSuccessCallback(entityCacheAssetName, loadedAsset, loadedDuration, showEntityInfo);
                     }
                     else {
-                        this.loadAssetFailureCallback(entityCacheAssetName, handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */, handle?.error?.message ?? "Load entity failure.", showEntityInfo);
+                        this.loadAssetFailureCallback(entityCacheAssetName, failStatus, failMsg, showEntityInfo);
                     }
                 });
             }
@@ -12421,7 +12885,7 @@ class EntityModule extends FLFrameworkModule {
             }
             return;
         }
-        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData, prefabLoadConfig);
+        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData ?? null, prefabLoadConfig);
     }
     showEntityAsync(entityId, entityAssetName, entityGroupName, priority, userData) {
         return new Promise((resolve, reject) => {
@@ -12628,7 +13092,7 @@ class EntityModule extends FLFrameworkModule {
             throw new FlFrameworkException(`Can not find parent entity ${entityId}.`);
         }
         while (parentEntityInfo.childEntityCount > 0) {
-            let childEntity = parentEntityInfo.getChildEntity();
+            const childEntity = parentEntityInfo.getChildEntity();
             this.detachEntity(childEntity.id, userData);
         }
     }
@@ -12655,7 +13119,7 @@ class EntityModule extends FLFrameworkModule {
             entityInfo.status = 2 /* EntityStatus.Inited */;
             entityGroup.addEntity(entity);
             entityInfo.status = 3 /* EntityStatus.WillShow */;
-            entity.onShow(userData);
+            entity.onShow(userData ?? undefined);
             entityInfo.status = 4 /* EntityStatus.Showed */;
             if (!this._showEntitySuccessEventHandler.isEmpty) {
                 const showEntitySuccessEventArgs = ShowEntitySuccessEventArgs.create(entity, duration, userData);
@@ -12990,7 +13454,21 @@ class EntityModule extends FLFrameworkModule {
         this._entitySessionScopeMap.delete(entity);
         this.disposeAssetScopeSafely(sessionScope);
     }
+    releaseAssetHandleSafely(handle) {
+        if (!handle || typeof handle !== "object" || typeof handle.clear !== "function") {
+            return;
+        }
+        try {
+            ReferencePool.release(handle);
+        }
+        catch {
+            // Custom test helpers may pass non-pooled handles.
+        }
+    }
     traceEntityEvent(name, data, severity = "info") {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "entity",
             data,
@@ -13164,11 +13642,11 @@ class ProcedureModule extends FLFrameworkModule {
     /**
      * 获取指定流程实例。
      * @param procedureType 流程类型。
-     * @returns 流程实例。
+     * @returns 流程实例，不存在时返回 `null`。
      */
     getProcedure(procedureType) {
         this.ensureInitialized();
-        return this._procedureFsm.getState(procedureType);
+        return this._procedureFsm.getState(procedureType) ?? null;
     }
     /**
      * 导出当前流程模块诊断快照。
@@ -13342,11 +13820,11 @@ var index$i = /*#__PURE__*/Object.freeze({
  * @Description: HTTP 结果引用池对象
  */
 class HttpBaseResult {
-    status;
+    status = 0;
     httpStatus;
-    statusText;
-    data;
-    headers;
+    statusText = "";
+    data = null;
+    headers = null;
     expire;
     static create(status, statusText, data, httpStatus) {
         const result = ReferencePool.acquire(HttpBaseResult);
@@ -13375,9 +13853,17 @@ class HttpBaseResult {
  * @Description:
  */
 var HttpCodeEnum;
-(function (HttpCodeEnum) {
+/*#__PURE__*/ (function (HttpCodeEnum) {
     HttpCodeEnum[HttpCodeEnum["SUCCESS"] = 0] = "SUCCESS";
     HttpCodeEnum[HttpCodeEnum["StatusError"] = 201] = "StatusError";
+    /**
+     * 响应或网络传输异常。
+     */
+    HttpCodeEnum[HttpCodeEnum["ResponseError"] = 301] = "ResponseError";
+    /**
+     * 响应异常（保留历史拼写兼容）。
+     * @deprecated 请改用 `HttpCodeEnum.ResponseError`。
+     */
     HttpCodeEnum[HttpCodeEnum["ResopnseError"] = 301] = "ResopnseError";
     HttpCodeEnum[HttpCodeEnum["TimeOutError"] = 302] = "TimeOutError";
     HttpCodeEnum[HttpCodeEnum["AbortError"] = 303] = "AbortError";
@@ -13399,7 +13885,7 @@ class XhrHttpTransportBackend {
         if (typeof XhrCtor !== "function") {
             return {
                 promise: Promise.resolve({
-                    status: HttpCodeEnum.ResopnseError,
+                    status: HttpCodeEnum.ResponseError,
                     httpStatus: 0,
                     statusText: "XMLHttpRequest is not available in current runtime. Configure HttpModule.setTransportBackend() instead.",
                     headers: {},
@@ -13416,7 +13902,7 @@ class XhrHttpTransportBackend {
                 }
                 finished = true;
                 resolve({
-                    status: HttpCodeEnum.ResopnseError,
+                    status: HttpCodeEnum.ResponseError,
                     httpStatus: 0,
                     statusText: error instanceof Error ? error.message : String(error),
                     headers: {},
@@ -13435,7 +13921,7 @@ class XhrHttpTransportBackend {
                     try {
                         const { response: parsed, parseFailed } = this.parseXhrResponse(xhr, requestResponseType);
                         parsed.status = status === HttpCodeEnum.SUCCESS && parseFailed
-                            ? HttpCodeEnum.ResopnseError
+                            ? HttpCodeEnum.ResponseError
                             : status;
                         if (status === HttpCodeEnum.SUCCESS && parseFailed) {
                             parsed.statusText = parsed.statusText || "Invalid JSON response.";
@@ -13482,7 +13968,7 @@ class XhrHttpTransportBackend {
                     xhr.setRequestHeader(key, requestHeaders[key]);
                 }
                 xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
-                xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
+                xhr.onerror = () => finishRequest(HttpCodeEnum.ResponseError);
                 xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
                 xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
                 xhr.send(payload);
@@ -13566,6 +14052,7 @@ class HttpModule extends FLFrameworkModule {
     _isDestroyed = false;
     _processingCount = 0;
     maxConnectionPerServer = 5;
+    maxCacheEntries = 256;
     requestTimeout;
     init() {
         this._isDestroyed = false;
@@ -13583,7 +14070,7 @@ class HttpModule extends FLFrameworkModule {
         this._isDestroyed = true;
         while (this._waitingQueue.size > 0) {
             const pending = this._waitingQueue.dequeue();
-            if (!pending?.started) {
+            if (pending && !pending.started) {
                 pending.resolve(this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule destroyed before request started."));
             }
         }
@@ -13629,7 +14116,7 @@ class HttpModule extends FLFrameworkModule {
         return this.request(url, "POST", responseType, params, headers, timeout, false, cache, cacheKey);
     }
     removeCache(key) {
-        this._responseCacheMap.delete(key);
+        this.deleteCachedRequestKey(key);
         const mappedKeys = this._customCacheKeyMap.get(key);
         if (mappedKeys) {
             for (const requestKey of mappedKeys) {
@@ -13641,6 +14128,41 @@ class HttpModule extends FLFrameworkModule {
     clearCache() {
         this._responseCacheMap.clear();
         this._customCacheKeyMap.clear();
+    }
+    storeCachedSnapshot(requestKey, snapshot, cacheKey) {
+        const maxEntries = Math.max(0, Math.floor(this.maxCacheEntries));
+        if (maxEntries <= 0) {
+            return;
+        }
+        if (this._responseCacheMap.has(requestKey)) {
+            this._responseCacheMap.delete(requestKey);
+        }
+        this._responseCacheMap.set(requestKey, snapshot);
+        if (cacheKey) {
+            let mappedSet = this._customCacheKeyMap.get(cacheKey);
+            if (!mappedSet) {
+                mappedSet = new Set();
+                this._customCacheKeyMap.set(cacheKey, mappedSet);
+            }
+            mappedSet.add(requestKey);
+        }
+        while (this._responseCacheMap.size > maxEntries) {
+            const oldestKey = this._responseCacheMap.keys().next().value;
+            if (oldestKey === undefined) {
+                break;
+            }
+            this.deleteCachedRequestKey(oldestKey);
+        }
+    }
+    deleteCachedRequestKey(requestKey) {
+        if (!this._responseCacheMap.delete(requestKey)) {
+            return;
+        }
+        for (const [customKey, keySet] of this._customCacheKeyMap) {
+            if (keySet.delete(requestKey) && keySet.size === 0) {
+                this._customCacheKeyMap.delete(customKey);
+            }
+        }
     }
     processQueue() {
         if (this._isDestroyed) {
@@ -13662,8 +14184,9 @@ class HttpModule extends FLFrameworkModule {
         }
         const requestKey = this.generateRequestKey(url, method, responseType, params, headers, cacheKey);
         const shouldDedupe = Boolean(dedupe);
-        if (shouldDedupe && this._pendingRequestMap.has(requestKey)) {
-            return this._pendingRequestMap.get(requestKey).then(snapshot => this.snapshotToResult(snapshot));
+        const existingPendingSnapshot = shouldDedupe ? this._pendingRequestMap.get(requestKey) : undefined;
+        if (existingPendingSnapshot) {
+            return existingPendingSnapshot.then(snapshot => this.snapshotToResult(snapshot));
         }
         if (cache) {
             const cached = this._responseCacheMap.get(requestKey);
@@ -13671,7 +14194,7 @@ class HttpModule extends FLFrameworkModule {
                 return Promise.resolve(this.snapshotToResult(cached));
             }
             if (cached) {
-                this._responseCacheMap.delete(requestKey);
+                this.deleteCachedRequestKey(requestKey);
             }
         }
         let resolveRequest;
@@ -13696,15 +14219,7 @@ class HttpModule extends FLFrameworkModule {
                 if (!this._isDestroyed && cache && snapshot.status === HttpCodeEnum.SUCCESS) {
                     const cacheTime = typeof cache === "number" ? cache : 60000;
                     snapshot.expire = Date.now() + cacheTime;
-                    this._responseCacheMap.set(requestKey, snapshot);
-                    if (cacheKey) {
-                        let mappedSet = this._customCacheKeyMap.get(cacheKey);
-                        if (!mappedSet) {
-                            mappedSet = new Set();
-                            this._customCacheKeyMap.set(cacheKey, mappedSet);
-                        }
-                        mappedSet.add(requestKey);
-                    }
+                    this.storeCachedSnapshot(requestKey, snapshot, cacheKey);
                 }
                 return snapshot;
             }
@@ -13725,7 +14240,7 @@ class HttpModule extends FLFrameworkModule {
         this.executeRequest(pending.url, pending.method, pending.responseType, pending.params, pending.headers, pending.timeout).then((response) => {
             pending.resolve(response);
         }).catch((error) => {
-            pending.resolve(this.createFailureResult(HttpCodeEnum.ResopnseError, error instanceof Error ? error.message : String(error)));
+            pending.resolve(this.createFailureResult(HttpCodeEnum.ResponseError, error instanceof Error ? error.message : String(error)));
         }).finally(() => {
             if (pending.deduped && this._pendingRequestMap.get(pending.key) === pending.snapshotPromise) {
                 this._pendingRequestMap.delete(pending.key);
@@ -13767,7 +14282,7 @@ class HttpModule extends FLFrameworkModule {
             return this.transportResponseToResult(transportResponse);
         }
         catch (error) {
-            return this.createFailureResult(HttpCodeEnum.ResopnseError, error instanceof Error ? error.message : String(error));
+            return this.createFailureResult(HttpCodeEnum.ResponseError, error instanceof Error ? error.message : String(error));
         }
         finally {
             if (abortCallback) {
@@ -13870,21 +14385,13 @@ function isTransportExecution(value) {
         && typeof value.promise?.then === "function";
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-06-17 16:03:13
- * @LastEditTime: 2025-06-18 16:03:16
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\http\http-base-request.ts
- * @Description:
-*/
 class HttpBaseRequest {
     method;
     headers;
     data;
     timeout;
     responseType;
-    URL;
+    URL = "";
     static create(url, method, headers, data, timeout, responseType) {
         const result = ReferencePool.acquire(HttpBaseRequest);
         result.URL = url;
@@ -13897,11 +14404,11 @@ class HttpBaseRequest {
     }
     clear() {
         this.URL = null;
-        this.method = null;
-        this.headers = null;
-        this.data = null;
-        this.timeout = null;
-        this.responseType = null;
+        this.method = undefined;
+        this.headers = undefined;
+        this.data = undefined;
+        this.timeout = undefined;
+        this.responseType = undefined;
     }
 }
 
@@ -13975,7 +14482,7 @@ class BaseMessageSendHandler {
  * 用于显式区分单向通知、请求、响应与服务端推送。
  */
 var NetMessageType;
-(function (NetMessageType) {
+/*#__PURE__*/ (function (NetMessageType) {
     /**
      * 未知类型。
      * 主要用于兼容缺少显式 `type` 字段的旧协议包。
@@ -14155,7 +14662,7 @@ var index$g = /*#__PURE__*/Object.freeze({
 });
 
 class BaseNetworkChannelHelper {
-    _channel;
+    _channel = null;
     get binaryType() {
         return "arraybuffer";
     }
@@ -14205,7 +14712,7 @@ class StringNetworkChannelHelper extends BaseNetworkChannelHelper {
  * @Description: 网络地址类型。
  */
 var AddressFamily;
-(function (AddressFamily) {
+/*#__PURE__*/ (function (AddressFamily) {
     AddressFamily[AddressFamily["Unknown"] = 0] = "Unknown";
     /**
      * IPv4
@@ -14221,7 +14728,7 @@ var AddressFamily;
  * 网络通道关闭来源。
  */
 var NetChannelCloseSource;
-(function (NetChannelCloseSource) {
+/*#__PURE__*/ (function (NetChannelCloseSource) {
     /**
      * 当前没有关闭记录。
      */
@@ -14249,7 +14756,7 @@ var NetChannelCloseSource;
  * @Description: 网络通道状态定义。
  */
 var NetChannelState;
-(function (NetChannelState) {
+/*#__PURE__*/ (function (NetChannelState) {
     /**
      * 通道未连接或已断开。
      */
@@ -14281,7 +14788,7 @@ var NetChannelState;
  * @Description: 网络错误码定义。
  */
 var NetworkErrorCodeEnum;
-(function (NetworkErrorCodeEnum) {
+/*#__PURE__*/ (function (NetworkErrorCodeEnum) {
     NetworkErrorCodeEnum[NetworkErrorCodeEnum["Unknown"] = 0] = "Unknown";
     /**
      * 地址族错误。
@@ -14342,19 +14849,16 @@ class NetSendStream {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-23 14:19:57
- * @LastEditTime: 2025-07-31 15:54:01
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\impl\net-message-cmd-handler.ts
- * @Description:
- */
 class NetMessageCMDHandler {
-    static _constructorMap = new Map();
-    static _messageMap = new Map();
+    static _constructorMapCache = null;
+    static _messageMapCache = null;
+    static get _constructorMap() {
+        return (this._constructorMapCache ??= new Map());
+    }
+    static get _messageMap() {
+        return (this._messageMapCache ??= new Map());
+    }
     static addMessageCMDHandler(cmd, handler) {
-        //调用形式 cmd  object+funcName
         if (this._constructorMap.has(cmd)) {
             throw new FlFrameworkException(`请求协议Id重复==>当前ID:${cmd},已有ID类型:${handler.constructor.name}`);
         }
@@ -14362,15 +14866,10 @@ class NetMessageCMDHandler {
         this._messageMap.set(handler, cmd);
     }
     static getMessageCMDByHandler(handler) {
-        // for (let [key, value] of this._constructorMap) {
-        //     if (value == handler.constructor) {
-        //         return key;
-        //     }
-        // }
-        return this._messageMap.get(handler.constructor);
+        return this._messageMapCache?.get(handler.constructor);
     }
     static getMessageHandlerByCMD(cmd) {
-        return this._constructorMap.get(cmd);
+        return this._constructorMapCache?.get(cmd);
     }
 }
 
@@ -14383,8 +14882,14 @@ class NetMessageCMDHandler {
  * @Description:
  */
 class NetMessageHandler {
-    static _messageHandlerMap = new Map();
-    static _constructorMap = new Map();
+    static _messageHandlerMapCache = null;
+    static _constructorMapCache = null;
+    static get _messageHandlerMap() {
+        return (this._messageHandlerMapCache ??= new Map());
+    }
+    static get _constructorMap() {
+        return (this._constructorMapCache ??= new Map());
+    }
     static addHandler(handler) {
         if (!this._constructorMap.has(handler.constructor)) {
             this._constructorMap.set(handler.constructor, handler);
@@ -14460,8 +14965,8 @@ class NetMessageHandler {
  */
 class NetRpcRequest {
     _task;
-    _resolve;
-    _reject;
+    _resolve = null;
+    _reject = null;
     _isCompleted = false;
     _isCancelled = false;
     _timeoutTimer = null;
@@ -14483,8 +14988,8 @@ class NetRpcRequest {
             this._resolve = null;
             this._reject = null;
         });
-        if (timeout > 0) {
-            this._timeoutTimer = setTimeout(() => {
+        if (timeout > 0 && typeof globalThis.setTimeout === "function") {
+            this._timeoutTimer = globalThis.setTimeout(() => {
                 this._timeoutTimer = null;
                 this.reject(new Error("Async task timeout."));
             }, timeout);
@@ -14521,6 +15026,7 @@ class NetRpcRequest {
             return false;
         }
         this._isCompleted = true;
+        this._clearTimer();
         this._resolve?.(data);
         return true;
     }
@@ -14534,6 +15040,7 @@ class NetRpcRequest {
             return false;
         }
         this._isCompleted = true;
+        this._clearTimer();
         this._reject?.(reason ?? new Error("Async task failed."));
         return true;
     }
@@ -14550,8 +15057,8 @@ class NetRpcRequest {
         return this.reject(reason ?? new FlFrameworkException("RPC request cancelled."));
     }
     _clearTimer() {
-        if (this._timeoutTimer) {
-            clearTimeout(this._timeoutTimer);
+        if (this._timeoutTimer && typeof globalThis.clearTimeout === "function") {
+            globalThis.clearTimeout(this._timeoutTimer);
             this._timeoutTimer = null;
         }
     }
@@ -14931,12 +15438,10 @@ class NetChannelBase {
     /** 频道 ID。 */
     channelId;
     /**
-     * 获取是否正在连接。
-     * @description 当频道正在连接时，返回 true。
-     * @returns {boolean}
+     * 获取是否正在连接（当频道正在连接时为 `true`）。
      */
     isConnecting = false;
-    _isDestroyed;
+    _isDestroyed = false;
     _isActive = false;
     /**
      * 数据发送流。
@@ -15097,7 +15602,7 @@ class NetChannelBase {
             return false;
         }
         while (this._sendMessagePoolQueue.size) {
-            let msg = this._sendMessagePoolQueue.dequeue();
+            const msg = this._sendMessagePoolQueue.dequeue();
             let serializeResult = false;
             try {
                 serializeResult = this._processSendMessage(msg);
@@ -15150,15 +15655,16 @@ class NetChannelBase {
                     continue;
                 }
                 // 执行消息处理器回调。
-                let handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
-                handlers.forEach((handler) => {
+                const handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
+                for (let i = 0; i < handlers.length; i++) {
+                    const handler = handlers[i];
                     try {
                         handler.func.call(handler.target, msg.messageData);
                     }
                     catch (error) {
                         FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
                     }
-                });
+                }
                 // 执行业务回调。
                 // 已支持同步调用，这里不再额外提供回调包装形式，避免频繁创建匿名函数。
             }
@@ -15166,10 +15672,7 @@ class NetChannelBase {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 FLLogger.error(`_processReceive error:${errorMessage}`, error);
             }
-            // finally {
-            // }
-            const obj = this._executionMessageLinkedList.removeFirst();
-            if (obj && obj.value) ;
+            this._executionMessageLinkedList.removeFirst();
             ReferencePool.release(msg);
         }
     }
@@ -15230,9 +15733,10 @@ class NetChannelBase {
     }
     _releasePendingReceiveMessages() {
         while (this._executionMessageLinkedList.first) {
-            const node = this._executionMessageLinkedList.removeFirst();
-            if (node?.value) {
-                ReferencePool.release(node.value);
+            const msg = this._executionMessageLinkedList.first.value;
+            this._executionMessageLinkedList.removeFirst();
+            if (msg) {
+                ReferencePool.release(msg);
             }
         }
     }
@@ -15509,6 +16013,7 @@ class LengthPrefixedPacketFramer {
     _lengthIncludesHeader;
     _maxFrameBytes;
     _allowEmptyPayload;
+    _initialBufferBytes;
     _buffer;
     _readOffset = 0;
     _writeOffset = 0;
@@ -15533,6 +16038,7 @@ class LengthPrefixedPacketFramer {
         this._littleEndian = options.littleEndian === true;
         this._lengthIncludesHeader = options.lengthIncludesHeader === true;
         this._allowEmptyPayload = options.allowEmptyPayload === true;
+        this._initialBufferBytes = initialBufferBytes;
         this._buffer = new Uint8Array(initialBufferBytes);
     }
     /** 当前尚未凑齐完整帧的缓存字节数。 */
@@ -15544,11 +16050,14 @@ class LengthPrefixedPacketFramer {
         return this._headerBytes;
     }
     /**
-     * 清空未完成的半包残留数据（必须在连接断开/重连时调用以防跨连接污染）。
+     * 清空未完成的半包残留数据，并在经历峰值大包扩容后收缩回常规缓冲容量。
      */
     reset() {
         this._readOffset = 0;
         this._writeOffset = 0;
+        if (this._buffer.byteLength > this._initialBufferBytes * 4) {
+            this._buffer = new Uint8Array(this._initialBufferBytes);
+        }
     }
     /**
      * 将单条业务数据包封装为带长度前缀的字节帧。
@@ -15568,12 +16077,27 @@ class LengthPrefixedPacketFramer {
             ? payloadLength + this._headerBytes
             : payloadLength;
         const frame = new Uint8Array(this._headerBytes + payloadLength);
-        const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
         if (this._headerBytes === 2) {
-            view.setUint16(0, declaredLength, this._littleEndian);
+            if (this._littleEndian) {
+                frame[0] = declaredLength & 0xff;
+                frame[1] = (declaredLength >>> 8) & 0xff;
+            }
+            else {
+                frame[0] = (declaredLength >>> 8) & 0xff;
+                frame[1] = declaredLength & 0xff;
+            }
+        }
+        else if (this._littleEndian) {
+            frame[0] = declaredLength & 0xff;
+            frame[1] = (declaredLength >>> 8) & 0xff;
+            frame[2] = (declaredLength >>> 16) & 0xff;
+            frame[3] = (declaredLength >>> 24) & 0xff;
         }
         else {
-            view.setUint32(0, declaredLength, this._littleEndian);
+            frame[0] = (declaredLength >>> 24) & 0xff;
+            frame[1] = (declaredLength >>> 16) & 0xff;
+            frame[2] = (declaredLength >>> 8) & 0xff;
+            frame[3] = declaredLength & 0xff;
         }
         frame.set(payloadBytes, this._headerBytes);
         return frame;
@@ -15621,10 +16145,15 @@ class LengthPrefixedPacketFramer {
         return frames;
     }
     readDeclaredLength(offset) {
-        const view = new DataView(this._buffer.buffer, this._buffer.byteOffset + offset, this._headerBytes);
-        return this._headerBytes === 2
-            ? view.getUint16(0, this._littleEndian)
-            : view.getUint32(0, this._littleEndian);
+        const b = this._buffer;
+        if (this._headerBytes === 2) {
+            return this._littleEndian
+                ? (b[offset] | (b[offset + 1] << 8))
+                : ((b[offset] << 8) | b[offset + 1]);
+        }
+        return this._littleEndian
+            ? ((b[offset] | (b[offset + 1] << 8) | (b[offset + 2] << 16) | (b[offset + 3] << 24)) >>> 0)
+            : (((b[offset] << 24) | (b[offset + 1] << 16) | (b[offset + 2] << 8) | b[offset + 3]) >>> 0);
     }
     appendBytes(incoming) {
         if (this._readOffset === this._writeOffset) {
@@ -15685,7 +16214,7 @@ function toPayloadBytes(data) {
 class WebNetSocket {
     _isConnecting = false;
     _socket;
-    _connectTask;
+    _connectTask = null;
     _address;
     _protocols;
     _isConnected = false;
@@ -15840,6 +16369,10 @@ class WebSocketChannel extends NetChannelBase {
         }
         this.isConnecting = true;
         const canConnect = await super.connect(address, protocols);
+        if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+            this.isConnecting = false;
+            return false;
+        }
         if (!canConnect) {
             this.isConnecting = false;
             this.setState(NetChannelState.Disconnected);
@@ -15869,7 +16402,7 @@ class WebSocketChannel extends NetChannelBase {
             throw new FlFrameworkException(errorMessage);
         }
         this.socket.initBinaryType(this._networkChannelHelper.binaryType);
-        this.socket.initHandler?.(null, this._onMessage.bind(this), this._onClose.bind(this));
+        this.socket.initHandler?.(undefined, this._onMessage.bind(this), this._onClose.bind(this));
         this._networkChannelHelper.prepareConnect();
         return this._connectAsync();
     }
@@ -15882,6 +16415,25 @@ class WebSocketChannel extends NetChannelBase {
         const socket = this.socket;
         try {
             const connected = await socket.connectAsync();
+            if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+                this.isConnecting = false;
+                if (socket) {
+                    try {
+                        socket.shutDown();
+                    }
+                    catch {
+                    }
+                    try {
+                        socket.close();
+                    }
+                    catch {
+                    }
+                }
+                if (this.socket === socket) {
+                    this.socket = null;
+                }
+                return false;
+            }
             if (!connected) {
                 this.isConnecting = false;
                 this.setState(NetChannelState.Disconnected);
@@ -15906,8 +16458,10 @@ class WebSocketChannel extends NetChannelBase {
         }
         catch (error) {
             this.isConnecting = false;
-            this.setState(NetChannelState.Disconnected);
-            if (this.socket === socket && socket) {
+            if (!this._isDestroyed && this.state !== NetChannelState.Destroyed) {
+                this.setState(NetChannelState.Disconnected);
+            }
+            if (socket && (this.socket === socket || this._isDestroyed || this.state === NetChannelState.Destroyed)) {
                 try {
                     socket.shutDown();
                 }
@@ -15918,7 +16472,12 @@ class WebSocketChannel extends NetChannelBase {
                 }
                 catch {
                 }
-                this.socket = null;
+                if (this.socket === socket) {
+                    this.socket = null;
+                }
+            }
+            if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+                return false;
             }
             if (this.onNetChannelError) {
                 this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error instanceof Error ? error.message : String(error));
@@ -15999,10 +16558,11 @@ class WebSocketChannel extends NetChannelBase {
             this.receiveMsgCount++;
             let processSuccess = this._networkChannelHelper.deserializeMessageHeader(data);
             if (processSuccess) {
+                let payloadData = data;
                 if (this.messageReceiveHeaderHandler) {
-                    data = this.messageReceiveHeaderHandler.bodyData;
+                    payloadData = this.messageReceiveHeaderHandler.bodyData;
                     if (!this.messageReceiveHeaderHandler.errorCode && this.messageReceiveHeaderHandler.isCompressed && this.messageDecompressHandler) {
-                        data = this.messageDecompressHandler.handler(data);
+                        payloadData = this.messageDecompressHandler.handler(payloadData);
                     }
                 }
                 messageObject = NetResponseObject.create();
@@ -16017,7 +16577,7 @@ class WebSocketChannel extends NetChannelBase {
                 }
                 messageObject.messageId = cmd;
                 if (!messageObject.getErrorCode()) {
-                    processSuccess = this._networkChannelHelper.deserializeMessageBody(data, messageObject);
+                    processSuccess = this._networkChannelHelper.deserializeMessageBody(payloadData, messageObject);
                     if (!processSuccess) {
                         this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
                         ReferencePool.release(messageObject);
@@ -16076,6 +16636,7 @@ class WebSocketChannel extends NetChannelBase {
 class StreamNetChannel extends WebSocketChannel {
     _framer;
     _reusableFrames = [];
+    _reusableFramesInUse = false;
     constructor(channelId, networkChannelHelper, rpcTimeout = 5000, socketFactory, frameOptions) {
         super(channelId, networkChannelHelper, rpcTimeout, socketFactory);
         this._framer = new LengthPrefixedPacketFramer(frameOptions);
@@ -16106,22 +16667,27 @@ class StreamNetChannel extends WebSocketChannel {
         return this._framer.encodeFrame(packetData);
     }
     _onMessage(rawData) {
-        let frames;
+        const usePrimaryBuffer = !this._reusableFramesInUse;
+        const targetFrames = usePrimaryBuffer ? this._reusableFrames : [];
+        if (usePrimaryBuffer) {
+            this._reusableFramesInUse = true;
+        }
         try {
-            frames = this._framer.push(rawData, this._reusableFrames);
+            const frames = this._framer.push(rawData, targetFrames);
+            const count = frames.length;
+            for (let i = 0; i < count; i++) {
+                this._dispatchCompletePacket(frames[i]);
+            }
         }
         catch (error) {
             this._framer.reset();
             this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, error instanceof Error ? error.message : String(error));
-            return;
         }
-        if (frames.length === 0) {
-            return;
-        }
-        const snapshot = frames.slice();
-        frames.length = 0;
-        for (const frame of snapshot) {
-            this._dispatchCompletePacket(frame);
+        finally {
+            targetFrames.length = 0;
+            if (usePrimaryBuffer) {
+                this._reusableFramesInUse = false;
+            }
         }
     }
 }
@@ -16164,19 +16730,11 @@ var index$e = /*#__PURE__*/Object.freeze({
 class IMessage {
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 11:55:11
- * @LastEditTime: 2025-07-17 11:55:51
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-closed-event-args.ts
- * @Description:
- */
 class NetworkClosedEventArgs extends GameEventArgs {
     /**
      * 网络频道。
-    */
-    networkChannel;
+     */
+    networkChannel = null;
     clear() {
         this.networkChannel = null;
     }
@@ -16185,34 +16743,26 @@ class NetworkClosedEventArgs extends GameEventArgs {
         this.clear();
     }
     /**
-     * 创建网络连接事件。
+     * 创建网络连接关闭事件。
      * @param networkChannel 网络频道。
-     * @return 网络连接事件。
-    */
+     * @returns 网络连接关闭事件。
+     */
     static create(networkChannel) {
-        let eventArgs = ReferencePool.acquire(NetworkClosedEventArgs);
+        const eventArgs = ReferencePool.acquire(NetworkClosedEventArgs);
         eventArgs.networkChannel = networkChannel;
         return eventArgs;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 11:23:23
- * @LastEditTime: 2025-07-17 11:54:50
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-connected-event-args.ts
- * @Description:
- */
 class NetworkConnectedEventArgs extends GameEventArgs {
     /**
      * 网络频道。
-    */
-    networkChannel;
+     */
+    networkChannel = null;
     /**
      * 用户自定义数据。
-    */
-    userData;
+     */
+    userData = null;
     clear() {
         this.networkChannel = null;
         this.userData = null;
@@ -16225,31 +16775,23 @@ class NetworkConnectedEventArgs extends GameEventArgs {
      * 创建网络连接事件。
      * @param networkChannel 网络频道。
      * @param userData 用户自定义数据。
-     * @return 网络连接事件。
-    */
+     * @returns 网络连接事件。
+     */
     static create(networkChannel, userData) {
-        let eventArgs = ReferencePool.acquire(NetworkConnectedEventArgs);
+        const eventArgs = ReferencePool.acquire(NetworkConnectedEventArgs);
         eventArgs.networkChannel = networkChannel;
-        eventArgs.userData = userData;
+        eventArgs.userData = userData ?? null;
         return eventArgs;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 11:56:56
- * @LastEditTime: 2025-07-17 11:58:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-error-event-args.ts
- * @Description: 网络错误事件。
- */
 class NetworkErrorEventArgs extends GameEventArgs {
     /**
      * 网络频道。
-    */
-    networkChannel;
-    errorCode;
-    errorMsg;
+     */
+    networkChannel = null;
+    errorCode = NetworkErrorCodeEnum.SocketError;
+    errorMsg = null;
     clear() {
         this.networkChannel = null;
         this.errorCode = NetworkErrorCodeEnum.SocketError;
@@ -16260,14 +16802,14 @@ class NetworkErrorEventArgs extends GameEventArgs {
         this.clear();
     }
     /**
-     * 创建网络连接事件。
+     * 创建网络错误事件。
      * @param networkChannel 网络频道。
      * @param errorCode 错误码。
      * @param message 错误信息。
-     * @return 网络连接事件。
-    */
+     * @returns 网络错误事件。
+     */
     static create(networkChannel, errorCode, message) {
-        let eventArgs = ReferencePool.acquire(NetworkErrorEventArgs);
+        const eventArgs = ReferencePool.acquire(NetworkErrorEventArgs);
         eventArgs.networkChannel = networkChannel;
         eventArgs.errorCode = errorCode;
         eventArgs.errorMsg = message;
@@ -16275,38 +16817,31 @@ class NetworkErrorEventArgs extends GameEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 14:21:33
- * @LastEditTime: 2025-07-17 14:23:13
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-miss-heartbeat-event-args.ts
- * @Description:
- */
 class NetworkMissHeartBeatEventArgs extends GameEventArgs {
     /**
      * 网络频道。
-    */
-    networkChannel;
+     */
+    networkChannel = null;
     /**
      * 丢失心跳的次数。
-    */
-    missCount;
+     */
+    missCount = 0;
     clear() {
         this.networkChannel = null;
+        this.missCount = 0;
     }
     constructor() {
         super();
         this.clear();
     }
     /**
-     * 创建网络连接事件。
+     * 创建网络丢失心跳事件。
      * @param networkChannel 网络频道。
      * @param missCount 心跳包已丢失次数。
-     * @return 网络连接事件。
-    */
+     * @returns 网络丢失心跳事件。
+     */
     static create(networkChannel, missCount) {
-        let eventArgs = ReferencePool.acquire(NetworkMissHeartBeatEventArgs);
+        const eventArgs = ReferencePool.acquire(NetworkMissHeartBeatEventArgs);
         eventArgs.networkChannel = networkChannel;
         eventArgs.missCount = missCount;
         return eventArgs;
@@ -16379,7 +16914,7 @@ class NetworkModule extends FLFrameworkModule {
     }
     networkConnectedEvent = {
         add: (value) => {
-            this._networkConnectedEventHandler.subscribe(value);
+            return this._networkConnectedEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkConnectedEventHandler.unsubscribe(value);
@@ -16387,7 +16922,7 @@ class NetworkModule extends FLFrameworkModule {
     };
     networkClosedEvent = {
         add: (value) => {
-            this._networkClosedEventHandler.subscribe(value);
+            return this._networkClosedEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkClosedEventHandler.unsubscribe(value);
@@ -16395,7 +16930,7 @@ class NetworkModule extends FLFrameworkModule {
     };
     networkMissHeartBeatEvent = {
         add: (value) => {
-            this._networkMissHeartBeatEventHandler.subscribe(value);
+            return this._networkMissHeartBeatEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkMissHeartBeatEventHandler.unsubscribe(value);
@@ -16403,29 +16938,29 @@ class NetworkModule extends FLFrameworkModule {
     };
     networkErrorEvent = {
         add: (value) => {
-            this._networkErrorEventHandler.subscribe(value);
+            return this._networkErrorEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkErrorEventHandler.unsubscribe(value);
         }
     };
     update(elapseSeconds, realElapseSec) {
-        this._channelMap.forEach(channel => {
+        for (const channel of this._channelMap.values()) {
             channel.update(elapseSeconds, realElapseSec);
-        });
+        }
         this._updateReconnects(realElapseSec);
     }
     destroy() {
         this.shutdown();
     }
     shutdown() {
-        this._channelMap.forEach(channel => {
-            channel.onNetChannelConnected = null;
-            channel.onNetChannelClosed = null;
-            channel.onNetChannelMissedHeartBeat = null;
-            channel.onNetChannelError = null;
+        for (const channel of this._channelMap.values()) {
+            channel.onNetChannelConnected = undefined;
+            channel.onNetChannelClosed = undefined;
+            channel.onNetChannelMissedHeartBeat = undefined;
+            channel.onNetChannelError = undefined;
             channel.destroy(true);
-        });
+        }
         this._channelMap.clear();
         this._pendingReconnectMap.clear();
         this._channelErrorMap.clear();
@@ -16515,10 +17050,10 @@ class NetworkModule extends FLFrameworkModule {
         }
         const channel = this._channelMap.get(channelId);
         if (channel) {
-            channel.onNetChannelConnected = null;
-            channel.onNetChannelClosed = null;
-            channel.onNetChannelMissedHeartBeat = null;
-            channel.onNetChannelError = null;
+            channel.onNetChannelConnected = undefined;
+            channel.onNetChannelClosed = undefined;
+            channel.onNetChannelMissedHeartBeat = undefined;
+            channel.onNetChannelError = undefined;
             channel.destroy(true);
         }
         this._pendingReconnectMap.delete(channelId);
@@ -16585,23 +17120,29 @@ class NetworkModule extends FLFrameworkModule {
     _onNetChannelConnected(channel) {
         this._pendingReconnectMap.delete(channel.channelId);
         this._channelErrorMap.delete(channel.channelId);
-        this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
+        }
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
     _onNetChannelClosed(channel) {
         this._scheduleReconnect(channel);
-        this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
+        }
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
     _onNetChannelMissedHeartBeat(channel, missCount) {
-        this.traceNetworkEvent("network.heartbeat.missed", {
-            ...this.createChannelTraceData(channel),
-            missCount
-        }, "warning");
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.heartbeat.missed", {
+                ...this.createChannelTraceData(channel),
+                missCount
+            }, "warning");
+        }
         const eventArgs = NetworkMissHeartBeatEventArgs.create(channel, missCount);
         this._networkMissHeartBeatEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -16611,11 +17152,13 @@ class NetworkModule extends FLFrameworkModule {
             errorCode,
             errorMsg: errorMsg ?? null
         });
-        this.traceNetworkEvent("network.channel.error", {
-            ...this.createChannelTraceData(channel),
-            errorCode,
-            errorMsg
-        }, "error");
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.error", {
+                ...this.createChannelTraceData(channel),
+                errorCode,
+                errorMsg
+            }, "error");
+        }
         const eventArgs = NetworkErrorEventArgs.create(channel, errorCode, errorMsg);
         this._networkErrorEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -16624,7 +17167,8 @@ class NetworkModule extends FLFrameworkModule {
         if (!this._reconnectPolicy || this._pendingReconnectMap.size <= 0) {
             return;
         }
-        for (const [channelId, record] of Array.from(this._pendingReconnectMap.entries())) {
+        let readyList = null;
+        for (const [channelId, record] of this._pendingReconnectMap) {
             if (record.isConnecting) {
                 continue;
             }
@@ -16632,7 +17176,14 @@ class NetworkModule extends FLFrameworkModule {
             if (record.remainingDelaySeconds > 0) {
                 continue;
             }
-            void this._tryReconnect(channelId, record);
+            readyList ??= [];
+            readyList.push([channelId, record]);
+        }
+        if (readyList) {
+            for (let i = 0; i < readyList.length; i++) {
+                const [channelId, record] = readyList[i];
+                void this._tryReconnect(channelId, record);
+            }
         }
     }
     async _tryReconnect(channelId, record) {
@@ -16748,6 +17299,9 @@ class NetworkModule extends FLFrameworkModule {
         };
     }
     traceNetworkEvent(name, data, severity = "info") {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
         recordRuntimeProfilerTimelineEvent({
             category: "network",
             data,
@@ -16836,9 +17390,116 @@ var index$c = /*#__PURE__*/Object.freeze({
     resolveNetMessageType: resolveNetMessageType
 });
 
+/** 本地化语言类型枚举。 */
+var LanguageType;
+/*#__PURE__*/ (function (LanguageType) {
+    /** 未指定语言类型。 */
+    LanguageType[LanguageType["Unspecified"] = 0] = "Unspecified";
+    /** 南非荷兰语。 */
+    LanguageType[LanguageType["Afrikaans"] = 1] = "Afrikaans";
+    /** 阿尔巴尼亚语。 */
+    LanguageType[LanguageType["Albanian"] = 2] = "Albanian";
+    /** 阿拉伯语。 */
+    LanguageType[LanguageType["Arabic"] = 3] = "Arabic";
+    /** 巴斯克语。 */
+    LanguageType[LanguageType["Basque"] = 4] = "Basque";
+    /** 白俄罗斯语。 */
+    LanguageType[LanguageType["Belarusian"] = 5] = "Belarusian";
+    /** 保加利亚语。 */
+    LanguageType[LanguageType["Bulgarian"] = 6] = "Bulgarian";
+    /** 加泰罗尼亚语。 */
+    LanguageType[LanguageType["Catalan"] = 7] = "Catalan";
+    /** 简体中文。 */
+    LanguageType[LanguageType["ChineseSimplified"] = 8] = "ChineseSimplified";
+    /** 繁体中文。 */
+    LanguageType[LanguageType["ChineseTraditional"] = 9] = "ChineseTraditional";
+    /** 克罗地亚语。 */
+    LanguageType[LanguageType["Croatian"] = 10] = "Croatian";
+    /** 捷克语。 */
+    LanguageType[LanguageType["Czech"] = 11] = "Czech";
+    /** 丹麦语。 */
+    LanguageType[LanguageType["Danish"] = 12] = "Danish";
+    /** 荷兰语。 */
+    LanguageType[LanguageType["Dutch"] = 13] = "Dutch";
+    /** 英语。 */
+    LanguageType[LanguageType["English"] = 14] = "English";
+    /** 爱沙尼亚语。 */
+    LanguageType[LanguageType["Estonian"] = 15] = "Estonian";
+    /** 法罗语。 */
+    LanguageType[LanguageType["Faroese"] = 16] = "Faroese";
+    /** 芬兰语。 */
+    LanguageType[LanguageType["Finnish"] = 17] = "Finnish";
+    /** 法语。 */
+    LanguageType[LanguageType["French"] = 18] = "French";
+    /** 格鲁吉亚语。 */
+    LanguageType[LanguageType["Georgian"] = 19] = "Georgian";
+    /** 德语。 */
+    LanguageType[LanguageType["German"] = 20] = "German";
+    /** 希腊语。 */
+    LanguageType[LanguageType["Greek"] = 21] = "Greek";
+    /** 希伯来语。 */
+    LanguageType[LanguageType["Hebrew"] = 22] = "Hebrew";
+    /** 匈牙利语。 */
+    LanguageType[LanguageType["Hungarian"] = 23] = "Hungarian";
+    /** 冰岛语。 */
+    LanguageType[LanguageType["Icelandic"] = 24] = "Icelandic";
+    /** 印度尼西亚语。 */
+    LanguageType[LanguageType["Indonesian"] = 25] = "Indonesian";
+    /** 意大利语。 */
+    LanguageType[LanguageType["Italian"] = 26] = "Italian";
+    /** 日语。 */
+    LanguageType[LanguageType["Japanese"] = 27] = "Japanese";
+    /** 韩语。 */
+    LanguageType[LanguageType["Korean"] = 28] = "Korean";
+    /** 拉脱维亚语。 */
+    LanguageType[LanguageType["Latvian"] = 29] = "Latvian";
+    /** 立陶宛语。 */
+    LanguageType[LanguageType["Lithuanian"] = 30] = "Lithuanian";
+    /** 马其顿语。 */
+    LanguageType[LanguageType["Macedonian"] = 31] = "Macedonian";
+    /** 马拉雅拉姆语。 */
+    LanguageType[LanguageType["Malayalam"] = 32] = "Malayalam";
+    /** 挪威语。 */
+    LanguageType[LanguageType["Norwegian"] = 33] = "Norwegian";
+    /** 波斯语。 */
+    LanguageType[LanguageType["Persian"] = 34] = "Persian";
+    /** 波兰语。 */
+    LanguageType[LanguageType["Polish"] = 35] = "Polish";
+    /** 巴西葡萄牙语。 */
+    LanguageType[LanguageType["PortugueseBrazil"] = 36] = "PortugueseBrazil";
+    /** 葡萄牙葡萄牙语。 */
+    LanguageType[LanguageType["PortuguesePortugal"] = 37] = "PortuguesePortugal";
+    /** 罗马尼亚语。 */
+    LanguageType[LanguageType["Romanian"] = 38] = "Romanian";
+    /** 俄语。 */
+    LanguageType[LanguageType["Russian"] = 39] = "Russian";
+    /** 塞尔维亚-克罗地亚语。 */
+    LanguageType[LanguageType["SerboCroatian"] = 40] = "SerboCroatian";
+    /** 塞尔维亚西里尔字母。 */
+    LanguageType[LanguageType["SerbianCyrillic"] = 41] = "SerbianCyrillic";
+    /** 塞尔维亚拉丁字母。 */
+    LanguageType[LanguageType["SerbianLatin"] = 42] = "SerbianLatin";
+    /** 斯洛伐克语。 */
+    LanguageType[LanguageType["Slovak"] = 43] = "Slovak";
+    /** 斯洛文尼亚语。 */
+    LanguageType[LanguageType["Slovenian"] = 44] = "Slovenian";
+    /** 西班牙语。 */
+    LanguageType[LanguageType["Spanish"] = 45] = "Spanish";
+    /** 瑞典语。 */
+    LanguageType[LanguageType["Swedish"] = 46] = "Swedish";
+    /** 泰语。 */
+    LanguageType[LanguageType["Thai"] = 47] = "Thai";
+    /** 土耳其语。 */
+    LanguageType[LanguageType["Turkish"] = 48] = "Turkish";
+    /** 乌克兰语。 */
+    LanguageType[LanguageType["Ukrainian"] = 49] = "Ukrainian";
+    /** 越南语。 */
+    LanguageType[LanguageType["Vietnamese"] = 50] = "Vietnamese";
+})(LanguageType || (LanguageType = {}));
+
 class LocalizationLanguageChangedEventArgs extends FlFrameworkEventArgs {
-    _previousLanguage = 0 /* LanguageType.Unspecified */;
-    _currentLanguage = 0 /* LanguageType.Unspecified */;
+    _previousLanguage = LanguageType.Unspecified;
+    _currentLanguage = LanguageType.Unspecified;
     get previousLanguage() {
         return this._previousLanguage;
     }
@@ -16852,22 +17513,24 @@ class LocalizationLanguageChangedEventArgs extends FlFrameworkEventArgs {
         return eventArgs;
     }
     clear() {
-        this._previousLanguage = 0 /* LanguageType.Unspecified */;
-        this._currentLanguage = 0 /* LanguageType.Unspecified */;
+        this._previousLanguage = LanguageType.Unspecified;
+        this._currentLanguage = LanguageType.Unspecified;
     }
 }
 
+const VALID_LANGUAGE_VALUES = /*#__PURE__*/ new Set(Object.values(LanguageType).filter((value) => typeof value === "number"));
 class LocalizationModule extends FLFrameworkModule {
     _textMap = new Map();
     _languageChangedEventHandler = new FCEventHandler();
     _helper = null;
     _source = null;
     _storage = null;
-    _language = 0 /* LanguageType.Unspecified */;
-    _fallbackLanguage = 14 /* LanguageType.English */;
+    _language = LanguageType.Unspecified;
+    _fallbackLanguage = LanguageType.English;
+    _lifecycleEpoch = 0;
     languageChangedEvent = {
         add: (value) => {
-            this._languageChangedEventHandler.subscribe(value);
+            return this._languageChangedEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._languageChangedEventHandler.unsubscribe(value);
@@ -16882,17 +17545,18 @@ class LocalizationModule extends FLFrameworkModule {
     update(elapseSeconds, realElapseSec) {
     }
     destroy() {
+        this._lifecycleEpoch++;
         this._textMap.clear();
         this._languageChangedEventHandler.clear();
         this._helper = null;
         this._source = null;
         this._storage = null;
-        this._language = 0 /* LanguageType.Unspecified */;
-        this._fallbackLanguage = 14 /* LanguageType.English */;
+        this._language = LanguageType.Unspecified;
+        this._fallbackLanguage = LanguageType.English;
     }
     setLocalizationHelper(helper) {
         this._helper = helper;
-        if (this._language === 0 /* LanguageType.Unspecified */) {
+        if (this._language === LanguageType.Unspecified) {
             this.useSystemLanguage(this._fallbackLanguage);
         }
     }
@@ -16904,21 +17568,21 @@ class LocalizationModule extends FLFrameworkModule {
     }
     useSystemLanguage(defaultLanguage) {
         const previousLanguage = this._language;
-        const systemLanguage = this._helper?.systemLanguageType ?? 0 /* LanguageType.Unspecified */;
-        if (systemLanguage !== 0 /* LanguageType.Unspecified */) {
+        const systemLanguage = this._helper?.systemLanguageType ?? LanguageType.Unspecified;
+        if (systemLanguage !== LanguageType.Unspecified) {
             this._language = systemLanguage;
         }
         else if (defaultLanguage !== undefined) {
             this._language = defaultLanguage;
         }
-        else if (this._language === 0 /* LanguageType.Unspecified */) {
+        else if (this._language === LanguageType.Unspecified) {
             this._language = this._fallbackLanguage;
         }
         this.emitLanguageChanged(previousLanguage, this._language);
         return this._language;
     }
     setLanguage(language) {
-        if (language === 0 /* LanguageType.Unspecified */) {
+        if (language === LanguageType.Unspecified) {
             this.useSystemLanguage(this._fallbackLanguage);
             return;
         }
@@ -16931,7 +17595,7 @@ class LocalizationModule extends FLFrameworkModule {
         this.ensureLanguage(language);
         const previousLanguage = this._language;
         this._fallbackLanguage = language;
-        if (this._language === 0 /* LanguageType.Unspecified */) {
+        if (this._language === LanguageType.Unspecified) {
             this._language = language;
         }
         this.emitLanguageChanged(previousLanguage, this._language);
@@ -16992,21 +17656,28 @@ class LocalizationModule extends FLFrameworkModule {
         if (!this._source) {
             throw new FlFrameworkException("Localization source is invalid.");
         }
+        const epoch = this._lifecycleEpoch;
         const resolvedLanguage = this.resolveLanguage(language);
         const texts = await Promise.resolve(this._source.loadTexts(resolvedLanguage));
         if (texts != null && !this.isLocalizationTextMap(texts)) {
             throw new FlFrameworkException("Localization texts must be a plain object map.");
         }
         const normalizedTexts = texts ?? {};
-        this.addTexts(resolvedLanguage, normalizedTexts, replace);
+        if (epoch === this._lifecycleEpoch) {
+            this.addTexts(resolvedLanguage, normalizedTexts, replace);
+        }
         return normalizedTexts;
     }
     reloadCurrentLanguageTextsAsync(replace = true) {
         return this.loadTextsAsync(this._language, replace);
     }
     async restoreLanguageAsync(defaultLanguage) {
+        const epoch = this._lifecycleEpoch;
         const storedLanguage = await Promise.resolve(this._storage?.loadLanguage() ?? null);
-        if (storedLanguage != null && this.isLanguageValue(storedLanguage) && storedLanguage !== 0 /* LanguageType.Unspecified */) {
+        if (epoch !== this._lifecycleEpoch) {
+            return this._language;
+        }
+        if (storedLanguage != null && this.isLanguageValue(storedLanguage) && storedLanguage !== LanguageType.Unspecified) {
             this.setLanguage(storedLanguage);
             return this._language;
         }
@@ -17014,16 +17685,16 @@ class LocalizationModule extends FLFrameworkModule {
         return this._language;
     }
     async persistLanguageAsync() {
-        if (!this._storage || this._language === 0 /* LanguageType.Unspecified */) {
+        if (!this._storage || this._language === LanguageType.Unspecified) {
             return;
         }
         await Promise.resolve(this._storage.saveLanguage(this._language));
     }
     resolveLanguage(language) {
-        if (language !== undefined && language !== 0 /* LanguageType.Unspecified */) {
+        if (language !== undefined && language !== LanguageType.Unspecified) {
             return language;
         }
-        if (this._language !== 0 /* LanguageType.Unspecified */) {
+        if (this._language !== LanguageType.Unspecified) {
             return this._language;
         }
         return this.useSystemLanguage(this._fallbackLanguage);
@@ -17064,7 +17735,7 @@ class LocalizationModule extends FLFrameworkModule {
         });
     }
     ensureLanguage(language) {
-        if (!this.isLanguageValue(language) || language === 0 /* LanguageType.Unspecified */) {
+        if (!this.isLanguageValue(language) || language === LanguageType.Unspecified) {
             throw new FlFrameworkException("Language type is invalid.");
         }
     }
@@ -17082,7 +17753,7 @@ class LocalizationModule extends FLFrameworkModule {
         ReferencePool.release(eventArgs);
     }
     isLanguageValue(language) {
-        return Number.isInteger(language) && language >= 0 /* LanguageType.Unspecified */ && language <= 50 /* LanguageType.Vietnamese */;
+        return VALID_LANGUAGE_VALUES.has(language);
     }
     isLocalizationTextMap(texts) {
         if (typeof texts !== "object" || texts == null || Array.isArray(texts)) {
@@ -17228,7 +17899,7 @@ class BrowserLocalizationStorage {
             if (Number.isNaN(language)) {
                 return null;
             }
-            if (language < 0 /* LanguageType.Unspecified */ || language > 50 /* LanguageType.Vietnamese */) {
+            if (language < LanguageType.Unspecified || language > LanguageType.Vietnamese) {
                 return null;
             }
             return language;
@@ -17264,6 +17935,7 @@ var index$8 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage,
     JsonLocalizationSource: JsonLocalizationSource,
+    get LanguageType () { return LanguageType; },
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs,
     LocalizationModule: LocalizationModule,
     RemoteLocalizationSource: RemoteLocalizationSource,
@@ -17710,7 +18382,7 @@ var index$7 = /*#__PURE__*/Object.freeze({
  * 存储层级类型。
  */
 var StorageScopeType;
-(function (StorageScopeType) {
+/*#__PURE__*/ (function (StorageScopeType) {
     /** 全局级，适合设备设置、画质、音量等不绑定账号的数据。 */
     StorageScopeType["Global"] = "global";
     /** 账号级，适合登录令牌、账号偏好、服务器列表等数据。 */
@@ -17725,7 +18397,7 @@ var StorageScopeType;
 /**
  * 存储层级便捷工厂。
  */
-const StorageScopes = Object.freeze({
+const StorageScopes = /*#__PURE__*/ Object.freeze({
     /**
      * 创建全局级上下文。
      *
@@ -17864,11 +18536,20 @@ class BrowserLocalStorageBackend {
             return this.resolveMemory()?.getAllKeys() ?? [];
         }
         const keys = [];
-        const length = storage.length ?? 0;
-        for (let i = 0; i < length; i++) {
-            const key = storage.key?.(i);
-            if (key != null) {
-                keys.push(key);
+        if (typeof storage.key === "function") {
+            const length = storage.length ?? 0;
+            for (let i = 0; i < length; i++) {
+                const key = storage.key(i);
+                if (key != null) {
+                    keys.push(key);
+                }
+            }
+            return keys;
+        }
+        const reserved = new Set(["length", "key", "getItem", "setItem", "removeItem", "clear"]);
+        for (const prop of Object.keys(storage)) {
+            if (!reserved.has(prop) && typeof storage[prop] !== "function") {
+                keys.push(prop);
             }
         }
         return keys;
@@ -18323,7 +19004,7 @@ function buildTreeNode$1(namespace, segments, schema) {
                 : createRedDotKey(namespace, childSegments)
         });
     }
-    return Object.freeze(node);
+    return /*#__PURE__*/ Object.freeze(node);
 }
 function createRedDotKey(namespace, segments, freeze = true) {
     const normalizedSegments = segments.map((segment) => normalizeRedDotPart(segment, "RedDot key segment is invalid."));
@@ -18333,9 +19014,9 @@ function createRedDotKey(namespace, segments, freeze = true) {
         id: buildRedDotId(namespace, normalizedSegments),
         namespace,
         path,
-        segments: Object.freeze(normalizedSegments.slice())
+        segments: /*#__PURE__*/ Object.freeze(normalizedSegments.slice())
     };
-    return freeze ? Object.freeze(key) : key;
+    return freeze ? /*#__PURE__*/ Object.freeze(key) : key;
 }
 function collectKeys$1(key, result, visited) {
     if (visited.has(key.id)) {
@@ -18859,6 +19540,9 @@ class RedDotModule extends FLFrameworkModule {
         }
     }
     updateSchedules(elapseSeconds) {
+        if (this._schedules.size === 0) {
+            return;
+        }
         const now = this._nowProvider();
         for (const schedule of this._schedules.values()) {
             let triggered = false;
@@ -18890,7 +19574,7 @@ class RedDotModule extends FLFrameworkModule {
         return next.getTime();
     }
     createState(key, value, count, source, error) {
-        return Object.freeze({
+        return /*#__PURE__*/ Object.freeze({
             key,
             id: key.id,
             active: count > 0,
@@ -19020,7 +19704,7 @@ function buildTreeNode(namespace, segments, schema) {
                 : createGuideKey(namespace, childSegments)
         });
     }
-    return Object.freeze(node);
+    return /*#__PURE__*/ Object.freeze(node);
 }
 function createGuideKey(namespace, segments, freeze = true) {
     const normalizedSegments = segments.map((segment) => normalizeGuidePart(segment, "Guide key segment is invalid."));
@@ -19030,9 +19714,9 @@ function createGuideKey(namespace, segments, freeze = true) {
         id: buildGuideId(namespace, normalizedSegments),
         namespace,
         path,
-        segments: Object.freeze(normalizedSegments.slice())
+        segments: /*#__PURE__*/ Object.freeze(normalizedSegments.slice())
     };
-    return freeze ? Object.freeze(key) : key;
+    return freeze ? /*#__PURE__*/ Object.freeze(key) : key;
 }
 function collectKeys(key, result, visited) {
     if (visited.has(key.id)) {
@@ -20008,9 +20692,9 @@ class GuideModule extends FLFrameworkModule {
         return undefined;
     }
     createValidationResult(issues) {
-        return Object.freeze({
+        return /*#__PURE__*/ Object.freeze({
             valid: !issues.some((issue) => issue.severity === "error"),
-            issues: Object.freeze(issues.slice())
+            issues: /*#__PURE__*/ Object.freeze(issues.slice())
         });
     }
     tryNormalizeText(value) {
@@ -20069,14 +20753,14 @@ class GuideModule extends FLFrameworkModule {
         }
     }
     createState(status, flowKey, stepKey, stepIndex, waitingFor, error) {
-        return Object.freeze({
+        return /*#__PURE__*/ Object.freeze({
             status,
             flowKey,
             stepKey,
             stepIndex,
             version: ++this._version,
             updatedAt: this._nowProvider(),
-            waitingFor: Object.freeze(waitingFor.slice()),
+            waitingFor: /*#__PURE__*/ Object.freeze(waitingFor.slice()),
             error
         });
     }
@@ -20138,7 +20822,7 @@ class TimerCancelledException extends FlFrameworkException {
  * 定时器运行模式枚举。
  */
 var TimerMode;
-(function (TimerMode) {
+/*#__PURE__*/ (function (TimerMode) {
     /** 单次延迟触发。 */
     TimerMode["Once"] = "once";
     /** 固定间隔循环触发（无限或有限次数）。 */
@@ -20240,7 +20924,7 @@ class TimerHandleImpl {
         return this._module.cancel(this.id);
     }
 }
-const INACTIVE_HANDLE = Object.freeze({
+const INACTIVE_HANDLE = /*#__PURE__*/ Object.freeze({
     id: 0,
     isActive: false,
     isPaused: false,
@@ -20624,12 +21308,12 @@ class TimerModule extends FLFrameworkModule {
         let cancelled = 0;
         let current = this._head;
         while (current !== null) {
-            const next = current.next;
+            const nextNode = current.next;
             if (current.inUse && current.owner === owner) {
                 this.unlinkAndRecycle(current, true);
                 cancelled += 1;
             }
-            current = next;
+            current = nextNode;
         }
         return cancelled;
     }
@@ -20646,12 +21330,12 @@ class TimerModule extends FLFrameworkModule {
         let cancelled = 0;
         let current = this._head;
         while (current !== null) {
-            const next = current.next;
+            const nextNode = current.next;
             if (current.inUse && current.group === groupName) {
                 this.unlinkAndRecycle(current, true);
                 cancelled += 1;
             }
-            current = next;
+            current = nextNode;
         }
         return cancelled;
     }
@@ -20856,19 +21540,27 @@ class TimerModule extends FLFrameworkModule {
                 this.fireCountdownTick(node, actualDelta, completed);
                 return;
             }
+            const stepBase = prevElapsed - node.accumulator;
             node.accumulator += actualDelta;
             let stepsThisFrame = 0;
+            let steppedElapsed = stepBase;
             while (node.inUse && node.accumulator >= node.delayOrInterval && stepsThisFrame < node.maxTicksPerFrame) {
                 node.accumulator -= node.delayOrInterval;
                 stepsThisFrame += 1;
-                node.elapsedSeconds = Math.min(node.durationSeconds, node.elapsedSeconds + node.delayOrInterval);
-                const isFinalStep = completed && node.accumulator < node.delayOrInterval && node.elapsedSeconds >= node.durationSeconds;
+                steppedElapsed = Math.min(node.durationSeconds, steppedElapsed + node.delayOrInterval);
+                node.elapsedSeconds = steppedElapsed;
+                const isFinalStep = completed && node.accumulator <= 1e-9 && steppedElapsed >= node.durationSeconds;
                 this.fireCountdownTick(node, node.delayOrInterval, isFinalStep);
             }
             if (node.inUse) {
                 node.elapsedSeconds = targetElapsed;
                 if (completed) {
-                    this.fireCountdownTick(node, node.accumulator, true);
+                    const tailDelta = node.accumulator;
+                    node.accumulator = 0;
+                    this.fireCountdownTick(node, tailDelta, true);
+                }
+                else if (node.accumulator >= node.delayOrInterval) {
+                    node.accumulator %= node.delayOrInterval;
                 }
             }
         }
@@ -21044,7 +21736,7 @@ var index$3 = /*#__PURE__*/Object.freeze({
  * 标准音频混音通道枚举。
  */
 var AudioChannel;
-(function (AudioChannel) {
+/*#__PURE__*/ (function (AudioChannel) {
     /** 全局主音量总线（控制所有子通道的最终乘算音量与静音）。 */
     AudioChannel["Master"] = "master";
     /** 背景音乐通道。 */
@@ -21520,7 +22212,7 @@ class AudioModule extends FLFrameworkModule {
                 continue;
             }
             let volumeDirty = needsDuckStep && instance.channel === AudioChannel.BGM;
-            if (instance.isFading && !instance.userPaused && !instance.focusPaused) {
+            if (instance.isFading && instance.backendStarted && !instance.userPaused && !instance.focusPaused) {
                 instance.fadeElapsed += dt;
                 if (instance.fadeDuration <= 0 || instance.fadeElapsed >= instance.fadeDuration) {
                     instance.fadeFactor = instance.fadeTargetFactor;
@@ -21785,7 +22477,7 @@ class AudioModule extends FLFrameworkModule {
     pushBgm(source, options) {
         if (this._activeBgm && !this._activeBgm.disposed) {
             this._bgmStack.push({
-                source: this._activeBgm.assetKey,
+                source: this._activeBgm.source,
                 options: {
                     volume: this._activeBgm.instanceVolume,
                     pitch: this._activeBgm.pitch,
@@ -22220,6 +22912,7 @@ class AudioModule extends FLFrameworkModule {
         const instance = {
             playId,
             channel: channelName,
+            source,
             assetKey,
             owner: options?.owner ?? null,
             priority: incomingPriority,
@@ -22999,7 +23692,7 @@ class TaskManager extends FLFrameworkModule {
             if (item.status != 1 /* TaskStatus.Waiting */ && item.status != 2 /* TaskStatus.Running */) {
                 return false;
             }
-            item.onCancel(reason);
+            item.onCancel(reason ?? "");
             return true;
         }
         return false;
@@ -23015,7 +23708,7 @@ class TaskManager extends FLFrameworkModule {
                 continue;
             }
             try {
-                task.onCancel(reason);
+                task.onCancel(reason ?? "");
             }
             catch (error) {
                 cancelError ??= error;
@@ -23543,6 +24236,16 @@ class GodotEntityGroupHelper {
     }
 }
 
+/**
+ * Godot `ResourceLoader` 多线程加载状态常量（对应 Godot 4 `ResourceLoader.ThreadLoadStatus`）。
+ */
+var GodotThreadLoadStatus;
+/*#__PURE__*/ (function (GodotThreadLoadStatus) {
+    GodotThreadLoadStatus[GodotThreadLoadStatus["InvalidResource"] = 0] = "InvalidResource";
+    GodotThreadLoadStatus[GodotThreadLoadStatus["InProgress"] = 1] = "InProgress";
+    GodotThreadLoadStatus[GodotThreadLoadStatus["Failed"] = 2] = "Failed";
+    GodotThreadLoadStatus[GodotThreadLoadStatus["Loaded"] = 3] = "Loaded";
+})(GodotThreadLoadStatus || (GodotThreadLoadStatus = {}));
 let configuredHostBindings = null;
 /**
  * 配置全局 Godot JS 宿主绑定（传 `null` 清空显式配置）。
@@ -23672,12 +24375,362 @@ function resolveAmbientGodotNamespace() {
     return null;
 }
 
+const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
+/**
+ * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
+ * Supports both snake_case (GodotJS) and camelCase (custom JS bindings) node APIs without importing `"godot"` at runtime or type level.
+ */
+class GodotNativeNodeHandle {
+    node;
+    _options;
+    [GODOT_NATIVE_NODE_HANDLE_FLAG] = true;
+    /**
+     * Creates a native Godot node handle.
+     * @param node The Godot node controlled by the framework.
+     * @param _options Handle behavior options.
+     */
+    constructor(node, _options = {}) {
+        this.node = node;
+        this._options = _options;
+    }
+    /**
+     * Raw Godot node alias for host code that prefers explicit naming.
+     */
+    get rawNode() {
+        return this.node;
+    }
+    setVisible(visible) {
+        this.node.visible = visible;
+    }
+    reparent(parent) {
+        reparentGodotNode(this.node, resolveGodotNode(parent));
+    }
+    setDepth(depth) {
+        const record = this.node;
+        record.__flSortOrder = depth;
+        try {
+            if ("zIndex" in record && !("z_index" in record)) {
+                record.zIndex = depth;
+            }
+            else {
+                record.z_index = depth;
+            }
+        }
+        catch {
+            // Some Godot node types are not CanvasItems; depth is best-effort.
+        }
+        syncGodotSiblingOrderBySortDepth(this.node, depth);
+    }
+    setConsumeInput(consume) {
+        const record = this.node;
+        const maskHost = resolveGodotMaskHost();
+        const targetFilter = consume ? maskHost.mouseFilterStop : maskHost.mouseFilterIgnore;
+        try {
+            if ("mouseFilter" in record && !("mouse_filter" in record)) {
+                record.mouseFilter = targetFilter;
+            }
+            else if ("mouse_filter" in record || !consume) {
+                record.mouse_filter = targetFilter;
+            }
+        }
+        catch {
+            // Non-Control nodes do not expose mouse_filter; ignore safely.
+        }
+    }
+    setPosition(position) {
+        this.node.position = position;
+    }
+    setRotation(rotation) {
+        this.node.rotation = rotation;
+    }
+    setScale(scale) {
+        this.node.scale = scale;
+    }
+    setTransform(transform) {
+        this.node.transform = transform;
+    }
+    setZIndex(zIndex) {
+        this.setDepth(zIndex);
+    }
+    setModulate(modulate) {
+        this.node.modulate = modulate;
+    }
+    playAnimation(animationName, options) {
+        const player = this.resolveAnimationPlayer();
+        const playOptions = options;
+        player?.play?.(animationName, playOptions?.customBlend, playOptions?.customSpeed, playOptions?.fromEnd);
+    }
+    stopAnimation(_animationName) {
+        this.resolveAnimationPlayer()?.stop?.();
+    }
+    playTween(tweenName, state) {
+        const node = this.node;
+        const camel = node.playTween;
+        const snake = node.play_tween;
+        if (typeof camel === "function") {
+            camel.call(this.node, tweenName, state);
+            return;
+        }
+        if (typeof snake === "function") {
+            snake.call(this.node, tweenName, state);
+        }
+    }
+    emitCue(cueName, payload) {
+        const node = this.node;
+        if (typeof node.emit_signal === "function") {
+            node.emit_signal("fl_cue", cueName, payload);
+        }
+        else if (typeof node.emitSignal === "function") {
+            node.emitSignal("fl_cue", cueName, payload);
+        }
+        const callable = node[cueName];
+        if (typeof callable === "function") {
+            callable.call(node, payload);
+        }
+    }
+    applyState(state) {
+        if (!state || typeof state !== "object") {
+            return;
+        }
+        const source = state;
+        const node = this.node;
+        for (const key of ["visible", "position", "rotation", "scale", "transform", "z_index", "zIndex", "modulate"]) {
+            if (key in source) {
+                node[key] = source[key];
+            }
+        }
+    }
+    dispose() {
+        reparentGodotNode(this.node, null);
+        if (this._options.disposeMode === "detach") {
+            this.setVisible(false);
+            return;
+        }
+        queueFreeGodotNode(this.node);
+    }
+    resolveAnimationPlayer() {
+        const node = this.node;
+        if (typeof node.play === "function") {
+            return node;
+        }
+        const animationPlayer = (node.get_node_or_null?.("AnimationPlayer")
+            ?? node.getNodeOrNull?.("AnimationPlayer"));
+        return typeof animationPlayer?.play === "function" ? animationPlayer : null;
+    }
+}
+/**
+ * Checks whether an object is the default native Godot handle.
+ * @param value Object to check.
+ * @returns Whether the object is a `GodotNativeNodeHandle`.
+ */
+function isGodotNativeNodeHandle(value) {
+    return value instanceof GodotNativeNodeHandle
+        || value?.[GODOT_NATIVE_NODE_HANDLE_FLAG] === true;
+}
+/**
+ * Checks whether an object behaves like a Godot Node (snake_case or camelCase).
+ * @param value Object to check.
+ * @returns Whether the object exposes the minimal Node API used by the adapter.
+ */
+function isGodotNodeLike(value) {
+    const candidate = value;
+    if (!candidate || typeof candidate !== "object") {
+        return false;
+    }
+    const hasSnakeTreeApi = typeof candidate.add_child === "function" && typeof candidate.remove_child === "function";
+    const hasCamelTreeApi = typeof candidate.addChild === "function" && typeof candidate.removeChild === "function";
+    return hasSnakeTreeApi || hasCamelTreeApi;
+}
+/**
+ * Resolves a Godot Node from a raw node, native handle, or custom wrapper.
+ * @param value Value to resolve.
+ * @returns The resolved Godot Node, or `null` when none is available.
+ */
+function resolveGodotNode(value) {
+    if (!value) {
+        return null;
+    }
+    if (isGodotNodeLike(value)) {
+        return value;
+    }
+    const candidate = value;
+    if (isGodotNodeLike(candidate.node)) {
+        return candidate.node;
+    }
+    if (isGodotNodeLike(candidate.rawNode)) {
+        return candidate.rawNode;
+    }
+    return null;
+}
+/**
+ * Reparents a Godot Node using the engine's parent-child API (snake_case or camelCase).
+ * @param node Node to move.
+ * @param parent Target parent, or `null` to detach.
+ */
+function reparentGodotNode(node, parent) {
+    const nodeLike = node;
+    const currentParent = (typeof nodeLike.get_parent === "function"
+        ? nodeLike.get_parent()
+        : nodeLike.getParent?.()) ?? null;
+    if (currentParent === parent) {
+        return;
+    }
+    if (currentParent) {
+        const parentLike = currentParent;
+        if (typeof parentLike.remove_child === "function") {
+            parentLike.remove_child(node);
+        }
+        else {
+            parentLike.removeChild?.(node);
+        }
+    }
+    if (parent) {
+        const nextParentLike = parent;
+        if (typeof nextParentLike.add_child === "function") {
+            nextParentLike.add_child(node);
+        }
+        else {
+            nextParentLike.addChild?.(node);
+        }
+    }
+}
+/**
+ * Instantiates a Godot PackedScene or wraps an existing Godot Node.
+ * @param asset PackedScene, Node, or wrapper with a resolvable node.
+ * @returns A framework handle for the instantiated Godot node.
+ */
+function instantiateGodotNativeNode(asset) {
+    return new GodotNativeNodeHandle(createGodotNodeFromAsset(asset));
+}
+/**
+ * Releases either the default Godot handle or a raw Godot Node.
+ * @param value Handle or node to release.
+ * @returns Whether a native Godot node was released.
+ */
+function disposeGodotNativeNodeLike(value) {
+    const disposable = value;
+    if (typeof disposable?.dispose === "function") {
+        disposable.dispose();
+        return true;
+    }
+    const node = resolveGodotNode(value);
+    if (!node) {
+        return false;
+    }
+    reparentGodotNode(node, null);
+    queueFreeGodotNode(node);
+    return true;
+}
+/**
+ * Synchronizes a Godot node's sibling index under its parent according to `__flSortOrder` so Control hit-testing matches visual `z_index`.
+ * @param node Target Godot node.
+ * @param sortOrder Target sort order.
+ */
+function syncGodotSiblingOrderBySortDepth(node, sortOrder) {
+    const nodeLike = node;
+    const parent = (typeof nodeLike.get_parent === "function"
+        ? nodeLike.get_parent()
+        : nodeLike.getParent?.());
+    if (!parent) {
+        return;
+    }
+    const moveFn = typeof parent.move_child === "function"
+        ? parent.move_child.bind(parent)
+        : typeof parent.moveChild === "function"
+            ? parent.moveChild.bind(parent)
+            : null;
+    if (!moveFn) {
+        return;
+    }
+    const getCountFn = typeof parent.get_child_count === "function"
+        ? parent.get_child_count.bind(parent)
+        : typeof parent.getChildCount === "function"
+            ? parent.getChildCount.bind(parent)
+            : null;
+    const getChildFn = typeof parent.get_child === "function"
+        ? parent.get_child.bind(parent)
+        : typeof parent.getChild === "function"
+            ? parent.getChild.bind(parent)
+            : null;
+    if (getCountFn && getChildFn) {
+        const count = getCountFn();
+        if (count <= 1) {
+            return;
+        }
+        let targetIndex = 0;
+        for (let i = 0; i < count; i += 1) {
+            const child = getChildFn(i);
+            if (!child || child === node) {
+                continue;
+            }
+            const childOrder = child.__flSortOrder;
+            if (typeof childOrder === "number" ? childOrder <= sortOrder : true) {
+                targetIndex += 1;
+            }
+        }
+        try {
+            moveFn(node, targetIndex);
+        }
+        catch {
+            // Ignore if host parent rejects move_child on internal children.
+        }
+        return;
+    }
+    try {
+        moveFn(node, -1);
+    }
+    catch {
+        // Ignore best-effort SceneTree ordering errors.
+    }
+}
+function queueFreeGodotNode(nodeLike) {
+    const isQueued = typeof nodeLike.is_queued_for_deletion === "function"
+        ? nodeLike.is_queued_for_deletion()
+        : nodeLike.isQueuedForDeletion?.();
+    if (isQueued) {
+        return;
+    }
+    if (typeof nodeLike.queue_free === "function") {
+        nodeLike.queue_free();
+    }
+    else {
+        nodeLike.queueFree?.();
+    }
+}
+function createGodotNodeFromAsset(asset) {
+    const resolvedNode = resolveGodotNode(asset);
+    if (resolvedNode) {
+        return resolvedNode;
+    }
+    if (isGodotPackedSceneLike(asset)) {
+        const canInst = typeof asset.can_instantiate === "function"
+            ? asset.can_instantiate()
+            : typeof asset.canInstantiate === "function"
+                ? asset.canInstantiate()
+                : true;
+        if (!canInst) {
+            throw new Error("Godot PackedScene cannot be instantiated.");
+        }
+        const instance = asset.instantiate?.();
+        if (!isGodotNodeLike(instance)) {
+            throw new Error("Godot PackedScene.instantiate() did not return a Node.");
+        }
+        return instance;
+    }
+    throw new Error("Godot asset must be a PackedScene, Node, or wrapper exposing node/rawNode.");
+}
+function isGodotPackedSceneLike(value) {
+    const candidate = value;
+    return typeof candidate?.instantiate === "function";
+}
+
 /**
  * Godot UI 分组帮助器。
- * 默认只缓存深度值；如果项目传入 `setDepth`，则会在深度变化时同步通知宿主层。
+ * 若传入自定义 `setDepth` 则调用自定义回调；否则默认将分组深度自动同步至 `CanvasLayer.layer` 或 `Control.z_index` 与父节点子序。
  */
 class GodotUIGroupHelper {
     _setDepthHandler;
+    _applyDefaultDepth;
     _depth = 0;
     /**
      * 宿主侧 UI 分组根对象。
@@ -23691,9 +24744,11 @@ class GodotUIGroupHelper {
         if (this.isOptions(options)) {
             this.hostRoot = options.hostRoot;
             this._setDepthHandler = options.setDepth;
+            this._applyDefaultDepth = options.applyDefaultDepth ?? true;
             return;
         }
         this.hostRoot = options;
+        this._applyDefaultDepth = true;
     }
     /**
      * 设置分组深度。
@@ -23701,7 +24756,38 @@ class GodotUIGroupHelper {
      */
     setDepth(depth) {
         this._depth = depth;
-        this._setDepthHandler?.(depth, this.hostRoot);
+        if (this._setDepthHandler) {
+            this._setDepthHandler(depth, this.hostRoot);
+            return;
+        }
+        if (!this._applyDefaultDepth || !this.hostRoot || typeof this.hostRoot !== "object") {
+            return;
+        }
+        const record = this.hostRoot;
+        if ("layer" in record && typeof record.layer === "number") {
+            try {
+                record.layer = depth;
+            }
+            catch {
+            }
+            return;
+        }
+        if (isGodotNodeLike(this.hostRoot) || "z_index" in record || "zIndex" in record) {
+            record.__flSortOrder = depth;
+            try {
+                if ("zIndex" in record && !("z_index" in record)) {
+                    record.zIndex = depth;
+                }
+                else {
+                    record.z_index = depth;
+                }
+            }
+            catch {
+            }
+            if (isGodotNodeLike(this.hostRoot)) {
+                syncGodotSiblingOrderBySortDepth(this.hostRoot, depth);
+            }
+        }
     }
     /**
      * 当前缓存的分组深度。
@@ -23717,7 +24803,7 @@ class GodotUIGroupHelper {
     isOptions(value) {
         return typeof value === "object"
             && value != null
-            && ("hostRoot" in value || "setDepth" in value);
+            && ("hostRoot" in value || "setDepth" in value || "applyDefaultDepth" in value);
     }
 }
 
@@ -23775,11 +24861,11 @@ function bindGodotFrameworkAdapters(options) {
     const uiModule = FLFrameworkLaunch.getModule(UIModule);
     const entityModule = FLFrameworkLaunch.getModule(EntityModule);
     const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
-    const localizationModule = FLFrameworkLaunch.getModule(LocalizationModule);
-    const storageModule = FLFrameworkLaunch.getModule(StorageModule);
-    const httpModule = FLFrameworkLaunch.getModule(HttpModule);
-    const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
     assetModule.addLoadAssetAgentHelper(options.assetHelper);
+    const maybeBindableAssetHelper = options.assetHelper;
+    if (typeof maybeBindableAssetHelper.bindAssetModule === "function") {
+        maybeBindableAssetHelper.bindAssetModule(assetModule);
+    }
     if (options.assetReleaseBackend !== undefined) {
         assetModule.setReleaseBackend(options.assetReleaseBackend);
     }
@@ -23793,9 +24879,11 @@ function bindGodotFrameworkAdapters(options) {
     entityModule.setFLAssetManager(assetModule);
     entityModule.setEntityHelper(options.entityHelper);
     if (options.localizationHelper) {
+        const localizationModule = FLFrameworkLaunch.getModule(LocalizationModule);
         localizationModule.setLocalizationHelper(options.localizationHelper);
     }
     if (options.storageBackend) {
+        const storageModule = FLFrameworkLaunch.getModule(StorageModule);
         storageModule.setBackend(options.storageBackend);
     }
     if (options.audioBackend) {
@@ -23803,13 +24891,16 @@ function bindGodotFrameworkAdapters(options) {
         audioModule.setBackend(options.audioBackend);
     }
     if (options.bindAudioStorage) {
+        const storageModule = FLFrameworkLaunch.getModule(StorageModule);
         const audioModule = FLFrameworkLaunch.getModule(AudioModule);
         audioModule.bindStorage(storageModule, typeof options.bindAudioStorage === "object" ? options.bindAudioStorage : undefined);
     }
     if (options.httpTransportBackend) {
+        const httpModule = FLFrameworkLaunch.getModule(HttpModule);
         httpModule.setTransportBackend(options.httpTransportBackend);
     }
     if (options.networkSocketFactory) {
+        const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
         networkModule.setSocketFactory(options.networkSocketFactory);
     }
 }
@@ -23998,764 +25089,10 @@ function createGodotNetworkChannel(channelId, helper, rpcTimeout = 10000, option
     return networkModule.createNetChannel(channelId, helper, rpcTimeout, options);
 }
 
-/**
- * Godot 默认资源地址解析器。
- */
-class DefaultGodotAssetAddressResolver {
-    _options;
-    _logicalAddressResolver = new LogicalAssetAddressResolver();
-    constructor(_options = {}) {
-        this._options = _options;
-    }
-    resolve(request) {
-        const resolved = this.normalizeResolvedAddress(this._logicalAddressResolver.resolve(request));
-        return {
-            ...resolved,
-            resourceKey: resolved.logicalAddress
-        };
-    }
-    normalizeResolvedAddress(address) {
-        if (this._options.stripPackagePrefixFromAssetPath === false) {
-            return address;
-        }
-        const prefix = `${address.packageName}/`;
-        if (!address.assetPath.startsWith(prefix)) {
-            return address;
-        }
-        const assetPath = address.assetPath.slice(prefix.length);
-        return {
-            ...address,
-            assetPath,
-            logicalAddress: createLogicalAddress(address.packageName, assetPath),
-            cacheKey: createAssetCacheKey(address.packageName, assetPath)
-        };
-    }
-}
-/**
- * Godot 可配置资源桥接适配器。
- * 用于把部分桥接钩子补齐为完整 `GodotAssetBridge`。
- */
-class ConfigurableGodotAssetBridge {
-    _hooks;
-    _missingBridgeMessageFactory;
-    constructor(_hooks = {}, _missingBridgeMessageFactory) {
-        this._hooks = _hooks;
-        this._missingBridgeMessageFactory = _missingBridgeMessageFactory;
-    }
-    loadAsset(address, assetType) {
-        if (this._hooks.loadAsset) {
-            return this._hooks.loadAsset(address, assetType);
-        }
-        return Promise.reject(this.createMissingBridgeError({
-            operation: "asset",
-            address
-        }));
-    }
-    loadPrefab(address) {
-        if (this._hooks.loadPrefab) {
-            return this._hooks.loadPrefab(address);
-        }
-        return Promise.reject(this.createMissingBridgeError({
-            operation: "prefab",
-            address
-        }));
-    }
-    loadBundle(address) {
-        if (this._hooks.loadBundle) {
-            return this._hooks.loadBundle(address);
-        }
-        return Promise.reject(this.createMissingBridgeError({
-            operation: "bundle",
-            address
-        }));
-    }
-    loadRemote(url, ext) {
-        if (this._hooks.loadRemote) {
-            return this._hooks.loadRemote(url, ext);
-        }
-        return Promise.reject(this.createMissingBridgeError({
-            operation: "remote",
-            url
-        }));
-    }
-    createMissingBridgeError(context) {
-        const message = this._missingBridgeMessageFactory?.(context);
-        if (message instanceof Error) {
-            return message;
-        }
-        if (typeof message === "string" && message.length > 0) {
-            return new Error(message);
-        }
-        if (context.operation === "remote") {
-            return new Error(`GodotAssetHelper 缺少 remote 桥接实现: ${context.url}.`);
-        }
-        return new Error(`GodotAssetHelper 缺少 ${context.operation} 桥接实现: ${context.address?.resourceKey}.`);
-    }
-}
-class GodotAssetHelper {
-    _updateEventHandler = new FCEventHandler();
-    _loadCompleteEventHandler = new FCEventHandler();
-    _errorEventHandler = new FCEventHandler();
-    _bridge;
-    _addressResolver;
-    constructor(options) {
-        const directBridge = options;
-        if (this.isBridge(directBridge)) {
-            this._bridge = directBridge;
-            this._addressResolver = new DefaultGodotAssetAddressResolver();
-            return;
-        }
-        const helperOptions = options;
-        this._bridge = this.resolveBridge(helperOptions);
-        this._addressResolver = helperOptions?.addressResolver ?? new DefaultGodotAssetAddressResolver();
-    }
-    LoadAssetAgentHelperUpdate = {
-        add: (handler) => this._updateEventHandler.subscribe(handler),
-        remove: (handler) => this._updateEventHandler.unsubscribe(handler)
-    };
-    LoadAssetAgentHelperLoadComplete = {
-        add: (handler) => this._loadCompleteEventHandler.subscribe(handler),
-        remove: (handler) => this._loadCompleteEventHandler.unsubscribe(handler)
-    };
-    LoadAssetAgentHelperError = {
-        add: (handler) => this._errorEventHandler.subscribe(handler),
-        remove: (handler) => this._errorEventHandler.unsubscribe(handler)
-    };
-    loadAsset(bundleName, assetName, assetType, loadAssetCallback) {
-        void this.loadAssetAsync(bundleName, assetName, assetType)
-            .then((handle) => loadAssetCallback?.(handle))
-            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, 0, error)));
-    }
-    async loadAssetAsync(bundleName, assetName, assetType) {
-        return this.wrapAssetLoad(FLLoadAssetProgressType.LoadAsset, async () => {
-            const address = this.resolveAddress(bundleName, assetName, "asset");
-            return this._bridge.loadAsset(address, assetType);
-        });
-    }
-    loadPrefab(bundleName, assetName, loadAssetCallback) {
-        void this.loadPrefabAsync(bundleName, assetName)
-            .then((handle) => loadAssetCallback?.(handle))
-            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, 0, error)));
-    }
-    async loadPrefabAsync(bundleName, assetName) {
-        return this.wrapAssetLoad(FLLoadAssetProgressType.LoadAsset, async () => {
-            const address = this.resolveAddress(bundleName, assetName, "prefab");
-            return this._bridge.loadPrefab(address);
-        });
-    }
-    loadRemote(url, loadAssetCallback, ext) {
-        const startTime = Date.now();
-        void this.loadRemoteAsync(url, ext)
-            .then((remoteAsset) => loadAssetCallback?.(FLAssetHandle.create(remoteAsset, Date.now() - startTime, null)))
-            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, Date.now() - startTime, error)));
-    }
-    async loadRemoteAsync(url, ext) {
-        const startTime = Date.now();
-        this.emitUpdate(FLLoadAssetProgressType.LoadAsset, 0);
-        try {
-            const remoteAsset = await this._bridge.loadRemote(url, ext);
-            this.emitUpdate(FLLoadAssetProgressType.LoadAsset, 1);
-            this.emitLoadComplete(remoteAsset);
-            return remoteAsset;
-        }
-        catch (error) {
-            this.emitError(this.mapStatus(error), this.formatError(error));
-            throw this.withDuration(error, startTime);
-        }
-    }
-    loadBundle(bundleName, loadAssetCallback) {
-        const startTime = Date.now();
-        void this.loadBundleAsync(bundleName)
-            .then((bundle) => loadAssetCallback?.(FLAssetHandle.create(bundle, Date.now() - startTime, null)))
-            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, Date.now() - startTime, error)));
-    }
-    async loadBundleAsync(bundleName) {
-        const startTime = Date.now();
-        this.emitUpdate(FLLoadAssetProgressType.LoadBundle, 0);
-        try {
-            const address = this.resolveAddress(bundleName, bundleName, "bundle");
-            const bundle = await this._bridge.loadBundle(address);
-            this.emitUpdate(FLLoadAssetProgressType.LoadBundle, 1);
-            this.emitLoadComplete(bundle);
-            return bundle;
-        }
-        catch (error) {
-            this.emitError(this.mapStatus(error), this.formatError(error));
-            throw this.withDuration(error, startTime);
-        }
-    }
-    resolveAddress(bundleName, assetName, operation) {
-        return this._addressResolver.resolve({
-            bundleName,
-            assetName,
-            operation
-        });
-    }
-    resolveBridge(options) {
-        const bridge = options?.bridge;
-        if (this.isBridge(bridge)) {
-            return bridge;
-        }
-        return new ConfigurableGodotAssetBridge(bridge, options?.missingBridgeMessageFactory);
-    }
-    async wrapAssetLoad(progressType, runner) {
-        const startTime = Date.now();
-        this.emitUpdate(progressType, 0);
-        try {
-            const loadedAsset = await runner();
-            const duration = Date.now() - startTime;
-            this.emitUpdate(progressType, 1);
-            this.emitLoadComplete(loadedAsset);
-            return FLAssetHandle.create(loadedAsset, duration, null);
-        }
-        catch (error) {
-            this.emitError(this.mapStatus(error), this.formatError(error));
-            throw this.withDuration(error, startTime);
-        }
-    }
-    emitUpdate(type, progress) {
-        const eventArgs = LoadAssetAgentHelperUpdateEventArgs.create(type, progress);
-        this._updateEventHandler.fire(this, eventArgs);
-        ReferencePool.release(eventArgs);
-    }
-    emitLoadComplete(loadedAsset) {
-        const eventArgs = LoadAssetAgentHelperLoadCompleteEventArgs.create(loadedAsset);
-        this._loadCompleteEventHandler.fire(this, eventArgs);
-        ReferencePool.release(eventArgs);
-    }
-    emitError(status, errorMessage) {
-        const eventArgs = LoadAssetAgentHelperErrorEventArgs.create(status, errorMessage);
-        this._errorEventHandler.fire(this, eventArgs);
-        ReferencePool.release(eventArgs);
-    }
-    mapStatus(error) {
-        const message = this.formatError(error).toLowerCase();
-        if (message.includes("not found") || message.includes("does not exist")) {
-            return 1 /* fl.asset.FLLoadAssetStatus.NotExist */;
-        }
-        return 5 /* fl.asset.FLLoadAssetStatus.AssetError */;
-    }
-    formatError(error) {
-        if (error instanceof Error) {
-            return error.message;
-        }
-        return String(error);
-    }
-    withDuration(error, startTime) {
-        return new Error(`${this.formatError(error)} (after ${Date.now() - startTime} ms)`);
-    }
-    isBridge(value) {
-        const candidate = value;
-        return typeof candidate?.loadAsset === "function"
-            && typeof candidate.loadPrefab === "function"
-            && typeof candidate.loadBundle === "function"
-            && typeof candidate.loadRemote === "function";
-    }
-}
-
-/**
- * Default Godot asset bridge backed by an injected or ambient JS `ResourceLoader` (zero top-level runtime `"godot"` import).
- */
-class GodotResourceLoaderAssetBridge {
-    _options;
-    /**
-     * Creates a ResourceLoader-backed asset bridge.
-     * @param _options Bridge options.
-     */
-    constructor(_options = {}) {
-        this._options = _options;
-    }
-    async loadAsset(address, assetType) {
-        return this.loadResource(address, this.resolveTypeHint(address, assetType));
-    }
-    async loadPrefab(address) {
-        const resource = this.loadResource(address, this._options.prefabTypeHint ?? "PackedScene");
-        if (!isPackedSceneLike(resource)) {
-            throw new FlFrameworkException(`Godot ResourceLoader loaded "${address.resourceKey}", but it is not a PackedScene.`);
-        }
-        return resource;
-    }
-    async loadBundle(address) {
-        if (this._options.bundleResolver) {
-            return this._options.bundleResolver(address);
-        }
-        return this.loadResource(address, this._options.bundleTypeHint);
-    }
-    async loadRemote(url, ext) {
-        if (this._options.remoteLoader) {
-            return this._options.remoteLoader(url, ext);
-        }
-        throw new FlFrameworkException(`GodotResourceLoaderAssetBridge requires remoteLoader to load remote resource "${url}".`);
-    }
-    loadResource(address, typeHint) {
-        const loader = resolveGodotResourceLoader(this._options.resourceLoader);
-        if (this._options.validateExists && !checkResourceExists(loader, address.resourceKey, typeHint)) {
-            throw new FlFrameworkException(`Godot resource does not exist: ${address.resourceKey}.`);
-        }
-        const resource = this.loadWithCacheMode(loader, address.resourceKey, typeHint);
-        if (!resource) {
-            throw new FlFrameworkException(`Godot ResourceLoader failed to load: ${address.resourceKey}.`);
-        }
-        return resource;
-    }
-    loadWithCacheMode(loader, resourceKey, typeHint) {
-        if (this._options.cacheMode === undefined) {
-            return loader.load(resourceKey, typeHint ?? "");
-        }
-        return loader.load(resourceKey, typeHint ?? "", Number(this._options.cacheMode));
-    }
-    resolveTypeHint(address, assetType) {
-        return this._options.typeHintResolver?.(address, assetType)
-            ?? this._options.defaultTypeHint;
-    }
-}
-function checkResourceExists(loader, resourceKey, typeHint) {
-    if (typeof loader.exists === "function") {
-        return loader.exists(resourceKey, typeHint ?? "");
-    }
-    if (typeof loader.has_cached === "function") {
-        return loader.has_cached(resourceKey);
-    }
-    if (typeof loader.hasCached === "function") {
-        return loader.hasCached(resourceKey);
-    }
-    return true;
-}
-function isPackedSceneLike(value) {
-    return typeof value?.instantiate === "function";
-}
-
-const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
-/**
- * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
- * Supports both snake_case (GodotJS) and camelCase (custom JS bindings) node APIs without importing `"godot"` at runtime.
- */
-class GodotNativeNodeHandle {
-    node;
-    _options;
-    [GODOT_NATIVE_NODE_HANDLE_FLAG] = true;
-    /**
-     * Creates a native Godot node handle.
-     * @param node The Godot node controlled by the framework.
-     * @param _options Handle behavior options.
-     */
-    constructor(node, _options = {}) {
-        this.node = node;
-        this._options = _options;
-    }
-    /**
-     * Raw Godot node alias for host code that prefers explicit naming.
-     */
-    get rawNode() {
-        return this.node;
-    }
-    setVisible(visible) {
-        this.node.visible = visible;
-    }
-    reparent(parent) {
-        reparentGodotNode(this.node, resolveGodotNode(parent));
-    }
-    setDepth(depth) {
-        const record = this.node;
-        try {
-            if ("zIndex" in record && !("z_index" in record)) {
-                record.zIndex = depth;
-            }
-            else {
-                record.z_index = depth;
-            }
-        }
-        catch {
-            // Some Godot node types are not CanvasItems; depth is best-effort.
-        }
-    }
-    setPosition(position) {
-        this.node.position = position;
-    }
-    setRotation(rotation) {
-        this.node.rotation = rotation;
-    }
-    setScale(scale) {
-        this.node.scale = scale;
-    }
-    setTransform(transform) {
-        this.node.transform = transform;
-    }
-    setZIndex(zIndex) {
-        this.setDepth(zIndex);
-    }
-    setModulate(modulate) {
-        this.node.modulate = modulate;
-    }
-    playAnimation(animationName, options) {
-        const player = this.resolveAnimationPlayer();
-        const playOptions = options;
-        player?.play?.(animationName, playOptions?.customBlend, playOptions?.customSpeed, playOptions?.fromEnd);
-    }
-    stopAnimation(_animationName) {
-        this.resolveAnimationPlayer()?.stop?.();
-    }
-    playTween(tweenName, state) {
-        const node = this.node;
-        const camel = node.playTween;
-        const snake = node.play_tween;
-        if (typeof camel === "function") {
-            camel.call(this.node, tweenName, state);
-            return;
-        }
-        if (typeof snake === "function") {
-            snake.call(this.node, tweenName, state);
-        }
-    }
-    emitCue(cueName, payload) {
-        const node = this.node;
-        if (typeof node.emit_signal === "function") {
-            node.emit_signal("fl_cue", cueName, payload);
-        }
-        else if (typeof node.emitSignal === "function") {
-            node.emitSignal("fl_cue", cueName, payload);
-        }
-        const callable = node[cueName];
-        if (typeof callable === "function") {
-            callable.call(node, payload);
-        }
-    }
-    applyState(state) {
-        if (!state || typeof state !== "object") {
-            return;
-        }
-        const source = state;
-        const node = this.node;
-        for (const key of ["visible", "position", "rotation", "scale", "transform", "z_index", "zIndex", "modulate"]) {
-            if (key in source) {
-                node[key] = source[key];
-            }
-        }
-    }
-    dispose() {
-        reparentGodotNode(this.node, null);
-        if (this._options.disposeMode === "detach") {
-            this.setVisible(false);
-            return;
-        }
-        queueFreeGodotNode(this.node);
-    }
-    resolveAnimationPlayer() {
-        const node = this.node;
-        if (typeof node.play === "function") {
-            return node;
-        }
-        const animationPlayer = (node.get_node_or_null?.("AnimationPlayer")
-            ?? node.getNodeOrNull?.("AnimationPlayer"));
-        return typeof animationPlayer?.play === "function" ? animationPlayer : null;
-    }
-}
-/**
- * Checks whether an object is the default native Godot handle.
- * @param value Object to check.
- * @returns Whether the object is a `GodotNativeNodeHandle`.
- */
-function isGodotNativeNodeHandle(value) {
-    return value instanceof GodotNativeNodeHandle
-        || value?.[GODOT_NATIVE_NODE_HANDLE_FLAG] === true;
-}
-/**
- * Checks whether an object behaves like a Godot Node (snake_case or camelCase).
- * @param value Object to check.
- * @returns Whether the object exposes the minimal Node API used by the adapter.
- */
-function isGodotNodeLike(value) {
-    const candidate = value;
-    if (!candidate || typeof candidate !== "object") {
-        return false;
-    }
-    const hasSnakeTreeApi = typeof candidate.add_child === "function" && typeof candidate.remove_child === "function";
-    const hasCamelTreeApi = typeof candidate.addChild === "function" && typeof candidate.removeChild === "function";
-    return hasSnakeTreeApi || hasCamelTreeApi;
-}
-/**
- * Resolves a Godot Node from a raw node, native handle, or custom wrapper.
- * @param value Value to resolve.
- * @returns The resolved Godot Node, or `null` when none is available.
- */
-function resolveGodotNode(value) {
-    if (!value) {
-        return null;
-    }
-    if (isGodotNodeLike(value)) {
-        return value;
-    }
-    const candidate = value;
-    if (isGodotNodeLike(candidate.node)) {
-        return candidate.node;
-    }
-    if (isGodotNodeLike(candidate.rawNode)) {
-        return candidate.rawNode;
-    }
-    return null;
-}
-/**
- * Reparents a Godot Node using the engine's parent-child API (snake_case or camelCase).
- * @param node Node to move.
- * @param parent Target parent, or `null` to detach.
- */
-function reparentGodotNode(node, parent) {
-    const nodeLike = node;
-    const currentParent = (typeof nodeLike.get_parent === "function"
-        ? nodeLike.get_parent()
-        : nodeLike.getParent?.()) ?? null;
-    if (currentParent === parent) {
-        return;
-    }
-    if (currentParent) {
-        const parentLike = currentParent;
-        if (typeof parentLike.remove_child === "function") {
-            parentLike.remove_child(node);
-        }
-        else {
-            parentLike.removeChild?.(node);
-        }
-    }
-    if (parent) {
-        const nextParentLike = parent;
-        if (typeof nextParentLike.add_child === "function") {
-            nextParentLike.add_child(node);
-        }
-        else {
-            nextParentLike.addChild?.(node);
-        }
-    }
-}
-/**
- * Instantiates a Godot PackedScene or wraps an existing Godot Node.
- * @param asset PackedScene, Node, or wrapper with a resolvable node.
- * @returns A framework handle for the instantiated Godot node.
- */
-function instantiateGodotNativeNode(asset) {
-    return new GodotNativeNodeHandle(createGodotNodeFromAsset(asset));
-}
-/**
- * Releases either the default Godot handle or a raw Godot Node.
- * @param value Handle or node to release.
- * @returns Whether a native Godot node was released.
- */
-function disposeGodotNativeNodeLike(value) {
-    const disposable = value;
-    if (typeof disposable?.dispose === "function") {
-        disposable.dispose();
-        return true;
-    }
-    const node = resolveGodotNode(value);
-    if (!node) {
-        return false;
-    }
-    reparentGodotNode(node, null);
-    queueFreeGodotNode(node);
-    return true;
-}
-function queueFreeGodotNode(nodeLike) {
-    const isQueued = typeof nodeLike.is_queued_for_deletion === "function"
-        ? nodeLike.is_queued_for_deletion()
-        : nodeLike.isQueuedForDeletion?.();
-    if (isQueued) {
-        return;
-    }
-    if (typeof nodeLike.queue_free === "function") {
-        nodeLike.queue_free();
-    }
-    else {
-        nodeLike.queueFree?.();
-    }
-}
-function createGodotNodeFromAsset(asset) {
-    const resolvedNode = resolveGodotNode(asset);
-    if (resolvedNode) {
-        return resolvedNode;
-    }
-    if (isGodotPackedSceneLike(asset)) {
-        const canInst = typeof asset.can_instantiate === "function"
-            ? asset.can_instantiate()
-            : typeof asset.canInstantiate === "function"
-                ? asset.canInstantiate()
-                : true;
-        if (!canInst) {
-            throw new Error("Godot PackedScene cannot be instantiated.");
-        }
-        const instance = asset.instantiate?.();
-        if (!isGodotNodeLike(instance)) {
-            throw new Error("Godot PackedScene.instantiate() did not return a Node.");
-        }
-        return instance;
-    }
-    throw new Error("Godot asset must be a PackedScene, Node, or wrapper exposing node/rawNode.");
-}
-function isGodotPackedSceneLike(value) {
-    const candidate = value;
-    return typeof candidate?.instantiate === "function";
-}
-
-/**
- * Godot 默认 UI 控制器实现。
- * 当项目未提供自定义 ctrlFactory 时，框架会回退到该实现。
- */
-class GodotUICtrl {
-    _handle;
-    _uiid = 0;
-    _assetName = "";
-    _group = null;
-    _pauseCoveredUICtrl = false;
-    _depthInGroup = 0;
-    /**
-     * 创建默认 Godot UI 控制器。
-     * @param _handle 宿主侧 UI 句柄。
-     */
-    constructor(_handle) {
-        this._handle = _handle;
-    }
-    get UIID() {
-        return this._uiid;
-    }
-    get uiCtrlAssetName() {
-        return this._assetName;
-    }
-    get uiHandler() {
-        return this._handle;
-    }
-    get uiGroup() {
-        return this._group;
-    }
-    get depthInGroup() {
-        return this._depthInGroup;
-    }
-    get pauseCoverdUICtrl() {
-        return this._pauseCoveredUICtrl;
-    }
-    onInit(UIID, uiCtrlAssetName, uiGroup, pauseCoverdUiCtrl, isNewInstance, userData) {
-        this._uiid = UIID;
-        this._assetName = uiCtrlAssetName;
-        this._group = uiGroup;
-        this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
-        this._handle.setVisible?.(true);
-    }
-    onShow(userData) {
-        this._handle.setVisible?.(true);
-    }
-    onRecycle() {
-        this._handle.reparent?.(null);
-        this._handle.setVisible?.(false);
-    }
-    onClose(isShutdown, userData) {
-        this._handle.setVisible?.(false);
-        if (isShutdown) {
-            this._handle.reparent?.(null);
-        }
-    }
-    onPause() {
-    }
-    onResume() {
-    }
-    onCover() {
-    }
-    onUncover() {
-    }
-    onActive(userData) {
-        this._handle.setVisible?.(true);
-    }
-    onUpdate(elapseSeconds, realElapseSec) {
-    }
-    onDepthChanged(uiGroupDepth, depthInGroup) {
-        this._depthInGroup = depthInGroup;
-        this._handle.setDepth?.(uiGroupDepth + depthInGroup);
-    }
-}
-
-/**
- * Godot UI 控制器帮助器。
- * 负责 UI 配置查询、宿主实例化与默认父节点挂接。
- */
-class GodotUICtrlHelper {
-    _registry;
-    _instantiate;
-    /**
-     * 创建 Godot UI 控制器帮助器。
-     * @param _registry UI 打开配置注册表。
-     * @param _instantiate UI 宿主实例化函数。
-     */
-    constructor(_registry, _instantiate = instantiateGodotNativeNode) {
-        this._registry = _registry;
-        this._instantiate = _instantiate;
-    }
-    instantiateUICtrl(uiCtrlAsset) {
-        return this._instantiate(uiCtrlAsset);
-    }
-    createUICtrl(uiCtrlInstance, uiGroup, userData, context) {
-        const handle = uiCtrlInstance;
-        const resolvedUIID = context?.sourceUIID || context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
-        const config = resolvedUIID ? this._registry[resolvedUIID] : undefined;
-        const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData);
-        handle.reparent?.(uiGroup.groupHelper.hostRoot ?? null);
-        return ctrl ?? new GodotUICtrl(handle);
-    }
-    releaseUICtrl(uiCtrlAsset, uiCtrlInstance) {
-        if (disposeGodotNativeNodeLike(uiCtrlInstance)) {
-            return;
-        }
-        const handle = uiCtrlInstance;
-        handle.reparent?.(null);
-        handle.setVisible?.(false);
-    }
-    getUICtrlShowConfig(UIID) {
-        const config = this._registry[UIID];
-        if (!config) {
-            throw new FlFrameworkException(`Missing Godot UI config mapping for UIID ${UIID}.`);
-        }
-        return {
-            bundleName: config.bundleName,
-            prefabPath: config.prefabPath,
-            uiKind: config.uiKind,
-            layer: config.layer,
-            maskPolicy: config.maskPolicy ? { ...config.maskPolicy } : undefined,
-            modalPolicy: config.modalPolicy
-                ? {
-                    ...config.modalPolicy,
-                    affectLayers: config.modalPolicy.affectLayers ? [...config.modalPolicy.affectLayers] : undefined
-                }
-                : undefined,
-            closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
-            runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
-            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
-            pauseCovered: config.pauseCovered
-        };
-    }
-    /**
-     * 根据 prefab 路径反查 UIID。
-     * @param assetPath prefab 逻辑路径。
-     * @returns 匹配到的 UIID，未命中时返回 `0`。
-     */
-    findUIIDByAssetPath(assetPath) {
-        for (const [key, config] of Object.entries(this._registry)) {
-            if (config.prefabPath === assetPath) {
-                return Number(key);
-            }
-        }
-        return 0;
-    }
-    /**
-     * 从用户数据中解析 prefab 逻辑名。
-     * @param userData 打开 UI 传入的业务参数。
-     * @returns prefab 路径或资产名。
-     */
-    resolveAssetName(userData) {
-        return userData?.prefabPath
-            ?? userData?.uiCtrlAssetName
-            ?? "";
-    }
-}
-
 const MASK_CLOSE_BINDING_KEY = "__flFrameworkGodotMaskCloseBinding";
 const MASK_NODE_MARKER_KEY = "__flFrameworkGodotMaskNode";
 /**
- * Ensures a standard Godot mask node exists below a UI root without requiring a top-level runtime `"godot"` import.
+ * Ensures a standard Godot mask node exists below a UI root without requiring a `"godot"` import.
  * @param root UI root node.
  * @param nodeName Mask node name.
  * @param hostBindings Optional pure-JS mask host bindings.
@@ -24908,10 +25245,9 @@ function connectGodotSignal(node, signalName, listener) {
         signal.connect(listener);
         return () => signal.disconnect?.(listener);
     }
-    const nodeWithConnect = node;
-    if (typeof nodeWithConnect.connect === "function") {
-        nodeWithConnect.connect(signalName, listener);
-        return () => nodeWithConnect.disconnect?.(signalName, listener);
+    if (typeof node.connect === "function") {
+        node.connect(signalName, listener);
+        return () => node.disconnect?.(signalName, listener);
     }
     return null;
 }
@@ -24965,6 +25301,882 @@ function clampOpacity(opacity) {
     return opacity;
 }
 
+/**
+ * Godot 默认商业分层顶层扫描顺序（从最高层到最低层）。
+ */
+const DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER = /*#__PURE__*/ Object.freeze([
+    "Toast",
+    "Overlay",
+    "Popup",
+    "HUD",
+    "Page"
+]);
+/**
+ * 解析某个 Godot UI 当前实际生效的关闭策略。
+ * 优先读取控制器挂载的运行时创建上下文，其次回退到静态配置表。
+ * @param uiCtrl 目标 UI 控制器。
+ * @param uiConfigRegistry 可选静态配置表。
+ * @returns 归一化关闭策略副本。
+ */
+function resolveGodotUIClosePolicy(uiCtrl, uiConfigRegistry) {
+    const runtimeContext = uiCtrl.runtimeCreateContext;
+    if (runtimeContext?.closePolicy) {
+        return { ...runtimeContext.closePolicy };
+    }
+    const lookupId = runtimeContext?.sourceUIID || uiCtrl.UIID;
+    const fallbackClosePolicy = uiConfigRegistry?.[lookupId]?.closePolicy ?? uiConfigRegistry?.[uiCtrl.UIID]?.closePolicy;
+    return fallbackClosePolicy ? { ...fallbackClosePolicy } : undefined;
+}
+/**
+ * 按分组扫描顺序查找当前最上层且响应该输入触发源的 Godot UI。
+ * @param options 查找参数。
+ * @returns 命中结果；未命中时返回 `null`。
+ */
+function findTopmostResponsiveGodotUI(options) {
+    const scanOrder = options.groupScanOrder ?? DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER;
+    for (const groupName of scanOrder) {
+        if (!options.uiModule.hasUIGroup(groupName)) {
+            continue;
+        }
+        const group = options.uiModule.getUIGroup(groupName);
+        const uiCtrl = group?.currentUICtrl;
+        if (!uiCtrl) {
+            continue;
+        }
+        const closePolicy = resolveGodotUIClosePolicy(uiCtrl, options.uiConfigRegistry);
+        if (closePolicy?.allowUserClose === false) {
+            continue;
+        }
+        const shouldClose = options.trigger === "escape"
+            ? Boolean(closePolicy?.closeOnEscapeKey)
+            : options.trigger === "back"
+                ? Boolean(closePolicy?.closeOnBackKey)
+                : Boolean(closePolicy?.closeOnBackKey ?? closePolicy?.closeOnEscapeKey);
+        if (!shouldClose) {
+            continue;
+        }
+        return {
+            groupName,
+            uiCtrl,
+            closePolicy
+        };
+    }
+    return null;
+}
+/**
+ * 关闭当前最上层且响应该输入触发源（ESC / 返回键 / 手柄取消键）的 Godot UI。
+ * @param options 关闭参数。
+ * @returns 是否成功命中并触发关闭。
+ */
+function closeTopmostResponsiveGodotUI(options) {
+    const resolved = findTopmostResponsiveGodotUI(options);
+    if (!resolved) {
+        return false;
+    }
+    options.uiModule.closeUICtrl(resolved.uiCtrl, options.closeUserData);
+    return true;
+}
+
+/**
+ * Godot 默认资源地址解析器。
+ */
+class DefaultGodotAssetAddressResolver {
+    _options;
+    _logicalAddressResolver = new LogicalAssetAddressResolver();
+    constructor(_options = {}) {
+        this._options = _options;
+    }
+    resolve(request) {
+        const resolved = this.normalizeResolvedAddress(this._logicalAddressResolver.resolve(request));
+        return {
+            ...resolved,
+            resourceKey: resolved.logicalAddress
+        };
+    }
+    normalizeResolvedAddress(address) {
+        if (this._options.stripPackagePrefixFromAssetPath === false) {
+            return address;
+        }
+        const prefix = `${address.packageName}/`;
+        if (!address.assetPath.startsWith(prefix)) {
+            return address;
+        }
+        const assetPath = address.assetPath.slice(prefix.length);
+        return {
+            ...address,
+            assetPath,
+            logicalAddress: createLogicalAddress(address.packageName, assetPath),
+            cacheKey: createAssetCacheKey(address.packageName, assetPath)
+        };
+    }
+}
+/**
+ * Godot 可配置资源桥接适配器。
+ * 用于把部分桥接钩子补齐为完整 `GodotAssetBridge`。
+ */
+class ConfigurableGodotAssetBridge {
+    _hooks;
+    _missingBridgeMessageFactory;
+    constructor(_hooks = {}, _missingBridgeMessageFactory) {
+        this._hooks = _hooks;
+        this._missingBridgeMessageFactory = _missingBridgeMessageFactory;
+    }
+    loadAsset(address, assetType, onProgress) {
+        if (this._hooks.loadAsset) {
+            return this._hooks.loadAsset(address, assetType, onProgress);
+        }
+        return Promise.reject(this.createMissingBridgeError({
+            operation: "asset",
+            address
+        }));
+    }
+    loadPrefab(address, onProgress) {
+        if (this._hooks.loadPrefab) {
+            return this._hooks.loadPrefab(address, onProgress);
+        }
+        return Promise.reject(this.createMissingBridgeError({
+            operation: "prefab",
+            address
+        }));
+    }
+    loadBundle(address) {
+        if (this._hooks.loadBundle) {
+            return this._hooks.loadBundle(address);
+        }
+        return Promise.reject(this.createMissingBridgeError({
+            operation: "bundle",
+            address
+        }));
+    }
+    loadRemote(url, ext) {
+        if (this._hooks.loadRemote) {
+            return this._hooks.loadRemote(url, ext);
+        }
+        return Promise.reject(this.createMissingBridgeError({
+            operation: "remote",
+            url
+        }));
+    }
+    createMissingBridgeError(context) {
+        const message = this._missingBridgeMessageFactory?.(context);
+        if (message instanceof Error) {
+            return message;
+        }
+        if (typeof message === "string" && message.length > 0) {
+            return new Error(message);
+        }
+        if (context.operation === "remote") {
+            return new Error(`GodotAssetHelper 缺少 remote 桥接实现: ${context.url}.`);
+        }
+        return new Error(`GodotAssetHelper 缺少 ${context.operation} 桥接实现: ${context.address?.resourceKey}.`);
+    }
+}
+class GodotAssetHelper {
+    _updateEventHandler = new FCEventHandler();
+    _loadCompleteEventHandler = new FCEventHandler();
+    _errorEventHandler = new FCEventHandler();
+    _bridge;
+    _addressResolver;
+    _assetModule = null;
+    _nodeBindingMap = new WeakMap();
+    constructor(options) {
+        const directBridge = options;
+        if (this.isBridge(directBridge)) {
+            this._bridge = directBridge;
+            this._addressResolver = new DefaultGodotAssetAddressResolver();
+            return;
+        }
+        const helperOptions = options;
+        this._bridge = this.resolveBridge(helperOptions);
+        this._addressResolver = helperOptions?.addressResolver ?? new DefaultGodotAssetAddressResolver();
+        this._assetModule = helperOptions?.assetModule ?? null;
+    }
+    LoadAssetAgentHelperUpdate = {
+        add: (handler) => this._updateEventHandler.subscribe(handler),
+        remove: (handler) => this._updateEventHandler.unsubscribe(handler)
+    };
+    LoadAssetAgentHelperLoadComplete = {
+        add: (handler) => this._loadCompleteEventHandler.subscribe(handler),
+        remove: (handler) => this._loadCompleteEventHandler.unsubscribe(handler)
+    };
+    LoadAssetAgentHelperError = {
+        add: (handler) => this._errorEventHandler.subscribe(handler),
+        remove: (handler) => this._errorEventHandler.unsubscribe(handler)
+    };
+    /**
+     * 绑定框架资源模块，以启用节点级作用域与租约自动释放能力。
+     * @param assetModule 资源模块实例。
+     */
+    bindAssetModule(assetModule) {
+        this._assetModule = assetModule;
+    }
+    /**
+     * 获取或创建绑定在目标 Godot 节点上的专属资源作用域。
+     * 仅在节点真正销毁（`predelete` 或 `tree_exited` 且 `is_queued_for_deletion()` 为真）时自动释放，
+     * 普通对象池回收触发的 `remove_child` 不会误释放节点绑定的资源。
+     * @param nodeOrHandle Godot 节点或句柄。
+     * @param autoCreate 未绑定时是否自动创建，默认 `true`。
+     * @returns 节点专属作用域或 `null`。
+     */
+    bindNodeAssetScope(nodeOrHandle, autoCreate = true) {
+        const target = this.resolveBindingTarget(nodeOrHandle);
+        const binding = this.ensureNodeBinding(target);
+        if (binding.ownedScope && !binding.ownedScope.isDisposed) {
+            return binding.ownedScope;
+        }
+        if (!autoCreate) {
+            return null;
+        }
+        const assetModule = this.requireAssetModule();
+        const nodeName = target.name || "GodotNode";
+        binding.ownedScope = assetModule.createAssetScope(`godot-node:${nodeName}`);
+        return binding.ownedScope;
+    }
+    /**
+     * 主动释放节点绑定的全部资源租约并销毁其专属作用域。
+     * @param nodeOrHandle Godot 节点或句柄。
+     * @returns 本次是否存在可释放的租约或作用域。
+     */
+    disposeNodeAssetScope(nodeOrHandle) {
+        if (!nodeOrHandle || typeof nodeOrHandle !== "object") {
+            return false;
+        }
+        const target = this.resolveBindingTarget(nodeOrHandle);
+        const binding = this._nodeBindingMap.get(target);
+        if (!binding) {
+            return false;
+        }
+        const hasLease = binding.slotLeaseMap.size > 0;
+        for (const lease of binding.slotLeaseMap.values()) {
+            if (!lease.isReleased) {
+                lease.release();
+            }
+        }
+        binding.slotLeaseMap.clear();
+        for (const disconnect of binding.cleanupSignalDisconnects) {
+            try {
+                disconnect();
+            }
+            catch {
+            }
+        }
+        binding.cleanupSignalDisconnects.length = 0;
+        const scope = binding.ownedScope;
+        binding.ownedScope = null;
+        this._nodeBindingMap.delete(target);
+        const scopeDisposed = Boolean(scope && !scope.isDisposed && scope.dispose());
+        return hasLease || scopeDisposed;
+    }
+    /**
+     * 将已加载资源绑定到指定 Godot 节点槽位（同槽位重复赋值自动释放旧租约）。
+     * @param assetOrKey 资源实例或资源键；传 `null` 清空该槽位。
+     * @param nodeOrHandle Godot 节点或句柄。
+     * @param options 槽位与作用域选项。
+     * @returns 资源持有句柄或 `null`。
+     */
+    assignAssetToNode(assetOrKey, nodeOrHandle, options) {
+        const target = this.resolveBindingTarget(nodeOrHandle);
+        const binding = this.ensureNodeBinding(target);
+        const slot = options?.slot ?? "default";
+        const previousLease = binding.slotLeaseMap.get(slot);
+        if (previousLease) {
+            binding.slotLeaseMap.delete(slot);
+            if (!previousLease.isReleased) {
+                previousLease.release();
+            }
+        }
+        if (assetOrKey == null) {
+            return null;
+        }
+        const scopeOrId = options?.scope ?? this.bindNodeAssetScope(target, true);
+        if (!scopeOrId) {
+            throw new FlFrameworkException("Godot node asset scope is invalid.");
+        }
+        const lease = this.requireAssetModule().retainLoadedAsset(assetOrKey, scopeOrId);
+        if (!lease) {
+            return null;
+        }
+        binding.slotLeaseMap.set(slot, lease);
+        return lease;
+    }
+    loadAsset(bundleName, assetName, assetType, loadAssetCallback) {
+        void this.loadAssetAsync(bundleName, assetName, assetType)
+            .then((handle) => loadAssetCallback?.(handle))
+            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, 0, error)));
+    }
+    async loadAssetAsync(bundleName, assetName, assetType) {
+        return this.wrapAssetLoad(FLLoadAssetProgressType.LoadAsset, async (reportProgress) => {
+            const address = this.resolveAddress(bundleName, assetName, "asset");
+            return this._bridge.loadAsset(address, assetType, reportProgress);
+        });
+    }
+    loadPrefab(bundleName, assetName, loadAssetCallback) {
+        void this.loadPrefabAsync(bundleName, assetName)
+            .then((handle) => loadAssetCallback?.(handle))
+            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, 0, error)));
+    }
+    async loadPrefabAsync(bundleName, assetName) {
+        return this.wrapAssetLoad(FLLoadAssetProgressType.LoadAsset, async (reportProgress) => {
+            const address = this.resolveAddress(bundleName, assetName, "prefab");
+            return this._bridge.loadPrefab(address, reportProgress);
+        });
+    }
+    loadRemote(url, loadAssetCallback, ext) {
+        const startTime = Date.now();
+        void this.loadRemoteAsync(url, ext)
+            .then((remoteAsset) => loadAssetCallback?.(FLAssetHandle.create(remoteAsset, Date.now() - startTime, null)))
+            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, Date.now() - startTime, error)));
+    }
+    async loadRemoteAsync(url, ext) {
+        const startTime = Date.now();
+        this.emitUpdate(FLLoadAssetProgressType.LoadAsset, 0);
+        try {
+            const remoteAsset = await this._bridge.loadRemote(url, ext);
+            this.emitUpdate(FLLoadAssetProgressType.LoadAsset, 1);
+            this.emitLoadComplete(remoteAsset);
+            return remoteAsset;
+        }
+        catch (error) {
+            this.emitError(this.mapStatus(error), this.formatError(error));
+            throw this.withDuration(error, startTime);
+        }
+    }
+    loadBundle(bundleName, loadAssetCallback) {
+        const startTime = Date.now();
+        void this.loadBundleAsync(bundleName)
+            .then((bundle) => loadAssetCallback?.(FLAssetHandle.create(bundle, Date.now() - startTime, null)))
+            .catch((error) => loadAssetCallback?.(FLAssetHandle.create(null, Date.now() - startTime, error)));
+    }
+    async loadBundleAsync(bundleName) {
+        const startTime = Date.now();
+        this.emitUpdate(FLLoadAssetProgressType.LoadBundle, 0);
+        try {
+            const address = this.resolveAddress(bundleName, bundleName, "bundle");
+            const bundle = await this._bridge.loadBundle(address);
+            this.emitUpdate(FLLoadAssetProgressType.LoadBundle, 1);
+            this.emitLoadComplete(bundle);
+            return bundle;
+        }
+        catch (error) {
+            this.emitError(this.mapStatus(error), this.formatError(error));
+            throw this.withDuration(error, startTime);
+        }
+    }
+    resolveAddress(bundleName, assetName, operation) {
+        return this._addressResolver.resolve({
+            bundleName,
+            assetName,
+            operation
+        });
+    }
+    resolveBridge(options) {
+        const bridge = options?.bridge;
+        if (this.isBridge(bridge)) {
+            return bridge;
+        }
+        return new ConfigurableGodotAssetBridge(bridge, options?.missingBridgeMessageFactory);
+    }
+    async wrapAssetLoad(progressType, runner) {
+        const startTime = Date.now();
+        this.emitUpdate(progressType, 0);
+        try {
+            const loadedAsset = await runner((progress) => {
+                if (progress > 0 && progress < 1) {
+                    this.emitUpdate(progressType, progress);
+                }
+            });
+            const duration = Date.now() - startTime;
+            this.emitUpdate(progressType, 1);
+            this.emitLoadComplete(loadedAsset);
+            return FLAssetHandle.create(loadedAsset, duration, null);
+        }
+        catch (error) {
+            this.emitError(this.mapStatus(error), this.formatError(error));
+            throw this.withDuration(error, startTime);
+        }
+    }
+    requireAssetModule() {
+        const resolved = this._assetModule ?? FLFrameworkLaunch.getModule(FLAssetModule);
+        if (!resolved) {
+            throw new FlFrameworkException("GodotAssetHelper requires FLAssetModule to manage node asset scopes.");
+        }
+        return resolved;
+    }
+    resolveBindingTarget(nodeOrHandle) {
+        if (!nodeOrHandle || typeof nodeOrHandle !== "object") {
+            throw new FlFrameworkException("Godot node for asset scope binding is invalid.");
+        }
+        return resolveGodotNode(nodeOrHandle) ?? nodeOrHandle;
+    }
+    ensureNodeBinding(target) {
+        let existing = this._nodeBindingMap.get(target);
+        if (existing) {
+            return existing;
+        }
+        const record = {
+            ownedScope: null,
+            slotLeaseMap: new Map(),
+            cleanupSignalDisconnects: []
+        };
+        this._nodeBindingMap.set(target, record);
+        const onPredelete = () => {
+            this.disposeNodeAssetScope(target);
+        };
+        const onTreeExited = () => {
+            const candidate = target;
+            const deleting = candidate.is_queued_for_deletion?.() === true || candidate.isQueuedForDeletion?.() === true;
+            if (deleting) {
+                this.disposeNodeAssetScope(target);
+            }
+        };
+        const predeleteOff = connectNodeLifecycleSignal(target, "predelete", onPredelete);
+        if (predeleteOff) {
+            record.cleanupSignalDisconnects.push(predeleteOff);
+        }
+        const treeExitedOff = connectNodeLifecycleSignal(target, "tree_exited", onTreeExited)
+            ?? connectNodeLifecycleSignal(target, "treeExited", onTreeExited);
+        if (treeExitedOff) {
+            record.cleanupSignalDisconnects.push(treeExitedOff);
+        }
+        return record;
+    }
+    emitUpdate(type, progress) {
+        const eventArgs = LoadAssetAgentHelperUpdateEventArgs.create(type, progress);
+        this._updateEventHandler.fire(this, eventArgs);
+        ReferencePool.release(eventArgs);
+    }
+    emitLoadComplete(loadedAsset) {
+        const eventArgs = LoadAssetAgentHelperLoadCompleteEventArgs.create(loadedAsset);
+        this._loadCompleteEventHandler.fire(this, eventArgs);
+        ReferencePool.release(eventArgs);
+    }
+    emitError(status, errorMessage) {
+        const eventArgs = LoadAssetAgentHelperErrorEventArgs.create(status, errorMessage);
+        this._errorEventHandler.fire(this, eventArgs);
+        ReferencePool.release(eventArgs);
+    }
+    mapStatus(error) {
+        const message = this.formatError(error).toLowerCase();
+        if (message.includes("not found") || message.includes("does not exist")) {
+            return 1 /* fl.asset.FLLoadAssetStatus.NotExist */;
+        }
+        return 5 /* fl.asset.FLLoadAssetStatus.AssetError */;
+    }
+    formatError(error) {
+        if (error instanceof Error) {
+            return error.message;
+        }
+        return String(error);
+    }
+    withDuration(error, startTime) {
+        return new Error(`${this.formatError(error)} (after ${Date.now() - startTime} ms)`);
+    }
+    isBridge(value) {
+        const candidate = value;
+        return typeof candidate?.loadAsset === "function"
+            && typeof candidate.loadPrefab === "function"
+            && typeof candidate.loadBundle === "function"
+            && typeof candidate.loadRemote === "function";
+    }
+}
+function connectNodeLifecycleSignal(target, signalName, listener) {
+    const signalProp = target[signalName];
+    if (typeof signalProp?.connect === "function") {
+        signalProp.connect(listener);
+        return () => signalProp.disconnect?.(listener);
+    }
+    const emitter = target;
+    if (typeof emitter.connect === "function") {
+        try {
+            emitter.connect(signalName, listener);
+            return () => emitter.disconnect?.(signalName, listener);
+        }
+        catch {
+            return null;
+        }
+    }
+    return null;
+}
+
+/**
+ * Default Godot asset bridge backed by an injected or ambient JS `ResourceLoader` (zero `"godot"` module dependency).
+ * Supports both synchronous `load` and non-blocking `load_threaded_request` polling with progress callbacks.
+ */
+class GodotResourceLoaderAssetBridge {
+    _options;
+    _inflightThreadedJobs = new Map();
+    /**
+     * Creates a ResourceLoader-backed asset bridge.
+     * @param _options Bridge options.
+     */
+    constructor(_options = {}) {
+        this._options = _options;
+    }
+    async loadAsset(address, assetType, onProgress) {
+        return this.loadResourceAsync(address, this.resolveTypeHint(address, assetType), onProgress);
+    }
+    async loadPrefab(address, onProgress) {
+        const resource = await this.loadResourceAsync(address, this._options.prefabTypeHint ?? "PackedScene", onProgress);
+        if (!isPackedSceneLike(resource)) {
+            throw new FlFrameworkException(`Godot ResourceLoader loaded "${address.resourceKey}", but it is not a PackedScene.`);
+        }
+        return resource;
+    }
+    async loadBundle(address) {
+        if (this._options.bundleResolver) {
+            return this._options.bundleResolver(address);
+        }
+        return this.loadResourceAsync(address, this._options.bundleTypeHint);
+    }
+    async loadRemote(url, ext) {
+        if (this._options.remoteLoader) {
+            return this._options.remoteLoader(url, ext);
+        }
+        throw new FlFrameworkException(`GodotResourceLoaderAssetBridge requires remoteLoader to load remote resource "${url}".`);
+    }
+    async loadResourceAsync(address, typeHint, onProgress) {
+        const loader = resolveGodotResourceLoader(this._options.resourceLoader);
+        if (this._options.validateExists && !checkResourceExists(loader, address.resourceKey, typeHint)) {
+            throw new FlFrameworkException(`Godot resource does not exist: ${address.resourceKey}.`);
+        }
+        if (this._options.useThreadedLoad && supportsThreadedLoader(loader)) {
+            return (await this.loadThreadedResource(loader, address.resourceKey, typeHint, onProgress));
+        }
+        const resource = this.loadWithCacheMode(loader, address.resourceKey, typeHint);
+        if (!resource) {
+            throw new FlFrameworkException(`Godot ResourceLoader failed to load: ${address.resourceKey}.`);
+        }
+        return resource;
+    }
+    loadThreadedResource(loader, resourceKey, typeHint, onProgress) {
+        const existing = this._inflightThreadedJobs.get(resourceKey);
+        if (existing) {
+            if (onProgress) {
+                existing.listeners.add(onProgress);
+            }
+            return existing.promise;
+        }
+        const listeners = new Set();
+        if (onProgress) {
+            listeners.add(onProgress);
+        }
+        const requestFn = (loader.load_threaded_request ?? loader.loadThreadedRequest).bind(loader);
+        const statusFn = (loader.load_threaded_get_status ?? loader.loadThreadedGetStatus).bind(loader);
+        const getFn = (loader.load_threaded_get ?? loader.loadThreadedGet).bind(loader);
+        const pollIntervalMs = Math.max(1, Math.floor(this._options.threadedPollIntervalMs ?? 16));
+        const schedule = this._options.schedulePoll ?? defaultSchedulePoll;
+        const promise = new Promise((resolve, reject) => {
+            let errCode;
+            try {
+                errCode = this._options.cacheMode === undefined
+                    ? requestFn(resourceKey, typeHint ?? "", Boolean(this._options.useSubThreads))
+                    : requestFn(resourceKey, typeHint ?? "", Boolean(this._options.useSubThreads), Number(this._options.cacheMode));
+            }
+            catch (error) {
+                reject(error);
+                return;
+            }
+            if (typeof errCode === "number" && errCode !== 0) {
+                reject(new FlFrameworkException(`Godot load_threaded_request failed for "${resourceKey}" with Error code ${errCode}.`));
+                return;
+            }
+            const progressHolder = [0];
+            let lastReportedProgress = -1;
+            const pollStep = () => {
+                try {
+                    progressHolder[0] = 0;
+                    const status = statusFn(resourceKey, progressHolder);
+                    const rawProgress = typeof progressHolder[0] === "number" && Number.isFinite(progressHolder[0])
+                        ? Math.max(0, Math.min(1, progressHolder[0]))
+                        : 0;
+                    if (status === GodotThreadLoadStatus.InProgress) {
+                        if (rawProgress !== lastReportedProgress) {
+                            lastReportedProgress = rawProgress;
+                            for (const fn of listeners) {
+                                fn(rawProgress);
+                            }
+                        }
+                        schedule(pollStep, pollIntervalMs);
+                        return;
+                    }
+                    if (status === GodotThreadLoadStatus.Loaded) {
+                        const loaded = getFn(resourceKey);
+                        if (!loaded) {
+                            reject(new FlFrameworkException(`Godot load_threaded_get returned null for "${resourceKey}".`));
+                            return;
+                        }
+                        resolve(loaded);
+                        return;
+                    }
+                    reject(new FlFrameworkException(`Godot threaded resource load failed for "${resourceKey}" (status=${status}).`));
+                }
+                catch (error) {
+                    reject(error);
+                }
+            };
+            pollStep();
+        }).finally(() => {
+            this._inflightThreadedJobs.delete(resourceKey);
+            listeners.clear();
+        });
+        this._inflightThreadedJobs.set(resourceKey, { promise, listeners });
+        return promise;
+    }
+    loadWithCacheMode(loader, resourceKey, typeHint) {
+        if (this._options.cacheMode === undefined) {
+            return loader.load(resourceKey, typeHint ?? "");
+        }
+        return loader.load(resourceKey, typeHint ?? "", Number(this._options.cacheMode));
+    }
+    resolveTypeHint(address, assetType) {
+        return this._options.typeHintResolver?.(address, assetType)
+            ?? this._options.defaultTypeHint;
+    }
+}
+function supportsThreadedLoader(loader) {
+    const hasRequest = typeof loader.load_threaded_request === "function" || typeof loader.loadThreadedRequest === "function";
+    const hasStatus = typeof loader.load_threaded_get_status === "function" || typeof loader.loadThreadedGetStatus === "function";
+    const hasGet = typeof loader.load_threaded_get === "function" || typeof loader.loadThreadedGet === "function";
+    return hasRequest && hasStatus && hasGet;
+}
+function defaultSchedulePoll(callback, delayMs) {
+    if (typeof globalThis.setTimeout === "function") {
+        globalThis.setTimeout(callback, delayMs);
+        return;
+    }
+    void Promise.resolve().then(callback);
+}
+function checkResourceExists(loader, resourceKey, typeHint) {
+    if (typeof loader.exists === "function") {
+        return loader.exists(resourceKey, typeHint ?? "");
+    }
+    if (typeof loader.has_cached === "function") {
+        return loader.has_cached(resourceKey);
+    }
+    if (typeof loader.hasCached === "function") {
+        return loader.hasCached(resourceKey);
+    }
+    return true;
+}
+function isPackedSceneLike(value) {
+    return typeof value?.instantiate === "function";
+}
+
+/**
+ * Godot 默认 UI 控制器实现。
+ * 对齐 `CocosUICtrl` 的运行时创建上下文持有、输入穿透策略应用以及模态遮蔽/重度特效挂起生命周期钩子。
+ */
+class GodotUICtrl {
+    _handle;
+    _uiid = 0;
+    _assetName = "";
+    _group = null;
+    _pauseCoveredUICtrl = false;
+    _depthInGroup = 0;
+    _createContext = null;
+    /**
+     * 创建默认 Godot UI 控制器。
+     * @param _handle 宿主侧 UI 句柄。
+     */
+    constructor(_handle) {
+        this._handle = _handle;
+    }
+    get UIID() {
+        return this._uiid;
+    }
+    get uiCtrlAssetName() {
+        return this._assetName;
+    }
+    get uiHandler() {
+        return this._handle;
+    }
+    get uiGroup() {
+        return this._group;
+    }
+    get depthInGroup() {
+        return this._depthInGroup;
+    }
+    get pauseCoverdUICtrl() {
+        return this._pauseCoveredUICtrl;
+    }
+    get pauseCoveredUICtrl() {
+        return this._pauseCoveredUICtrl;
+    }
+    /**
+     * 框架解析出的受保护运行时创建上下文（供业务子类读取）。
+     */
+    get createContext() {
+        return this._createContext;
+    }
+    /**
+     * 提供给宿主侧集成（如 `resolveGodotUIClosePolicy`）使用的只读运行时创建上下文。
+     */
+    get runtimeCreateContext() {
+        return this._createContext;
+    }
+    /**
+     * 绑定运行时创建上下文。
+     * @param context 已解析的运行时创建上下文。
+     */
+    setCreateContext(context) {
+        this._createContext = context ?? null;
+    }
+    onInit(UIID, uiCtrlAssetName, uiGroup, pauseCoverdUiCtrl, isNewInstance, userData) {
+        this._uiid = UIID;
+        this._assetName = uiCtrlAssetName;
+        this._group = uiGroup;
+        this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
+        this._handle.setVisible?.(true);
+        this.applyInputConsumePolicy();
+    }
+    onShow(userData) {
+        this._handle.setVisible?.(true);
+        this.applyInputConsumePolicy();
+    }
+    onRecycle() {
+        this._handle.reparent?.(null);
+        this._handle.setVisible?.(false);
+    }
+    onClose(isShutdown, userData) {
+        this._handle.setVisible?.(false);
+        if (isShutdown) {
+            this._handle.reparent?.(null);
+        }
+    }
+    onPause() {
+    }
+    onResume() {
+    }
+    onCover() {
+    }
+    onUncover() {
+    }
+    onActive(userData) {
+        this._handle.setVisible?.(true);
+    }
+    onUpdate(elapseSeconds, realElapseSec) {
+    }
+    onDepthChanged(uiGroupDepth, depthInGroup) {
+        this._depthInGroup = depthInGroup;
+        this._handle.setDepth?.(uiGroupDepth + depthInGroup);
+    }
+    /**
+     * 当界面被上层模态弹窗遮蔽时触发（供子类覆写）。
+     * @param modalUI 上层模态界面。
+     */
+    onCoveredByModal(modalUI) {
+    }
+    /**
+     * 当上层模态弹窗解除遮蔽时触发（供子类覆写）。
+     * @param modalUI 刚关闭或隐藏的上层模态界面。
+     */
+    onUncoveredByModal(modalUI) {
+    }
+    /**
+     * 模态策略要求挂起下层重度粒子/Shader/相机特效时触发（供子类覆写）。
+     */
+    suspendHeavyEffects() {
+    }
+    /**
+     * 模态策略恢复下层重度特效时触发（供子类覆写）。
+     */
+    resumeHeavyEffects() {
+    }
+    applyInputConsumePolicy() {
+        const consumeInput = this._createContext?.runtimeFeatures?.consumeInput;
+        if (consumeInput === undefined) {
+            return;
+        }
+        this._handle.setConsumeInput?.(consumeInput);
+    }
+}
+
+/**
+ * Godot UI 控制器帮助器。
+ * 负责 UI 配置查询、宿主实例化与默认父节点挂接。
+ */
+class GodotUICtrlHelper {
+    _registry;
+    _instantiate;
+    /**
+     * 创建 Godot UI 控制器帮助器。
+     * @param _registry UI 打开配置注册表。
+     * @param _instantiate UI 宿主实例化函数。
+     */
+    constructor(_registry, _instantiate = instantiateGodotNativeNode) {
+        this._registry = _registry;
+        this._instantiate = _instantiate;
+    }
+    instantiateUICtrl(uiCtrlAsset) {
+        return this._instantiate(uiCtrlAsset);
+    }
+    createUICtrl(uiCtrlInstance, uiGroup, userData, context) {
+        const handle = uiCtrlInstance;
+        const resolvedUIID = context?.sourceUIID || context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
+        const config = resolvedUIID ? this._registry[resolvedUIID] : undefined;
+        const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData) ?? new GodotUICtrl(handle);
+        if (typeof ctrl.setCreateContext === "function") {
+            ctrl.setCreateContext(context);
+        }
+        handle.reparent?.(uiGroup.groupHelper.hostRoot ?? null);
+        return ctrl;
+    }
+    releaseUICtrl(uiCtrlAsset, uiCtrlInstance) {
+        if (disposeGodotNativeNodeLike(uiCtrlInstance)) {
+            return;
+        }
+        const handle = uiCtrlInstance;
+        handle.reparent?.(null);
+        handle.setVisible?.(false);
+    }
+    getUICtrlShowConfig(UIID) {
+        const config = this._registry[UIID];
+        if (!config) {
+            throw new FlFrameworkException(`Missing Godot UI config mapping for UIID ${UIID}.`);
+        }
+        return {
+            bundleName: config.bundleName,
+            prefabPath: config.prefabPath,
+            uiKind: config.uiKind,
+            layer: config.layer,
+            maskPolicy: config.maskPolicy ? { ...config.maskPolicy } : undefined,
+            modalPolicy: config.modalPolicy
+                ? {
+                    ...config.modalPolicy,
+                    affectLayers: config.modalPolicy.affectLayers ? [...config.modalPolicy.affectLayers] : undefined
+                }
+                : undefined,
+            closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
+            runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
+        };
+    }
+    /**
+     * 根据 prefab 路径反查 UIID。
+     * @param assetPath prefab 逻辑路径。
+     * @returns 匹配到的 UIID，未命中时返回 `0`。
+     */
+    findUIIDByAssetPath(assetPath) {
+        for (const [key, config] of Object.entries(this._registry)) {
+            if (config.prefabPath === assetPath) {
+                return Number(key);
+            }
+        }
+        return 0;
+    }
+    /**
+     * 从用户数据中解析 prefab 逻辑名。
+     * @param userData 打开 UI 传入的业务参数。
+     * @returns prefab 路径或资产名。
+     */
+    resolveAssetName(userData) {
+        return userData?.prefabPath
+            ?? userData?.uiCtrlAssetName
+            ?? "";
+    }
+}
+
 function bindGodotVirtualList(bridge, source) {
     const controller = new VirtualListController();
     controller.setDataSource(source);
@@ -25001,9 +26213,20 @@ class GodotEntity {
     /**
      * 创建默认 Godot 实体。
      * @param _handle 宿主实体句柄。
+     * @param initialBundleName 初始资源包名称。
      */
-    constructor(_handle) {
+    constructor(_handle, initialBundleName = "") {
         this._handle = _handle;
+        this._bundleName = initialBundleName || "";
+    }
+    /**
+     * 注入运行时创建上下文中的逻辑包名。
+     * @param bundleName 逻辑包名。
+     */
+    setRuntimeBundleName(bundleName) {
+        if (bundleName) {
+            this._bundleName = bundleName;
+        }
     }
     get id() {
         return this._entityId;
@@ -25024,7 +26247,10 @@ class GodotEntity {
         this._entityId = entityId;
         this._entityAssetName = entityAssetName;
         this._entityGroup = entityGroup;
-        this._bundleName = userData?.bundleName ?? "";
+        const userBundle = userData?.bundleName;
+        if (userBundle) {
+            this._bundleName = userBundle;
+        }
         this._handle.setVisible?.(true);
     }
     onRecycle() {
@@ -25081,10 +26307,14 @@ class GodotEntityHelper {
             ?? userData?.entityAssetName
             ?? "";
         const config = this._registry[assetName];
-        const entity = config?.entityFactory?.(handle, entityGroup, userData);
+        const resolvedBundleName = context?.bundleName ?? config?.bundleName ?? "";
+        const entity = config?.entityFactory?.(handle, entityGroup, userData) ?? new GodotEntity(handle, resolvedBundleName);
+        if (entity instanceof GodotEntity && resolvedBundleName) {
+            entity.setRuntimeBundleName(resolvedBundleName);
+        }
         const groupHelper = entityGroup.helper;
         handle.reparent?.(groupHelper.getHostRoot?.(entityGroup.name) ?? groupHelper.hostRoot ?? null);
-        return entity ?? new GodotEntity(handle);
+        return entity;
     }
     releaseEntity(entityAsset, entityInstance) {
         if (disposeGodotNativeNodeLike(entityInstance)) {
@@ -25670,12 +26900,20 @@ function isHookConfig(value) {
 
 /**
  * Godot 适配器函数门面。
- * 这里只保留可直接调用的桥接函数。
+ * 汇总宿主桥接装配、UI 遮罩与顶层返回键关闭助手等可直接调用的桥接函数。
  */
 const godotAdapter = {
     bindGodotFrameworkAdapters,
     bootstrapGodotFramework,
-    createGodotNetworkChannel
+    createGodotNetworkChannel,
+    configureGodotHostBindings,
+    getGodotHostBindings,
+    ensureGodotMaskNode,
+    applyGodotMaskVisual,
+    bindGodotMaskClose,
+    resolveGodotUIClosePolicy,
+    findTopmostResponsiveGodotUI,
+    closeTopmostResponsiveGodotUI
 };
 
-export { AudioModule, ConfigurableGodotAssetBridge, DefaultGodotAssetAddressResolver, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FlFrameworkException, FsmModule, GodotAssetHelper, GodotAssetReleaseBackend, GodotAudioBackend, GodotEntity, GodotEntityGroupHelper, GodotEntityHelper, GodotFrameworkDriver, GodotJsonNetworkCodec, GodotNativeNodeHandle, GodotNetworkChannelHelper, GodotResourceLoaderAssetBridge, GodotStorageBackend, GodotUICtrl, GodotUICtrlHelper, GodotUIGroupHelper, GuideModule, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, StorageModule, TimerModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyGodotMaskVisual, index$n as asset, index$2 as audio, bindGodotFrameworkAdapters, bindGodotMaskClose, bindGodotVirtualList, bootstrapGodotFramework, calculateVirtualListRange, configureGodotHostBindings, createAssetCacheKey, createGodotNetworkChannel, createLogicalAddress, decodeUtf8, decodeUtf8Pure, index$7 as diagnostics, disposeGodotNativeNodeLike, encodeUtf8, encodeUtf8Pure, ensureGodotMaskNode, index$p as event, index$q as fsm, getDefaultRuntimeProfilerBootstrapResolver, getGodotHostBindings, getUILayerGroupName, godotAdapter, godotLinearToDb, index$4 as guide, index$1 as helper, index$h as http, instantiateGodotNativeNode, isGodotNativeNodeHandle, isGodotNodeLike, index$8 as localization, index$c as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$5 as redDot, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, reparentGodotNode, resetUtf8NativeCodecCache, resolveBootstrappedRuntimeProfiler, resolveGodotAudioPlayerFactory, resolveGodotMaskHost, resolveGodotNode, resolveGodotResourceLoader, setDefaultRuntimeProfilerBootstrapResolver, index$6 as storage, index as task, taskInfra, index$3 as timer, index$l as ui, upsertRuntimeProfilerResourceAttribution, utf8ByteLength };
+export { AudioModule, ConfigurableGodotAssetBridge, DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER, DefaultGodotAssetAddressResolver, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FlFrameworkException, FsmModule, GodotAssetHelper, GodotAssetReleaseBackend, GodotAudioBackend, GodotEntity, GodotEntityGroupHelper, GodotEntityHelper, GodotFrameworkDriver, GodotJsonNetworkCodec, GodotNativeNodeHandle, GodotNetworkChannelHelper, GodotResourceLoaderAssetBridge, GodotStorageBackend, GodotThreadLoadStatus, GodotUICtrl, GodotUICtrlHelper, GodotUIGroupHelper, GuideModule, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, StorageModule, TimerModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyGodotMaskVisual, index$n as asset, index$2 as audio, bindGodotFrameworkAdapters, bindGodotMaskClose, bindGodotVirtualList, bootstrapGodotFramework, calculateVirtualListRange, closeTopmostResponsiveGodotUI, configureGodotHostBindings, createAssetCacheKey, createGodotNetworkChannel, createLogicalAddress, decodeUtf8, decodeUtf8Pure, index$7 as diagnostics, disposeGodotNativeNodeLike, encodeUtf8, encodeUtf8Pure, ensureGodotMaskNode, index$j as entity, index$p as event, findTopmostResponsiveGodotUI, index$q as fsm, getDefaultRuntimeProfilerBootstrapResolver, getGodotHostBindings, getUILayerGroupName, godotAdapter, godotLinearToDb, index$4 as guide, hasRuntimeProfilerTraceSinks, index$1 as helper, index$h as http, instantiateGodotNativeNode, isGodotNativeNodeHandle, isGodotNodeLike, index$8 as localization, index$c as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$5 as redDot, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, reparentGodotNode, resetUtf8NativeCodecCache, resolveBootstrappedRuntimeProfiler, resolveGodotAudioPlayerFactory, resolveGodotMaskHost, resolveGodotNode, resolveGodotResourceLoader, resolveGodotUIClosePolicy, setDefaultRuntimeProfilerBootstrapResolver, index$6 as storage, syncGodotSiblingOrderBySortDepth, index as task, taskInfra, index$3 as timer, index$l as ui, upsertRuntimeProfilerResourceAttribution, utf8ByteLength };

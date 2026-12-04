@@ -22,7 +22,7 @@ export class XhrHttpTransportBackend implements IHttpTransportBackend {
         if (typeof XhrCtor !== "function") {
             return {
                 promise: Promise.resolve({
-                    status: HttpCodeEnum.ResopnseError,
+                    status: HttpCodeEnum.ResponseError,
                     httpStatus: 0,
                     statusText: "XMLHttpRequest is not available in current runtime. Configure HttpModule.setTransportBackend() instead.",
                     headers: {},
@@ -41,7 +41,7 @@ export class XhrHttpTransportBackend implements IHttpTransportBackend {
                 }
                 finished = true;
                 resolve({
-                    status: HttpCodeEnum.ResopnseError,
+                    status: HttpCodeEnum.ResponseError,
                     httpStatus: 0,
                     statusText: error instanceof Error ? error.message : String(error),
                     headers: {},
@@ -62,7 +62,7 @@ export class XhrHttpTransportBackend implements IHttpTransportBackend {
                     try {
                         const { response: parsed, parseFailed } = this.parseXhrResponse(xhr, requestResponseType);
                         parsed.status = status === HttpCodeEnum.SUCCESS && parseFailed
-                            ? HttpCodeEnum.ResopnseError
+                            ? HttpCodeEnum.ResponseError
                             : status;
                         if (status === HttpCodeEnum.SUCCESS && parseFailed) {
                             parsed.statusText = parsed.statusText || "Invalid JSON response.";
@@ -110,7 +110,7 @@ export class XhrHttpTransportBackend implements IHttpTransportBackend {
                 }
 
                 xhr.onload = () => finishRequest(xhr!.status >= 200 && xhr!.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
-                xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
+                xhr.onerror = () => finishRequest(HttpCodeEnum.ResponseError);
                 xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
                 xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
 

@@ -10,11 +10,16 @@
 import { MessageHandlerType } from "../enum/net-enum";
 
 export class NetMessageHandler {
+    private static _messageHandlerMapCache: Map<number | string, Array<MessageHandlerType>> | null = null;
+    private static _constructorMapCache: Map<{ new(...args: any): {} }, Object> | null = null;
 
-    private static readonly _messageHandlerMap: Map<number | string, Array<MessageHandlerType>> = new Map();
+    private static get _messageHandlerMap(): Map<number | string, Array<MessageHandlerType>> {
+        return (this._messageHandlerMapCache ??= new Map());
+    }
 
-
-    private static readonly _constructorMap: Map<{ new(...args: any): {} }, Object> = new Map();
+    private static get _constructorMap(): Map<{ new(...args: any): {} }, Object> {
+        return (this._constructorMapCache ??= new Map());
+    }
 
     public static addHandler(handler: Object) {
         if (!this._constructorMap.has(handler.constructor as any)) {

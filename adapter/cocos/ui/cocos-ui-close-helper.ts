@@ -64,7 +64,7 @@ export function findTopmostResponsiveCocosUI(options: {
             continue;
         }
 
-        const uiCtrl = options.uiModule.getUIGroup(groupName).currentUICtrl;
+        const uiCtrl = options.uiModule.getUIGroup(groupName)?.currentUICtrl;
         if (!uiCtrl) {
             continue;
         }

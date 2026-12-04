@@ -1,5 +1,5 @@
 /** 本地化语言类型枚举。 */
-export const enum LanguageType {
+export enum LanguageType {
     /** 未指定语言类型。 */
     Unspecified = 0,
 

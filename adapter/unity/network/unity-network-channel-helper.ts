@@ -51,7 +51,7 @@ export class UnityNetworkChannelHelper extends fl.net.adapter.BaseNetworkChannel
         super();
     }
 
-    override get binaryType(): BinaryType {
+    override get binaryType(): fl.net.NetBinaryType {
         return "arraybuffer";
     }
 
@@ -86,7 +86,7 @@ class UnityMessageReceiveHeaderHandler implements fl.net.handler.IMessageReceive
     messageType = fl.net.NetMessageType.Unknown;
     errorCode = 0;
     errorMessage: string | null = null;
-    bodyData: fl.net.NetDataType = null;
+    bodyData: fl.net.NetDataType | null = null;
 
     constructor(private readonly codec: UnityNetworkCodec) {
     }

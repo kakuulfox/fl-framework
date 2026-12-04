@@ -50,10 +50,22 @@ export interface IEntityModule {
     setObjectPoolManager(objectPoolManager: IObjectPoolModule): void;
 
     /**
+     * 设置对象池模块（与 `UIModule.setObjectPoolModule` 命名对齐的语义别名）。
+     * @param objectPoolManager 对象池模块实例。
+     */
+    setObjectPoolModule(objectPoolManager: IObjectPoolModule): void;
+
+    /**
      * 设置资源模块。
      * @param assetManager 资源模块实例。
      */
     setFLAssetManager(assetManager: IFLAssetModule): void;
+
+    /**
+     * 设置资源模块（与 `UIModule.setAssetModule` / `AudioModule.setAssetModule` 命名对齐的语义别名）。
+     * @param assetManager 资源模块实例。
+     */
+    setAssetModule(assetManager: IFLAssetModule): void;
 
     /**
      * 设置实体辅助器。
@@ -71,9 +83,9 @@ export interface IEntityModule {
     /**
      * 获取实体组。
      * @param entityGroupName 实体组名称。
-     * @returns 实体组实例。
+     * @returns 实体组实例，不存在时返回 `null`。
      */
-    getEntityGroup(entityGroupName: string): IEntityGroup;
+    getEntityGroup(entityGroupName: string): IEntityGroup | null;
 
     /**
      * 获取全部实体组。
@@ -111,16 +123,16 @@ export interface IEntityModule {
     /**
      * 按编号获取实体。
      * @param entityId 实体编号。
-     * @returns 实体实例。
+     * @returns 实体实例，不存在时返回 `null`。
      */
-    getEntity(entityId: number): IEntity;
+    getEntity(entityId: number): IEntity | null;
 
     /**
      * 按资源名获取实体。
      * @param entityAssetName 实体资源名称。
-     * @returns 实体实例。
+     * @returns 实体实例，不存在时返回 `null`。
      */
-    getEntity(entityAssetName: string): IEntity;
+    getEntity(entityAssetName: string): IEntity | null;
 
     /**
      * 获取指定资源名对应的全部实体。
@@ -208,16 +220,16 @@ export interface IEntityModule {
     /**
      * 获取父实体。
      * @param entityId 子实体编号。
-     * @returns 父实体实例。
+     * @returns 父实体实例，无父实体时返回 `null`。
      */
-    getParentEntity(entityId: number): IEntity;
+    getParentEntity(entityId: number): IEntity | null;
 
     /**
      * 获取父实体。
      * @param childEntity 子实体实例。
-     * @returns 父实体实例。
+     * @returns 父实体实例，无父实体时返回 `null`。
      */
-    getParentEntity(childEntity: IEntity): IEntity;
+    getParentEntity(childEntity: IEntity): IEntity | null;
 
     /**
      * 获取子实体数量。
@@ -229,16 +241,16 @@ export interface IEntityModule {
     /**
      * 获取一个子实体。
      * @param parentEntity 父实体编号。
-     * @returns 子实体实例。
+     * @returns 子实体实例，无子实体时返回 `null`。
      */
-    getChildEntity(parentEntity: number): IEntity;
+    getChildEntity(parentEntity: number): IEntity | null;
 
     /**
      * 获取一个子实体。
      * @param parentEntity 父实体实例。
-     * @returns 子实体实例。
+     * @returns 子实体实例，无子实体时返回 `null`。
      */
-    getChildEntity(parentEntity: IEntity): IEntity;
+    getChildEntity(parentEntity: IEntity): IEntity | null;
 
     /**
      * 获取全部子实体。

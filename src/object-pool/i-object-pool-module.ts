@@ -34,17 +34,17 @@ export interface IObjectPoolModule {
      * 获取指定类型的对象池。
      * @param type 对象类型构造函数。
      * @param name 对象池名称。
-     * @returns 对象池实例。
+     * @returns 对象池实例，不存在时返回 `null`。
      */
-    getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T>;
+    getObjectPool<T extends FLObjectBase>(type: Constructor<T>, name?: string): IObjectPool<T> | null;
 
     /**
      * 按过滤条件获取对象池。
      * @param type 对象池过滤条件。
      * @param name 对象池名称。
-     * @returns 对象池实例。
+     * @returns 对象池实例，不存在时返回 `null`。
      */
-    getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase;
+    getObjectPool<T extends FLObjectBase>(type: Predicate<ObjectPoolBase>, name?: string): ObjectPoolBase | null;
 
     /**
      * 获取满足条件的对象池列表。

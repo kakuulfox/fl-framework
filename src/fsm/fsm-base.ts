@@ -22,7 +22,7 @@ export abstract class FsmBase {
     abstract get fsmStateCount(): number;
     abstract get isRunning(): boolean;
     abstract get isDestroyed(): boolean;
-    abstract get currentStateName(): string;
+    abstract get currentStateName(): string | null;
     abstract get currentStateTime(): number;
     abstract get ownerType(): any;
 

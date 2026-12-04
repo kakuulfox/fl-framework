@@ -37,11 +37,13 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
     }
 
     private _fsmMap: Map<TypeNamePair, FsmBase>;
+    private readonly _keyIndex: Map<Function, Map<string, TypeNamePair>>;
     private _tempFsmList: FsmBase[];
 
     constructor() {
         super();
         this._fsmMap = new Map();
+        this._keyIndex = new Map();
         this._tempFsmList = [];
     }
 
@@ -72,9 +74,9 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
         if (this._fsmMap.size <= 0) {
             return;
         }
-        this._fsmMap.forEach((fsm) => {
+        for (const fsm of this._fsmMap.values()) {
             this._tempFsmList.push(fsm);
-        });
+        }
         for (let i = 0; i < this._tempFsmList.length; i++) {
             const fsm = this._tempFsmList[i];
             if (fsm.isDestroyed) {
@@ -89,14 +91,15 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      */
     shutdown(): void {
         let shutdownError: unknown = null;
-        this._fsmMap.forEach((fsm) => {
+        for (const fsm of this._fsmMap.values()) {
             try {
                 fsm.shutdown();
             } catch (error) {
                 shutdownError ??= error;
             }
-        });
+        }
         this._fsmMap.clear();
+        this._keyIndex.clear();
         this._tempFsmList.length = 0;
 
         if (shutdownError != null) {
@@ -111,7 +114,10 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      * @returns 是否存在匹配的状态机。
      */
     hasFsm<T>(type: Constructor<T>, name?: string): boolean {
-        return this.internalHasFsm(new TypeNamePair(type, name));
+        if (!type) {
+            throw new FlFrameworkException("Type is invalid.");
+        }
+        return this.findIndexedKey(type, name) != null;
     }
 
     /**
@@ -120,8 +126,12 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      * @param name 状态机名称。
      * @returns 状态机实例；不存在时返回 `null`。
      */
-    getFsm<T>(type: Constructor<T>, name?: string): IFsm<T> {
-        return this.internalGetFsm(new TypeNamePair(type, name)) as unknown as IFsm<T>;
+    getFsm<T>(type: Constructor<T>, name?: string): IFsm<T> | null {
+        if (!type) {
+            throw new FlFrameworkException("Type is invalid.");
+        }
+        const key = this.findIndexedKey(type, name);
+        return (key ? this._fsmMap.get(key) ?? null : null) as IFsm<T> | null;
     }
 
     /**
@@ -148,7 +158,7 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      * @param states 状态集合。
      * @returns 创建后的状态机实例。
      */
-    createFsm<T>(owner: T, name: string | FsmState<T>, ...states: FsmState<T>[]): IFsm<T> {
+    createFsm<T>(owner: T, name?: string | FsmState<T>, ...states: FsmState<T>[]): IFsm<T> {
 
         let ownerType: Constructor<T>;
         let fsmName: string;
@@ -165,12 +175,14 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
             }
         }
 
-        const typeNamePair = new TypeNamePair(ownerType, fsmName);
         if (this.hasFsm(ownerType, fsmName)) {
-            throw new FlFrameworkException(`FSM ${typeNamePair.name} already exists.`);
+            const existingKey = this.findIndexedKey(ownerType, fsmName);
+            throw new FlFrameworkException(`FSM ${existingKey?.name ?? fsmName} already exists.`);
         }
+        const typeNamePair = new TypeNamePair(ownerType, fsmName);
         const fsm = Fsm.create<T>(fsmName, owner, ...states);
         this._fsmMap.set(typeNamePair, fsm);
+        this.registerIndexedKey(ownerType, fsmName, typeNamePair);
         return fsm;
     }
     destroyFsm<T>(type: Constructor<T>, name?: string): boolean;
@@ -189,11 +201,9 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
             if (arg1.isDestroyed || !arg1.ownerType) {
                 return false;
             }
-            return this.internalDestroyFsm(new TypeNamePair(arg1.ownerType, arg1.name));
-        } else if (typeof arg1 === "function" && typeof arg2 === "string") {
-            return this.internalDestroyFsm(new TypeNamePair(arg1, arg2));
-        } else if (typeof arg1 === "function" && arg2 === undefined) {
-            return this.internalDestroyFsm(new TypeNamePair(arg1, ""));
+            return this.destroyByOwnerTypeAndName(arg1.ownerType, arg1.name);
+        } else if (typeof arg1 === "function" && (typeof arg2 === "string" || arg2 === undefined)) {
+            return this.destroyByOwnerTypeAndName(arg1, arg2 ?? "");
         }
         throw new FlFrameworkException("Invalid arguments for destroyFsm.");
     }
@@ -212,9 +222,9 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
      * @param type 状态机语义键。
      * @returns 状态机实例；不存在时返回 `null`。
      */
-    internalGetFsm(type: TypeNamePair): FsmBase {
+    internalGetFsm(type: TypeNamePair): FsmBase | null {
         const fsmKey = this.findTypeNamePair(type);
-        return fsmKey ? this._fsmMap.get(fsmKey) : null;
+        return fsmKey ? (this._fsmMap.get(fsmKey) ?? null) : null;
     }
 
     /**
@@ -227,6 +237,54 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
         if (!fsmKey) {
             return false;
         }
+        return this.destroyByResolvedKey(fsmKey);
+    }
+
+    /**
+     * 根据语义键查找已注册的实际键实例。
+     * @param typeNamePair 状态机语义键。
+     * @returns 实际存储的键；未找到时返回 `null`。
+     */
+    private findTypeNamePair(typeNamePair: TypeNamePair): TypeNamePair | null {
+        if (!typeNamePair) {
+            return null;
+        }
+        return this.findIndexedKey(typeNamePair.type, typeNamePair.name);
+    }
+
+    private findIndexedKey(type: Function, name?: string): TypeNamePair | null {
+        return this._keyIndex.get(type)?.get(name ?? "") ?? null;
+    }
+
+    private registerIndexedKey(type: Function, name: string | undefined, key: TypeNamePair): void {
+        let byName = this._keyIndex.get(type);
+        if (!byName) {
+            byName = new Map<string, TypeNamePair>();
+            this._keyIndex.set(type, byName);
+        }
+        byName.set(name ?? "", key);
+    }
+
+    private unregisterIndexedKey(key: TypeNamePair): void {
+        const byName = this._keyIndex.get(key.type);
+        if (!byName) {
+            return;
+        }
+        byName.delete(key.name);
+        if (byName.size === 0) {
+            this._keyIndex.delete(key.type);
+        }
+    }
+
+    private destroyByOwnerTypeAndName(type: Function, name?: string): boolean {
+        const fsmKey = this.findIndexedKey(type, name);
+        if (!fsmKey) {
+            return false;
+        }
+        return this.destroyByResolvedKey(fsmKey);
+    }
+
+    private destroyByResolvedKey(fsmKey: TypeNamePair): boolean {
         const fsm = this._fsmMap.get(fsmKey);
         if (!fsm) {
             return false;
@@ -239,24 +297,11 @@ export class FsmModule extends FLFrameworkModule implements IFsmModule {
         }
 
         const deleted = this._fsmMap.delete(fsmKey);
+        this.unregisterIndexedKey(fsmKey);
         if (destroyError != null) {
             throw destroyError;
         }
         return deleted;
-    }
-
-    /**
-     * 根据语义键查找已注册的实际键实例。
-     * @param typeNamePair 状态机语义键。
-     * @returns 实际存储的键；未找到时返回 `null`。
-     */
-    private findTypeNamePair(typeNamePair: TypeNamePair): TypeNamePair | null {
-        for (const key of this._fsmMap.keys()) {
-            if (key.equals(typeNamePair)) {
-                return key;
-            }
-        }
-        return null;
     }
 
 }

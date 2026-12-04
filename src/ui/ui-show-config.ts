@@ -568,7 +568,8 @@ export function cloneUINavigationPolicy(policy?: UINavigationPolicy): UINavigati
  * @returns 默认遮罩策略。
  */
 export function getDefaultUIMaskPolicy(uiKind?: UIKind, layer?: UILayerName): UIMaskPolicy | undefined {
-    return cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolved]) : undefined;
 }
 
 /**
@@ -578,7 +579,8 @@ export function getDefaultUIMaskPolicy(uiKind?: UIKind, layer?: UILayerName): UI
  * @returns 默认模态策略。
  */
 export function getDefaultUIModalPolicy(uiKind?: UIKind, layer?: UILayerName): UIModalPolicy | undefined {
-    return cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolved]) : undefined;
 }
 
 /**
@@ -588,7 +590,8 @@ export function getDefaultUIModalPolicy(uiKind?: UIKind, layer?: UILayerName): U
  * @returns 默认关闭策略。
  */
 export function getDefaultUIClosePolicy(uiKind?: UIKind, layer?: UILayerName): UIClosePolicy | undefined {
-    return cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolved]) : undefined;
 }
 
 /**
@@ -598,7 +601,8 @@ export function getDefaultUIClosePolicy(uiKind?: UIKind, layer?: UILayerName): U
  * @returns 默认运行时特性开关。
  */
 export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName): UIRuntimeFeatures | undefined {
-    return cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolved]) : undefined;
 }
 
 /**
@@ -608,7 +612,8 @@ export function getDefaultUIRuntimeFeatures(uiKind?: UIKind, layer?: UILayerName
  * @returns 默认导航策略。
  */
 export function getDefaultUINavigationPolicy(uiKind?: UIKind, layer?: UILayerName): UINavigationPolicy | undefined {
-    return cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolveUIKind(uiKind, layer)]);
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolved]) : undefined;
 }
 
 /**

@@ -584,6 +584,9 @@ export class RedDotModule extends FLFrameworkModule {
     }
 
     private updateSchedules(elapseSeconds: number): void {
+        if (this._schedules.size === 0) {
+            return;
+        }
         const now = this._nowProvider();
         for (const schedule of this._schedules.values()) {
             let triggered = false;

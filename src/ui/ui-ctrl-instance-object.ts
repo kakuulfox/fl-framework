@@ -5,14 +5,14 @@ import { FLObjectBase } from "../object-pool/fl-object-base";
 import { IUICtrlHelper } from "./i-ui-ctrl-helper";
 
 export class UICtrlInstanceObject extends FLObjectBase {
-    private _uiCtrlAsset: Object;
-    private _uiCtrlHelper: IUICtrlHelper;
-    private _instanceScope: IAssetScope | null;
+    private _uiCtrlAsset: Object = null!;
+    private _uiCtrlHelper: IUICtrlHelper = null!;
+    private _instanceScope: IAssetScope | null = null;
 
     constructor() {
         super();
-        this._uiCtrlAsset = null;
-        this._uiCtrlHelper = null;
+        this._uiCtrlAsset = null!;
+        this._uiCtrlHelper = null!;
         this._instanceScope = null;
     }
 
@@ -33,8 +33,8 @@ export class UICtrlInstanceObject extends FLObjectBase {
 
     override clear(): void {
         super.clear();
-        this._uiCtrlAsset = null;
-        this._uiCtrlHelper = null;
+        this._uiCtrlAsset = null!;
+        this._uiCtrlHelper = null!;
         this._instanceScope = null;
     }
 

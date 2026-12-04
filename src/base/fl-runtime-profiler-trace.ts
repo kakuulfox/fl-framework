@@ -94,6 +94,10 @@ export function resolveBootstrappedRuntimeProfiler<T extends IBootstrappedRuntim
     return (defaultProfilerBootstrapResolver?.() as T | null) ?? null;
 }
 
+export function hasRuntimeProfilerTraceSinks(): boolean {
+    return runtimeProfilerTraceSinks.size > 0;
+}
+
 export function addRuntimeProfilerTraceSink(sink: RuntimeProfilerTraceSink): void {
     if (!sink) {
         return;

@@ -1,40 +1,16 @@
-import type { Node, PackedScene } from "godot";
 import { GodotEntityHandle } from "../entity/godot-entity";
 import { GodotUIHandle } from "../ui/godot-ui-ctrl";
+import {
+    GodotHostNodeLike,
+    GodotHostPackedSceneLike,
+    resolveGodotMaskHost
+} from "./godot-host-registry";
 
 const GODOT_NATIVE_NODE_HANDLE_FLAG = "__flFrameworkGodotNativeNodeHandle";
 
-type GodotNodeLike = Node & {
-    visible?: boolean;
-    z_index?: number;
-    zIndex?: number;
-    position?: Object;
-    rotation?: number | Object;
-    scale?: Object;
-    transform?: Object;
-    modulate?: Object;
-    add_child?: (node: Node) => void;
-    addChild?: (node: Node) => void;
-    remove_child?: (node: Node) => void;
-    removeChild?: (node: Node) => void;
-    get_parent?: () => Node | null;
-    getParent?: () => Node | null;
-    get_node_or_null?: (path: string) => Node | null;
-    getNodeOrNull?: (path: string) => Node | null;
-    emit_signal?: (signal: string, ...args: unknown[]) => void;
-    emitSignal?: (signal: string, ...args: unknown[]) => void;
+type GodotNodeLike = GodotHostNodeLike & {
     play?: (animationName: string, customBlend?: number, customSpeed?: number, fromEnd?: boolean) => void;
     stop?: (reset?: boolean) => void;
-    queue_free?: () => void;
-    queueFree?: () => void;
-    is_queued_for_deletion?: () => boolean;
-    isQueuedForDeletion?: () => boolean;
-};
-
-type GodotPackedSceneLike = PackedScene & {
-    can_instantiate?: () => boolean;
-    canInstantiate?: () => boolean;
-    instantiate?: () => unknown;
 };
 
 /**
@@ -49,7 +25,7 @@ export interface GodotNativeNodeHandleOptions {
 
 /**
  * Default handle that lets framework UI and Entity helpers manipulate Godot Nodes.
- * Supports both snake_case (GodotJS) and camelCase (custom JS bindings) node APIs without importing `"godot"` at runtime.
+ * Supports both snake_case (GodotJS) and camelCase (custom JS bindings) node APIs without importing `"godot"` at runtime or type level.
  */
 export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
     private readonly [GODOT_NATIVE_NODE_HANDLE_FLAG] = true;
@@ -60,7 +36,7 @@ export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
      * @param _options Handle behavior options.
      */
     constructor(
-        public readonly node: Node,
+        public readonly node: GodotHostNodeLike,
         private readonly _options: GodotNativeNodeHandleOptions = {}
     ) {
     }
@@ -68,7 +44,7 @@ export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
     /**
      * Raw Godot node alias for host code that prefers explicit naming.
      */
-    get rawNode(): Node {
+    get rawNode(): GodotHostNodeLike {
         return this.node;
     }
 
@@ -82,6 +58,7 @@ export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
 
     setDepth(depth: number): void {
         const record = this.node as unknown as Record<string, unknown>;
+        record.__flSortOrder = depth;
         try {
             if ("zIndex" in record && !("z_index" in record)) {
                 record.zIndex = depth;
@@ -90,6 +67,23 @@ export class GodotNativeNodeHandle implements GodotUIHandle, GodotEntityHandle {
             }
         } catch {
             // Some Godot node types are not CanvasItems; depth is best-effort.
+        }
+
+        syncGodotSiblingOrderBySortDepth(this.node, depth);
+    }
+
+    setConsumeInput(consume: boolean): void {
+        const record = this.node as unknown as Record<string, unknown>;
+        const maskHost = resolveGodotMaskHost();
+        const targetFilter = consume ? maskHost.mouseFilterStop : maskHost.mouseFilterIgnore;
+        try {
+            if ("mouseFilter" in record && !("mouse_filter" in record)) {
+                record.mouseFilter = targetFilter;
+            } else if ("mouse_filter" in record || !consume) {
+                record.mouse_filter = targetFilter;
+            }
+        } catch {
+            // Non-Control nodes do not expose mouse_filter; ignore safely.
         }
     }
 
@@ -211,7 +205,7 @@ export function isGodotNativeNodeHandle(value: unknown): value is GodotNativeNod
  * @param value Object to check.
  * @returns Whether the object exposes the minimal Node API used by the adapter.
  */
-export function isGodotNodeLike(value: unknown): value is Node {
+export function isGodotNodeLike(value: unknown): value is GodotHostNodeLike {
     const candidate = value as GodotNodeLike | null | undefined;
     if (!candidate || typeof candidate !== "object") {
         return false;
@@ -227,7 +221,7 @@ export function isGodotNodeLike(value: unknown): value is Node {
  * @param value Value to resolve.
  * @returns The resolved Godot Node, or `null` when none is available.
  */
-export function resolveGodotNode(value: Object | null | undefined): Node | null {
+export function resolveGodotNode(value: Object | null | undefined): GodotHostNodeLike | null {
     if (!value) {
         return null;
     }
@@ -253,7 +247,7 @@ export function resolveGodotNode(value: Object | null | undefined): Node | null 
  * @param node Node to move.
  * @param parent Target parent, or `null` to detach.
  */
-export function reparentGodotNode(node: Node, parent: Node | null): void {
+export function reparentGodotNode(node: GodotHostNodeLike, parent: GodotHostNodeLike | null): void {
     const nodeLike = node as GodotNodeLike;
     const currentParent = (
         typeof nodeLike.get_parent === "function"
@@ -315,6 +309,72 @@ export function disposeGodotNativeNodeLike(value: Object | null | undefined): bo
     return true;
 }
 
+/**
+ * Synchronizes a Godot node's sibling index under its parent according to `__flSortOrder` so Control hit-testing matches visual `z_index`.
+ * @param node Target Godot node.
+ * @param sortOrder Target sort order.
+ */
+export function syncGodotSiblingOrderBySortDepth(node: GodotHostNodeLike, sortOrder: number): void {
+    const nodeLike = node as GodotNodeLike;
+    const parent = (typeof nodeLike.get_parent === "function"
+        ? nodeLike.get_parent()
+        : nodeLike.getParent?.()) as GodotNodeLike | null | undefined;
+
+    if (!parent) {
+        return;
+    }
+
+    const moveFn = typeof parent.move_child === "function"
+        ? parent.move_child.bind(parent)
+        : typeof parent.moveChild === "function"
+            ? parent.moveChild.bind(parent)
+            : null;
+    if (!moveFn) {
+        return;
+    }
+
+    const getCountFn = typeof parent.get_child_count === "function"
+        ? parent.get_child_count.bind(parent)
+        : typeof parent.getChildCount === "function"
+            ? parent.getChildCount.bind(parent)
+            : null;
+    const getChildFn = typeof parent.get_child === "function"
+        ? parent.get_child.bind(parent)
+        : typeof parent.getChild === "function"
+            ? parent.getChild.bind(parent)
+            : null;
+
+    if (getCountFn && getChildFn) {
+        const count = getCountFn();
+        if (count <= 1) {
+            return;
+        }
+        let targetIndex = 0;
+        for (let i = 0; i < count; i += 1) {
+            const child = getChildFn(i) as { __flSortOrder?: number } | null | undefined;
+            if (!child || child === (node as unknown)) {
+                continue;
+            }
+            const childOrder = child.__flSortOrder;
+            if (typeof childOrder === "number" ? childOrder <= sortOrder : true) {
+                targetIndex += 1;
+            }
+        }
+        try {
+            moveFn(node, targetIndex);
+        } catch {
+            // Ignore if host parent rejects move_child on internal children.
+        }
+        return;
+    }
+
+    try {
+        moveFn(node, -1);
+    } catch {
+        // Ignore best-effort SceneTree ordering errors.
+    }
+}
+
 function queueFreeGodotNode(nodeLike: GodotNodeLike): void {
     const isQueued = typeof nodeLike.is_queued_for_deletion === "function"
         ? nodeLike.is_queued_for_deletion()
@@ -330,7 +390,7 @@ function queueFreeGodotNode(nodeLike: GodotNodeLike): void {
     }
 }
 
-function createGodotNodeFromAsset(asset: Object): Node {
+function createGodotNodeFromAsset(asset: Object): GodotHostNodeLike {
     const resolvedNode = resolveGodotNode(asset);
     if (resolvedNode) {
         return resolvedNode;
@@ -356,7 +416,7 @@ function createGodotNodeFromAsset(asset: Object): Node {
     throw new Error("Godot asset must be a PackedScene, Node, or wrapper exposing node/rawNode.");
 }
 
-function isGodotPackedSceneLike(value: unknown): value is GodotPackedSceneLike {
-    const candidate = value as GodotPackedSceneLike | null | undefined;
+function isGodotPackedSceneLike(value: unknown): value is GodotHostPackedSceneLike {
+    const candidate = value as GodotHostPackedSceneLike | null | undefined;
     return typeof candidate?.instantiate === "function";
 }

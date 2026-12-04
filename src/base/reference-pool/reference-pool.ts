@@ -5,9 +5,13 @@ import { Constructor } from "../data-struct/type";
 import { FlFrameworkException } from "../framework/core/fl-framework-exception";
 
 export class ReferencePool {
-    private static readonly _referenceMap: Map<Constructor<IReference>, ReferenceCollection<Constructor<IReference>>> = new Map();
+    private static _referenceMapCache: Map<Constructor<IReference>, ReferenceCollection<Constructor<IReference>>> | null = null;
     /** 开启严格检测，重复回收引用将会抛出异常 */
     private static _enableStrictCheck = false;
+
+    private static get _referenceMap(): Map<Constructor<IReference>, ReferenceCollection<Constructor<IReference>>> {
+        return (this._referenceMapCache ??= new Map());
+    }
 
     public static get enableStrictCheck(): boolean {
         return this._enableStrictCheck;

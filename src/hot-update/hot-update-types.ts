@@ -110,7 +110,7 @@ export interface HotUpdateManifestInfo {
     /** manifest 版本号。 */
     readonly version: string;
     /** 框架生成或业务提供的版本槽编号。 */
-    readonly versionId?: string;
+    readonly versionId?: string | null;
     /** manifest 内容 hash。 */
     readonly manifestHash?: string;
     /** 当前资源包对应的原生包版本。 */
