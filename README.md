@@ -1,4 +1,4 @@
-# fl-framework (v1.3.1)
+# fl-framework (v1.4.0)
 
 Engine-agnostic TypeScript game framework core with commercial-grade adapters for **Cocos Creator**, **Godot (GodotJS)**, **Unity (PuerTS)**, and **MiniGame** hosts (WeChat / Douyin / Alipay / QuickGame).
 
@@ -14,7 +14,8 @@ import { installMiniGameAdapters } from "fl-framework/minigame";
 import { protobuf } from "fl-framework/protobuf";
 import { observable, makeObservable } from "fl-framework/mvvm";
 import { installRuntimeProfiler } from "fl-framework/profiler";
-import { HotUpdateModule } from "fl-framework/hot-update";
+import { FLHotUpdateService } from "fl-framework/hot-update";
+import { DataTableModule, composeDataTableKey } from "fl-framework/datatable";
 ```
 
 ## Core & Subpath Architecture
@@ -36,8 +37,7 @@ import { HotUpdateModule } from "fl-framework/hot-update";
 | `net` | `src/network` | WebSocket & stream channels (`LengthPrefixedPacketFramer`), `Notify`/`Request`/`Response`/`Push` RPC with `sequence`, timeout, heartbeat, and reconnect policy |
 | `http` | `src/http` | Transport-pluggable HTTP client with request deduplication, retry, abort, and bounded FIFO response cache |
 | `storage` | `src/storage` | Scoped KV & JSON storage (`global` / `account` / `role`) with schema migration hooks |
-| `database` | `src/database` | Read-only typed configuration table registry (`ConfigTable` / `DatabaseModule`) with primary & secondary index queries |
-| `redDot` | `src/red-dot` | Dirty-propagating hierarchical red-dot tree with leaf providers and batch evaluation |
+| `redDot` | `src/red-dot` | Depth-bucketed hierarchical red-dot tree with leaf providers and single-wave batch evaluation |
 | `guide` | `src/guide` | Step-based beginner/feature tutorial state machine with condition gates and persistence |
 | `localization` | `src/localization` | Multi-language lookup, fallback chain, positional/named formatting, and async remote/JSON sources |
 | `diagnostics` | `src/diagnostics` | Runtime diagnostics snapshots and zero-overhead `hasRuntimeProfilerTraceSinks()` trace hooks |
@@ -48,11 +48,12 @@ Heavy or platform-specific extensions are split into zero-bloat subpaths across 
 
 | Subpath | Minified Size | Highlights |
 | --- | --- | --- |
-| `fl-framework/mvvm` | ~64.6 KB | Reactive `observable` / `computed` / `autorun` / `ViewModel` bindings (zero `new Function`) |
-| `fl-framework/protobuf` | ~74.3 KB | `protobufjs/light` + pure-closure reflection codec (**0 `eval` / 0 `Function`**, 100% MiniGame audit-safe) |
-| `fl-framework/profiler` | ~38 KB | In-game HUD & detail profiler panel, render/memory host adapters, and diagnostic bundle sinks |
-| `fl-framework/hot-update` | ~22–35 KB | Manifest diffing, chunked download/verify, rollback protection, and Cocos native/JS hot-update backends |
+| `fl-framework/mvvm` | ~66.9 KB | Reactive `observable` / `computed` / `MVVMDataBase` / `MVVMViewBinder` bindings (zero `new Function`) |
+| `fl-framework/protobuf` | ~75.2 KB | `protobufjs/light` + pure-closure reflection codec (**0 `eval` / 0 `Function`**, 100% MiniGame audit-safe) |
+| `fl-framework/profiler` | ~134.3 KB | In-game HUD & detail profiler panel, render/memory host adapters, and diagnostic bundle sinks |
+| `fl-framework/hot-update` | ~22–68 KB | Differential manifest planner, resumable MD5-verified downloads, boot auto-rollback, and **Cocos + Godot (`.pck`/script) + Unity (PuerTS/Catalog/HybridCLR)** backends |
 | `fl-framework/minigame` | ~7.8 KB | Cross-host (`wx`/`tt`/`my`/`qg`) HTTP `RequestTask`, `SocketTask` multi-instance WS, `StorageSync`, and lifecycle/memoryWarning binder |
+| `fl-framework/datatable` | ~9 KB | Typed read-only `DataTable` & `DataTableModule` (`O(1)` primary/unique/group indexes, lazy deduped loaders, foreign-key validation, transactional `applyHotPatch`) |
 | `fl-framework/full` | All-in-one | Convenience entry aggregating core + all subpaths |
 
 ## Build Profiles & Extreme Tree-Shaking
@@ -85,6 +86,9 @@ npm run build:godot-template-js # Godot 4 + GodotJS template bundle build
 npm run check:godot-commercial  # Godot start template & commercial readiness gate
 npm run build:unity-template-ts # Unity + PuerTS template TypeScript build & vendor sync
 npm run check:unity-template    # Unity + PuerTS template integration & strict TS gate
+npm run bench                   # Isolated V8 hot-path & peak-stress micro-benchmarks (--check / --json)
+npm run sync:project -- --target <dir> # Auto-detect engine & sync matching profile bundles into a project
+npm run create:project -- --engine <godot|cocos|unity> --name <game> --target <dir> # Scaffold commercial project
 ```
 
 ## Example Projects & Key Documentation

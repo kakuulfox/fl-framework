@@ -18603,6 +18603,661 @@ declare module "src/base/framework/core/fl-framework-func" {
         [K in keyof T]: T[K];
     }) => TResult;
 }
+declare module "src/datatable/datatable-types" {
+    /**
+     * 配置表主键类型。
+     */
+    export type DataTablePrimaryKey = string | number;
+    /**
+     * 配置表二级索引键类型。
+     */
+    export type DataTableIndexKey = string | number | boolean;
+    /**
+     * 组合多个字段生成无碰撞二级索引键（使用 `\u001f` 单元分隔符拼接）。
+     * @param parts 参与组合的字段值列表。
+     * @returns 组合后的字符串索引键。
+     */
+    export function composeDataTableKey(...parts: readonly DataTableIndexKey[]): string;
+    /**
+     * 配置表跨表外键约束规则。
+     */
+    export interface DataTableForeignKeyRule<TRow> {
+        /** 规则名称（用于校验报告定位，默认取 `targetTable`）。 */
+        readonly name?: string;
+        /** 被引用的目标配置表名称。 */
+        readonly targetTable: string;
+        /** 从当前行提取一个或多个外键值。 */
+        readonly selector: (row: TRow) => DataTablePrimaryKey | readonly DataTablePrimaryKey[] | null | undefined;
+        /** 是否忽略 `null` 或 `undefined` 值（默认 `true`）。 */
+        readonly allowNull?: boolean;
+        /** 是否忽略 `0` 或空字符串 `""`（常用于配表中表示“未配置关联项”，默认 `true`）。 */
+        readonly ignoreZeroOrEmpty?: boolean;
+    }
+    /**
+     * 配置表行级校验上下文。
+     */
+    export interface DataTableValidationContext {
+        /** 当前校验的配置表名称。 */
+        readonly tableName: string;
+        /**
+         * 获取已加载的关联配置表。
+         * @param name 目标配置表名称。
+         * @returns 配置表实例；未加载时返回 `undefined`。
+         */
+        getTable<TTargetRow extends object = Record<string, unknown>, TTargetKey extends DataTablePrimaryKey = DataTablePrimaryKey>(name: string): IDataTable<TTargetRow, TTargetKey> | undefined;
+        /**
+         * 判断目标配置表是否存在指定主键记录。
+         * @param tableName 目标配置表名称。
+         * @param key 目标主键值。
+         * @returns 存在时返回 `true`。
+         */
+        hasRow(tableName: string, key: DataTablePrimaryKey): boolean;
+    }
+    /**
+     * 单条配置表完整性校验问题明细。
+     */
+    export interface DataTableValidationIssue {
+        /** 所属配置表名称。 */
+        readonly tableName: string;
+        /** 问题所在行的主键值。 */
+        readonly rowKey: DataTablePrimaryKey;
+        /** 触发问题的规则标识。 */
+        readonly rule: string;
+        /** 可读错误描述。 */
+        readonly message: string;
+        /** 外键校验关联的目标表名称（仅外键错误存在）。 */
+        readonly targetTable?: string;
+        /** 外键校验缺失的目标主键值（仅外键错误存在）。 */
+        readonly missingKey?: DataTablePrimaryKey;
+    }
+    /**
+     * 配置表完整性校验汇总报告。
+     */
+    export interface DataTableValidationReport {
+        /** 是否全部通过校验。 */
+        readonly valid: boolean;
+        /** 本次参与校验的配置表数量。 */
+        readonly checkedTables: number;
+        /** 本次参与校验的总行数。 */
+        readonly checkedRows: number;
+        /** 发现的全部校验问题列表。 */
+        readonly issues: readonly DataTableValidationIssue[];
+    }
+    /**
+     * 配置表结构与索引定义。
+     */
+    export interface DataTableSchema<TRow extends object, TKey extends DataTablePrimaryKey = number> {
+        /** 配置表全局唯一名称（例如 `"Item"`、`"Skill"`）。 */
+        readonly name: string;
+        /** 主键字段名或提取函数；省略时默认读取 `row.id`。 */
+        readonly primaryKey?: keyof TRow | ((row: TRow) => TKey);
+        /** 唯一二级索引定义集合（`indexName -> keySelector`），查询复杂度 `O(1)`。 */
+        readonly uniqueIndexes?: Readonly<Record<string, (row: TRow) => DataTableIndexKey | null | undefined>>;
+        /** 分组二级索引定义集合（`indexName -> keyOrKeysSelector`），支持一对多与多标签索引，查询复杂度 `O(1)`。 */
+        readonly groupIndexes?: Readonly<Record<string, (row: TRow) => DataTableIndexKey | readonly DataTableIndexKey[] | null | undefined>>;
+        /** 跨表外键完整性约束列表。 */
+        readonly foreignKeys?: readonly DataTableForeignKeyRule<TRow>[];
+        /** 自定义单行数据合法性校验器，返回错误消息字符串或字符串数组表示校验失败。 */
+        readonly validateRow?: (row: TRow, context: DataTableValidationContext) => string | readonly string[] | null | undefined | void;
+        /** 是否在装载时浅冻结每行对象以防止业务侧运行期误改配表（默认 `true`）。 */
+        readonly freezeRows?: boolean;
+        /** 是否允许重复主键覆盖前值（默认 `false`，遇到重复主键立即抛出异常）。 */
+        readonly allowDuplicatePrimaryKey?: boolean;
+    }
+    /**
+     * 配置表数据包装结构（带可选数据版本号）。
+     */
+    export interface DataTableRowEnvelope<TRow> {
+        /** 行记录列表。 */
+        readonly rows: readonly TRow[];
+        /** 数据版本号或哈希标识。 */
+        readonly version?: string;
+    }
+    /**
+     * 配置表原始输入载荷（支持行数组、带版本号包装对象或 JSON 文本）。
+     */
+    export type DataTablePayload<TRow> = readonly TRow[] | DataTableRowEnvelope<TRow> | string;
+    /**
+     * 配置表按需异步/同步加载器函数。
+     */
+    export type DataTableLoader<TRow> = (tableName: string) => DataTablePayload<TRow> | Promise<DataTablePayload<TRow>>;
+    /**
+     * 配置表热重载通知事件。
+     */
+    export interface DataTableReloadEvent<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = DataTablePrimaryKey> {
+        /** 配置表名称。 */
+        readonly tableName: string;
+        /** 最新数据版本号。 */
+        readonly version: string;
+        /** 递增修订号（每次热替换自增 1）。 */
+        readonly revision: number;
+        /** 最新总行数。 */
+        readonly rowCount: number;
+        /** 配置表实例引用。 */
+        readonly table: IDataTable<TRow, TKey>;
+    }
+    /**
+     * 配置表热重载监听回调。
+     */
+    export type DataTableReloadListener<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = DataTablePrimaryKey> = (event: DataTableReloadEvent<TRow, TKey>) => void;
+    /**
+     * 热补丁批量更新选项。
+     */
+    export interface DataTableHotPatchOptions {
+        /** 提交热替换前是否先执行跨表外键与自定义规则预校验（默认 `true`，校验失败自动回退不污染现网表）。 */
+        readonly validateBeforeCommit?: boolean;
+        /** 默认数据版本号标签。 */
+        readonly version?: string;
+    }
+    /**
+     * 单张只读配置表公开接口。
+     */
+    export interface IDataTable<TRow extends object, TKey extends DataTablePrimaryKey = number> {
+        /** 配置表名称。 */
+        readonly name: string;
+        /** 当前数据版本号。 */
+        readonly version: string;
+        /** 当前数据修订号（初始为 `1`，每次 `replaceRows` 递增）。 */
+        readonly revision: number;
+        /** 当前配置表总行数。 */
+        readonly size: number;
+        /** 只读紧凑行数组（零分配顺序遍历）。 */
+        readonly rows: readonly TRow[];
+        /** 配置表结构定义。 */
+        readonly schema: DataTableSchema<TRow, TKey>;
+        /**
+         * 判断指定主键是否存在（`O(1)`）。
+         * @param key 主键值。
+         * @returns 存在时返回 `true`。
+         */
+        has(key: TKey): boolean;
+        /**
+         * 按主键查询单行记录（`O(1)`）。
+         * @param key 主键值。
+         * @returns 命中时返回只读行对象，未命中返回 `undefined`。
+         */
+        get(key: TKey): TRow | undefined;
+        /**
+         * 按主键查询单行记录；未命中时立即抛出明确异常（`O(1)`）。
+         * @param key 主键值。
+         * @returns 命中的只读行对象。
+         */
+        getOrThrow(key: TKey): TRow;
+        /**
+         * 获取全部主键值列表。
+         * @returns 只读主键数组。
+         */
+        keys(): readonly TKey[];
+        /**
+         * 通过预声明的唯一二级索引查询单行记录（`O(1)`）。
+         * @param indexName 唯一索引名称。
+         * @param indexKey 索引键值。
+         * @returns 命中行对象；未命中返回 `undefined`。
+         */
+        getByUniqueIndex(indexName: string, indexKey: DataTableIndexKey): TRow | undefined;
+        /**
+         * 通过预声明的分组二级索引查询匹配行集合（`O(1)`，未命中返回共享冻结空数组，零临时对象分配）。
+         * @param indexName 分组索引名称。
+         * @param indexKey 索引键值。
+         * @returns 只读匹配行数组。
+         */
+        getByGroupIndex(indexName: string, indexKey: DataTableIndexKey): readonly TRow[];
+        /**
+         * 顺序查找第一条满足条件的行记录。
+         * @param predicate 匹配断言。
+         * @returns 命中的首条行记录，未找到返回 `undefined`。
+         */
+        find(predicate: (row: TRow, index: number) => boolean): TRow | undefined;
+        /**
+         * 筛选所有满足条件的行记录（支持传入 `outResults` 复用输出数组实现零分配）。
+         * @param predicate 匹配断言。
+         * @param outResults 可选复用输出数组。
+         * @returns 匹配行数组。
+         */
+        filter(predicate: (row: TRow, index: number) => boolean, outResults?: TRow[]): TRow[];
+        /**
+         * 原子替换整张表的行数据并重建全部索引（若构建索引失败，原表数据保持完好）。
+         * @param payload 新配置表数据载荷。
+         * @param versionOverride 可选覆盖版本号。
+         */
+        replaceRows(payload: DataTablePayload<TRow>, versionOverride?: string): void;
+        /**
+         * 监听当前配置表的热替换事件。
+         * @param listener 监听回调。
+         * @returns 幂等取消监听函数。
+         */
+        onReload(listener: DataTableReloadListener<TRow, TKey>): () => void;
+    }
+    /**
+     * 配置表管理模块公开接口。
+     */
+    export interface IDataTableModule {
+        /** 当前已加载就绪的配置表数量。 */
+        readonly loadedTableCount: number;
+        /** 当前已注册（含懒加载未就绪）的配置表总数。 */
+        readonly registeredTableCount: number;
+        /**
+         * 同步注册并立即装载一张配置表。
+         * @param schema 配置表结构与索引定义。
+         * @param payload 行数据载荷（数组、带版本包装或 JSON 文本）。
+         * @returns 已装载就绪的配置表实例。
+         */
+        registerTable<TRow extends object, TKey extends DataTablePrimaryKey = number>(schema: DataTableSchema<TRow, TKey>, payload: DataTablePayload<TRow>): IDataTable<TRow, TKey>;
+        /**
+         * 注册配置表懒加载/异步加载器（后续通过 `loadTableAsync` 或 `preloadTablesAsync` 触发装载）。
+         * @param schema 配置表结构与索引定义。
+         * @param loader 数据加载函数。
+         */
+        registerLoader<TRow extends object, TKey extends DataTablePrimaryKey = number>(schema: DataTableSchema<TRow, TKey>, loader: DataTableLoader<TRow>): void;
+        /**
+         * 判断指定配置表是否已注册（已装载或已注册加载器）。
+         * @param name 配置表名称。
+         * @returns 已注册时返回 `true`。
+         */
+        hasTable(name: string): boolean;
+        /**
+         * 判断指定配置表是否已完成数据装载。
+         * @param name 配置表名称。
+         * @returns 已装载就绪时返回 `true`。
+         */
+        isTableLoaded(name: string): boolean;
+        /**
+         * 获取已装载的配置表实例。
+         * @param name 配置表名称。
+         * @returns 配置表实例；未装载时返回 `undefined`。
+         */
+        getTable<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = number>(name: string): IDataTable<TRow, TKey> | undefined;
+        /**
+         * 获取已装载的配置表实例；未装载时抛出明确异常。
+         * @param name 配置表名称。
+         * @returns 配置表实例。
+         */
+        getTableOrThrow<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = number>(name: string): IDataTable<TRow, TKey>;
+        /**
+         * 跨模块快捷查询指定配置表的单行记录（`O(1)`）。
+         * @param tableName 配置表名称。
+         * @param key 主键值。
+         * @returns 命中行记录；表未加载或主键不存在时返回 `undefined`。
+         */
+        getRow<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = number>(tableName: string, key: TKey): TRow | undefined;
+        /**
+         * 跨模块快捷查询指定配置表的单行记录；未命中时抛出异常（`O(1)`）。
+         * @param tableName 配置表名称。
+         * @param key 主键值。
+         * @returns 命中行记录。
+         */
+        getRowOrThrow<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = number>(tableName: string, key: TKey): TRow;
+        /**
+         * 异步加载指定配置表（并发重复调用自动复用同一个进行中的 Promise）。
+         * @param name 配置表名称。
+         * @param forceReload 是否强制重新执行加载器刷新表数据（默认 `false`）。
+         * @returns 装载完成的配置表实例。
+         */
+        loadTableAsync<TRow extends object = Record<string, unknown>, TKey extends DataTablePrimaryKey = number>(name: string, forceReload?: boolean): Promise<IDataTable<TRow, TKey>>;
+        /**
+         * 批量并发预加载多张配置表（省略 `names` 时预加载全部已注册加载器但尚未就绪的配置表）。
+         * @param names 待加载的配置表名称列表。
+         * @returns 已装载的配置表数组。
+         */
+        preloadTablesAsync(names?: readonly string[]): Promise<readonly IDataTable<Record<string, unknown>, DataTablePrimaryKey>[]>;
+        /**
+         * 对已装载的配置表执行跨表外键与自定义行规则校验。
+         * @param names 指定校验的表名列表；省略时校验全部已装载配置表。
+         * @returns 完整性校验报告。
+         */
+        validateAll(names?: readonly string[]): DataTableValidationReport;
+        /**
+         * 对已装载的配置表执行完整性校验；若存在任何错误则直接抛出包含明细的异常。
+         * @param names 指定校验的表名列表；省略时校验全部已装载配置表。
+         * @returns 通过校验时的完整性报告。
+         */
+        validateAllOrThrow(names?: readonly string[]): DataTableValidationReport;
+        /**
+         * 事务性批量应用热更新配置表补丁：先在影子表中完成索引构建与跨表校验，全部通过后再原子提交并通知监听者。
+         * @param patches 表名到新数据载荷的映射对象或 `Map`。
+         * @param options 热补丁选项。
+         * @returns 本次成功热替换的配置表名称列表。
+         */
+        applyHotPatch(patches: Readonly<Record<string, DataTablePayload<Record<string, unknown>>>> | ReadonlyMap<string, DataTablePayload<Record<string, unknown>>>, options?: DataTableHotPatchOptions): readonly string[];
+        /**
+         * 监听任意配置表的装载或热重载事件。
+         * @param listener 监听回调。
+         * @returns 幂等取消监听函数。
+         */
+        onTableReload(listener: DataTableReloadListener): () => void;
+        /**
+         * 卸载指定配置表并移除其缓存。
+         * @param name 配置表名称。
+         * @returns 若存在并成功移除则返回 `true`。
+         */
+        unloadTable(name: string): boolean;
+        /**
+         * 清空全部已装载配置表与注册信息。
+         */
+        clearAll(): void;
+    }
+}
+declare module "src/datatable/data-table" {
+    import { DataTableIndexKey, DataTablePayload, DataTablePrimaryKey, DataTableReloadListener, DataTableSchema, IDataTable } from "src/datatable/datatable-types";
+    /**
+     * 解析配置表输入载荷，统一归一化为行数组与版本号。
+     * @param tableName 配置表名称（用于错误定位）。
+     * @param payload 输入载荷（行数组、带版本包装或 JSON 文本）。
+     * @param versionOverride 可选显式覆盖版本号。
+     * @returns 归一化后的行数组与版本号。
+     */
+    export function normalizeDataTablePayload<TRow extends object>(tableName: string, payload: DataTablePayload<TRow>, versionOverride?: string): {
+        readonly rows: readonly TRow[];
+        readonly version: string;
+    };
+    /**
+     * 构建后的配置表内部索引快照（用于原子切换）。
+     */
+    export interface BuiltDataTableSnapshot<TRow extends object, TKey extends DataTablePrimaryKey> {
+        /** 冻结后的紧凑行数组。 */
+        readonly rows: readonly TRow[];
+        /** 冻结后的主键数组。 */
+        readonly keys: readonly TKey[];
+        /** 主键 `O(1)` 哈希表。 */
+        readonly primaryMap: Map<TKey, TRow>;
+        /** 唯一二级索引映射表。 */
+        readonly uniqueIndexes: Map<string, Map<DataTableIndexKey, TRow>>;
+        /** 分组二级索引映射表。 */
+        readonly groupIndexes: Map<string, Map<DataTableIndexKey, readonly TRow[]>>;
+        /** 数据版本号。 */
+        readonly version: string;
+    }
+    /**
+     * 根据配置表 Schema 预构建完整索引快照（在提交到现网实例前执行，异常安全）。
+     * @param schema 配置表结构定义。
+     * @param payload 输入数据载荷。
+     * @param versionOverride 可选版本号覆盖。
+     * @returns 构建完成的不可变索引快照。
+     */
+    export function buildDataTableSnapshot<TRow extends object, TKey extends DataTablePrimaryKey>(schema: DataTableSchema<TRow, TKey>, payload: DataTablePayload<TRow>, versionOverride?: string): BuiltDataTableSnapshot<TRow, TKey>;
+    /**
+     * 高性能强类型只读配置表实现（主键、唯一索引与分组索引均为严格 `O(1)`，顺序遍历与空分组未命中均为 `0 B/op`）。
+     */
+    export class DataTable<TRow extends object, TKey extends DataTablePrimaryKey = number> implements IDataTable<TRow, TKey> {
+        private readonly _schema;
+        private _rows;
+        private _keys;
+        private _primaryMap;
+        private _uniqueIndexes;
+        private _groupIndexes;
+        private _version;
+        private _revision;
+        private readonly _reloadListeners;
+        /**
+         * 创建并初始化只读配置表。
+         * @param schema 配置表结构定义。
+         * @param payload 初始数据载荷或预构建快照。
+         */
+        constructor(schema: DataTableSchema<TRow, TKey>, payload: DataTablePayload<TRow> | BuiltDataTableSnapshot<TRow, TKey>);
+        /**
+         * 配置表名称。
+         * @returns 表名称字符串。
+         */
+        get name(): string;
+        /**
+         * 当前数据版本号。
+         * @returns 版本号字符串。
+         */
+        get version(): string;
+        /**
+         * 当前数据修订号。
+         * @returns 递增修订号。
+         */
+        get revision(): number;
+        /**
+         * 当前配置表总行数。
+         * @returns 行记录数量。
+         */
+        get size(): number;
+        /**
+         * 只读紧凑行数组。
+         * @returns 冻结的行数组。
+         */
+        get rows(): readonly TRow[];
+        /**
+         * 配置表结构定义。
+         * @returns Schema 对象。
+         */
+        get schema(): DataTableSchema<TRow, TKey>;
+        /**
+         * 判断指定主键是否存在（`O(1)`）。
+         * @param key 主键值。
+         * @returns 存在时返回 `true`。
+         */
+        has(key: TKey): boolean;
+        /**
+         * 按主键查询单行记录（`O(1)`）。
+         * @param key 主键值。
+         * @returns 命中时返回只读行对象，未命中返回 `undefined`。
+         */
+        get(key: TKey): TRow | undefined;
+        /**
+         * 按主键查询单行记录；未命中时抛出异常（`O(1)`）。
+         * @param key 主键值。
+         * @returns 命中的只读行对象。
+         */
+        getOrThrow(key: TKey): TRow;
+        /**
+         * 获取全部主键值列表。
+         * @returns 只读主键数组。
+         */
+        keys(): readonly TKey[];
+        /**
+         * 通过预声明的唯一二级索引查询单行记录（`O(1)`）。
+         * @param indexName 唯一索引名称。
+         * @param indexKey 索引键值。
+         * @returns 命中行对象；未命中返回 `undefined`。
+         */
+        getByUniqueIndex(indexName: string, indexKey: DataTableIndexKey): TRow | undefined;
+        /**
+         * 通过预声明的分组二级索引查询匹配行集合（`O(1)`，未命中返回共享空冻结数组，零分配）。
+         * @param indexName 分组索引名称。
+         * @param indexKey 索引键值。
+         * @returns 只读匹配行数组。
+         */
+        getByGroupIndex(indexName: string, indexKey: DataTableIndexKey): readonly TRow[];
+        /**
+         * 顺序查找第一条满足条件的行记录。
+         * @param predicate 匹配断言。
+         * @returns 命中的首条行记录，未找到返回 `undefined`。
+         */
+        find(predicate: (row: TRow, index: number) => boolean): TRow | undefined;
+        /**
+         * 筛选所有满足条件的行记录（可传入 `outResults` 复用数组实现零临时分配）。
+         * @param predicate 匹配断言。
+         * @param outResults 可选复用输出数组。
+         * @returns 匹配行数组。
+         */
+        filter(predicate: (row: TRow, index: number) => boolean, outResults?: TRow[]): TRow[];
+        /**
+         * 原子替换整张表的行数据并重建全部索引。
+         * @param payload 新配置表数据载荷。
+         * @param versionOverride 可选覆盖版本号。
+         */
+        replaceRows(payload: DataTablePayload<TRow>, versionOverride?: string): void;
+        /**
+         * 提交已预构建并校验通过的内部快照（供 `DataTableModule.applyHotPatch` 事务调用）。
+         * @internal
+         * @param snapshot 预构建快照。
+         */
+        commitSnapshot(snapshot: BuiltDataTableSnapshot<TRow, TKey>): void;
+        /**
+         * 监听当前配置表的热替换事件。
+         * @param listener 监听回调。
+         * @returns 幂等取消监听函数。
+         */
+        onReload(listener: DataTableReloadListener<TRow, TKey>): () => void;
+        /**
+         * 清空热重载监听器（模块卸载时调用）。
+         * @internal
+         */
+        clearListeners(): void;
+    }
+}
+declare module "src/datatable/data-table-module" {
+    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { DataTableHotPatchOptions, DataTableLoader, DataTablePayload, DataTablePrimaryKey, DataTableReloadListener, DataTableSchema, DataTableValidationReport, IDataTable, IDataTableModule } from "src/datatable/datatable-types";
+    type AnyRow = Record<string, unknown>;
+    /**
+     * 跨引擎静态配置表管理模块（支持 `O(1)` 主键/唯一/分组索引、并发去重懒加载、启动期跨表外键完整性校验及事务性热替换）。
+     * 通过按需子路径 `fl-framework/datatable` 引入，配合 `FLFrameworkLaunch.getModule(DataTableModule)` 使用。
+     */
+    export class DataTableModule extends FLFrameworkModule implements IDataTableModule {
+        private readonly _tables;
+        private readonly _schemas;
+        private readonly _loaders;
+        private readonly _inFlightLoads;
+        private readonly _globalReloadListeners;
+        private readonly _tableDisposers;
+        /**
+         * 创建配置表管理模块实例。
+         */
+        constructor();
+        /**
+         * 模块轮询与销毁优先级（高于业务实体与 UI，确保配表晚于业务层销毁）。
+         * @returns 模块优先级数值。
+         */
+        get priority(): number;
+        /**
+         * 运行时诊断模块标识。
+         * @returns 诊断标识 `"datatable"`。
+         */
+        get diagnosticModuleId(): string;
+        /**
+         * 当前已加载就绪的配置表数量。
+         * @returns 已装载配置表数量。
+         */
+        get loadedTableCount(): number;
+        /**
+         * 当前已注册（含懒加载未就绪）的配置表总数。
+         * @returns 已注册配置表总数。
+         */
+        get registeredTableCount(): number;
+        /**
+         * 帧轮询（静态配置表无每帧开销，保持空操作）。
+         * @param _elapseSeconds 逻辑流逝秒数。
+         * @param _realElapseSeconds 真实流逝秒数。
+         */
+        update(_elapseSeconds: number, _realElapseSeconds: number): void;
+        /**
+         * 销毁配置表模块并释放全部缓存引用。
+         */
+        destroy(): void;
+        /**
+         * 同步注册并立即装载一张配置表（若同名表已装载，则以新载荷原子更新其行与索引）。
+         * @param schema 配置表结构与索引定义。
+         * @param payload 行数据载荷。
+         * @returns 已装载就绪的配置表实例。
+         */
+        registerTable<TRow extends object, TKey extends DataTablePrimaryKey = number>(schema: DataTableSchema<TRow, TKey>, payload: DataTablePayload<TRow>): IDataTable<TRow, TKey>;
+        /**
+         * 注册配置表懒加载/异步加载器。
+         * @param schema 配置表结构与索引定义。
+         * @param loader 数据加载函数。
+         */
+        registerLoader<TRow extends object, TKey extends DataTablePrimaryKey = number>(schema: DataTableSchema<TRow, TKey>, loader: DataTableLoader<TRow>): void;
+        /**
+         * 判断指定配置表是否已注册。
+         * @param name 配置表名称。
+         * @returns 已注册时返回 `true`。
+         */
+        hasTable(name: string): boolean;
+        /**
+         * 判断指定配置表是否已完成数据装载。
+         * @param name 配置表名称。
+         * @returns 已装载时返回 `true`。
+         */
+        isTableLoaded(name: string): boolean;
+        /**
+         * 获取已装载的配置表实例。
+         * @param name 配置表名称。
+         * @returns 配置表实例；未装载时返回 `undefined`。
+         */
+        getTable<TRow extends object = AnyRow, TKey extends DataTablePrimaryKey = number>(name: string): IDataTable<TRow, TKey> | undefined;
+        /**
+         * 获取已装载的配置表实例；未装载时抛出明确异常。
+         * @param name 配置表名称。
+         * @returns 配置表实例。
+         */
+        getTableOrThrow<TRow extends object = AnyRow, TKey extends DataTablePrimaryKey = number>(name: string): IDataTable<TRow, TKey>;
+        /**
+         * 跨模块快捷查询指定配置表的单行记录（`O(1)`）。
+         * @param tableName 配置表名称。
+         * @param key 主键值。
+         * @returns 命中行记录；未命中返回 `undefined`。
+         */
+        getRow<TRow extends object = AnyRow, TKey extends DataTablePrimaryKey = number>(tableName: string, key: TKey): TRow | undefined;
+        /**
+         * 跨模块快捷查询指定配置表的单行记录；未命中时抛出异常（`O(1)`）。
+         * @param tableName 配置表名称。
+         * @param key 主键值。
+         * @returns 命中行记录。
+         */
+        getRowOrThrow<TRow extends object = AnyRow, TKey extends DataTablePrimaryKey = number>(tableName: string, key: TKey): TRow;
+        /**
+         * 异步加载指定配置表（并发重复请求自动合并复用同一个 Promise）。
+         * @param name 配置表名称。
+         * @param forceReload 是否强制重新拉取刷新（默认 `false`）。
+         * @returns 装载完成的配置表实例。
+         */
+        loadTableAsync<TRow extends object = AnyRow, TKey extends DataTablePrimaryKey = number>(name: string, forceReload?: boolean): Promise<IDataTable<TRow, TKey>>;
+        /**
+         * 批量并发预加载多张配置表（省略 `names` 时加载全部已注册加载器但尚未就绪的配置表）。
+         * @param names 待加载的配置表名称列表。
+         * @returns 已装载的配置表数组。
+         */
+        preloadTablesAsync(names?: readonly string[]): Promise<readonly IDataTable<AnyRow, DataTablePrimaryKey>[]>;
+        /**
+         * 对已装载的配置表执行跨表外键与自定义行规则校验。
+         * @param names 指定校验的表名列表；省略时校验全部已装载配置表。
+         * @returns 完整性校验报告。
+         */
+        validateAll(names?: readonly string[]): DataTableValidationReport;
+        /**
+         * 对已装载的配置表执行完整性校验；若存在任何错误则直接抛出异常。
+         * @param names 指定校验的表名列表；省略时校验全部已装载配置表。
+         * @returns 通过校验时的完整性报告。
+         */
+        validateAllOrThrow(names?: readonly string[]): DataTableValidationReport;
+        /**
+         * 事务性批量应用热更新配置表补丁：先构建影子表并执行跨表校验，全部合法后再一次性原子提交。
+         * @param patches 表名到新数据载荷的映射对象或 `Map`。
+         * @param options 热补丁选项。
+         * @returns 本次成功热替换的配置表名称列表。
+         */
+        applyHotPatch(patches: Readonly<Record<string, DataTablePayload<AnyRow>>> | ReadonlyMap<string, DataTablePayload<AnyRow>>, options?: DataTableHotPatchOptions): readonly string[];
+        /**
+         * 监听任意配置表的热重载事件。
+         * @param listener 监听回调。
+         * @returns 幂等取消监听函数。
+         */
+        onTableReload(listener: DataTableReloadListener): () => void;
+        /**
+         * 卸载指定配置表并清理其监听引用。
+         * @param name 配置表名称。
+         * @returns 若曾装载并成功卸载则返回 `true`。
+         */
+        unloadTable(name: string): boolean;
+        /**
+         * 清空全部已装载配置表与注册信息。
+         */
+        clearAll(): void;
+        private validateAndStoreSchema;
+        private attachLoadedTable;
+        private emitGlobalReload;
+        private runValidationAgainstMap;
+    }
+}
+declare module "src/datatable/index" {
+    export * from "src/datatable/datatable-types";
+    export * from "src/datatable/data-table";
+    export * from "src/datatable/data-table-module";
+}
 declare module "src/diagnostics/runtime-profiler-default-sinks" {
     import { IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchResult, RuntimeProfilerDiagnosticBundleSinkKind, RuntimeProfilerMetadataValue } from "src/diagnostics/runtime-profiler-types";
     /** Runtime Profiler 内存诊断包 sink 配置。 */
@@ -19328,6 +19983,10 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private static createDefaultMonitorSettings;
         private static createDefaultRuleThresholds;
     }
+}
+declare module "src/entries/subpaths/fl-framework.datatable" {
+    export * as datatable from "src/datatable/index";
+    export * from "src/datatable/index";
 }
 declare module "src/entries/subpaths/fl-framework.profiler" {
     import { RuntimeProfilerModule } from "src/diagnostics/runtime-profiler-module";
@@ -20204,6 +20863,7 @@ declare module "src/entries/subpaths/fl-framework.full" {
     export * from "src/fl-framework-core";
     export * as mvvm from "src/mvvm/index";
     export * as protobuf from "src/network/extensions/protobuf/index";
+    export * as datatable from "src/datatable/index";
     export * from "src/entries/subpaths/fl-framework.profiler";
 }
 declare module "src/hot-update/hot-update-types" {
@@ -20733,9 +21393,563 @@ declare module "src/hot-update/fl-hot-update-service" {
         private formatError;
     }
 }
+declare module "src/hot-update/manifest-file-hot-update-engine" {
+    import type { HotUpdateActiveState, HotUpdateBackend, HotUpdateBootResult, HotUpdateCheckRequest, HotUpdateCheckResult, HotUpdateDownloadRequest, HotUpdateDownloadResult, HotUpdateManifestAsset, HotUpdateProgressReporter, HotUpdateReleaseGate, HotUpdateRuntimeApplyContext, HotUpdateVersionInfo, HotUpdateVersionStore } from "src/hot-update/hot-update-types";
+    /**
+     * 计算字节数组的纯 JS MD5 十六进制摘要（零外部依赖、预计算常量表）。
+     * @param bytes 待计算摘要的字节视图。
+     * @returns 32 位小写十六进制 MD5 字符串。
+     */
+    export function computeHotUpdateMd5Hex(bytes: Uint8Array): string;
+    /**
+     * 规范化热更新正斜杠路径（保留 `user://`、`res://` 等协议头与盘符）。
+     * @param input 原始路径。
+     * @returns 规范化后的路径。
+     */
+    export function normalizeHotUpdatePath(input: string): string;
+    /**
+     * 拼接热更新路径片段。
+     * @param segments 路径片段列表。
+     * @returns 拼接后的规范化路径。
+     */
+    export function joinHotUpdatePath(...segments: readonly string[]): string;
+    /**
+     * 跨引擎热更新虚拟文件系统协议（可对接 Godot `FileAccess`/`DirAccess`、Unity `System.IO` 或内存测试桩）。
+     */
+    export interface HotUpdateVirtualFileSystem {
+        /**
+         * 获取引擎默认可写根目录（如 Godot `user://`、Unity `Application.persistentDataPath`）。
+         * @returns 可写根目录路径。
+         */
+        getWritableRoot(): string;
+        /**
+         * 判断文件是否存在。
+         * @param filePath 文件路径。
+         * @returns 存在时返回 `true`。
+         */
+        fileExists(filePath: string): boolean;
+        /**
+         * 判断目录是否存在。
+         * @param dirPath 目录路径。
+         * @returns 存在时返回 `true`。
+         */
+        directoryExists(dirPath: string): boolean;
+        /**
+         * 递归确保目录存在。
+         * @param dirPath 目录路径。
+         * @returns 创建成功或已存在时返回 `true`。
+         */
+        ensureDirectory(dirPath: string): boolean;
+        /**
+         * 读取 UTF-8 文本文件。
+         * @param filePath 文件路径。
+         * @returns 文本内容；读取失败时返回 `null`。
+         */
+        readText(filePath: string): string | null;
+        /**
+         * 写入 UTF-8 文本文件。
+         * @param filePath 文件路径。
+         * @param content 文本内容。
+         * @returns 写入成功返回 `true`。
+         */
+        writeText(filePath: string, content: string): boolean;
+        /**
+         * 读取二进制文件字节。
+         * @param filePath 文件路径。
+         * @returns 字节视图；读取失败时返回 `null`。
+         */
+        readBytes(filePath: string): Uint8Array | null;
+        /**
+         * 写入二进制文件字节。
+         * @param filePath 文件路径。
+         * @param data 字节数据。
+         * @returns 写入成功返回 `true`。
+         */
+        writeBytes(filePath: string, data: Uint8Array): boolean;
+        /**
+         * 删除单个文件。
+         * @param filePath 文件路径。
+         * @returns 删除成功或文件不存在时返回 `true`。
+         */
+        removeFile(filePath: string): boolean;
+        /**
+         * 递归删除目录及其全部内容。
+         * @param dirPath 目录路径。
+         * @returns 删除成功或目录不存在时返回 `true`。
+         */
+        removeDirectory(dirPath: string): boolean;
+        /**
+         * 可选原子重命名目录或文件（不支持时引擎会自动回退为递归拷贝后清理源目录）。
+         * @param fromPath 原路径。
+         * @param toPath 目标路径。
+         * @returns 重命名成功返回 `true`。
+         */
+        rename?(fromPath: string, toPath: string): boolean;
+        /**
+         * 列出指定目录下的直接子目录名称列表。
+         * @param dirPath 父目录路径。
+         * @returns 子目录名称数组。
+         */
+        listSubdirectories?(dirPath: string): readonly string[];
+    }
+    /**
+     * 纯内存热更新虚拟文件系统（供无头测试、编辑器预览及沙盒环境开箱使用）。
+     */
+    export class InMemoryHotUpdateFileSystem implements HotUpdateVirtualFileSystem {
+        private readonly _writableRoot;
+        private readonly _files;
+        private readonly _dirs;
+        /**
+         * 创建纯内存热更新文件系统。
+         * @param writableRoot 模拟可写根路径（默认 `"mem://writable"`）。
+         */
+        constructor(writableRoot?: string);
+        /**
+         * 获取模拟可写根目录。
+         * @returns 根目录路径。
+         */
+        getWritableRoot(): string;
+        /**
+         * 判断内存文件是否存在。
+         * @param filePath 文件路径。
+         * @returns 存在时返回 `true`。
+         */
+        fileExists(filePath: string): boolean;
+        /**
+         * 判断内存目录是否存在。
+         * @param dirPath 目录路径。
+         * @returns 存在时返回 `true`。
+         */
+        directoryExists(dirPath: string): boolean;
+        /**
+         * 递归创建内存目录。
+         * @param dirPath 目录路径。
+         * @returns 始终返回 `true`。
+         */
+        ensureDirectory(dirPath: string): boolean;
+        /**
+         * 读取 UTF-8 文本文件。
+         * @param filePath 文件路径。
+         * @returns 文本字符串或 `null`。
+         */
+        readText(filePath: string): string | null;
+        /**
+         * 写入 UTF-8 文本文件。
+         * @param filePath 文件路径。
+         * @param content 文本内容。
+         * @returns 写入成功返回 `true`。
+         */
+        writeText(filePath: string, content: string): boolean;
+        /**
+         * 读取文件字节拷贝。
+         * @param filePath 文件路径。
+         * @returns 字节数组或 `null`。
+         */
+        readBytes(filePath: string): Uint8Array | null;
+        /**
+         * 写入文件字节拷贝。
+         * @param filePath 文件路径。
+         * @param data 字节视图。
+         * @returns 始终返回 `true`。
+         */
+        writeBytes(filePath: string, data: Uint8Array): boolean;
+        /**
+         * 删除单个内存文件。
+         * @param filePath 文件路径。
+         * @returns 始终返回 `true`。
+         */
+        removeFile(filePath: string): boolean;
+        /**
+         * 递归删除目录及其下所有文件与子目录。
+         * @param dirPath 目录路径。
+         * @returns 始终返回 `true`。
+         */
+        removeDirectory(dirPath: string): boolean;
+        /**
+         * 原子重命名内存目录或文件。
+         * @param fromPath 原路径。
+         * @param toPath 目标路径。
+         * @returns 成功时返回 `true`。
+         */
+        rename(fromPath: string, toPath: string): boolean;
+        /**
+         * 列出指定路径的直接子目录名称。
+         * @param dirPath 目录路径。
+         * @returns 子目录名称列表。
+         */
+        listSubdirectories(dirPath: string): readonly string[];
+    }
+    /**
+     * 热更新 HTTP 下载请求。
+     */
+    export interface ManifestFileDownloadRequest {
+        /** 完整请求 URL。 */
+        readonly url: string;
+        /** 期望响应体类型。 */
+        readonly responseType: "text" | "bytes";
+        /** 超时时间（毫秒）。 */
+        readonly timeoutMs: number;
+        /** 可选单文件字节进度回调。 */
+        readonly onProgress?: (downloadedBytes: number, totalBytes: number) => void;
+    }
+    /**
+     * 热更新 HTTP 下载响应。
+     */
+    export interface ManifestFileDownloadResponse {
+        /** HTTP 状态码（200~299 视为成功）。 */
+        readonly status: number;
+        /** 文本响应内容（当 `responseType === "text"` 时提供）。 */
+        readonly text?: string;
+        /** 二进制响应内容（当 `responseType === "bytes"` 时提供）。 */
+        readonly bytes?: Uint8Array;
+    }
+    /**
+     * 跨引擎热更新 HTTP 下载器接口。
+     */
+    export interface HotUpdateHttpDownloader {
+        /**
+         * 执行单个清单或资源文件的 HTTP GET 下载。
+         * @param request 下载请求参数。
+         * @returns 下载响应对象。
+         */
+        download(request: ManifestFileDownloadRequest): Promise<ManifestFileDownloadResponse>;
+    }
+    /**
+     * 宿主最小 `fetch` 响应结构契约。
+     */
+    interface MinimalFetchResponse {
+        /** HTTP 状态码。 */
+        readonly status: number;
+        /**
+         * 读取响应体文本。
+         * @returns 文本 Promise。
+         */
+        text(): Promise<string>;
+        /**
+         * 读取响应体字节缓冲。
+         * @returns `ArrayBuffer` Promise。
+         */
+        arrayBuffer(): Promise<ArrayBuffer>;
+    }
+    type MinimalFetchFn = (url: string, init?: Record<string, unknown>) => Promise<MinimalFetchResponse>;
+    /**
+     * 基于宿主 `globalThis.fetch` 的默认热更新 HTTP 下载器（零全局 DOM 类型污染）。
+     */
+    export class FetchHotUpdateDownloader implements HotUpdateHttpDownloader {
+        private readonly _fetchFn;
+        /**
+         * 创建下载器实例。
+         * @param customFetch 可选显式注入的 `fetch` 实现。
+         */
+        constructor(customFetch?: MinimalFetchFn);
+        /**
+         * 下载指定热更新 URL。
+         * @param request 下载请求。
+         * @returns HTTP 响应数据。
+         */
+        download(request: ManifestFileDownloadRequest): Promise<ManifestFileDownloadResponse>;
+    }
+    /**
+     * 虚拟文件系统版本槽持久化配置。
+     */
+    export interface VirtualFileHotUpdateStoreOptions {
+        /** 应用标识。 */
+        readonly appId: string;
+        /** 渠道标识。 */
+        readonly channel: string;
+        /** 虚拟文件系统实现。 */
+        readonly fs: HotUpdateVirtualFileSystem;
+        /** 自定义热更新存储根目录；不传时默认使用 `<writableRoot>/fl-framework-hot-update/<appId>/<channel>`。 */
+        readonly storageRoot?: string;
+    }
+    /**
+     * 跨引擎虚拟文件热更新版本槽存储实现（统一管理 `active.json`、`history.json` 与 `slots/<versionId>`）。
+     */
+    export class VirtualFileHotUpdateVersionStore implements HotUpdateVersionStore {
+        private readonly _fs;
+        private readonly _rootPath;
+        /**
+         * 创建版本槽存储实例。
+         * @param options 存储配置。
+         */
+        constructor(options: VirtualFileHotUpdateStoreOptions);
+        /**
+         * 获取虚拟文件系统实例。
+         * @returns 文件系统适配器。
+         */
+        get fs(): HotUpdateVirtualFileSystem;
+        /**
+         * 热更新存储根目录。
+         * @returns 根目录路径。
+         */
+        get rootPath(): string;
+        /**
+         * 版本槽父目录路径。
+         * @returns `slots` 目录路径。
+         */
+        get slotsRootPath(): string;
+        /**
+         * 当前激活状态文件路径。
+         * @returns `active.json` 路径。
+         */
+        get activeStatePath(): string;
+        /**
+         * 版本历史索引文件路径。
+         * @returns `history.json` 路径。
+         */
+        get historyPath(): string;
+        /**
+         * 解析指定版本槽根目录。
+         * @param versionId 版本槽编号。
+         * @returns 版本槽目录路径。
+         */
+        resolveSlotRoot(versionId: string): string;
+        /**
+         * 解析指定版本槽元数据文件路径。
+         * @param versionId 版本槽编号。
+         * @returns `state.json` 路径。
+         */
+        resolveSlotStatePath(versionId: string): string;
+        /**
+         * 解析指定版本槽本地 manifest 路径。
+         * @param versionId 版本槽编号。
+         * @returns `project.manifest.json` 路径。
+         */
+        resolveSlotManifestPath(versionId: string): string;
+        /**
+         * 读取当前激活状态（异步接口）。
+         * @returns 激活状态或 `null`。
+         */
+        getActiveState(): Promise<HotUpdateActiveState | null>;
+        /**
+         * 写入当前激活状态（异步接口）。
+         * @param state 激活状态。
+         */
+        writeActiveState(state: HotUpdateActiveState): Promise<void>;
+        /**
+         * 清空当前激活状态（异步接口）。
+         */
+        clearActiveState(): Promise<void>;
+        /**
+         * 列出全部已保存版本槽（异步接口）。
+         * @returns 按创建时间升序排列的版本槽列表。
+         */
+        listVersions(): Promise<HotUpdateVersionInfo[]>;
+        /**
+         * 获取单个版本槽信息（异步接口）。
+         * @param versionId 版本槽编号。
+         * @returns 版本槽信息或 `null`。
+         */
+        getVersion(versionId: string): Promise<HotUpdateVersionInfo | null>;
+        /**
+         * 保存版本槽信息（异步接口）。
+         * @param version 版本槽信息。
+         */
+        saveVersion(version: HotUpdateVersionInfo): Promise<void>;
+        /**
+         * 删除指定版本槽目录及索引（异步接口）。
+         * @param versionId 版本槽编号。
+         * @returns 删除成功返回 `true`。
+         */
+        deleteVersion(versionId: string): Promise<boolean>;
+        /**
+         * 同步读取当前激活状态（供启动前 `applyBoot` 同步挂载资源包使用）。
+         * @returns 激活状态或 `null`。
+         */
+        readActiveStateSync(): HotUpdateActiveState | null;
+        /**
+         * 同步写入当前激活状态。
+         * @param state 激活状态。
+         */
+        writeActiveStateSync(state: HotUpdateActiveState): void;
+        /**
+         * 同步清除当前激活状态文件。
+         */
+        clearActiveStateSync(): void;
+        /**
+         * 同步读取指定版本槽信息。
+         * @param versionId 版本槽编号。
+         * @returns 版本槽信息或 `null`。
+         */
+        readVersionSync(versionId: string): HotUpdateVersionInfo | null;
+        /**
+         * 同步保存版本槽信息并更新历史列表。
+         * @param version 版本槽信息。
+         */
+        writeVersionSync(version: HotUpdateVersionInfo): void;
+        /**
+         * 同步列出所有已记录版本槽。
+         * @returns 按创建时间升序排列的版本槽数组。
+         */
+        listVersionsSync(): HotUpdateVersionInfo[];
+        private readHistoryIds;
+        private addVersionToHistory;
+        private removeVersionFromHistory;
+        private readJson;
+        private writeJson;
+    }
+    /**
+     * 启动期健康计数与自动故障回滚选项。
+     */
+    export interface HotUpdateBootStateOptions {
+        /** 是否允许健康检查超限时自动回滚至上一健康版本或内置包（默认 `true`）。 */
+        readonly allowAutoRollback?: boolean;
+        /** 等待业务调用 `confirmBootHealth()` 的最大连续启动次数（默认 `2`）。 */
+        readonly maxPendingHealthBoots?: number;
+    }
+    /**
+     * 同步执行启动期热更新版本健康门控、自动坏包回滚并触发宿主路径挂载。
+     * @param store 版本槽存储实例。
+     * @param options 启动门控选项。
+     * @param applyPaths 宿主引擎挂载搜索路径或资源包的回调。
+     * @returns 启动挂载结果。
+     */
+    export function applyHotUpdateBootState(store: VirtualFileHotUpdateVersionStore, options: HotUpdateBootStateOptions, applyPaths: (activeVersionId: string, searchPaths: readonly string[], version: HotUpdateVersionInfo | null) => void): HotUpdateBootResult;
+    /**
+     * 远端 JSON 热更清单结构（兼容 Cocos / Godot / Unity 统一流水线产物）。
+     */
+    export interface ParsedRemoteHotUpdateManifest {
+        /** 资源版本号。 */
+        readonly version: string;
+        /** 可选显式版本槽编号。 */
+        readonly versionId?: string;
+        /** 应用标识。 */
+        readonly appId?: string;
+        /** 渠道标识。 */
+        readonly channel?: string;
+        /** 远端包根下载地址（省略时使用 `remotePackageUrl` 或清单所在目录）。 */
+        readonly packageUrl?: string;
+        /** 远端完整清单 URL。 */
+        readonly remoteManifestUrl?: string;
+        /** 远端轻量版本清单 URL。 */
+        readonly remoteVersionUrl?: string;
+        /** 最小允许原生包版本。 */
+        readonly minNativeVersion?: string;
+        /** 最大允许原生包版本。 */
+        readonly maxNativeVersion?: string;
+        /** 对应原生包版本。 */
+        readonly nativeVersion?: string;
+        /** 对应引擎版本。 */
+        readonly engineVersion?: string;
+        /** 是否要求整包强更。 */
+        readonly forceUpdate?: boolean;
+        /** 是否允许静默预下载。 */
+        readonly preloadAllowed?: boolean;
+        /** 是否允许回滚至该版本。 */
+        readonly rollbackAllowed?: boolean;
+        /** 服务端下发的发布门控指令。 */
+        readonly releaseGate?: HotUpdateReleaseGate;
+        /** 自定义搜索路径（相对版本槽目录）。 */
+        readonly searchPaths?: readonly string[];
+        /** 资源条目映射（`assetKey -> { path?, md5?, size?, compressed? }`）。 */
+        readonly assets?: Readonly<Record<string, Partial<HotUpdateManifestAsset>>>;
+    }
+    /**
+     * 跨引擎通用清单差分与断点续传文件热更后端配置。
+     */
+    export interface ManifestFileHotUpdateBackendOptions {
+        /** 版本槽存储实例。 */
+        readonly versionStore: VirtualFileHotUpdateVersionStore;
+        /** 远端 `project.manifest` 地址（完整清单 URL）。 */
+        readonly remoteManifestUrl: string;
+        /** 可选远端轻量 `version.manifest` 地址（若提供则先拉轻量版本再按需拉完整清单）。 */
+        readonly remoteVersionUrl?: string;
+        /** 可选远端资源文件根 URL（默认取 `manifest.packageUrl` 或 `remoteManifestUrl` 所在目录）。 */
+        readonly remotePackageUrl?: string;
+        /** 当前内置包资源版本号（默认 `"1.0.0"`）。 */
+        readonly embeddedVersion?: string;
+        /** 可选内置包随包清单 JSON 文本或对象（用于首次增量比对跳过未变大文件）。 */
+        readonly embeddedManifest?: string | ParsedRemoteHotUpdateManifest;
+        /** HTTP 下载器实现（默认使用 `FetchHotUpdateDownloader`）。 */
+        readonly downloader?: HotUpdateHttpDownloader;
+        /** 单请求超时毫秒数（默认 `15000`）。 */
+        readonly requestTimeoutMs?: number;
+        /** 单个资源下载失败最大重试次数（默认 `2`）。 */
+        readonly maxAssetRetries?: number;
+        /** 断点状态落盘间隔文件数（默认 `16`）。 */
+        readonly checkpointIntervalFiles?: number;
+        /** 断点状态落盘间隔毫秒数（默认 `500`）。 */
+        readonly checkpointIntervalMs?: number;
+        /** 运行时立即应用指定版本槽的宿主钩子（如 Godot 挂载 `.pck`、Unity 更新脚本搜索路径）。 */
+        readonly onApplyVersion?: (version: HotUpdateVersionInfo, context: HotUpdateRuntimeApplyContext, store: VirtualFileHotUpdateVersionStore) => Promise<void> | void;
+        /** 运行时回退至内置包资源的宿主钩子。 */
+        readonly onRollbackToEmbedded?: (context: HotUpdateRuntimeApplyContext, store: VirtualFileHotUpdateVersionStore) => Promise<void> | void;
+    }
+    /**
+     * 跨引擎清单差分、MD5 强校验与节流断点续传热更后端（供 Godot、Unity 与通用文件宿主共用）。
+     */
+    export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
+        private readonly _store;
+        private readonly _remoteManifestUrl;
+        private readonly _remoteVersionUrl;
+        private readonly _remotePackageUrl;
+        private readonly _embeddedVersion;
+        private readonly _embeddedManifest;
+        private readonly _downloader;
+        private readonly _timeoutMs;
+        private readonly _maxRetries;
+        private readonly _checkpointFiles;
+        private readonly _checkpointMs;
+        private readonly _onApplyVersion?;
+        private readonly _onRollbackToEmbedded?;
+        private _lastPlan;
+        /**
+         * 创建通用清单文件热更新后端。
+         * @param options 后端配置。
+         */
+        constructor(options: ManifestFileHotUpdateBackendOptions);
+        /**
+         * 检查远端清单并计算与当前本地版本的差分更新计划。
+         * @param request 检查请求。
+         * @returns 热更新检查结果。
+         */
+        checkForUpdate(request: HotUpdateCheckRequest): Promise<HotUpdateCheckResult>;
+        /**
+         * 执行差分下载、断点续传、MD5 强校验与临时槽原子提交。
+         * @param request 下载请求。
+         * @param reportProgress 进度上报回调。
+         * @returns 下载结果。
+         */
+        downloadUpdate(request: HotUpdateDownloadRequest, reportProgress: HotUpdateProgressReporter): Promise<HotUpdateDownloadResult>;
+        /**
+         * 恢复未完成的断点续传下载任务。
+         * @param request 下载请求。
+         * @param reportProgress 进度上报回调。
+         * @returns 下载结果。
+         */
+        resumeUpdate(request: HotUpdateDownloadRequest, reportProgress: HotUpdateProgressReporter): Promise<HotUpdateDownloadResult>;
+        /**
+         * 将激活版本立即应用到宿主运行时。
+         * @param version 目标版本槽信息。
+         * @param context 应用原因上下文。
+         */
+        applyVersion(version: HotUpdateVersionInfo, context: HotUpdateRuntimeApplyContext): Promise<void>;
+        /**
+         * 回退到内置包资源并通知宿主清理热更覆盖层。
+         * @param context 应用原因上下文。
+         */
+        rollbackToEmbedded(context: HotUpdateRuntimeApplyContext): Promise<void>;
+        /**
+         * 释放缓存的差分计划引用。
+         */
+        dispose(): void;
+        private fetchText;
+        private resolveLocalBaseline;
+        private buildDifferentialPlan;
+        private readCheckpoint;
+    }
+    /**
+     * 比较两个语义化版本号（如 `"1.3.1"` vs `"1.4.0"`）。
+     * @param left 左版本号。
+     * @param right 右版本号。
+     * @returns `left > right` 返回 `1`，相等返回 `0`，小于返回 `-1`。
+     */
+    export function compareSemanticVersions(left: string, right: string): number;
+}
 declare module "src/hot-update/index" {
     export * from "src/hot-update/hot-update-types";
     export * from "src/hot-update/fl-hot-update-service";
+    export * from "src/hot-update/manifest-file-hot-update-engine";
 }
 declare module "adapter/cocos/hot-update/cocos-hot-update-types" {
     import { FLHotUpdateService } from "src/hot-update/fl-hot-update-service";
@@ -21864,11 +23078,15 @@ declare module "fl-framework/hot-update" {
 declare module "fl-framework/minigame" {
     export * from "src/entries/subpaths/fl-framework.minigame";
 }
+declare module "fl-framework/datatable" {
+    export * from "src/entries/subpaths/fl-framework.datatable";
+}
 declare module "fl-framework/full" {
     export * from "src/entries/fl-framework.cocos";
     export * as mvvm from "src/entries/subpaths/fl-framework.mvvm";
     export * as protobuf from "src/entries/subpaths/fl-framework.protobuf";
     export * as minigame from "src/entries/subpaths/fl-framework.minigame";
+    export * as datatable from "src/entries/subpaths/fl-framework.datatable";
     export * from "src/entries/subpaths/fl-framework.profiler";
     export * from "src/entries/subpaths/fl-framework.hot-update.cocos";
 }

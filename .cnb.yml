@@ -23,6 +23,7 @@ master:
             npm run build-script:release
             npm run check:no-eval
             node scripts/check-release-profile-package.cjs --require-dist
+            npm run bench -- --check
         - name: cocos / godot / unity template gates
           script: |
             npm run check:cocos-template
@@ -55,6 +56,7 @@ master:
             npm run build-script:release
             npm run check:no-eval
             node scripts/check-release-profile-package.cjs --require-dist
+            npm run bench -- --check
             npm run check:cocos-template
             npm run build:godot-template-js
             npm run check:godot-template
@@ -80,6 +82,7 @@ v*:
             npm run build-script:release
             npm run check:no-eval
             node scripts/check-release-profile-package.cjs --require-dist
+            npm run bench -- --check
             npm run check:cocos-template
             npm run check:godot-commercial
             npm run build:unity-template-ts

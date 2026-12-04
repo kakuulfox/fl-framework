@@ -6,7 +6,7 @@ const exampleRel = "examples/godot/godot-start-template";
 const exampleRoot = path.resolve(root, exampleRel);
 const failures = [];
 
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable", "full"];
 const frameworkArtifacts = [
     ...BUNDLE_BASE_NAMES.flatMap((name) => [
         `${name}.mjs`,

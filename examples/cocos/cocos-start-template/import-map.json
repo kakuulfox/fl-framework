@@ -6,6 +6,7 @@
     "fl-framework/profiler": "./libs/fl-framework/profiler.mjs",
     "fl-framework/hot-update": "./libs/fl-framework/hot-update.mjs",
     "fl-framework/minigame": "./libs/fl-framework/minigame.mjs",
+    "fl-framework/datatable": "./libs/fl-framework/datatable.mjs",
     "fl-framework/full": "./libs/fl-framework/full.mjs"
   }
 }

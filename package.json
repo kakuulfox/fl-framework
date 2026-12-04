@@ -1,10 +1,13 @@
 {
     "name": "fl-framework",
-    "version": "1.3.1",
+    "version": "1.4.0",
     "description": "Engine-agnostic TypeScript game framework core",
     "main": "./dist/fl-framework.mjs",
     "module": "./dist/esm/src/entries/fl-framework.cocos.mjs",
     "types": "./dist/fl-framework.d.ts",
+    "bin": {
+        "fl-framework": "./scripts/fl-framework-cli.cjs"
+    },
     "sideEffects": [
         "./dist/full.mjs",
         "./dist/full.min.mjs",
@@ -47,6 +50,11 @@
             "import": "./dist/minigame.mjs",
             "default": "./dist/minigame.mjs"
         },
+        "./datatable": {
+            "types": "./dist/datatable.d.ts",
+            "import": "./dist/datatable.mjs",
+            "default": "./dist/datatable.mjs"
+        },
         "./full": {
             "types": "./dist/full.d.ts",
             "import": "./dist/full.mjs",
@@ -82,6 +90,11 @@
             "types": "./dist/profiles/core/minigame.d.ts",
             "import": "./dist/profiles/core/minigame.mjs",
             "default": "./dist/profiles/core/minigame.mjs"
+        },
+        "./profiles/core/datatable": {
+            "types": "./dist/profiles/core/datatable.d.ts",
+            "import": "./dist/profiles/core/datatable.mjs",
+            "default": "./dist/profiles/core/datatable.mjs"
         },
         "./profiles/core/full": {
             "types": "./dist/profiles/core/full.d.ts",
@@ -119,6 +132,11 @@
             "import": "./dist/profiles/cocos/minigame.mjs",
             "default": "./dist/profiles/cocos/minigame.mjs"
         },
+        "./profiles/cocos/datatable": {
+            "types": "./dist/profiles/cocos/datatable.d.ts",
+            "import": "./dist/profiles/cocos/datatable.mjs",
+            "default": "./dist/profiles/cocos/datatable.mjs"
+        },
         "./profiles/cocos/full": {
             "types": "./dist/profiles/cocos/full.d.ts",
             "import": "./dist/profiles/cocos/full.mjs",
@@ -154,6 +172,11 @@
             "types": "./dist/profiles/unity/minigame.d.ts",
             "import": "./dist/profiles/unity/minigame.mjs",
             "default": "./dist/profiles/unity/minigame.mjs"
+        },
+        "./profiles/unity/datatable": {
+            "types": "./dist/profiles/unity/datatable.d.ts",
+            "import": "./dist/profiles/unity/datatable.mjs",
+            "default": "./dist/profiles/unity/datatable.mjs"
         },
         "./profiles/unity/full": {
             "types": "./dist/profiles/unity/full.d.ts",
@@ -191,6 +214,11 @@
             "import": "./dist/profiles/godot/minigame.mjs",
             "default": "./dist/profiles/godot/minigame.mjs"
         },
+        "./profiles/godot/datatable": {
+            "types": "./dist/profiles/godot/datatable.d.ts",
+            "import": "./dist/profiles/godot/datatable.mjs",
+            "default": "./dist/profiles/godot/datatable.mjs"
+        },
         "./profiles/godot/full": {
             "types": "./dist/profiles/godot/full.d.ts",
             "import": "./dist/profiles/godot/full.mjs",
@@ -227,6 +255,11 @@
             "import": "./dist/profiles/all/minigame.mjs",
             "default": "./dist/profiles/all/minigame.mjs"
         },
+        "./profiles/all/datatable": {
+            "types": "./dist/profiles/all/datatable.d.ts",
+            "import": "./dist/profiles/all/datatable.mjs",
+            "default": "./dist/profiles/all/datatable.mjs"
+        },
         "./profiles/all/full": {
             "types": "./dist/profiles/all/full.d.ts",
             "import": "./dist/profiles/all/full.mjs",
@@ -256,11 +289,16 @@
         "dist/minigame.mjs",
         "dist/minigame.min.mjs",
         "dist/minigame.d.ts",
+        "dist/datatable.mjs",
+        "dist/datatable.min.mjs",
+        "dist/datatable.d.ts",
         "dist/full.mjs",
         "dist/full.min.mjs",
         "dist/full.d.ts",
         "dist/esm/**",
-        "dist/profiles/**"
+        "dist/profiles/**",
+        "scripts/fl-framework-cli.cjs",
+        "scripts/sync-framework-to-project.cjs"
     ],
     "scripts": {
         "build": "node scripts/run-gulp-build.js cocos",
@@ -281,6 +319,10 @@
         "hotupdate:cocos-template": "node examples/cocos/cocos-start-template/scripts/generate-hot-update-manifest.js",
         "build:godot-template-js": "npm --prefix examples/godot/godot-start-template run build:godotjs",
         "create:godot-project": "node scripts/create-godot-commercial-project.cjs",
+        "create:project": "node scripts/fl-framework-cli.cjs create",
+        "sync:project": "node scripts/sync-framework-to-project.cjs",
+        "sync:templates": "node scripts/sync-framework-to-project.cjs --all-templates",
+        "bench": "node --expose-gc scripts/run-benchmarks.mjs",
         "check:godot-commercial": "node scripts/check-godot-commercial-readiness.cjs",
         "check:release-profiles": "node scripts/check-release-profile-package.cjs",
         "test:regression": "node scripts/run-regression-tests.js",

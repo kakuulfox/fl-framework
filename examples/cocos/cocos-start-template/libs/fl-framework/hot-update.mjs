@@ -1,9 +1,9 @@
-import { FLLogger, FlFrameworkException, recordRuntimeProfilerTimelineEvent } from './fl-framework.mjs';
+import { FLLogger, FlFrameworkException, recordRuntimeProfilerTimelineEvent, decodeUtf8, encodeUtf8 } from './fl-framework.mjs';
 import { native, sys } from 'cc';
 
-const ACTIVE_FILE_NAME = "active.json";
-const HISTORY_FILE_NAME = "history.json";
-const SLOTS_DIR_NAME = "slots";
+const ACTIVE_FILE_NAME$1 = "active.json";
+const HISTORY_FILE_NAME$1 = "history.json";
+const SLOTS_DIR_NAME$1 = "slots";
 class CocosHotUpdateFileVersionStore {
     _appId;
     _channel;
@@ -27,13 +27,13 @@ class CocosHotUpdateFileVersionStore {
         return this._rootPath;
     }
     get slotsRootPath() {
-        return joinPath(this._rootPath, SLOTS_DIR_NAME);
+        return joinPath(this._rootPath, SLOTS_DIR_NAME$1);
     }
     get activeStatePath() {
-        return joinPath(this._rootPath, ACTIVE_FILE_NAME);
+        return joinPath(this._rootPath, ACTIVE_FILE_NAME$1);
     }
     get historyPath() {
-        return joinPath(this._rootPath, HISTORY_FILE_NAME);
+        return joinPath(this._rootPath, HISTORY_FILE_NAME$1);
     }
     resolveSlotRoot(versionId) {
         return joinPath(this.slotsRootPath, sanitizePathSegment(versionId));
@@ -1606,7 +1606,7 @@ class CocosJsHotUpdateBackend {
                 id: assetId,
                 relativePath,
                 size,
-                url: joinUrl(packageUrl, assetId)
+                url: joinUrl$1(packageUrl, assetId)
             });
         }
         return {
@@ -2479,7 +2479,7 @@ function safeDecodeUri(value) {
 function normalizeUrl(url) {
     return url.endsWith("/") ? url : `${url}/`;
 }
-function joinUrl(baseUrl, relativePath) {
+function joinUrl$1(baseUrl, relativePath) {
     return `${normalizeUrl(baseUrl)}${relativePath.replace(/^\/+/, "")}`;
 }
 function ensureTrailingSlash(value) {
@@ -2626,14 +2626,14 @@ function bytesToUtf8String(bytes) {
     }
     return decodeURIComponent(escape(binary));
 }
-const MD5_SHIFTS = new Uint8Array([
+const MD5_SHIFTS$1 = new Uint8Array([
     7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
     5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
     4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
     6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
 ]);
-const MD5_CONSTANTS = Uint32Array.from({ length: 64 }, (_value, index) => Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) >>> 0);
-const MD5_WORDS = new Uint32Array(16);
+const MD5_CONSTANTS$1 = Uint32Array.from({ length: 64 }, (_value, index) => Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) >>> 0);
+const MD5_WORDS$1 = new Uint32Array(16);
 function md5(input) {
     const bytes = typeof input === "string" ? utf8Encode(input) : input;
     const originalLength = bytes.length;
@@ -2649,7 +2649,7 @@ function md5(input) {
     let b0 = 0xefcdab89;
     let c0 = 0x98badcfe;
     let d0 = 0x10325476;
-    const words = MD5_WORDS;
+    const words = MD5_WORDS$1;
     for (let offset = 0; offset < padded.length; offset += 64) {
         for (let index = 0; index < 16; index++) {
             words[index] = readUint32LE(padded, offset + (index << 2));
@@ -2680,8 +2680,8 @@ function md5(input) {
             const temp = d;
             d = c;
             c = b;
-            const sum = (a + f + MD5_CONSTANTS[index] + words[g]) >>> 0;
-            b = (b + rotateLeft(sum, MD5_SHIFTS[index])) >>> 0;
+            const sum = (a + f + MD5_CONSTANTS$1[index] + words[g]) >>> 0;
+            b = (b + rotateLeft(sum, MD5_SHIFTS$1[index])) >>> 0;
             a = temp;
         }
         a0 = (a0 + a) >>> 0;
@@ -3517,9 +3517,1377 @@ function createCocosNativeHotUpdateService(options) {
     });
 }
 
+const ACTIVE_FILE_NAME = "active.json";
+const HISTORY_FILE_NAME = "history.json";
+const SLOTS_DIR_NAME = "slots";
+const SLOT_STATE_FILE_NAME = "state.json";
+const DOWNLOAD_STATE_FILE_NAME = "download-state.json";
+const SLOT_MANIFEST_FILE_NAME = "project.manifest.json";
+const DEFAULT_CHECKPOINT_FILES = 16;
+const DEFAULT_CHECKPOINT_MS = 500;
+const MD5_SHIFTS = /*#__PURE__*/ new Uint8Array([
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+]);
+const MD5_CONSTANTS = /*#__PURE__*/ (() => {
+    const table = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) {
+        table[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
+    }
+    return table;
+})();
+const MD5_WORDS = /*#__PURE__*/ new Uint32Array(16);
+/**
+ * 计算字节数组的纯 JS MD5 十六进制摘要（零外部依赖、预计算常量表）。
+ * @param bytes 待计算摘要的字节视图。
+ * @returns 32 位小写十六进制 MD5 字符串。
+ */
+function computeHotUpdateMd5Hex(bytes) {
+    const bitLenLo = (bytes.byteLength << 3) >>> 0;
+    const bitLenHi = (bytes.byteLength >>> 29) >>> 0;
+    const paddedLength = (((bytes.byteLength + 8) >>> 6) + 1) << 6;
+    const padded = new Uint8Array(paddedLength);
+    padded.set(bytes);
+    padded[bytes.byteLength] = 0x80;
+    const lenOffset = paddedLength - 8;
+    padded[lenOffset] = bitLenLo & 0xff;
+    padded[lenOffset + 1] = (bitLenLo >>> 8) & 0xff;
+    padded[lenOffset + 2] = (bitLenLo >>> 16) & 0xff;
+    padded[lenOffset + 3] = (bitLenLo >>> 24) & 0xff;
+    padded[lenOffset + 4] = bitLenHi & 0xff;
+    padded[lenOffset + 5] = (bitLenHi >>> 8) & 0xff;
+    padded[lenOffset + 6] = (bitLenHi >>> 16) & 0xff;
+    padded[lenOffset + 7] = (bitLenHi >>> 24) & 0xff;
+    let a0 = 0x67452301;
+    let b0 = 0xefcdab89;
+    let c0 = 0x98badcfe;
+    let d0 = 0x10325476;
+    for (let offset = 0; offset < paddedLength; offset += 64) {
+        for (let j = 0; j < 16; j++) {
+            const p = offset + (j << 2);
+            MD5_WORDS[j] = (padded[p]
+                | (padded[p + 1] << 8)
+                | (padded[p + 2] << 16)
+                | (padded[p + 3] << 24)) >>> 0;
+        }
+        let a = a0;
+        let b = b0;
+        let c = c0;
+        let d = d0;
+        for (let i = 0; i < 64; i++) {
+            let f;
+            let g;
+            if (i < 16) {
+                f = (b & c) | (~b & d);
+                g = i;
+            }
+            else if (i < 32) {
+                f = (d & b) | (~d & c);
+                g = (5 * i + 1) & 15;
+            }
+            else if (i < 48) {
+                f = b ^ c ^ d;
+                g = (3 * i + 5) & 15;
+            }
+            else {
+                f = c ^ (b | ~d);
+                g = (7 * i) & 15;
+            }
+            const sum = (a + f + MD5_CONSTANTS[i] + MD5_WORDS[g]) >>> 0;
+            const shift = MD5_SHIFTS[i];
+            const rotated = ((sum << shift) | (sum >>> (32 - shift))) >>> 0;
+            a = d;
+            d = c;
+            c = b;
+            b = (b + rotated) >>> 0;
+        }
+        a0 = (a0 + a) >>> 0;
+        b0 = (b0 + b) >>> 0;
+        c0 = (c0 + c) >>> 0;
+        d0 = (d0 + d) >>> 0;
+    }
+    return `${wordToHexLe(a0)}${wordToHexLe(b0)}${wordToHexLe(c0)}${wordToHexLe(d0)}`;
+}
+function wordToHexLe(word) {
+    let hex = "";
+    for (let i = 0; i < 4; i++) {
+        const byte = (word >>> (i * 8)) & 0xff;
+        hex += byte < 16 ? `0${byte.toString(16)}` : byte.toString(16);
+    }
+    return hex;
+}
+/**
+ * 规范化热更新正斜杠路径（保留 `user://`、`res://` 等协议头与盘符）。
+ * @param input 原始路径。
+ * @returns 规范化后的路径。
+ */
+function normalizeHotUpdatePath(input) {
+    const trimmed = input.trim().replace(/\\/g, "/");
+    const protoMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/.exec(trimmed);
+    if (protoMatch) {
+        const prefix = protoMatch[1];
+        const rest = protoMatch[2].replace(/\/+/g, "/").replace(/\/+$/, "");
+        return `${prefix}${rest}`;
+    }
+    const isLeadingSlash = trimmed.startsWith("/");
+    const cleaned = trimmed.replace(/\/+/g, "/").replace(/\/+$/, "");
+    return cleaned || (isLeadingSlash ? "/" : ".");
+}
+/**
+ * 拼接热更新路径片段。
+ * @param segments 路径片段列表。
+ * @returns 拼接后的规范化路径。
+ */
+function joinHotUpdatePath(...segments) {
+    const filtered = segments.filter((seg) => seg && seg.trim().length > 0);
+    if (filtered.length === 0) {
+        return ".";
+    }
+    let combined = filtered[0].trim().replace(/\\/g, "/");
+    for (let i = 1; i < filtered.length; i++) {
+        const right = filtered[i].trim().replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!right) {
+            continue;
+        }
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/$/.test(combined)) {
+            combined = `${combined}${right}`;
+        }
+        else {
+            combined = `${combined.replace(/\/+$/, "")}/${right}`;
+        }
+    }
+    return normalizeHotUpdatePath(combined);
+}
+function sanitizeSlotSegment(segment) {
+    return segment.trim().replace(/[^a-zA-Z0-9._-]+/g, "_") || "default";
+}
+function dirnameHotUpdatePath(filePath) {
+    const normalized = normalizeHotUpdatePath(filePath);
+    const protoMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/.exec(normalized);
+    if (protoMatch) {
+        const prefix = protoMatch[1];
+        const rest = protoMatch[2];
+        const idx = rest.lastIndexOf("/");
+        return idx <= 0 ? prefix.replace(/\/+$/, "://").slice(0, prefix.length) : `${prefix}${rest.slice(0, idx)}`;
+    }
+    const idx = normalized.lastIndexOf("/");
+    if (idx < 0) {
+        return ".";
+    }
+    if (idx === 0) {
+        return "/";
+    }
+    return normalized.slice(0, idx);
+}
+/**
+ * 纯内存热更新虚拟文件系统（供无头测试、编辑器预览及沙盒环境开箱使用）。
+ */
+class InMemoryHotUpdateFileSystem {
+    _writableRoot;
+    _files = new Map();
+    _dirs = new Set();
+    /**
+     * 创建纯内存热更新文件系统。
+     * @param writableRoot 模拟可写根路径（默认 `"mem://writable"`）。
+     */
+    constructor(writableRoot = "mem://writable") {
+        this._writableRoot = normalizeHotUpdatePath(writableRoot);
+        this._dirs.add(this._writableRoot);
+    }
+    /**
+     * 获取模拟可写根目录。
+     * @returns 根目录路径。
+     */
+    getWritableRoot() {
+        return this._writableRoot;
+    }
+    /**
+     * 判断内存文件是否存在。
+     * @param filePath 文件路径。
+     * @returns 存在时返回 `true`。
+     */
+    fileExists(filePath) {
+        return this._files.has(normalizeHotUpdatePath(filePath));
+    }
+    /**
+     * 判断内存目录是否存在。
+     * @param dirPath 目录路径。
+     * @returns 存在时返回 `true`。
+     */
+    directoryExists(dirPath) {
+        const norm = normalizeHotUpdatePath(dirPath);
+        if (this._dirs.has(norm)) {
+            return true;
+        }
+        const prefix = `${norm}/`;
+        for (const f of this._files.keys()) {
+            if (f.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * 递归创建内存目录。
+     * @param dirPath 目录路径。
+     * @returns 始终返回 `true`。
+     */
+    ensureDirectory(dirPath) {
+        const norm = normalizeHotUpdatePath(dirPath);
+        const protoMatch = /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/.exec(norm);
+        if (protoMatch) {
+            const prefix = protoMatch[1];
+            const parts = protoMatch[2].split("/").filter(Boolean);
+            let cur = prefix.replace(/\/+$/, "") + "//";
+            if (!cur.endsWith("://")) {
+                cur = prefix;
+            }
+            let acc = "";
+            for (const part of parts) {
+                acc = acc ? `${acc}/${part}` : part;
+                this._dirs.add(`${prefix}${acc}`);
+            }
+            return true;
+        }
+        const isAbs = norm.startsWith("/");
+        const parts = norm.split("/").filter(Boolean);
+        let acc = isAbs ? "" : "";
+        for (let i = 0; i < parts.length; i++) {
+            acc = i === 0 ? (isAbs ? `/${parts[0]}` : parts[0]) : `${acc}/${parts[i]}`;
+            this._dirs.add(acc);
+        }
+        return true;
+    }
+    /**
+     * 读取 UTF-8 文本文件。
+     * @param filePath 文件路径。
+     * @returns 文本字符串或 `null`。
+     */
+    readText(filePath) {
+        const bytes = this._files.get(normalizeHotUpdatePath(filePath));
+        return bytes ? decodeUtf8(bytes) : null;
+    }
+    /**
+     * 写入 UTF-8 文本文件。
+     * @param filePath 文件路径。
+     * @param content 文本内容。
+     * @returns 写入成功返回 `true`。
+     */
+    writeText(filePath, content) {
+        return this.writeBytes(filePath, encodeUtf8(content));
+    }
+    /**
+     * 读取文件字节拷贝。
+     * @param filePath 文件路径。
+     * @returns 字节数组或 `null`。
+     */
+    readBytes(filePath) {
+        const bytes = this._files.get(normalizeHotUpdatePath(filePath));
+        return bytes ? new Uint8Array(bytes) : null;
+    }
+    /**
+     * 写入文件字节拷贝。
+     * @param filePath 文件路径。
+     * @param data 字节视图。
+     * @returns 始终返回 `true`。
+     */
+    writeBytes(filePath, data) {
+        const norm = normalizeHotUpdatePath(filePath);
+        this.ensureDirectory(dirnameHotUpdatePath(norm));
+        this._files.set(norm, new Uint8Array(data));
+        return true;
+    }
+    /**
+     * 删除单个内存文件。
+     * @param filePath 文件路径。
+     * @returns 始终返回 `true`。
+     */
+    removeFile(filePath) {
+        this._files.delete(normalizeHotUpdatePath(filePath));
+        return true;
+    }
+    /**
+     * 递归删除目录及其下所有文件与子目录。
+     * @param dirPath 目录路径。
+     * @returns 始终返回 `true`。
+     */
+    removeDirectory(dirPath) {
+        const norm = normalizeHotUpdatePath(dirPath);
+        const prefix = `${norm}/`;
+        this._dirs.delete(norm);
+        for (const d of Array.from(this._dirs)) {
+            if (d.startsWith(prefix)) {
+                this._dirs.delete(d);
+            }
+        }
+        for (const f of Array.from(this._files.keys())) {
+            if (f === norm || f.startsWith(prefix)) {
+                this._files.delete(f);
+            }
+        }
+        return true;
+    }
+    /**
+     * 原子重命名内存目录或文件。
+     * @param fromPath 原路径。
+     * @param toPath 目标路径。
+     * @returns 成功时返回 `true`。
+     */
+    rename(fromPath, toPath) {
+        const fromNorm = normalizeHotUpdatePath(fromPath);
+        const toNorm = normalizeHotUpdatePath(toPath);
+        if (fromNorm === toNorm) {
+            return true;
+        }
+        if (this._files.has(fromNorm)) {
+            const data = this._files.get(fromNorm);
+            this._files.delete(fromNorm);
+            this.ensureDirectory(dirnameHotUpdatePath(toNorm));
+            this._files.set(toNorm, data);
+            return true;
+        }
+        if (!this.directoryExists(fromNorm)) {
+            return false;
+        }
+        this.removeDirectory(toNorm);
+        this.ensureDirectory(toNorm);
+        const prefix = `${fromNorm}/`;
+        for (const d of Array.from(this._dirs)) {
+            if (d.startsWith(prefix)) {
+                this._dirs.delete(d);
+                this._dirs.add(`${toNorm}/${d.slice(prefix.length)}`);
+            }
+        }
+        for (const [f, bytes] of Array.from(this._files.entries())) {
+            if (f.startsWith(prefix)) {
+                this._files.delete(f);
+                this._files.set(`${toNorm}/${f.slice(prefix.length)}`, bytes);
+            }
+        }
+        this._dirs.delete(fromNorm);
+        return true;
+    }
+    /**
+     * 列出指定路径的直接子目录名称。
+     * @param dirPath 目录路径。
+     * @returns 子目录名称列表。
+     */
+    listSubdirectories(dirPath) {
+        const norm = normalizeHotUpdatePath(dirPath);
+        const prefix = `${norm}/`;
+        const names = new Set();
+        for (const d of this._dirs) {
+            if (d.startsWith(prefix)) {
+                const rest = d.slice(prefix.length);
+                const seg = rest.split("/")[0];
+                if (seg) {
+                    names.add(seg);
+                }
+            }
+        }
+        for (const f of this._files.keys()) {
+            if (f.startsWith(prefix)) {
+                const rest = f.slice(prefix.length);
+                const slashIdx = rest.indexOf("/");
+                if (slashIdx > 0) {
+                    names.add(rest.slice(0, slashIdx));
+                }
+            }
+        }
+        return Array.from(names);
+    }
+}
+/**
+ * 基于宿主 `globalThis.fetch` 的默认热更新 HTTP 下载器（零全局 DOM 类型污染）。
+ */
+class FetchHotUpdateDownloader {
+    _fetchFn;
+    /**
+     * 创建下载器实例。
+     * @param customFetch 可选显式注入的 `fetch` 实现。
+     */
+    constructor(customFetch) {
+        const hostFetch = customFetch ?? globalThis.fetch;
+        this._fetchFn = typeof hostFetch === "function" ? hostFetch.bind(globalThis) : null;
+    }
+    /**
+     * 下载指定热更新 URL。
+     * @param request 下载请求。
+     * @returns HTTP 响应数据。
+     */
+    async download(request) {
+        if (!this._fetchFn) {
+            throw new FlFrameworkException("[HotUpdate] Host environment does not provide global fetch; supply a custom downloader in options.");
+        }
+        const AbortCtrl = globalThis.AbortController;
+        const controller = AbortCtrl ? new AbortCtrl() : null;
+        const timer = controller && request.timeoutMs > 0
+            ? setTimeout(() => controller.abort(), request.timeoutMs)
+            : null;
+        try {
+            const response = await this._fetchFn(request.url, controller ? { method: "GET", signal: controller.signal } : { method: "GET" });
+            if (request.responseType === "text") {
+                const text = await response.text();
+                request.onProgress?.(utf8Len(text), utf8Len(text));
+                return { status: response.status, text };
+            }
+            const buffer = await response.arrayBuffer();
+            const bytes = new Uint8Array(buffer);
+            request.onProgress?.(bytes.byteLength, bytes.byteLength);
+            return { status: response.status, bytes };
+        }
+        finally {
+            if (timer !== null) {
+                clearTimeout(timer);
+            }
+        }
+    }
+}
+function utf8Len(text) {
+    return encodeUtf8(text).byteLength;
+}
+/**
+ * 跨引擎虚拟文件热更新版本槽存储实现（统一管理 `active.json`、`history.json` 与 `slots/<versionId>`）。
+ */
+class VirtualFileHotUpdateVersionStore {
+    _fs;
+    _rootPath;
+    /**
+     * 创建版本槽存储实例。
+     * @param options 存储配置。
+     */
+    constructor(options) {
+        if (!options.appId?.trim()) {
+            throw new FlFrameworkException("[HotUpdate] appId is required.");
+        }
+        if (!options.channel?.trim()) {
+            throw new FlFrameworkException("[HotUpdate] channel is required.");
+        }
+        this._fs = options.fs;
+        this._rootPath = normalizeHotUpdatePath(options.storageRoot
+            ?? joinHotUpdatePath(this._fs.getWritableRoot(), "fl-framework-hot-update", sanitizeSlotSegment(options.appId), sanitizeSlotSegment(options.channel)));
+        this._fs.ensureDirectory(this._rootPath);
+        this._fs.ensureDirectory(this.slotsRootPath);
+    }
+    /**
+     * 获取虚拟文件系统实例。
+     * @returns 文件系统适配器。
+     */
+    get fs() {
+        return this._fs;
+    }
+    /**
+     * 热更新存储根目录。
+     * @returns 根目录路径。
+     */
+    get rootPath() {
+        return this._rootPath;
+    }
+    /**
+     * 版本槽父目录路径。
+     * @returns `slots` 目录路径。
+     */
+    get slotsRootPath() {
+        return joinHotUpdatePath(this._rootPath, SLOTS_DIR_NAME);
+    }
+    /**
+     * 当前激活状态文件路径。
+     * @returns `active.json` 路径。
+     */
+    get activeStatePath() {
+        return joinHotUpdatePath(this._rootPath, ACTIVE_FILE_NAME);
+    }
+    /**
+     * 版本历史索引文件路径。
+     * @returns `history.json` 路径。
+     */
+    get historyPath() {
+        return joinHotUpdatePath(this._rootPath, HISTORY_FILE_NAME);
+    }
+    /**
+     * 解析指定版本槽根目录。
+     * @param versionId 版本槽编号。
+     * @returns 版本槽目录路径。
+     */
+    resolveSlotRoot(versionId) {
+        return joinHotUpdatePath(this.slotsRootPath, sanitizeSlotSegment(versionId));
+    }
+    /**
+     * 解析指定版本槽元数据文件路径。
+     * @param versionId 版本槽编号。
+     * @returns `state.json` 路径。
+     */
+    resolveSlotStatePath(versionId) {
+        return joinHotUpdatePath(this.resolveSlotRoot(versionId), SLOT_STATE_FILE_NAME);
+    }
+    /**
+     * 解析指定版本槽本地 manifest 路径。
+     * @param versionId 版本槽编号。
+     * @returns `project.manifest.json` 路径。
+     */
+    resolveSlotManifestPath(versionId) {
+        return joinHotUpdatePath(this.resolveSlotRoot(versionId), SLOT_MANIFEST_FILE_NAME);
+    }
+    /**
+     * 读取当前激活状态（异步接口）。
+     * @returns 激活状态或 `null`。
+     */
+    async getActiveState() {
+        return this.readActiveStateSync();
+    }
+    /**
+     * 写入当前激活状态（异步接口）。
+     * @param state 激活状态。
+     */
+    async writeActiveState(state) {
+        this.writeActiveStateSync(state);
+    }
+    /**
+     * 清空当前激活状态（异步接口）。
+     */
+    async clearActiveState() {
+        this.clearActiveStateSync();
+    }
+    /**
+     * 列出全部已保存版本槽（异步接口）。
+     * @returns 按创建时间升序排列的版本槽列表。
+     */
+    async listVersions() {
+        return this.listVersionsSync();
+    }
+    /**
+     * 获取单个版本槽信息（异步接口）。
+     * @param versionId 版本槽编号。
+     * @returns 版本槽信息或 `null`。
+     */
+    async getVersion(versionId) {
+        return this.readVersionSync(versionId);
+    }
+    /**
+     * 保存版本槽信息（异步接口）。
+     * @param version 版本槽信息。
+     */
+    async saveVersion(version) {
+        this.writeVersionSync(version);
+    }
+    /**
+     * 删除指定版本槽目录及索引（异步接口）。
+     * @param versionId 版本槽编号。
+     * @returns 删除成功返回 `true`。
+     */
+    async deleteVersion(versionId) {
+        const slotRoot = this.resolveSlotRoot(versionId);
+        if (!this._fs.directoryExists(slotRoot)) {
+            return false;
+        }
+        const ok = this._fs.removeDirectory(slotRoot);
+        if (ok) {
+            this.removeVersionFromHistory(versionId);
+        }
+        return ok;
+    }
+    /**
+     * 同步读取当前激活状态（供启动前 `applyBoot` 同步挂载资源包使用）。
+     * @returns 激活状态或 `null`。
+     */
+    readActiveStateSync() {
+        return this.readJson(this.activeStatePath);
+    }
+    /**
+     * 同步写入当前激活状态。
+     * @param state 激活状态。
+     */
+    writeActiveStateSync(state) {
+        this.writeJson(this.activeStatePath, state);
+    }
+    /**
+     * 同步清除当前激活状态文件。
+     */
+    clearActiveStateSync() {
+        if (this._fs.fileExists(this.activeStatePath)) {
+            this._fs.removeFile(this.activeStatePath);
+        }
+    }
+    /**
+     * 同步读取指定版本槽信息。
+     * @param versionId 版本槽编号。
+     * @returns 版本槽信息或 `null`。
+     */
+    readVersionSync(versionId) {
+        if (!versionId) {
+            return null;
+        }
+        return this.readJson(this.resolveSlotStatePath(versionId));
+    }
+    /**
+     * 同步保存版本槽信息并更新历史列表。
+     * @param version 版本槽信息。
+     */
+    writeVersionSync(version) {
+        this._fs.ensureDirectory(this.resolveSlotRoot(version.versionId));
+        this.writeJson(this.resolveSlotStatePath(version.versionId), version);
+        this.addVersionToHistory(version.versionId);
+    }
+    /**
+     * 同步列出所有已记录版本槽。
+     * @returns 按创建时间升序排列的版本槽数组。
+     */
+    listVersionsSync() {
+        const ids = new Set(this.readHistoryIds());
+        if (this._fs.listSubdirectories) {
+            for (const sub of this._fs.listSubdirectories(this.slotsRootPath)) {
+                if (!sub.endsWith("_temp")) {
+                    ids.add(sub);
+                }
+            }
+        }
+        const active = this.readActiveStateSync();
+        if (active?.activeVersionId) {
+            ids.add(active.activeVersionId);
+        }
+        if (active?.previousVersionId) {
+            ids.add(active.previousVersionId);
+        }
+        const versions = [];
+        for (const id of ids) {
+            const info = this.readVersionSync(id);
+            if (info) {
+                versions.push(info);
+            }
+        }
+        return versions.sort((a, b) => a.createdAt - b.createdAt);
+    }
+    readHistoryIds() {
+        const history = this.readJson(this.historyPath);
+        return Array.isArray(history?.versionIds) ? history.versionIds : [];
+    }
+    addVersionToHistory(versionId) {
+        const current = new Set(this.readHistoryIds());
+        current.add(versionId);
+        this.writeJson(this.historyPath, {
+            versionIds: Array.from(current),
+            updatedAt: Date.now()
+        });
+    }
+    removeVersionFromHistory(versionId) {
+        const next = this.readHistoryIds().filter((id) => id !== versionId);
+        this.writeJson(this.historyPath, {
+            versionIds: next,
+            updatedAt: Date.now()
+        });
+    }
+    readJson(filePath) {
+        if (!this._fs.fileExists(filePath)) {
+            return null;
+        }
+        const raw = this._fs.readText(filePath);
+        if (!raw) {
+            return null;
+        }
+        try {
+            return JSON.parse(raw);
+        }
+        catch {
+            return null;
+        }
+    }
+    writeJson(filePath, data) {
+        this._fs.ensureDirectory(dirnameHotUpdatePath(filePath));
+        const ok = this._fs.writeText(filePath, JSON.stringify(data));
+        if (!ok) {
+            throw new FlFrameworkException(`[HotUpdate] Failed to write JSON file: ${filePath}`);
+        }
+    }
+}
+/**
+ * 同步执行启动期热更新版本健康门控、自动坏包回滚并触发宿主路径挂载。
+ * @param store 版本槽存储实例。
+ * @param options 启动门控选项。
+ * @param applyPaths 宿主引擎挂载搜索路径或资源包的回调。
+ * @returns 启动挂载结果。
+ */
+function applyHotUpdateBootState(store, options, applyPaths) {
+    const activeState = store.readActiveStateSync();
+    if (!activeState?.activeVersionId || activeState.searchPaths.length === 0) {
+        return {
+            applied: false,
+            activeVersionId: null,
+            searchPaths: [],
+            rolledBack: false,
+            reason: "no_active_version"
+        };
+    }
+    const rollbackOutcome = evaluateBootRollback(store, activeState, options);
+    const targetState = rollbackOutcome.state;
+    if (!targetState?.activeVersionId || targetState.searchPaths.length === 0) {
+        return {
+            applied: false,
+            activeVersionId: null,
+            searchPaths: [],
+            rolledBack: rollbackOutcome.rolledBack,
+            reason: rollbackOutcome.rolledBack ? "rolled_back_to_embedded" : "empty_search_paths"
+        };
+    }
+    const versionInfo = store.readVersionSync(targetState.activeVersionId);
+    const slotRoot = store.resolveSlotRoot(targetState.activeVersionId);
+    const resolvedPaths = targetState.searchPaths.length > 0 ? targetState.searchPaths : [slotRoot];
+    applyPaths(targetState.activeVersionId, resolvedPaths, versionInfo);
+    return {
+        applied: true,
+        activeVersionId: targetState.activeVersionId,
+        searchPaths: resolvedPaths,
+        rolledBack: rollbackOutcome.rolledBack
+    };
+}
+function evaluateBootRollback(store, activeState, options) {
+    if (options.allowAutoRollback === false || !activeState.requiresHealthCheck) {
+        return { rolledBack: false, state: activeState };
+    }
+    const maxPending = options.maxPendingHealthBoots ?? 2;
+    if (activeState.pendingHealthBoots < maxPending) {
+        const incremented = {
+            ...activeState,
+            pendingHealthBoots: activeState.pendingHealthBoots + 1
+        };
+        store.writeActiveStateSync(incremented);
+        return { rolledBack: false, state: incremented };
+    }
+    markSlotBroken(store, activeState.activeVersionId);
+    if (!activeState.previousVersionId) {
+        store.clearActiveStateSync();
+        return { rolledBack: true, state: null };
+    }
+    const prevVersion = store.readVersionSync(activeState.previousVersionId);
+    if (!prevVersion || prevVersion.health === "broken" || prevVersion.status === "broken") {
+        store.clearActiveStateSync();
+        return { rolledBack: true, state: null };
+    }
+    const olderFallback = store.listVersionsSync()
+        .filter((v) => v.versionId !== prevVersion.versionId
+        && v.versionId !== activeState.activeVersionId
+        && v.health !== "broken"
+        && v.status !== "broken"
+        && v.createdAt <= prevVersion.createdAt)
+        .sort((a, b) => b.createdAt - a.createdAt)[0]?.versionId ?? null;
+    const now = Date.now();
+    const restoredPaths = prevVersion.searchPaths.length > 0
+        ? prevVersion.searchPaths
+        : [store.resolveSlotRoot(prevVersion.versionId)];
+    const restoredState = {
+        activeVersionId: prevVersion.versionId,
+        previousVersionId: olderFallback,
+        activatedAt: now,
+        requiresHealthCheck: true,
+        pendingHealthBoots: 0,
+        searchPaths: restoredPaths
+    };
+    store.writeActiveStateSync(restoredState);
+    store.writeVersionSync({
+        ...prevVersion,
+        status: "active",
+        health: "pending",
+        activatedAt: now,
+        lastUsedAt: now
+    });
+    FLLogger.warn(`[framework][hot-update] Auto rolled back broken version "${activeState.activeVersionId}" -> "${prevVersion.versionId}".`);
+    return { rolledBack: true, state: restoredState };
+}
+function markSlotBroken(store, versionId) {
+    if (!versionId) {
+        return;
+    }
+    const existing = store.readVersionSync(versionId);
+    if (!existing) {
+        return;
+    }
+    store.writeVersionSync({
+        ...existing,
+        status: "broken",
+        health: "broken"
+    });
+}
+/**
+ * 跨引擎清单差分、MD5 强校验与节流断点续传热更后端（供 Godot、Unity 与通用文件宿主共用）。
+ */
+class ManifestFileHotUpdateBackend {
+    _store;
+    _remoteManifestUrl;
+    _remoteVersionUrl;
+    _remotePackageUrl;
+    _embeddedVersion;
+    _embeddedManifest;
+    _downloader;
+    _timeoutMs;
+    _maxRetries;
+    _checkpointFiles;
+    _checkpointMs;
+    _onApplyVersion;
+    _onRollbackToEmbedded;
+    _lastPlan = null;
+    /**
+     * 创建通用清单文件热更新后端。
+     * @param options 后端配置。
+     */
+    constructor(options) {
+        if (!options.remoteManifestUrl?.trim()) {
+            throw new FlFrameworkException("[HotUpdate] remoteManifestUrl is required.");
+        }
+        this._store = options.versionStore;
+        this._remoteManifestUrl = options.remoteManifestUrl.trim();
+        this._remoteVersionUrl = options.remoteVersionUrl?.trim() || null;
+        this._remotePackageUrl = options.remotePackageUrl?.trim() || null;
+        this._embeddedVersion = options.embeddedVersion ?? "1.0.0";
+        this._embeddedManifest = parseOptionalManifest(options.embeddedManifest);
+        this._downloader = options.downloader ?? new FetchHotUpdateDownloader();
+        this._timeoutMs = options.requestTimeoutMs ?? 15_000;
+        this._maxRetries = Math.max(0, options.maxAssetRetries ?? 2);
+        this._checkpointFiles = Math.max(1, options.checkpointIntervalFiles ?? DEFAULT_CHECKPOINT_FILES);
+        this._checkpointMs = Math.max(0, options.checkpointIntervalMs ?? DEFAULT_CHECKPOINT_MS);
+        this._onApplyVersion = options.onApplyVersion;
+        this._onRollbackToEmbedded = options.onRollbackToEmbedded;
+    }
+    /**
+     * 检查远端清单并计算与当前本地版本的差分更新计划。
+     * @param request 检查请求。
+     * @returns 热更新检查结果。
+     */
+    async checkForUpdate(request) {
+        const localBaseline = this.resolveLocalBaseline(request.localVersion);
+        if (this._remoteVersionUrl) {
+            const versionManifestRaw = await this.fetchText(this._remoteVersionUrl);
+            const versionManifest = parseManifestJson(versionManifestRaw, this._remoteVersionUrl);
+            const nativeForceUpdate = isNativeUpgradeRequired(request.nativeVersion, versionManifest);
+            if (!nativeForceUpdate && compareSemanticVersions(versionManifest.version, localBaseline.version) <= 0) {
+                return {
+                    supported: true,
+                    hasUpdate: false,
+                    localVersion: localBaseline.version,
+                    remoteVersion: versionManifest.version,
+                    remoteVersionId: versionManifest.versionId ?? `v_${sanitizeSlotSegment(versionManifest.version)}`,
+                    totalFiles: 0,
+                    totalBytes: 0,
+                    forceUpdate: false,
+                    preloadAllowed: versionManifest.preloadAllowed !== false,
+                    manifest: toManifestInfo(versionManifest, computeHotUpdateMd5Hex(encodeUtf8(versionManifestRaw)), 0, 0),
+                    releaseGate: versionManifest.releaseGate
+                };
+            }
+        }
+        const remoteManifestRaw = await this.fetchText(this._remoteManifestUrl);
+        const remoteManifest = parseManifestJson(remoteManifestRaw, this._remoteManifestUrl);
+        const manifestHash = computeHotUpdateMd5Hex(encodeUtf8(remoteManifestRaw));
+        const forceUpdate = Boolean(remoteManifest.forceUpdate) || isNativeUpgradeRequired(request.nativeVersion, remoteManifest);
+        const versionComparison = compareSemanticVersions(remoteManifest.version, localBaseline.version);
+        const remoteVersionId = remoteManifest.versionId ?? `v_${sanitizeSlotSegment(remoteManifest.version)}`;
+        if (forceUpdate && isNativeUpgradeRequired(request.nativeVersion, remoteManifest)) {
+            return {
+                supported: true,
+                hasUpdate: true,
+                localVersion: localBaseline.version,
+                remoteVersion: remoteManifest.version,
+                remoteVersionId,
+                totalFiles: 0,
+                totalBytes: 0,
+                forceUpdate: true,
+                preloadAllowed: false,
+                manifest: toManifestInfo(remoteManifest, manifestHash, 0, 0),
+                releaseGate: remoteManifest.releaseGate
+            };
+        }
+        const plan = this.buildDifferentialPlan(remoteManifest, remoteManifestRaw, manifestHash, localBaseline);
+        this._lastPlan = plan;
+        const hasDiff = versionComparison > 0 || (versionComparison === 0 && plan.downloadAssets.length > 0 && manifestHash !== localBaseline.manifestHash);
+        const totalFiles = hasDiff ? plan.downloadAssets.length : 0;
+        let totalBytes = 0;
+        if (hasDiff) {
+            for (let i = 0; i < plan.downloadAssets.length; i++) {
+                totalBytes += plan.downloadAssets[i].size;
+            }
+        }
+        return {
+            supported: true,
+            hasUpdate: hasDiff,
+            localVersion: localBaseline.version,
+            remoteVersion: remoteManifest.version,
+            remoteVersionId,
+            totalFiles,
+            totalBytes,
+            forceUpdate,
+            preloadAllowed: remoteManifest.preloadAllowed !== false,
+            manifest: toManifestInfo(remoteManifest, manifestHash, totalFiles, totalBytes),
+            releaseGate: remoteManifest.releaseGate
+        };
+    }
+    /**
+     * 执行差分下载、断点续传、MD5 强校验与临时槽原子提交。
+     * @param request 下载请求。
+     * @param reportProgress 进度上报回调。
+     * @returns 下载结果。
+     */
+    async downloadUpdate(request, reportProgress) {
+        let plan = this._lastPlan;
+        if (!plan || (request.checkResult?.remoteVersion && plan.remoteManifest.version !== request.checkResult.remoteVersion)) {
+            const remoteManifestRaw = await this.fetchText(this._remoteManifestUrl);
+            const remoteManifest = parseManifestJson(remoteManifestRaw, this._remoteManifestUrl);
+            const manifestHash = computeHotUpdateMd5Hex(encodeUtf8(remoteManifestRaw));
+            const baseline = this.resolveLocalBaseline(request.checkResult?.localVersion);
+            plan = this.buildDifferentialPlan(remoteManifest, remoteManifestRaw, manifestHash, baseline);
+            this._lastPlan = plan;
+        }
+        const fs = this._store.fs;
+        const formalSlotRoot = this._store.resolveSlotRoot(request.versionId);
+        const tempSlotRoot = `${formalSlotRoot}_temp`;
+        fs.ensureDirectory(tempSlotRoot);
+        const checkpointPath = joinHotUpdatePath(tempSlotRoot, DOWNLOAD_STATE_FILE_NAME);
+        const existingCheckpoint = this.readCheckpoint(checkpointPath, plan.remoteManifest.version, plan.manifestHash);
+        const completedMap = existingCheckpoint ? { ...existingCheckpoint.completedAssets } : {};
+        const resumed = Boolean(existingCheckpoint && Object.keys(completedMap).length > 0);
+        // 1. 先复用上一本地版本槽中未发生变更的已校验文件，避免重复网络拉取
+        for (let i = 0; i < plan.allAssets.length; i++) {
+            const entry = plan.allAssets[i];
+            if (!entry.reuseFromPath) {
+                continue;
+            }
+            const targetPath = joinHotUpdatePath(tempSlotRoot, entry.relativePath);
+            if (completedMap[entry.key] === entry.md5 && fs.fileExists(targetPath)) {
+                continue;
+            }
+            const reusedBytes = fs.readBytes(entry.reuseFromPath);
+            if (reusedBytes && verifyBytesIntegrity(reusedBytes, entry.md5, entry.size)) {
+                fs.writeBytes(targetPath, reusedBytes);
+                completedMap[entry.key] = entry.md5;
+            }
+        }
+        const totalFiles = plan.downloadAssets.length;
+        let totalBytes = 0;
+        for (let i = 0; i < totalFiles; i++) {
+            totalBytes += plan.downloadAssets[i].size;
+        }
+        let downloadedFiles = 0;
+        let downloadedBytes = 0;
+        const startTimeMs = Date.now();
+        let dirtySinceFlush = 0;
+        let lastFlushTimeMs = startTimeMs;
+        const flushCheckpoint = (force) => {
+            if (!force && dirtySinceFlush < this._checkpointFiles && Date.now() - lastFlushTimeMs < this._checkpointMs) {
+                return;
+            }
+            if (dirtySinceFlush === 0 && !force) {
+                return;
+            }
+            const data = {
+                version: plan.remoteManifest.version,
+                manifestHash: plan.manifestHash,
+                completedAssets: completedMap,
+                updatedAt: Date.now()
+            };
+            fs.writeText(checkpointPath, JSON.stringify(data));
+            dirtySinceFlush = 0;
+            lastFlushTimeMs = Date.now();
+        };
+        const failedAssets = [];
+        try {
+            for (let i = 0; i < totalFiles; i++) {
+                const asset = plan.downloadAssets[i];
+                const targetPath = joinHotUpdatePath(tempSlotRoot, asset.relativePath);
+                // 断点续传：若上次临时槽已落盘且 MD5 吻合则直接跳过下载
+                if (completedMap[asset.key] === asset.md5 && fs.fileExists(targetPath)) {
+                    const cachedBytes = fs.readBytes(targetPath);
+                    if (cachedBytes && verifyBytesIntegrity(cachedBytes, asset.md5, asset.size)) {
+                        downloadedFiles++;
+                        downloadedBytes += asset.size || cachedBytes.byteLength;
+                        reportProgress(buildProgressSnapshot("download_assets", downloadedFiles, totalFiles, downloadedBytes, totalBytes, asset.key, startTimeMs, true, 0));
+                        continue;
+                    }
+                }
+                const assetUrl = joinUrl(plan.packageBaseUrl, asset.relativePath);
+                let attempt = 0;
+                let succeeded = false;
+                while (attempt <= this._maxRetries && !succeeded) {
+                    const phase = attempt === 0 ? "download_assets" : "retry_failed_assets";
+                    try {
+                        const response = await this._downloader.download({
+                            url: assetUrl,
+                            responseType: "bytes",
+                            timeoutMs: this._timeoutMs
+                        });
+                        if (response.status < 200 || response.status >= 300 || !response.bytes) {
+                            throw new FlFrameworkException(`HTTP ${response.status} for ${assetUrl}`);
+                        }
+                        if (!verifyBytesIntegrity(response.bytes, asset.md5, asset.size)) {
+                            throw new FlFrameworkException(`MD5/size verification failed for "${asset.relativePath}"`);
+                        }
+                        if (!fs.writeBytes(targetPath, response.bytes)) {
+                            throw new FlFrameworkException(`Failed to write "${targetPath}"`);
+                        }
+                        completedMap[asset.key] = asset.md5;
+                        dirtySinceFlush++;
+                        downloadedFiles++;
+                        downloadedBytes += asset.size || response.bytes.byteLength;
+                        flushCheckpoint(false);
+                        reportProgress(buildProgressSnapshot(phase, downloadedFiles, totalFiles, downloadedBytes, totalBytes, asset.key, startTimeMs, resumed, attempt));
+                        succeeded = true;
+                    }
+                    catch (err) {
+                        attempt++;
+                        if (attempt > this._maxRetries) {
+                            failedAssets.push(asset.key);
+                            FLLogger.warn(`[framework][hot-update] Asset "${asset.key}" failed after ${attempt} attempt(s): ${err instanceof Error ? err.message : String(err)}`);
+                        }
+                    }
+                }
+            }
+        }
+        catch (unexpectedError) {
+            flushCheckpoint(true);
+            throw unexpectedError;
+        }
+        if (failedAssets.length > 0) {
+            flushCheckpoint(true);
+            return {
+                versionId: request.versionId,
+                version: plan.remoteManifest.version,
+                manifestHash: plan.manifestHash,
+                totalFiles,
+                totalBytes,
+                downloadedFiles,
+                downloadedBytes,
+                searchPaths: [formalSlotRoot],
+                resumed,
+                failedAssets,
+                manifest: toManifestInfo(plan.remoteManifest, plan.manifestHash, totalFiles, totalBytes)
+            };
+        }
+        // 写入完整清单并移除临时断点文件后原子提交为正式版本槽
+        reportProgress(buildProgressSnapshot("verify", downloadedFiles, totalFiles, downloadedBytes, totalBytes, "", startTimeMs, resumed, 0));
+        fs.writeText(joinHotUpdatePath(tempSlotRoot, SLOT_MANIFEST_FILE_NAME), plan.remoteManifestRaw);
+        fs.removeFile(checkpointPath);
+        commitTempSlotToFormal(fs, tempSlotRoot, formalSlotRoot);
+        const resolvedSearchPaths = buildSlotSearchPaths(formalSlotRoot, plan.remoteManifest.searchPaths);
+        return {
+            versionId: request.versionId,
+            version: plan.remoteManifest.version,
+            manifestHash: plan.manifestHash,
+            totalFiles,
+            totalBytes,
+            downloadedFiles,
+            downloadedBytes,
+            searchPaths: resolvedSearchPaths,
+            resumed,
+            failedAssets: [],
+            manifest: {
+                ...toManifestInfo(plan.remoteManifest, plan.manifestHash, totalFiles, totalBytes),
+                searchPaths: resolvedSearchPaths
+            }
+        };
+    }
+    /**
+     * 恢复未完成的断点续传下载任务。
+     * @param request 下载请求。
+     * @param reportProgress 进度上报回调。
+     * @returns 下载结果。
+     */
+    async resumeUpdate(request, reportProgress) {
+        return this.downloadUpdate({ ...request, mode: "resume" }, reportProgress);
+    }
+    /**
+     * 将激活版本立即应用到宿主运行时。
+     * @param version 目标版本槽信息。
+     * @param context 应用原因上下文。
+     */
+    async applyVersion(version, context) {
+        if (this._onApplyVersion) {
+            await this._onApplyVersion(version, context, this._store);
+        }
+    }
+    /**
+     * 回退到内置包资源并通知宿主清理热更覆盖层。
+     * @param context 应用原因上下文。
+     */
+    async rollbackToEmbedded(context) {
+        if (this._onRollbackToEmbedded) {
+            await this._onRollbackToEmbedded(context, this._store);
+        }
+    }
+    /**
+     * 释放缓存的差分计划引用。
+     */
+    dispose() {
+        this._lastPlan = null;
+    }
+    async fetchText(url) {
+        const res = await this._downloader.download({
+            url,
+            responseType: "text",
+            timeoutMs: this._timeoutMs
+        });
+        if (res.status < 200 || res.status >= 300 || typeof res.text !== "string") {
+            throw new FlFrameworkException(`[HotUpdate] Failed to download manifest "${url}" (HTTP ${res.status}).`);
+        }
+        return res.text;
+    }
+    resolveLocalBaseline(explicitLocalVersion) {
+        const activeState = this._store.readActiveStateSync();
+        if (activeState?.activeVersionId) {
+            const activeVersion = this._store.readVersionSync(activeState.activeVersionId);
+            if (activeVersion && activeVersion.health !== "broken" && activeVersion.status !== "broken") {
+                const slotRoot = this._store.resolveSlotRoot(activeVersion.versionId);
+                const manifestText = this._store.fs.readText(this._store.resolveSlotManifestPath(activeVersion.versionId));
+                return {
+                    version: explicitLocalVersion ?? activeVersion.version,
+                    manifestHash: activeVersion.manifestHash || null,
+                    slotRoot,
+                    manifest: parseOptionalManifest(manifestText ?? undefined)
+                };
+            }
+        }
+        return {
+            version: explicitLocalVersion ?? this._embeddedVersion,
+            manifestHash: null,
+            slotRoot: null,
+            manifest: this._embeddedManifest
+        };
+    }
+    buildDifferentialPlan(remoteManifest, remoteManifestRaw, manifestHash, baseline) {
+        const packageBaseUrl = (this._remotePackageUrl
+            ?? remoteManifest.packageUrl
+            ?? dirnameHotUpdatePath(this._remoteManifestUrl)).replace(/\/+$/, "");
+        const remoteAssets = remoteManifest.assets ?? {};
+        const baselineAssets = baseline.manifest?.assets ?? {};
+        const allAssets = [];
+        const downloadAssets = [];
+        const keys = Object.keys(remoteAssets).sort();
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            const item = remoteAssets[key] ?? {};
+            const relativePath = (item.path ?? key).replace(/^[\\/]+/, "").replace(/\\/g, "/");
+            const md5 = (item.md5 ?? "").toLowerCase();
+            const size = typeof item.size === "number" && item.size >= 0 ? item.size : 0;
+            const prevItem = baselineAssets[key];
+            const prevMd5 = (prevItem?.md5 ?? "").toLowerCase();
+            const prevPath = (prevItem?.path ?? key).replace(/^[\\/]+/, "").replace(/\\/g, "/");
+            const unchangedInBaseline = Boolean(md5 && prevMd5 && md5 === prevMd5);
+            if (unchangedInBaseline && baseline.slotRoot) {
+                const candidateLocalPath = joinHotUpdatePath(baseline.slotRoot, prevPath);
+                if (this._store.fs.fileExists(candidateLocalPath)) {
+                    allAssets.push({
+                        key,
+                        relativePath,
+                        md5,
+                        size,
+                        reuseFromPath: candidateLocalPath
+                    });
+                    continue;
+                }
+            }
+            else if (unchangedInBaseline && !baseline.slotRoot && this._embeddedManifest) {
+                // 内置包中已有完全一致的资源，无需下载
+                allAssets.push({
+                    key,
+                    relativePath,
+                    md5,
+                    size,
+                    reuseFromPath: null
+                });
+                continue;
+            }
+            const entry = {
+                key,
+                relativePath,
+                md5,
+                size,
+                reuseFromPath: null
+            };
+            allAssets.push(entry);
+            downloadAssets.push(entry);
+        }
+        return {
+            remoteManifest,
+            remoteManifestRaw,
+            manifestHash,
+            packageBaseUrl,
+            allAssets,
+            downloadAssets
+        };
+    }
+    readCheckpoint(checkpointPath, expectedVersion, expectedHash) {
+        const raw = this._store.fs.readText(checkpointPath);
+        if (!raw) {
+            return null;
+        }
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed.version === expectedVersion
+                && parsed.manifestHash === expectedHash
+                && parsed.completedAssets
+                && typeof parsed.completedAssets === "object") {
+                return parsed;
+            }
+            return null;
+        }
+        catch {
+            return null;
+        }
+    }
+}
+function parseOptionalManifest(input) {
+    if (!input) {
+        return null;
+    }
+    if (typeof input === "string") {
+        try {
+            return parseManifestJson(input, "<embedded>");
+        }
+        catch {
+            return null;
+        }
+    }
+    return input;
+}
+function parseManifestJson(rawText, sourceLabel) {
+    let parsed;
+    try {
+        parsed = JSON.parse(rawText);
+    }
+    catch (err) {
+        throw new FlFrameworkException(`[HotUpdate] Invalid manifest JSON from "${sourceLabel}": ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!parsed || typeof parsed !== "object" || typeof parsed.version !== "string" || !parsed.version.trim()) {
+        throw new FlFrameworkException(`[HotUpdate] Manifest from "${sourceLabel}" is missing valid "version".`);
+    }
+    return parsed;
+}
+/**
+ * 比较两个语义化版本号（如 `"1.3.1"` vs `"1.4.0"`）。
+ * @param left 左版本号。
+ * @param right 右版本号。
+ * @returns `left > right` 返回 `1`，相等返回 `0`，小于返回 `-1`。
+ */
+function compareSemanticVersions(left, right) {
+    const leftParts = left.trim().replace(/^v/i, "").split(/[.-]/);
+    const rightParts = right.trim().replace(/^v/i, "").split(/[.-]/);
+    const len = Math.max(leftParts.length, rightParts.length);
+    for (let i = 0; i < len; i++) {
+        const lRaw = leftParts[i] ?? "0";
+        const rRaw = rightParts[i] ?? "0";
+        const lNum = Number(lRaw);
+        const rNum = Number(rRaw);
+        if (!Number.isNaN(lNum) && !Number.isNaN(rNum)) {
+            if (lNum !== rNum) {
+                return lNum > rNum ? 1 : -1;
+            }
+        }
+        else if (lRaw !== rRaw) {
+            return lRaw > rRaw ? 1 : -1;
+        }
+    }
+    return 0;
+}
+function isNativeUpgradeRequired(currentNativeVersion, manifest) {
+    if (!currentNativeVersion || !manifest.minNativeVersion) {
+        return false;
+    }
+    return compareSemanticVersions(currentNativeVersion, manifest.minNativeVersion) < 0;
+}
+function toManifestInfo(manifest, manifestHash, totalFiles, totalBytes) {
+    return {
+        appId: manifest.appId,
+        channel: manifest.channel,
+        version: manifest.version,
+        versionId: manifest.versionId ?? `v_${sanitizeSlotSegment(manifest.version)}`,
+        manifestHash,
+        nativeVersion: manifest.nativeVersion,
+        minNativeVersion: manifest.minNativeVersion,
+        maxNativeVersion: manifest.maxNativeVersion,
+        engineVersion: manifest.engineVersion,
+        forceUpdate: manifest.forceUpdate,
+        preloadAllowed: manifest.preloadAllowed,
+        rollbackAllowed: manifest.rollbackAllowed,
+        totalFiles,
+        totalBytes,
+        searchPaths: manifest.searchPaths,
+        raw: manifest
+    };
+}
+function verifyBytesIntegrity(bytes, expectedMd5, expectedSize) {
+    if (expectedSize > 0 && bytes.byteLength !== expectedSize) {
+        return false;
+    }
+    if (expectedMd5 && computeHotUpdateMd5Hex(bytes) !== expectedMd5.toLowerCase()) {
+        return false;
+    }
+    return true;
+}
+function joinUrl(baseUrl, relativePath) {
+    return `${baseUrl.replace(/\/+$/, "")}/${relativePath.replace(/^\/+/, "")}`;
+}
+function buildProgressSnapshot(phase, downloadedFiles, totalFiles, downloadedBytes, totalBytes, currentAssetId, startTimeMs, isResuming, retryCount) {
+    const elapsedSec = Math.max(0.001, (Date.now() - startTimeMs) / 1000);
+    const speedBytesPerSecond = downloadedBytes > 0 ? Math.round(downloadedBytes / elapsedSec) : 0;
+    const remainingBytes = Math.max(0, totalBytes - downloadedBytes);
+    const estimatedRemainingSeconds = speedBytesPerSecond > 0
+        ? Math.ceil(remainingBytes / speedBytesPerSecond)
+        : null;
+    return {
+        phase,
+        downloadedFiles,
+        totalFiles,
+        downloadedBytes,
+        totalBytes,
+        percentByFile: totalFiles > 0 ? Math.min(1, downloadedFiles / totalFiles) : 1,
+        percentByBytes: totalBytes > 0 ? Math.min(1, downloadedBytes / totalBytes) : (totalFiles > 0 ? Math.min(1, downloadedFiles / totalFiles) : 1),
+        currentAssetId,
+        speedBytesPerSecond,
+        estimatedRemainingSeconds,
+        isResuming,
+        retryCount
+    };
+}
+function commitTempSlotToFormal(fs, tempSlotRoot, formalSlotRoot) {
+    // 若 formalSlotRoot 已包含 state.json，先备份保留它
+    const existingStateText = fs.readText(joinHotUpdatePath(formalSlotRoot, SLOT_STATE_FILE_NAME));
+    if (fs.rename) {
+        fs.removeDirectory(formalSlotRoot);
+        if (fs.rename(tempSlotRoot, formalSlotRoot)) {
+            if (existingStateText && !fs.fileExists(joinHotUpdatePath(formalSlotRoot, SLOT_STATE_FILE_NAME))) {
+                fs.writeText(joinHotUpdatePath(formalSlotRoot, SLOT_STATE_FILE_NAME), existingStateText);
+            }
+            return;
+        }
+    }
+    throw new FlFrameworkException(`[HotUpdate] VirtualFileSystem failed to commit temporary slot "${tempSlotRoot}" -> "${formalSlotRoot}".`);
+}
+function buildSlotSearchPaths(formalSlotRoot, manifestSearchPaths) {
+    const out = [formalSlotRoot];
+    if (manifestSearchPaths) {
+        for (let i = 0; i < manifestSearchPaths.length; i++) {
+            const rel = manifestSearchPaths[i].trim();
+            if (!rel || rel === "." || rel === "./") {
+                continue;
+            }
+            const resolved = joinHotUpdatePath(formalSlotRoot, rel);
+            if (!out.includes(resolved)) {
+                out.push(resolved);
+            }
+        }
+    }
+    return out;
+}
+
 var index = /*#__PURE__*/Object.freeze({
     __proto__: null,
-    FLHotUpdateService: FLHotUpdateService
+    FLHotUpdateService: FLHotUpdateService,
+    FetchHotUpdateDownloader: FetchHotUpdateDownloader,
+    InMemoryHotUpdateFileSystem: InMemoryHotUpdateFileSystem,
+    ManifestFileHotUpdateBackend: ManifestFileHotUpdateBackend,
+    VirtualFileHotUpdateVersionStore: VirtualFileHotUpdateVersionStore,
+    applyHotUpdateBootState: applyHotUpdateBootState,
+    compareSemanticVersions: compareSemanticVersions,
+    computeHotUpdateMd5Hex: computeHotUpdateMd5Hex,
+    joinHotUpdatePath: joinHotUpdatePath,
+    normalizeHotUpdatePath: normalizeHotUpdatePath
 });
 
 /*
@@ -3534,4 +4902,4 @@ const cocosHotUpdateAdapter = {
     createCocosNativeHotUpdateService
 };
 
-export { CocosHotUpdateFileVersionStore, CocosJsHotUpdateBackend, CocosNativeHotUpdateBackend, FLHotUpdateService, applyCocosHotUpdateSearchPaths, cocosHotUpdateAdapter, createCocosJsHotUpdateService, createCocosNativeHotUpdateService, index as hotUpdate, joinPath, normalizePath, resolveCocosHotUpdateFileUtils, sanitizePathSegment };
+export { CocosHotUpdateFileVersionStore, CocosJsHotUpdateBackend, CocosNativeHotUpdateBackend, FLHotUpdateService, FetchHotUpdateDownloader, InMemoryHotUpdateFileSystem, ManifestFileHotUpdateBackend, VirtualFileHotUpdateVersionStore, applyCocosHotUpdateSearchPaths, applyHotUpdateBootState, cocosHotUpdateAdapter, compareSemanticVersions, computeHotUpdateMd5Hex, createCocosJsHotUpdateService, createCocosNativeHotUpdateService, index as hotUpdate, joinHotUpdatePath, joinPath, normalizeHotUpdatePath, normalizePath, resolveCocosHotUpdateFileUtils, sanitizePathSegment };

@@ -26,7 +26,7 @@ const ENTRY_FILE_MAP = {
     all: "src/entries/fl-framework.all.ts"
 };
 
-const SUBPATH_NAMES = ["mvvm", "protobuf", "profiler", "hot-update", "minigame"];
+const SUBPATH_NAMES = ["mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable"];
 
 function resolveSubpathEntryFile(subpathName) {
     switch (subpathName) {
@@ -37,17 +37,29 @@ function resolveSubpathEntryFile(subpathName) {
         case "profiler":
             return "src/entries/subpaths/fl-framework.profiler.ts";
         case "hot-update":
-            return (FRAMEWORK_PROFILE === "cocos" || FRAMEWORK_PROFILE === "all")
-                ? "src/entries/subpaths/fl-framework.hot-update.cocos.ts"
-                : "src/entries/subpaths/fl-framework.hot-update.core.ts";
+            if (FRAMEWORK_PROFILE === "cocos") {
+                return "src/entries/subpaths/fl-framework.hot-update.cocos.ts";
+            }
+            if (FRAMEWORK_PROFILE === "godot") {
+                return "src/entries/subpaths/fl-framework.hot-update.godot.ts";
+            }
+            if (FRAMEWORK_PROFILE === "unity") {
+                return "src/entries/subpaths/fl-framework.hot-update.unity.ts";
+            }
+            if (FRAMEWORK_PROFILE === "all") {
+                return "src/entries/subpaths/fl-framework.hot-update.all.ts";
+            }
+            return "src/entries/subpaths/fl-framework.hot-update.core.ts";
         case "minigame":
             return "src/entries/subpaths/fl-framework.minigame.ts";
+        case "datatable":
+            return "src/entries/subpaths/fl-framework.datatable.ts";
         default:
             throw new Error(`Unknown subpath entry: ${subpathName}`);
     }
 }
 
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable", "full"];
 
 const PROTOBUF_INQUIRE_SHIM_PATH = path.join(process.cwd(), "scripts", "rollup-shims", "protobufjs-inquire-noeval.js");
 const PROTOBUF_CODEGEN_SHIM_PATH = path.join(process.cwd(), "scripts", "rollup-shims", "protobufjs-codegen-noeval.js");
@@ -79,6 +91,9 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.godot.ts",
             "./src/entries/fl-framework.all.ts",
             "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.godot.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.unity.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.all.ts",
             ...UNUSED_LEGACY_LIB_DTS
         ]
     },
@@ -99,6 +114,9 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.godot.ts",
             "./src/entries/fl-framework.all.ts",
             "./src/entries/subpaths/fl-framework.hot-update.core.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.godot.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.unity.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.all.ts",
             ...UNUSED_LEGACY_LIB_DTS
         ]
     },
@@ -117,7 +135,10 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.godot.ts",
             "./src/entries/fl-framework.all.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.core.ts",
             "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.godot.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.all.ts",
             ...UNUSED_LEGACY_LIB_DTS
         ]
     },
@@ -136,7 +157,10 @@ const PROFILE_SCOPE_MAP = {
             "./src/entries/fl-framework.cocos.ts",
             "./src/entries/fl-framework.unity.ts",
             "./src/entries/fl-framework.all.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.core.ts",
             "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.unity.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.all.ts",
             ...UNUSED_LEGACY_LIB_DTS
         ]
     },
@@ -152,6 +176,10 @@ const PROFILE_SCOPE_MAP = {
             "./lib/cc.env.d.ts"
         ],
         exclude: [
+            "./src/entries/subpaths/fl-framework.hot-update.core.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.cocos.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.godot.ts",
+            "./src/entries/subpaths/fl-framework.hot-update.unity.ts",
             ...UNUSED_LEGACY_LIB_DTS
         ]
     }
@@ -597,6 +625,7 @@ function createBundledDeclarations(entryFile, profileDistDir) {
                     const profilerModuleId = "src/entries/subpaths/fl-framework.profiler";
                     const hotUpdateModuleId = toPosixPath(resolveSubpathEntryFile("hot-update").replace(/\.ts$/, ""));
                     const minigameModuleId = "src/entries/subpaths/fl-framework.minigame";
+                    const datatableModuleId = "src/entries/subpaths/fl-framework.datatable";
 
                     const bundledDeclaration = createBundledDeclarationShims(
                         normalizeBundledDeclarationImports(fs.readFileSync(internalTargetFilePath, "utf8"))
@@ -622,11 +651,15 @@ function createBundledDeclarations(entryFile, profileDistDir) {
                         `declare module "fl-framework/minigame" {`,
                         `    export * from "${minigameModuleId}";`,
                         `}`,
+                        `declare module "fl-framework/datatable" {`,
+                        `    export * from "${datatableModuleId}";`,
+                        `}`,
                         `declare module "fl-framework/full" {`,
                         `    export * from "${entryModuleId}";`,
                         `    export * as mvvm from "${mvvmModuleId}";`,
                         `    export * as protobuf from "${protobufModuleId}";`,
                         `    export * as minigame from "${minigameModuleId}";`,
+                        `    export * as datatable from "${datatableModuleId}";`,
                         `    export * from "${profilerModuleId}";`,
                         `    export * from "${hotUpdateModuleId}";`,
                         `}`,
@@ -668,12 +701,18 @@ function createBundledDeclarations(entryFile, profileDistDir) {
                             `export * from "${minigameModuleId}";`,
                             ""
                         ].join("\n"),
+                        datatable: [
+                            `/// <reference path="./fl-framework.internal.d.ts" />`,
+                            `export * from "${datatableModuleId}";`,
+                            ""
+                        ].join("\n"),
                         full: [
                             `/// <reference path="./fl-framework.internal.d.ts" />`,
                             `export * from "${entryModuleId}";`,
                             `export * as mvvm from "${mvvmModuleId}";`,
                             `export * as protobuf from "${protobufModuleId}";`,
                             `export * as minigame from "${minigameModuleId}";`,
+                            `export * as datatable from "${datatableModuleId}";`,
                             `export * from "${profilerModuleId}";`,
                             `export * from "${hotUpdateModuleId}";`,
                             ""
@@ -856,6 +895,7 @@ gulp.task("rollup", async function () {
         `export * as mvvm from "./mvvm.mjs";`,
         `export * as protobuf from "./protobuf.mjs";`,
         `export * as minigame from "./minigame.mjs";`,
+        `export * as datatable from "./datatable.mjs";`,
         `export * from "./profiler.mjs";`,
         `export * from "./hot-update.mjs";`,
         ""
@@ -873,7 +913,7 @@ gulp.task("uglify", async function () {
 
         if (baseName !== "fl-framework") {
             sourceCode = sourceCode.replace(
-                /(from\s+["'])\.\/(fl-framework|mvvm|protobuf|profiler|hot-update|minigame)\.mjs(["'])/g,
+                /(from\s+["'])\.\/(fl-framework|mvvm|protobuf|profiler|hot-update|minigame|datatable)\.mjs(["'])/g,
                 "$1./$2.min.mjs$3"
             );
         }
@@ -934,7 +974,8 @@ gulp.task("docsApi", function () {
             "--entryPoints", resolveSubpathEntryFile("protobuf"),
             "--entryPoints", resolveSubpathEntryFile("profiler"),
             "--entryPoints", resolveSubpathEntryFile("hot-update"),
-            "--entryPoints", resolveSubpathEntryFile("minigame")
+            "--entryPoints", resolveSubpathEntryFile("minigame"),
+            "--entryPoints", resolveSubpathEntryFile("datatable")
         ];
         const child = spawn(process.execPath, args, {
             stdio: "inherit",

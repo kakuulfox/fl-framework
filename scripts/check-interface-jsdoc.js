@@ -12,7 +12,8 @@ const exportedApiDocDirs = [
     path.join(rootDir, "src", "red-dot"),
     path.join(rootDir, "src", "guide"),
     path.join(rootDir, "src", "timer"),
-    path.join(rootDir, "src", "audio")
+    path.join(rootDir, "src", "audio"),
+    path.join(rootDir, "src", "datatable")
 ];
 const allowExtensions = new Set([".ts", ".tsx"]);
 const ignoredSuffixes = [".d.ts"];

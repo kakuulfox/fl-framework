@@ -8,7 +8,7 @@ const exampleRoot = path.resolve(root, exampleRel);
 const puerProjectRoot = path.join(exampleRoot, "Puer-Project");
 const failures = [];
 
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable", "full"];
 const libsArtifacts = [
     ...BUNDLE_BASE_NAMES.flatMap((name) => [
         `${name}.mjs`,
@@ -36,6 +36,7 @@ const requiredTemplatePaths = [
     "Puer-Project/src/vendor/profiler.d.ts",
     "Puer-Project/src/vendor/hot-update.d.ts",
     "Puer-Project/src/vendor/minigame.d.ts",
+    "Puer-Project/src/vendor/datatable.d.ts",
     "Puer-Project/src/vendor/full.d.ts",
     "Assets/Samples/TSBehaviour/Resources/framework-entry.mjs",
     "Assets/Samples/TSBehaviour/Resources/framework-entry.mjs.meta",
@@ -125,7 +126,7 @@ function checkFrameworkVendorArtifacts() {
         if (pkg.name !== "fl-framework") {
             fail("Puer-Project/libs/fl-framework/package.json name 必须为 fl-framework");
         }
-        for (const subpath of ["./mvvm", "./protobuf", "./profiler", "./hot-update", "./minigame", "./full"]) {
+        for (const subpath of ["./mvvm", "./protobuf", "./profiler", "./hot-update", "./minigame", "./datatable", "./full"]) {
             if (!pkg.exports?.[subpath]) {
                 fail(`Puer-Project/libs/fl-framework/package.json 缺少子路径导出 ${subpath}`);
             }

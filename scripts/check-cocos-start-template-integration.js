@@ -8,7 +8,7 @@ const exampleRel = "examples/cocos/cocos-start-template";
 const exampleRoot = path.resolve(root, exampleRel);
 const failures = [];
 
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable", "full"];
 const frameworkArtifacts = [
     ...BUNDLE_BASE_NAMES.flatMap((name) => [
         `${name}.mjs`,
@@ -221,7 +221,7 @@ function checkImportMapMode() {
     if (importMap?.imports?.["fl-framework"] !== "./libs/fl-framework/fl-framework.mjs") {
         fail("import-map.json 必须把 fl-framework 映射到 ./libs/fl-framework/fl-framework.mjs");
     }
-    for (const subpath of ["mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"]) {
+    for (const subpath of ["mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable", "full"]) {
         if (importMap?.imports?.[`fl-framework/${subpath}`] !== `./libs/fl-framework/${subpath}.mjs`) {
             fail(`import-map.json 必须把 fl-framework/${subpath} 映射到 ./libs/fl-framework/${subpath}.mjs`);
         }

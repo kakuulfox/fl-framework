@@ -9,4 +9,5 @@ enableRuntimeProfilerBootstrap(true);
 export * from "../../fl-framework-core";
 export * as mvvm from "../../mvvm/index";
 export * as protobuf from "../../network/extensions/protobuf/index";
+export * as datatable from "../../datatable/index";
 export * from "./fl-framework.profiler";

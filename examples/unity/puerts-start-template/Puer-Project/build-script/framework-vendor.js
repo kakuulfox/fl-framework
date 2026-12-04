@@ -5,7 +5,7 @@ const path = require("path");
 const puerProjectRoot = path.resolve(__dirname, "..");
 const resourcesRoot = path.join(__dirname, "../../Assets/Samples/TSBehaviour/Resources");
 const localLibsFrameworkRoot = path.join(puerProjectRoot, "libs", "fl-framework");
-const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "datatable", "full"];
 
 /**
  * 获取 Unity 示例的 Resources 根目录。
@@ -85,6 +85,11 @@ function writeLocalFrameworkPackageJson(version) {
                 import: "./minigame.mjs",
                 default: "./minigame.mjs"
             },
+            "./datatable": {
+                types: "./datatable.d.ts",
+                import: "./datatable.mjs",
+                default: "./datatable.mjs"
+            },
             "./full": {
                 types: "./full.d.ts",
                 import: "./full.mjs",
@@ -127,7 +132,7 @@ function syncUnityFrameworkVendor() {
             path.join(sourceRoot, "fl-framework.internal.d.ts"),
             path.join(localLibsFrameworkRoot, "fl-framework.internal.d.ts")
         );
-        let version = "1.3.1";
+        let version = "1.4.0";
         if (fs.existsSync(rootPackageJsonPath)) {
             try {
                 version = JSON.parse(fs.readFileSync(rootPackageJsonPath, "utf8")).version || version;

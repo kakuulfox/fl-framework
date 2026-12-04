@@ -1,6 +1,6 @@
 {
   "name": "fl-framework",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Engine-agnostic TypeScript game framework core",
   "type": "module",
   "sideEffects": [
@@ -40,6 +40,11 @@
       "types": "./minigame.d.ts",
       "import": "./minigame.mjs",
       "default": "./minigame.mjs"
+    },
+    "./datatable": {
+      "types": "./datatable.d.ts",
+      "import": "./datatable.mjs",
+      "default": "./datatable.mjs"
     },
     "./full": {
       "types": "./full.d.ts",
