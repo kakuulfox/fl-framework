@@ -1,26 +1,29 @@
 import './text-encoding-shim';
-import * as protobufjs from './protobufjs';
-
 class FCEventHandler {
-    // 改用 Set 存储处理器
     handlers = new Set();
-    // 订阅事件（自动去重）
     subscribe(handler) {
         this.handlers.add(handler);
         return () => this.unsubscribe(handler);
     }
-    // 取消订阅（更高效）
     unsubscribe(handler) {
         this.handlers.delete(handler);
     }
     clear() {
         this.handlers.clear();
     }
-    // 触发事件（保持顺序）
     fire(sender, args) {
-        // 复制 Set 避免遍历时修改
-        const handlersCopy = new Set(this.handlers);
-        handlersCopy.forEach(handler => handler(sender, args));
+        if (this.handlers.size === 0) {
+            return;
+        }
+        if (this.handlers.size === 1) {
+            const single = this.handlers.values().next().value;
+            single?.(sender, args);
+            return;
+        }
+        const snapshot = Array.from(this.handlers);
+        for (let i = 0; i < snapshot.length; i++) {
+            snapshot[i](sender, args);
+        }
     }
     get isEmpty() {
         return this.handlers.size === 0;
@@ -30,26 +33,25 @@ class FCEventHandler {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 17:58:33
- * @LastEditTime: 2025-03-19 18:01:10
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\data-struct\identifiable .ts
- * @Description: 唯一type类型标识，替代c# Type.getHash
+/**
+ * 唯一类型标识基类（替代 C# `Type` 哈希标识）。
  */
-// 基类定义
 class Identifiable {
-    // 静态符号存储
-    static _typeSymbols = new WeakMap();
-    // 获取类标识符（类方法）
-    static get typeId() {
-        if (!this._typeSymbols.has(this)) {
-            this._typeSymbols.set(this, Symbol(this.name));
-        }
-        return this._typeSymbols.get(this);
+    static _typeSymbolsCache = null;
+    static get _typeSymbols() {
+        return (Identifiable._typeSymbolsCache ??= new WeakMap());
     }
-    // 实例访问类标识符
+    /** 获取当前构造函数对应的唯一类型 `symbol`。 */
+    static get typeId() {
+        const map = Identifiable._typeSymbols;
+        let sym = map.get(this);
+        if (!sym) {
+            sym = Symbol(this.name);
+            map.set(this, sym);
+        }
+        return sym;
+    }
+    /** 实例访问所属类的唯一类型 `symbol`。 */
     get typeId() {
         return this.constructor.typeId;
     }
@@ -67,7 +69,7 @@ class ConsoleFLLogger {
         return [prefix, message, ...optionalParams];
     }
     debug(message, ...optionalParams) {
-        const logger = console;
+        const logger = globalThis.console;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.debug) {
             logger.debug(...args);
@@ -78,7 +80,7 @@ class ConsoleFLLogger {
         }
     }
     info(message, ...optionalParams) {
-        const logger = console;
+        const logger = globalThis.console;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.info) {
             logger.info(...args);
@@ -89,7 +91,7 @@ class ConsoleFLLogger {
         }
     }
     warn(message, ...optionalParams) {
-        const logger = console;
+        const logger = globalThis.console;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.warn) {
             logger.warn(...args);
@@ -100,7 +102,7 @@ class ConsoleFLLogger {
         }
     }
     error(message, ...optionalParams) {
-        const logger = console;
+        const logger = globalThis.console;
         const args = this.buildLogArgs(message, ...optionalParams);
         if (logger?.error) {
             logger.error(...args);
@@ -111,7 +113,7 @@ class ConsoleFLLogger {
         }
     }
     group(label, ...optionalParams) {
-        const logger = console;
+        const logger = globalThis.console;
         const args = this.buildLogArgs(label, ...optionalParams);
         if (logger?.group) {
             logger.group(...args);
@@ -120,7 +122,7 @@ class ConsoleFLLogger {
         this.info(label, ...optionalParams);
     }
     groupEnd() {
-        const logger = console;
+        const logger = globalThis.console;
         if (logger?.groupEnd) {
             logger.groupEnd();
         }
@@ -131,7 +133,18 @@ class ConsoleFLLogger {
  * 默认使用控制台输出，可在启动阶段替换为业务侧实现。
  */
 class FLLogger {
-    static _logger = new ConsoleFLLogger();
+    static _loggerInstance = null;
+    static _logSinksCache = null;
+    static _logSequence = 0;
+    static get _logger() {
+        return (this._loggerInstance ??= new ConsoleFLLogger());
+    }
+    static set _logger(value) {
+        this._loggerInstance = value;
+    }
+    static get _logSinks() {
+        return (this._logSinksCache ??= new Set());
+    }
     /**
      * 获取当前日志实现。
      */
@@ -146,12 +159,45 @@ class FLLogger {
         this._logger = logger ?? new ConsoleFLLogger();
     }
     /**
+     * 注册日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否新增成功；重复注册返回 false。
+     */
+    static addLogSink(sink) {
+        if (!sink || this._logSinks.has(sink)) {
+            return false;
+        }
+        this._logSinks.add(sink);
+        return true;
+    }
+    /**
+     * 注销日志旁路接收器。
+     * @param sink 日志接收器。
+     * @returns 是否移除成功。
+     */
+    static removeLogSink(sink) {
+        return this._logSinks.delete(sink);
+    }
+    /**
+     * 清空所有日志旁路接收器。
+     */
+    static clearLogSinks() {
+        this._logSinks.clear();
+    }
+    /**
+     * 获取当前日志旁路接收器数量。
+     */
+    static getLogSinkCount() {
+        return this._logSinks.size;
+    }
+    /**
      * 输出调试日志。
      * @param message 日志主消息。
      * @param optionalParams 附加参数。
      */
     static debug(message, ...optionalParams) {
         this._logger.debug(message, ...optionalParams);
+        this.notifyLogSinks("debug", message, optionalParams);
     }
     /**
      * 输出信息日志。
@@ -160,6 +206,7 @@ class FLLogger {
      */
     static info(message, ...optionalParams) {
         this._logger.info(message, ...optionalParams);
+        this.notifyLogSinks("info", message, optionalParams);
     }
     /**
      * 输出警告日志。
@@ -168,6 +215,7 @@ class FLLogger {
      */
     static warn(message, ...optionalParams) {
         this._logger.warn(message, ...optionalParams);
+        this.notifyLogSinks("warn", message, optionalParams);
     }
     /**
      * 输出错误日志。
@@ -176,6 +224,7 @@ class FLLogger {
      */
     static error(message, ...optionalParams) {
         this._logger.error(message, ...optionalParams);
+        this.notifyLogSinks("error", message, optionalParams);
     }
     /**
      * 开始一个日志分组。
@@ -184,12 +233,63 @@ class FLLogger {
      */
     static group(label, ...optionalParams) {
         this._logger.group(label, ...optionalParams);
+        this.notifyLogSinks("group", label, optionalParams);
     }
     /**
      * 结束当前日志分组。
      */
     static groupEnd() {
         this._logger.groupEnd();
+        this.notifyLogSinks("groupEnd", undefined, []);
+    }
+    static notifyLogSinks(level, message, optionalParams) {
+        if (this._logSinks.size === 0) {
+            return;
+        }
+        const entry = {
+            level,
+            message,
+            optionalParams: [...optionalParams],
+            sequence: ++this._logSequence,
+            text: this.formatLogEntryText(level, message, optionalParams),
+            timestamp: Date.now()
+        };
+        for (const sink of this._logSinks) {
+            try {
+                sink.log(entry);
+            }
+            catch (error) {
+                const logger = console;
+                logger?.warn?.("[framework] log sink failed", error);
+            }
+        }
+    }
+    static formatLogEntryText(level, message, optionalParams) {
+        const parts = [
+            level === "groupEnd" ? "groupEnd" : this.formatLogValue(message),
+            ...optionalParams.map((item) => this.formatLogValue(item))
+        ].filter((item) => item.length > 0);
+        return parts.join(" ");
+    }
+    static formatLogValue(value) {
+        if (value == null) {
+            return "";
+        }
+        if (typeof value === "string") {
+            return value;
+        }
+        if (value instanceof Error) {
+            return value.stack || value.message;
+        }
+        if (typeof value === "object") {
+            try {
+                return JSON.stringify(value);
+            }
+            catch {
+                return String(value);
+            }
+        }
+        return String(value);
     }
 }
 
@@ -409,17 +509,9 @@ class Queue {
 class FlFrameworkException extends Error {
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-13 23:28:25
- * @LastEditTime: 2025-07-23 17:22:27
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\reference-pool\reference-collection.ts
- * @Description:
- */
-// ReferenceCollection 类
 class ReferenceCollection {
     _referenceQueue;
+    _pooledSet;
     _referenceType;
     _usingReferenceCount;
     _acquireReferenceCount;
@@ -428,6 +520,7 @@ class ReferenceCollection {
     _removeReferenceCount;
     constructor(referenceType) {
         this._referenceQueue = new Queue();
+        this._pooledSet = new Set();
         this._referenceType = referenceType;
         this._usingReferenceCount = 0;
         this._acquireReferenceCount = 0;
@@ -469,7 +562,8 @@ class ReferenceCollection {
         this._usingReferenceCount++;
         this._acquireReferenceCount++;
         if (this._referenceQueue.size > 0) {
-            let reference = this._referenceQueue.dequeue();
+            const reference = this._referenceQueue.dequeue();
+            this._pooledSet.delete(reference);
             reference.reuse?.();
             return reference;
         }
@@ -477,6 +571,12 @@ class ReferenceCollection {
         return new type();
     }
     release(reference, enableStrictCheck) {
+        if (this._pooledSet.has(reference)) {
+            if (enableStrictCheck) {
+                throw new FlFrameworkException("The reference has been repeat released.");
+            }
+            return;
+        }
         let releaseError = null;
         if (reference) {
             try {
@@ -486,19 +586,14 @@ class ReferenceCollection {
                 releaseError = error;
             }
         }
-        if (this._referenceQueue) {
-            if (this._referenceQueue.contains(reference)) {
-                if (enableStrictCheck) {
-                    throw new FlFrameworkException("The reference has been repeat released.");
-                }
-                return;
-            }
-            this._referenceQueue.enqueue(reference);
-        }
         this._releaseReferenceCount++;
         this._usingReferenceCount--;
         if (releaseError != null) {
             throw releaseError;
+        }
+        if (this._referenceQueue && reference) {
+            this._referenceQueue.enqueue(reference);
+            this._pooledSet.add(reference);
         }
     }
     add(count, type) {
@@ -512,8 +607,10 @@ class ReferenceCollection {
             type = this._referenceType;
         }
         this._addReferenceCount += count;
-        while (count--) {
-            this._referenceQueue.enqueue(new type());
+        while (count-- > 0) {
+            const instance = new type();
+            this._referenceQueue.enqueue(instance);
+            this._pooledSet.add(instance);
         }
     }
     remove(count) {
@@ -521,15 +618,19 @@ class ReferenceCollection {
             count = this._referenceQueue.size;
         }
         this._removeReferenceCount += count;
-        while (count--) {
+        while (count-- > 0) {
             if (this._referenceQueue.size > 0) {
-                this._referenceQueue.dequeue();
+                const removed = this._referenceQueue.dequeue();
+                if (removed) {
+                    this._pooledSet.delete(removed);
+                }
             }
         }
     }
     removeAll() {
         this._removeReferenceCount += this._referenceQueue.size;
         this._referenceQueue.clear();
+        this._pooledSet.clear();
     }
 }
 
@@ -569,47 +670,36 @@ class ReferencePoolInfo {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-13 23:22:42
- * @LastEditTime: 2025-03-31 17:28:44
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\reference-pool\reference-pool.ts
- * @Description: 引用池
- */
 class ReferencePool {
-    static _referenceMap = new Map();
-    /**开启严格检测，重复回收引用将会抛出异常 */
+    static _referenceMapCache = null;
+    /** 开启严格检测，重复回收引用将会抛出异常 */
     static _enableStrictCheck = false;
+    static get _referenceMap() {
+        return (this._referenceMapCache ??= new Map());
+    }
     static get enableStrictCheck() {
         return this._enableStrictCheck;
     }
     static set enableStrictCheck(value) {
         this._enableStrictCheck = value;
     }
-    /**
-     * 获取引用池的数量
-     */
+    /** 获取引用池的数量 */
     static get size() {
         return this._referenceMap.size;
     }
-    /**
-     * 获取所有引用池的信息
-     */
+    /** 获取所有引用池的信息 */
     static getAllReferencePoolInfos(results) {
         let index = 0;
         results = results || [];
-        // results.length = this._referenceMap.size;
+        results.length = 0;
         this._referenceMap.forEach((value, key) => {
             results[index++] = new ReferencePoolInfo(key, value.size, value.usingReferenceCount, value.acquireReferenceCount, value.releaseReferenceCount, value.addReferenceCount, value.removeReferenceCount);
         });
         return results;
     }
-    /**
-     * 清空所有引用池
-     */
+    /** 清空所有引用池 */
     static clearAll() {
-        this._referenceMap.forEach((value, key) => {
+        this._referenceMap.forEach((value) => {
             value.removeAll();
         });
         this._referenceMap.clear();
@@ -634,8 +724,8 @@ class ReferencePool {
     }
     /**
      * 添加引用。
-     * @param count 添加数量
      * @param type 引用类型
+     * @param count 添加数量
      */
     static add(type, count) {
         this.internalCheckReferenceType(type);
@@ -643,8 +733,8 @@ class ReferencePool {
     }
     /**
      * 移除引用。
-     * @param count 移除数量
      * @param type 引用类型
+     * @param count 移除数量
      */
     static remove(type, count) {
         this.internalCheckReferenceType(type);
@@ -671,13 +761,12 @@ class ReferencePool {
         if (!type) {
             throw new FlFrameworkException("ReferenceType is invalid.");
         }
-        // 检查 type 是否为函数（构造函数）
-        if (typeof type !== 'function') {
+        if (typeof type !== "function") {
             throw new FlFrameworkException("ReferenceType is not a valid constructor function.");
         }
     }
     /**
-     * 获取引用池
+     * 获取引用池集合。
      * @param type 引用类型
      */
     static getReferenceCollection(type) {
@@ -689,7 +778,7 @@ class ReferencePool {
             referenceCollection = new ReferenceCollection(type);
             this._referenceMap.set(type, referenceCollection);
         }
-        return this._referenceMap.get(type);
+        return referenceCollection;
     }
 }
 
@@ -737,10 +826,10 @@ class LinkedList {
      */
     addFirst(value) {
         if (value instanceof LinkedListNode) {
-            return this.insertNodeBefore(this._tail, value);
+            return this.insertNodeBefore(this._head, value);
         }
         else {
-            return this._addValueBefore(this._tail, value);
+            return this._addValueBefore(this._head, value);
         }
     }
     /**
@@ -803,6 +892,8 @@ class LinkedList {
             node.next.prev = node.prev;
         else
             this._tail = node.prev;
+        node.prev = null;
+        node.next = null;
         node.list = null;
         this._count--;
         return true;
@@ -868,6 +959,8 @@ class LinkedList {
         newNode.list = this;
         if (!nextNode) {
             // 空链表
+            newNode.prev = null;
+            newNode.next = null;
             this._head = this._tail = newNode;
         }
         else {
@@ -891,6 +984,8 @@ class LinkedList {
         newNode.list = this;
         if (!prevNode) {
             // 空链表
+            newNode.prev = null;
+            newNode.next = null;
             this._head = this._tail = newNode;
         }
         else {
@@ -951,7 +1046,7 @@ class LinkedList {
     }
     // 验证节点有效性
     _validateNode(node) {
-        if (node.list && node.list !== this) {
+        if (!node || node.list !== this) {
             throw new FlFrameworkException("Node does not belong to this list");
         }
     }
@@ -1136,8 +1231,8 @@ class FLFrameworkLinkedList {
     clear() {
         let current = this._linkedList.first;
         while (current) {
-            this.releaseNode(current);
             const next = current.next;
+            this.releaseNode(current);
             current = next;
         }
         this._linkedList.clear();
@@ -1159,7 +1254,11 @@ class FLFrameworkLinkedList {
     }
     remove(node) {
         if (node instanceof LinkedListNode) {
-            return this._linkedList.remove(node);
+            const removed = this._linkedList.remove(node);
+            if (removed) {
+                this.releaseNode(node);
+            }
+            return removed;
         }
         let value = this._linkedList.find(node);
         if (value) {
@@ -1175,7 +1274,6 @@ class FLFrameworkLinkedList {
             this._linkedList.remove(node);
             this.releaseNode(node);
         }
-        return node;
     }
     removeLast() {
         const node = this._linkedList.last;
@@ -1183,7 +1281,6 @@ class FLFrameworkLinkedList {
             this._linkedList.remove(node);
             this.releaseNode(node);
         }
-        return node;
     }
     getEnumerator() {
         return this._linkedList[Symbol.iterator]();
@@ -1192,15 +1289,18 @@ class FLFrameworkLinkedList {
         if (this._cachedNodes.size > 0) {
             const cachedNode = this._cachedNodes.dequeue();
             cachedNode.value = value;
+            cachedNode.list = null;
+            cachedNode.next = null;
+            cachedNode.prev = null;
             return cachedNode;
         }
         return new LinkedListNode(value);
     }
     releaseNode(node) {
-        if (node instanceof LinkedListNode) {
-            this._cachedNodes.enqueue(node);
-            return;
-        }
+        node.value = null;
+        node.list = null;
+        node.next = null;
+        node.prev = null;
         this._cachedNodes.enqueue(node);
     }
     add(value) {
@@ -1280,6 +1380,12 @@ class FLFrameworkModule {
         this._priority = value;
     }
     /**
+     * 可选模块诊断标识，供运行时诊断采集器按标识做无静态耦合查找。
+     */
+    get diagnosticModuleId() {
+        return null;
+    }
+    /**
      * 模块初始化。
      */
     init() {
@@ -1288,6 +1394,36 @@ class FLFrameworkModule {
      * 模块销毁。
      */
     destroy() {
+    }
+}
+
+class FLSingleton {
+    static _instance = undefined;
+    static _instanceMapCache = null;
+    static get _instanceMap() {
+        return (this._instanceMapCache ??= new Map());
+    }
+    static Instance(c, ...data) {
+        let instance = this._instanceMap.get(c);
+        if (instance === undefined) {
+            instance = new c(...data);
+            this._instanceMap.set(c, instance);
+        }
+        this._instance = instance;
+        return instance;
+    }
+    static getInstance(c) {
+        if (c) {
+            return this._instanceMap.get(c);
+        }
+        return this._instance;
+    }
+    /**
+     * 清空全部已缓存的单例实例（在框架 `shutdown()` 时自动调用以保证状态隔离）。
+     */
+    static clearAll() {
+        this._instanceMapCache?.clear();
+        this._instance = undefined;
     }
 }
 
@@ -1300,7 +1436,17 @@ class FLFrameworkModule {
  * @Description:
  */
 class FLFrameworkLaunch {
-    static _frameworkModuleList = new FLFrameworkLinkedList();
+    static _frameworkModuleListCache = null;
+    static _isUpdating = false;
+    static get _frameworkModuleList() {
+        return (this._frameworkModuleListCache ??= new FLFrameworkLinkedList());
+    }
+    /**
+     * 当前是否正处于 `FLFrameworkLaunch.update` 统一帧轮询过程中。
+     */
+    static get isUpdating() {
+        return this._isUpdating;
+    }
     /**
      * 轮询所有框架模块。
      * @param elapseSeconds 逻辑流逝时间，单位秒。
@@ -1308,13 +1454,19 @@ class FLFrameworkLaunch {
      */
     static update(elapseSeconds, realElapseSeconds) {
         let updateError = null;
-        for (const module of this._frameworkModuleList) {
-            try {
-                module.update(elapseSeconds, realElapseSeconds);
+        this._isUpdating = true;
+        try {
+            for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+                try {
+                    current.value.update(elapseSeconds, realElapseSeconds);
+                }
+                catch (error) {
+                    updateError ??= error;
+                }
             }
-            catch (error) {
-                updateError ??= error;
-            }
+        }
+        finally {
+            this._isUpdating = false;
         }
         if (updateError != null) {
             throw updateError;
@@ -1324,21 +1476,26 @@ class FLFrameworkLaunch {
      * 关闭框架并销毁全部已创建模块。
      */
     static shutdown() {
+        FLLogger.info("[framework] shutdown begin");
         let shutdownError = null;
         for (let current = this._frameworkModuleList.last; current != null; current = current.prev) {
             try {
+                FLLogger.info(`[framework] destroy module ${current.value.constructor.name}`);
                 current.value.destroy();
             }
             catch (error) {
+                FLLogger.error(`[framework] destroy module ${current.value.constructor.name} failed`, error);
                 shutdownError ??= error;
             }
         }
         this._frameworkModuleList.clear();
         ReferencePool.clearAll();
+        FLSingleton.clearAll();
         // TODO: 后续如需统一注销日志系统，可在这里补充关闭流程。
         if (shutdownError != null) {
             throw shutdownError;
         }
+        FLLogger.info("[framework] shutdown complete");
     }
     /**
      * 获取指定类型的框架模块。
@@ -1347,12 +1504,67 @@ class FLFrameworkLaunch {
      * @returns 对应模块实例。
      */
     static getModule(type) {
-        for (const module of this._frameworkModuleList) {
-            if (module instanceof type) {
-                return module;
-            }
+        const module = this.tryGetModule(type);
+        if (module) {
+            FLLogger.debug(`[framework] reuse module ${type.name}`);
+            return module;
         }
         return this.createModule(type);
+    }
+    /**
+     * 尝试获取指定类型模块，不存在时不会创建新模块。
+     * 诊断面板和调试工具应优先使用该接口，避免“探测状态”改变运行时状态。
+     * @param type 模块构造函数。
+     * @returns 已创建模块实例，不存在时返回 `null`。
+     */
+    static tryGetModule(type) {
+        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+            if (current.value instanceof type) {
+                return current.value;
+            }
+        }
+        return null;
+    }
+    /**
+     * 按诊断标识尝试获取已创建模块，不引入具体模块构造函数的静态引用，便于打包摇树优化。
+     * @param diagnosticId 模块诊断标识。
+     * @returns 已创建模块实例，不存在时返回 `null`。
+     */
+    static tryGetModuleByDiagnosticId(diagnosticId) {
+        for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+            if (current.value.diagnosticModuleId === diagnosticId) {
+                return current.value;
+            }
+        }
+        return null;
+    }
+    /**
+     * 检查指定类型模块是否已经创建，不存在时不会创建新模块。
+     * @param type 模块构造函数。
+     * @returns 模块已创建时返回 `true`。
+     */
+    static hasModule(type) {
+        return this.tryGetModule(type) != null;
+    }
+    /**
+     * 导出当前框架模块链诊断快照。
+     * @returns 当前框架模块链的只读诊断数据。
+     */
+    static dumpModuleDiagnosticsSnapshot() {
+        const modules = [];
+        let order = 0;
+        for (const module of this._frameworkModuleList) {
+            modules.push({
+                name: module.constructor.name,
+                order,
+                priority: module.priority
+            });
+            order++;
+        }
+        return {
+            moduleCount: modules.length,
+            modules
+        };
     }
     /**
      * 创建并初始化指定类型的框架模块。
@@ -1361,6 +1573,7 @@ class FLFrameworkLaunch {
      * @returns 已成功初始化的模块实例。
      */
     static createModule(type) {
+        FLLogger.info(`[framework] create module ${type.name}`);
         const module = new type();
         if (!module) {
             throw new FlFrameworkException(`cannot create module ${type}`);
@@ -1383,12 +1596,14 @@ class FLFrameworkLaunch {
         }
         try {
             module.init();
+            FLLogger.info(`[framework] module ${type.name} initialized`);
             return module;
         }
         catch (error) {
             const rollbackCollector = new FLErrorCollector();
             this._frameworkModuleList.remove(module);
             rollbackCollector.capture(error);
+            FLLogger.error(`[framework] module ${type.name} init failed`, error);
             rollbackCollector.run(() => module.destroy());
             rollbackCollector.throwIfAny();
             throw error;
@@ -1396,31 +1611,81 @@ class FLFrameworkLaunch {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-04-29 10:59:13
- * @LastEditTime: 2025-04-29 11:02:02
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\singleton\fl-singleton.ts
- * @Description:
-*/
-class FLSingleton {
-    static _instance = undefined;
-    static _instanceMap = new Map();
-    static Instance(c, ...data) {
-        let instance = this._instanceMap.get(c);
-        if (instance === undefined) {
-            instance = new c(...data);
-            this._instanceMap.set(c, instance);
-        }
-        this._instance = instance;
-        return instance;
+const runtimeProfilerTraceSinks = new Set();
+let defaultProfilerBootstrapResolver = null;
+/**
+ * 注册默认 Runtime Profiler 启动解析器（由 `fl-framework/profiler` 或全量入口按需安装）。
+ * @param resolver 解析器函数，传 `null` 可清除。
+ */
+function setDefaultRuntimeProfilerBootstrapResolver(resolver) {
+    defaultProfilerBootstrapResolver = resolver;
+}
+/**
+ * 获取当前已注册的默认 Runtime Profiler 启动解析器。
+ * @returns 解析器或 `null`。
+ */
+function getDefaultRuntimeProfilerBootstrapResolver() {
+    return defaultProfilerBootstrapResolver;
+}
+/**
+ * 在引擎 bootstrap 阶段解析可选的 Runtime Profiler 实例。
+ * - 若显式传入 `null` 或 `false`，强制跳过创建（零开销）；
+ * - 若传入函数或实例，直接使用；
+ * - 若未传入，则尝试调用已安装的默认解析器（未加载 `fl-framework/profiler` 时返回 `null`）。
+ * @param explicit 显式传入的实例、工厂或开关。
+ * @returns 解析出的 Profiler 实例或 `null`。
+ */
+function resolveBootstrappedRuntimeProfiler(explicit) {
+    if (explicit === null || explicit === false) {
+        return null;
     }
-    static getInstance(c) {
-        if (c) {
-            return this._instanceMap.get(c);
+    if (typeof explicit === "function") {
+        return explicit() ?? null;
+    }
+    if (explicit && typeof explicit === "object") {
+        return explicit;
+    }
+    return defaultProfilerBootstrapResolver?.() ?? null;
+}
+function hasRuntimeProfilerTraceSinks() {
+    return runtimeProfilerTraceSinks.size > 0;
+}
+function addRuntimeProfilerTraceSink(sink) {
+    if (!sink) {
+        return;
+    }
+    runtimeProfilerTraceSinks.add(sink);
+}
+function removeRuntimeProfilerTraceSink(sink) {
+    runtimeProfilerTraceSinks.delete(sink);
+}
+function recordRuntimeProfilerTimelineEvent(input) {
+    for (const sink of runtimeProfilerTraceSinks) {
+        safeDispatch(() => sink.recordTimelineEvent(input));
+    }
+}
+function upsertRuntimeProfilerResourceAttribution(input) {
+    for (const sink of runtimeProfilerTraceSinks) {
+        safeDispatch(() => sink.upsertResourceAttribution(input));
+    }
+}
+function removeRuntimeProfilerResourceAttribution(id) {
+    if (!id) {
+        return;
+    }
+    for (const sink of runtimeProfilerTraceSinks) {
+        if (typeof sink.removeResourceAttribution !== "function") {
+            continue;
         }
-        return this._instance;
+        safeDispatch(() => sink.removeResourceAttribution(id));
+    }
+}
+function safeDispatch(callback) {
+    try {
+        callback();
+    }
+    catch {
+        // Profiler 采集绝不能影响游戏逻辑或运行时流程。
     }
 }
 
@@ -1436,7 +1701,7 @@ class FLSingleton {
  * 任务队列执行模式。
  */
 var FLAsyncTaskExecuteMode;
-(function (FLAsyncTaskExecuteMode) {
+/*#__PURE__*/ (function (FLAsyncTaskExecuteMode) {
     /**
      * 顺序执行。
     */
@@ -1713,22 +1978,46 @@ class FLAsyncTaskQueue {
      */
     createCancellationToken() {
         const dependencies = new Set();
+        const cancelListeners = new Set();
         const token = {
             isCancelled: false,
             _dependencies: dependencies,
             cancel: () => {
-                if (this.openLog && !token.isCancelled) {
+                if (token.isCancelled) {
+                    return;
+                }
+                if (this.openLog) {
                     FLLogger.info(`[CANCEL] Queue: ${this._name}`);
                 }
                 // 标记当前令牌为已取消。
                 token.isCancelled = true;
                 this._isCancelled = true;
+                // 通知所有取消监听器（立即唤醒延时等待）。
+                for (const listener of Array.from(cancelListeners)) {
+                    try {
+                        listener();
+                    }
+                    catch {
+                        // Ignore cancellation listener errors
+                    }
+                }
+                cancelListeners.clear();
                 // 取消所有依赖令牌。
                 dependencies.forEach(depToken => {
                     if (!depToken.isCancelled) {
                         depToken.cancel();
                     }
                 });
+            },
+            onCancel: (listener) => {
+                if (token.isCancelled) {
+                    listener();
+                    return () => { };
+                }
+                cancelListeners.add(listener);
+                return () => {
+                    cancelListeners.delete(listener);
+                };
             },
             addDependency: (depToken) => {
                 dependencies.add(depToken);
@@ -1844,40 +2133,31 @@ class FLAsyncTaskQueue {
     appendTask(taskClass, config, taskName, weight = 1, delay = 0, priority = 0) {
         if (this._isRunning) {
             FLLogger.warn(`Cannot append task ${taskClass.name} to queue '${this._name}' while it's running`);
-            // return null;
         }
-        // 提前创建任务实例。
-        const taskInstance = ReferencePool.acquire(taskClass);
-        taskInstance.name = taskName || taskClass.name;
-        taskInstance.weight = weight;
-        taskInstance.config = config;
-        // 创建包装执行函数，统一接入内部完成流程与错误处理。
+        // 使用轻量配置模板承载调用方后续修改，每次实际执行/重试时从对象池独立获取并释放。
+        const configTemplate = new taskClass();
+        configTemplate.name = taskName || taskClass.name;
+        configTemplate.weight = weight;
+        configTemplate.config = config;
         const runner = async (taskData, progress) => {
+            const attemptInstance = ReferencePool.acquire(taskClass);
+            attemptInstance.name = configTemplate.name;
+            attemptInstance.weight = configTemplate.weight;
+            attemptInstance.config = configTemplate.config;
             try {
-                return await taskInstance.internalExecuteWithCompletion(taskData, progress);
-            }
-            catch (error) {
-                // 确保任务执行错误会被记录。
-                FLLogger.error(`[ERROR] Task execution failed: ${taskInstance.name}:`, error);
-                // 调用错误回调。
-                if (this._onErrorCallback) {
-                    this._onErrorCallback(error, taskData);
-                }
-                // 继续抛出错误，交给上层重试或统一处理。
-                throw error;
+                return await attemptInstance.internalExecuteWithCompletion(taskData, progress);
             }
             finally {
-                // 任务实例来自对象池，这里统一释放。
-                ReferencePool.release(taskInstance);
+                ReferencePool.release(attemptInstance);
             }
         };
-        const taskData = FLAsyncTaskData.create(taskInstance.name, runner, weight);
+        const taskData = FLAsyncTaskData.create(configTemplate.name, runner, weight);
         taskData.delay = delay;
         taskData.priority = priority;
         this._taskList.push(taskData);
         this._taskWeights.push(weight);
         this._totalWeight += weight;
-        return taskInstance;
+        return configTemplate;
     }
     /**
      * 清空队列中的所有任务。
@@ -1973,12 +2253,17 @@ class FLAsyncTaskQueue {
                     const taskPromise = task.runner(task, progressWrapper);
                     // 设置了超时时，使用 Promise.race 控制。
                     if (task.timeout > 0) {
+                        let timeoutTimer = null;
                         const timeoutPromise = new Promise((_, reject) => {
-                            setTimeout(() => {
+                            timeoutTimer = setTimeout(() => {
                                 reject(new Error(`Task ${task.name} timed out after ${task.timeout} seconds`));
                             }, task.timeout * 1000);
                         });
-                        const success = await Promise.race([taskPromise, timeoutPromise]);
+                        const success = await Promise.race([taskPromise, timeoutPromise]).finally(() => {
+                            if (timeoutTimer !== null) {
+                                clearTimeout(timeoutTimer);
+                            }
+                        });
                         if (success)
                             return true;
                     }
@@ -1997,12 +2282,12 @@ class FLAsyncTaskQueue {
                         this._onErrorCallback(error, task);
                     }
                 }
-                // 不是最后一次尝试时，按配置延迟后重试。
+                // 不是最后一次尝试时，按配置延迟后重试（支持取消唤醒）。
                 if (attempts < maxAttempts) {
                     if (this.openLog) {
                         FLLogger.info(`${attemptPrefix}Retrying in ${task.retryDelay}s...`);
                     }
-                    await new Promise(resolve => setTimeout(resolve, task.retryDelay * 1000));
+                    await this._waitDelayOrCancel(task.retryDelay, cancellationToken);
                 }
             }
             return false; // 所有重试均失败。
@@ -2029,8 +2314,15 @@ class FLAsyncTaskQueue {
             }
             return false;
         }
+        if (this._isCancelled || this._cancellationToken?.isCancelled) {
+            this._isCancelled = false;
+            return false;
+        }
         this._isRunning = true;
         this._isCancelled = false;
+        if (!this._cancellationToken) {
+            this.createCancellationToken();
+        }
         let accumulatedWeight = 0;
         let totalTime = Date.now();
         let success = true; // 提前定义 success，便于 finally 中统一收尾。
@@ -2073,23 +2365,8 @@ class FLAsyncTaskQueue {
                             if (this.openLog) {
                                 FLLogger.info(`  [DELAY] ${task.name}: ${task.delay}s`);
                             }
-                            await new Promise(resolve => {
-                                const timer = setTimeout(resolve, task.delay * 1000);
-                                // 支持取消等待中的延时。
-                                if (this._cancellationToken) {
-                                    const checkCancelled = () => {
-                                        if (this._cancellationToken?.isCancelled) {
-                                            clearTimeout(timer);
-                                            resolve(null);
-                                        }
-                                        else {
-                                            setTimeout(checkCancelled, 100);
-                                        }
-                                    };
-                                    checkCancelled();
-                                }
-                            });
-                            if (this._isCancelled)
+                            await this._waitDelayOrCancel(task.delay, this._cancellationToken);
+                            if (this._isCancelled || this._cancellationToken?.isCancelled)
                                 break;
                         }
                         // 使用带超时和重试的执行方式。
@@ -2148,11 +2425,8 @@ class FLAsyncTaskQueue {
             // 确保日志分组被关闭，并记录最终状态。
             if (this.openLog) {
                 const status = this._isCancelled ? "CANCELLED" : (success ? "SUCCESS" : "FAILED");
-                // 关闭 group，让起始与结束日志处于同一层级。
                 FLLogger.groupEnd();
-                // 使用 CSS 样式突出结束日志。
-                FLLogger.info('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
-                    ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms', 'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
+                FLLogger.info(`[FINISH] ${FLAsyncTaskExecuteMode[this._executeMode]} Queue: ${this._name} - Status: ${status}, Total Cost: ${Date.now() - totalTime}ms`);
             }
             this._isRunning = false;
             this._isCancelled = false;
@@ -2171,8 +2445,15 @@ class FLAsyncTaskQueue {
             }
             return false;
         }
+        if (this._isCancelled || this._cancellationToken?.isCancelled) {
+            this._isCancelled = false;
+            return false;
+        }
         this._isRunning = true;
         this._isCancelled = false;
+        if (!this._cancellationToken) {
+            this.createCancellationToken();
+        }
         const completedTasks = new Set();
         const totalTime = Date.now();
         let allSuccess = true; // 提前定义 allSuccess，便于 finally 中统一收尾。
@@ -2216,22 +2497,8 @@ class FLAsyncTaskQueue {
                                 if (this.openLog) {
                                     FLLogger.info(`  [DELAY] ${task.name}: ${task.delay}s`);
                                 }
-                                await new Promise(resolve => {
-                                    const timer = setTimeout(resolve, task.delay * 1000);
-                                    if (this._cancellationToken) {
-                                        const checkCancelled = () => {
-                                            if (this._cancellationToken?.isCancelled) {
-                                                clearTimeout(timer);
-                                                resolve(null);
-                                            }
-                                            else {
-                                                setTimeout(checkCancelled, 100);
-                                            }
-                                        };
-                                        checkCancelled();
-                                    }
-                                });
-                                if (this._isCancelled)
+                                await this._waitDelayOrCancel(task.delay, this._cancellationToken);
+                                if (this._isCancelled || this._cancellationToken?.isCancelled)
                                     return false;
                             }
                             // 使用带超时和重试的执行方式。
@@ -2298,15 +2565,34 @@ class FLAsyncTaskQueue {
             // 确保日志分组被关闭，并记录最终状态。
             if (this.openLog) {
                 const status = this._isCancelled ? "CANCELLED" : (allSuccess ? "SUCCESS" : "FAILED");
-                // 关闭 group，让起始与结束日志处于同一层级。
                 FLLogger.groupEnd();
-                // 使用 CSS 样式突出结束日志。
-                FLLogger.info('%c[FINISH] ' + FLAsyncTaskExecuteMode[this._executeMode] + ' Queue: ' + this._name +
-                    ' - Status: ' + status + ', Total Cost: ' + (Date.now() - totalTime) + 'ms', 'font-weight: bold; color:rgb(0, 0, 0); background-color: #E8F5E9; padding: 2px 6px; border-radius: 3px;');
+                FLLogger.info(`[FINISH] ${FLAsyncTaskExecuteMode[this._executeMode]} Queue: ${this._name} - Status: ${status}, Total Cost: ${Date.now() - totalTime}ms`);
             }
             this._isRunning = false;
             this._isCancelled = false;
         }
+    }
+    _waitDelayOrCancel(delaySeconds, token) {
+        if (delaySeconds <= 0 || this._isCancelled || token?.isCancelled) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            let unsubscribeCancel = null;
+            const finish = () => {
+                if (unsubscribeCancel) {
+                    unsubscribeCancel();
+                    unsubscribeCancel = null;
+                }
+                resolve();
+            };
+            const timer = setTimeout(finish, delaySeconds * 1000);
+            if (token?.onCancel) {
+                unsubscribeCancel = token.onCancel(() => {
+                    clearTimeout(timer);
+                    finish();
+                });
+            }
+        });
     }
     /**
     * 根据预设执行模式运行队列。
@@ -2375,94 +2661,12 @@ class FLAsyncTaskQueue {
         return this._totalWeight;
     }
 }
-function testAsyncTask() {
-    // 创建顺序执行队列。
-    const sequenceQueue = FLAsyncTaskQueue.create("SequenceQueue", FLAsyncTaskExecuteMode.SEQUENCE);
-    sequenceQueue.append("Task1", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        progress(1);
-        return true;
-    });
-    sequenceQueue.append("Task2", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        progress(1);
-        return true;
-    });
-    // 创建并行执行队列。
-    const parallelQueue = FLAsyncTaskQueue.create("ParallelQueue", FLAsyncTaskExecuteMode.PARALLEL);
-    parallelQueue.append("TaskA", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        progress(1);
-        return true;
-    });
-    parallelQueue.append("TaskB", async (task, progress) => {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        progress(1);
-        return true;
-    });
-    // 统一使用 run 方法执行，无需区分顺序或并行。
-    sequenceQueue.run((progress) => {
-        FLLogger.info(`Sequence queue progress: ${Math.round(progress * 100)}%`);
-    }).then(success => {
-        FLLogger.info(`Sequence queue execution ${success ? 'succeeded' : 'failed'}`);
-    });
-    parallelQueue.run((progress) => {
-        FLLogger.info(`Parallel queue progress: ${Math.round(progress * 100)}%`);
-    }).then(success => {
-        FLLogger.info(`Parallel queue execution ${success ? 'succeeded' : 'failed'}`);
-    });
-    // 嵌套队列示例。
-    const mainQueue = FLAsyncTaskQueue.create("MainQueue");
-    mainQueue.appendQueue(sequenceQueue);
-    mainQueue.appendQueue(parallelQueue);
-    mainQueue.run((progress) => {
-        FLLogger.info(`Main queue progress: ${Math.round(progress * 100)}%`);
-    });
-    // 创建任务队列并配置最大并发数。
-    const queue = FLAsyncTaskQueue.create("OptimizedQueue", FLAsyncTaskExecuteMode.PARALLEL);
-    queue.maxConcurrentTasks = 5; // 限制最大并发数
-    queue.openLog = true; // 开启日志输出
-    // 创建取消令牌。
-    const token = queue.createCancellationToken();
-    // 添加带优先级、超时和重试的任务。
-    queue.append("HighPriorityTask", async (task, progress) => {
-        // 任务逻辑。
-        return true;
-    }, 1, 0, 100 // 高优先级
-    );
-    // 配置任务超时与重试。
-    const task = FLAsyncTaskData.create("RetryableTask", async (task, progress) => {
-        // 可能失败的任务逻辑。
-        return false;
-    }, 1);
-    task.timeout = 5; // 5 秒超时
-    task.retryCount = 3; // 失败后重试 3 次
-    task.retryDelay = 2; // 重试间隔 2 秒
-    // 执行队列。
-    queue.run((progress) => {
-        FLLogger.info(`Progress: ${Math.round(progress * 100)}%`);
-    }).then(success => {
-        FLLogger.info(`Execution ${success ? 'succeeded' : 'failed'}`);
-    });
-    // 需要时可以取消队列。
-    setTimeout(() => {
-        token.cancel();
-    }, 10000);
-}
 
-/*
- * @Author: Feeling
- * @Date: 2025-06-26 10:54:40
- * @LastEditTime: 2025-06-26 11:14:28
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\fl-async-task-queue\fl-async-task.ts
- * @Description: 封装 promise，防止重复调用 resolve 函数报错以及添加超时功能，可重复使用
-*/
 class FLAsyncTask {
-    _task;
+    _task = null;
     _isFinished = false;
-    _finishCallback;
-    _rejectCallback;
+    _finishCallback = null;
+    _rejectCallback = null;
     _timeout = 0;
     _timeoutTimer = null;
     clear() {
@@ -2471,10 +2675,7 @@ class FLAsyncTask {
         this._finishCallback = null;
         this._rejectCallback = null;
         this._timeout = 0;
-        if (this._timeoutTimer) {
-            clearTimeout(this._timeoutTimer);
-            this._timeoutTimer = null;
-        }
+        this._clearTimer();
     }
     get task() {
         return this._task;
@@ -2482,11 +2683,9 @@ class FLAsyncTask {
     static create(finishStatus, timeout) {
         const task = ReferencePool.acquire((FLAsyncTask));
         task._isFinished = finishStatus;
-        task._timeout = timeout;
+        task._timeout = timeout ?? 0;
         if (finishStatus) {
-            task._task = new Promise((resolve) => {
-                resolve(null);
-            });
+            task._task = Promise.resolve(null);
         }
         else {
             task._reset();
@@ -2498,46 +2697,44 @@ class FLAsyncTask {
             return;
         }
         if (finishStatus) {
-            this._finishCallback(data);
+            this._finishCallback?.(data);
         }
         else {
             this._isFinished = true;
-            this._rejectCallback(reason ?? new Error("Async task failed."));
+            const rejectFn = this._rejectCallback;
             this._finishCallback = null;
             this._rejectCallback = null;
-            if (this._timeoutTimer) {
-                clearTimeout(this._timeoutTimer);
-                this._timeoutTimer = null;
-            }
+            this._clearTimer();
+            rejectFn?.(reason ?? new Error("Async task failed."));
         }
     }
     _reset() {
         this._isFinished = false;
         this._task = new Promise((resolve, reject) => {
             this._finishCallback = (data) => {
-                resolve(data);
                 this._isFinished = true;
                 this._finishCallback = null;
                 this._rejectCallback = null;
-                if (this._timeoutTimer) {
-                    clearTimeout(this._timeoutTimer);
-                    this._timeoutTimer = null;
-                }
+                this._clearTimer();
+                resolve(data);
             };
             this._rejectCallback = (reason) => {
                 reject(reason);
             };
-            if (this._timeout) {
-                if (this._timeoutTimer) {
-                    clearTimeout(this._timeoutTimer);
-                    this._timeoutTimer = null;
-                }
-                this._timeoutTimer = setTimeout(() => {
+            if (this._timeout > 0 && typeof globalThis.setTimeout === "function") {
+                this._clearTimer();
+                this._timeoutTimer = globalThis.setTimeout(() => {
                     this._timeoutTimer = null;
                     this.finish(false, undefined, new Error("Async task timeout."));
                 }, this._timeout);
             }
         });
+    }
+    _clearTimer() {
+        if (this._timeoutTimer !== null && typeof globalThis.clearTimeout === "function") {
+            globalThis.clearTimeout(this._timeoutTimer);
+        }
+        this._timeoutTimer = null;
     }
 }
 
@@ -2672,24 +2869,24 @@ class FLAsyncTaskBase {
      */
     internalExecuteWithCompletion(taskData, progress) {
         this._taskData = taskData;
-        return new Promise(async (resolve) => {
+        return new Promise((resolve, reject) => {
             this._completionResolver = resolve;
-            try {
-                const originalResult = await this.execute(taskData, progress);
+            Promise.resolve()
+                .then(() => this.execute(taskData, progress))
+                .then((originalResult) => {
                 if (!this._isCompleted) {
                     this._isCompleted = true;
                     this._isSuccess = originalResult;
                     resolve(originalResult);
                 }
-            }
-            catch (error) {
+            })
+                .catch((error) => {
                 if (!this._isCompleted) {
                     this._isCompleted = true;
                     this._isSuccess = false;
-                    resolve(false);
+                    reject(error);
                 }
-                throw error;
-            }
+            });
         });
     }
     /**
@@ -2869,14 +3066,6 @@ class TypeNamePair {
 class IVariable {
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-16 15:03:48
- * @LastEditTime: 2025-03-23 12:46:41
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\variable\generic-variable.ts
- * @Description:
- */
 class Variable extends IVariable {
     _value;
     constructor() {
@@ -2884,7 +3073,7 @@ class Variable extends IVariable {
         this._value = null;
     }
     get type() {
-        if (!this._value) {
+        if (this._value === null || this._value === undefined) {
             throw new FlFrameworkException("Value is invalid.");
         }
         return this._value.constructor;
@@ -2905,7 +3094,7 @@ class Variable extends IVariable {
         this._value = null;
     }
     toString() {
-        if (!this._value) {
+        if (this._value === null || this._value === undefined) {
             throw new FlFrameworkException("Value is invalid.");
         }
         return this._value.toString();
@@ -2955,25 +3144,292 @@ class Stack {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-07-23 11:52:16
- * @LastEditTime: 2025-09-02 11:09:34
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\util\uuid-generator.ts
- * @Description: UUID生成器
+/**
+ * 自增序列号生成器。
  */
 class UUIDGenerator {
-    static _uuidMap = new Map();
+    static _uuidMapCache = null;
+    static get _uuidMap() {
+        return (this._uuidMapCache ??= new Map());
+    }
     static getNextUUID(name) {
-        if (!this._uuidMap.get(name)) {
+        const current = this._uuidMap.get(name);
+        if (!current) {
             this._uuidMap.set(name, 1);
             return 1;
         }
-        const nextId = this._uuidMap.get(name) + 1;
+        const nextId = current + 1;
         this._uuidMap.set(name, nextId);
         return nextId;
     }
+}
+
+let cachedEncoder;
+let cachedDecoder;
+function resolveNativeTextEncoder() {
+    if (cachedEncoder !== undefined) {
+        return cachedEncoder;
+    }
+    const EncoderCtor = globalThis.TextEncoder;
+    if (typeof EncoderCtor === "function") {
+        try {
+            cachedEncoder = new EncoderCtor();
+            return cachedEncoder;
+        }
+        catch {
+            cachedEncoder = null;
+            return null;
+        }
+    }
+    cachedEncoder = null;
+    return null;
+}
+function resolveNativeTextDecoder() {
+    if (cachedDecoder !== undefined) {
+        return cachedDecoder;
+    }
+    const DecoderCtor = globalThis.TextDecoder;
+    if (typeof DecoderCtor === "function") {
+        try {
+            cachedDecoder = new DecoderCtor();
+            return cachedDecoder;
+        }
+        catch {
+            cachedDecoder = null;
+            return null;
+        }
+    }
+    cachedDecoder = null;
+    return null;
+}
+/**
+ * 纯 TypeScript UTF-8 编码实现（不依赖宿主 `TextEncoder`）。
+ * 支持 BMP 字符、代理对（4 字节码点）及孤立代理项的安全替换（U+FFFD）。
+ * @param input 待编码字符串。
+ * @returns UTF-8 字节数组。
+ */
+function encodeUtf8Pure(input) {
+    if (!input) {
+        return new Uint8Array(0);
+    }
+    const bytes = [];
+    const length = input.length;
+    for (let i = 0; i < length; i++) {
+        let codePoint = input.charCodeAt(i);
+        if (codePoint >= 0xd800 && codePoint <= 0xdbff) {
+            if (i + 1 < length) {
+                const next = input.charCodeAt(i + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) {
+                    codePoint = ((codePoint - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+                    i++;
+                }
+                else {
+                    codePoint = 0xfffd;
+                }
+            }
+            else {
+                codePoint = 0xfffd;
+            }
+        }
+        else if (codePoint >= 0xdc00 && codePoint <= 0xdfff) {
+            codePoint = 0xfffd;
+        }
+        if (codePoint <= 0x7f) {
+            bytes.push(codePoint);
+        }
+        else if (codePoint <= 0x7ff) {
+            bytes.push(0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f));
+        }
+        else if (codePoint <= 0xffff) {
+            bytes.push(0xe0 | (codePoint >> 12), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+        }
+        else {
+            bytes.push(0xf0 | (codePoint >> 18), 0x80 | ((codePoint >> 12) & 0x3f), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+        }
+    }
+    return Uint8Array.from(bytes);
+}
+/**
+ * 纯 TypeScript UTF-8 解码实现（不依赖宿主 `TextDecoder`）。
+ * 遇到截断或非法字节序列时以 U+FFFD 安全替换，不会抛出运行时异常。
+ * @param input 二进制缓冲区或视图。
+ * @returns 解码后的字符串。
+ */
+function decodeUtf8Pure(input) {
+    const view = toUint8View(input);
+    const length = view.byteLength;
+    if (length === 0) {
+        return "";
+    }
+    const chunks = [];
+    const codeUnits = [];
+    const flushThreshold = 4096;
+    const pushCodePoint = (cp) => {
+        if (cp <= 0xffff) {
+            codeUnits.push(cp);
+        }
+        else {
+            const offset = cp - 0x10000;
+            codeUnits.push(0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff));
+        }
+        if (codeUnits.length >= flushThreshold) {
+            chunks.push(String.fromCharCode(...codeUnits));
+            codeUnits.length = 0;
+        }
+    };
+    let i = 0;
+    while (i < length) {
+        const b0 = view[i];
+        if (b0 <= 0x7f) {
+            pushCodePoint(b0);
+            i += 1;
+            continue;
+        }
+        if (b0 >= 0xc2 && b0 <= 0xdf) {
+            if (i + 1 < length) {
+                const b1 = view[i + 1];
+                if ((b1 & 0xc0) === 0x80) {
+                    pushCodePoint(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+                    i += 2;
+                    continue;
+                }
+            }
+            pushCodePoint(0xfffd);
+            i += 1;
+            continue;
+        }
+        if (b0 >= 0xe0 && b0 <= 0xef) {
+            if (i + 2 < length) {
+                const b1 = view[i + 1];
+                const b2 = view[i + 2];
+                const validFirstContinuation = (b0 === 0xe0 ? b1 >= 0xa0 && b1 <= 0xbf
+                    : b0 === 0xed ? b1 >= 0x80 && b1 <= 0x9f
+                        : (b1 & 0xc0) === 0x80);
+                if (validFirstContinuation && (b2 & 0xc0) === 0x80) {
+                    pushCodePoint(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+                    i += 3;
+                    continue;
+                }
+            }
+            pushCodePoint(0xfffd);
+            i += 1;
+            continue;
+        }
+        if (b0 >= 0xf0 && b0 <= 0xf4) {
+            if (i + 3 < length) {
+                const b1 = view[i + 1];
+                const b2 = view[i + 2];
+                const b3 = view[i + 3];
+                const validFirstContinuation = (b0 === 0xf0 ? b1 >= 0x90 && b1 <= 0xbf
+                    : b0 === 0xf4 ? b1 >= 0x80 && b1 <= 0x8f
+                        : (b1 & 0xc0) === 0x80);
+                if (validFirstContinuation && (b2 & 0xc0) === 0x80 && (b3 & 0xc0) === 0x80) {
+                    pushCodePoint(((b0 & 0x07) << 18)
+                        | ((b1 & 0x3f) << 12)
+                        | ((b2 & 0x3f) << 6)
+                        | (b3 & 0x3f));
+                    i += 4;
+                    continue;
+                }
+            }
+            pushCodePoint(0xfffd);
+            i += 1;
+            continue;
+        }
+        pushCodePoint(0xfffd);
+        i += 1;
+    }
+    if (codeUnits.length > 0) {
+        chunks.push(String.fromCharCode(...codeUnits));
+    }
+    return chunks.join("");
+}
+/**
+ * 跨引擎 VM 安全的 UTF-8 编码函数。
+ * 惰性优先使用宿主 `TextEncoder`，在 QuickJS / GodotJS / 小游戏裁剪环境中自动回退纯 TS 实现。
+ * @param input 待编码文本。
+ * @param options 编解码选项。
+ * @returns UTF-8 字节数组。
+ */
+function encodeUtf8(input, options) {
+    if (!options?.forceFallback) {
+        const encoder = resolveNativeTextEncoder();
+        if (encoder) {
+            return encoder.encode(input);
+        }
+    }
+    return encodeUtf8Pure(input);
+}
+/**
+ * 跨引擎 VM 安全的 UTF-8 解码函数。
+ * 惰性优先使用宿主 `TextDecoder`，在缺失 Web API 的宿主中自动回退纯 TS 实现。
+ * @param input 二进制缓冲区或视图。
+ * @param options 编解码选项。
+ * @returns 解码后的字符串。
+ */
+function decodeUtf8(input, options) {
+    if (!options?.forceFallback) {
+        const decoder = resolveNativeTextDecoder();
+        if (decoder) {
+            return decoder.decode(toUint8View(input));
+        }
+    }
+    return decodeUtf8Pure(input);
+}
+/**
+ * 计算字符串的 UTF-8 字节长度（零分配，不依赖 `TextEncoder` 或废弃的 `unescape`）。
+ * @param input 待计算文本。
+ * @returns UTF-8 编码后的字节数。
+ */
+function utf8ByteLength(input) {
+    if (!input) {
+        return 0;
+    }
+    let bytes = 0;
+    const length = input.length;
+    for (let i = 0; i < length; i++) {
+        const code = input.charCodeAt(i);
+        if (code <= 0x7f) {
+            bytes += 1;
+        }
+        else if (code <= 0x7ff) {
+            bytes += 2;
+        }
+        else if (code >= 0xd800 && code <= 0xdbff) {
+            if (i + 1 < length) {
+                const next = input.charCodeAt(i + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) {
+                    bytes += 4;
+                    i += 1;
+                    continue;
+                }
+            }
+            bytes += 3;
+        }
+        else {
+            bytes += 3;
+        }
+    }
+    return bytes;
+}
+/**
+ * 重置内部缓存的宿主 `TextEncoder` / `TextDecoder` 引用（供测试环境切换全局对象后刷新）。
+ */
+function resetUtf8NativeCodecCache() {
+    cachedEncoder = undefined;
+    cachedDecoder = undefined;
+}
+function toUint8View(input) {
+    if (input instanceof Uint8Array) {
+        return input;
+    }
+    if (ArrayBuffer.isView(input)) {
+        return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    }
+    if (input instanceof ArrayBuffer) {
+        return new Uint8Array(input);
+    }
+    return new Uint8Array(0);
 }
 
 /*
@@ -3123,8 +3579,8 @@ class Fsm extends FsmBase {
                 if (fsm._stateMap.has(type)) {
                     throw new FlFrameworkException(`FSM ${new TypeNamePair(owner.constructor, name).toString()} state ${type.name} is already exist.`);
                 }
-                fsm._stateMap.set(type, state);
                 state.onInit(fsm);
+                fsm._stateMap.set(type, state);
             });
         }
         catch (error) {
@@ -3151,7 +3607,7 @@ class Fsm extends FsmBase {
                 clearError ??= error;
             }
         });
-        this.name = null;
+        this.name = "";
         this._owner = null;
         this._stateMap.clear();
         if (this._dataMap) {
@@ -3214,7 +3670,7 @@ class Fsm extends FsmBase {
      * @returns 有限状态机状态。
      */
     getState(state) {
-        return this._stateMap.get(state);
+        return this._stateMap.get(state) ?? null;
     }
     /**
      * 获取有限状态机状态集合。
@@ -3254,7 +3710,7 @@ class Fsm extends FsmBase {
         if (!this._dataMap) {
             return null;
         }
-        return this._dataMap.get(key);
+        return this._dataMap.get(key) ?? null;
     }
     /**
      * 设置有限状态机数据。
@@ -3269,7 +3725,7 @@ class Fsm extends FsmBase {
             this._dataMap = new Map();
         }
         const oldData = this.getData(key);
-        if (oldData) {
+        if (oldData && oldData !== value) {
             ReferencePool.release(oldData);
         }
         this._dataMap.set(key, value);
@@ -3329,6 +3785,7 @@ class Fsm extends FsmBase {
         catch (error) {
             this._currentState = previousState;
             this._currentStateTime = previousStateTime;
+            previousState.onEnter(this);
             throw error;
         }
     }
@@ -3359,10 +3816,12 @@ class FsmModule extends FLFrameworkModule {
         this.shutdown();
     }
     _fsmMap;
+    _keyIndex;
     _tempFsmList;
     constructor() {
         super();
         this._fsmMap = new Map();
+        this._keyIndex = new Map();
         this._tempFsmList = [];
     }
     /**
@@ -3390,11 +3849,14 @@ class FsmModule extends FLFrameworkModule {
         if (this._fsmMap.size <= 0) {
             return;
         }
-        this._fsmMap.forEach((fsm) => {
+        for (const fsm of this._fsmMap.values()) {
             this._tempFsmList.push(fsm);
-        });
+        }
         for (let i = 0; i < this._tempFsmList.length; i++) {
             const fsm = this._tempFsmList[i];
+            if (fsm.isDestroyed) {
+                continue;
+            }
             fsm.update(elapseSeconds, realElapseSeconds);
         }
     }
@@ -3403,15 +3865,16 @@ class FsmModule extends FLFrameworkModule {
      */
     shutdown() {
         let shutdownError = null;
-        this._fsmMap.forEach((fsm) => {
+        for (const fsm of this._fsmMap.values()) {
             try {
                 fsm.shutdown();
             }
             catch (error) {
                 shutdownError ??= error;
             }
-        });
+        }
         this._fsmMap.clear();
+        this._keyIndex.clear();
         this._tempFsmList.length = 0;
         if (shutdownError != null) {
             throw shutdownError;
@@ -3424,7 +3887,10 @@ class FsmModule extends FLFrameworkModule {
      * @returns 是否存在匹配的状态机。
      */
     hasFsm(type, name) {
-        return this.internalHasFsm(new TypeNamePair(type, name));
+        if (!type) {
+            throw new FlFrameworkException("Type is invalid.");
+        }
+        return this.findIndexedKey(type, name) != null;
     }
     /**
      * 获取指定类型和名称的状态机。
@@ -3433,7 +3899,11 @@ class FsmModule extends FLFrameworkModule {
      * @returns 状态机实例；不存在时返回 `null`。
      */
     getFsm(type, name) {
-        return this.internalGetFsm(new TypeNamePair(type, name));
+        if (!type) {
+            throw new FlFrameworkException("Type is invalid.");
+        }
+        const key = this.findIndexedKey(type, name);
+        return (key ? this._fsmMap.get(key) ?? null : null);
     }
     /**
      * 获取全部状态机。
@@ -3467,14 +3937,18 @@ class FsmModule extends FLFrameworkModule {
         }
         else {
             fsmName = ""; // 默认名称为空字符串
-            states.unshift(name);
+            if (name !== undefined) {
+                states.unshift(name);
+            }
+        }
+        if (this.hasFsm(ownerType, fsmName)) {
+            const existingKey = this.findIndexedKey(ownerType, fsmName);
+            throw new FlFrameworkException(`FSM ${existingKey?.name ?? fsmName} already exists.`);
         }
         const typeNamePair = new TypeNamePair(ownerType, fsmName);
-        if (this.hasFsm(ownerType, fsmName)) {
-            throw new FlFrameworkException(`FSM ${typeNamePair.name} already exists.`);
-        }
         const fsm = Fsm.create(fsmName, owner, ...states);
         this._fsmMap.set(typeNamePair, fsm);
+        this.registerIndexedKey(ownerType, fsmName, typeNamePair);
         return fsm;
     }
     /**
@@ -3485,13 +3959,13 @@ class FsmModule extends FLFrameworkModule {
      */
     destroyFsm(arg1, arg2) {
         if (arg1 instanceof FsmBase) {
-            return this.internalDestroyFsm(new TypeNamePair(arg1.ownerType, arg1.name));
+            if (arg1.isDestroyed || !arg1.ownerType) {
+                return false;
+            }
+            return this.destroyByOwnerTypeAndName(arg1.ownerType, arg1.name);
         }
-        else if (typeof arg1 === "function" && typeof arg2 === "string") {
-            return this.internalDestroyFsm(new TypeNamePair(arg1, arg2));
-        }
-        else if (typeof arg1 === "function" && arg2 === undefined) {
-            return this.internalDestroyFsm(new TypeNamePair(arg1, ""));
+        else if (typeof arg1 === "function" && (typeof arg2 === "string" || arg2 === undefined)) {
+            return this.destroyByOwnerTypeAndName(arg1, arg2 ?? "");
         }
         throw new FlFrameworkException("Invalid arguments for destroyFsm.");
     }
@@ -3510,7 +3984,7 @@ class FsmModule extends FLFrameworkModule {
      */
     internalGetFsm(type) {
         const fsmKey = this.findTypeNamePair(type);
-        return fsmKey ? this._fsmMap.get(fsmKey) : null;
+        return fsmKey ? (this._fsmMap.get(fsmKey) ?? null) : null;
     }
     /**
      * 销毁内部状态机实例。
@@ -3522,6 +3996,48 @@ class FsmModule extends FLFrameworkModule {
         if (!fsmKey) {
             return false;
         }
+        return this.destroyByResolvedKey(fsmKey);
+    }
+    /**
+     * 根据语义键查找已注册的实际键实例。
+     * @param typeNamePair 状态机语义键。
+     * @returns 实际存储的键；未找到时返回 `null`。
+     */
+    findTypeNamePair(typeNamePair) {
+        if (!typeNamePair) {
+            return null;
+        }
+        return this.findIndexedKey(typeNamePair.type, typeNamePair.name);
+    }
+    findIndexedKey(type, name) {
+        return this._keyIndex.get(type)?.get(name ?? "") ?? null;
+    }
+    registerIndexedKey(type, name, key) {
+        let byName = this._keyIndex.get(type);
+        if (!byName) {
+            byName = new Map();
+            this._keyIndex.set(type, byName);
+        }
+        byName.set(name ?? "", key);
+    }
+    unregisterIndexedKey(key) {
+        const byName = this._keyIndex.get(key.type);
+        if (!byName) {
+            return;
+        }
+        byName.delete(key.name);
+        if (byName.size === 0) {
+            this._keyIndex.delete(key.type);
+        }
+    }
+    destroyByOwnerTypeAndName(type, name) {
+        const fsmKey = this.findIndexedKey(type, name);
+        if (!fsmKey) {
+            return false;
+        }
+        return this.destroyByResolvedKey(fsmKey);
+    }
+    destroyByResolvedKey(fsmKey) {
         const fsm = this._fsmMap.get(fsmKey);
         if (!fsm) {
             return false;
@@ -3534,23 +4050,11 @@ class FsmModule extends FLFrameworkModule {
             destroyError = error;
         }
         const deleted = this._fsmMap.delete(fsmKey);
+        this.unregisterIndexedKey(fsmKey);
         if (destroyError != null) {
             throw destroyError;
         }
         return deleted;
-    }
-    /**
-     * 根据语义键查找已注册的实际键实例。
-     * @param typeNamePair 状态机语义键。
-     * @returns 实际存储的键；未找到时返回 `null`。
-     */
-    findTypeNamePair(typeNamePair) {
-        for (const key of this._fsmMap.keys()) {
-            if (key.equals(typeNamePair)) {
-                return key;
-            }
-        }
-        return null;
     }
 }
 
@@ -3563,30 +4067,24 @@ class FsmModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$m = /*#__PURE__*/Object.freeze({
+var index$q = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FsmBase: FsmBase,
     FsmModule: FsmModule,
     FsmState: FsmState
 });
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 14:21:01
- * @LastEditTime: 2025-03-31 17:22:13
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\event-pool\base-event-args.ts
- * @Description:
+/**
+ * 事件参数抽象基类。
  */
 class BaseEventArgs extends Identifiable {
-    static EVENT_ID = BaseEventArgs.typeId;
+    static EVENT_ID = Symbol("BaseEventArgs");
     /**
-     * 事件类型编号
+     * 事件类型唯一标识。
      */
     get id() {
         return this.typeId;
     }
-    ;
 }
 
 /*
@@ -3624,7 +4122,7 @@ class FLFrameworkLinkedListRange {
             return 0;
         }
         let count = 0;
-        for (let node = this._first; node !== this._terminal; node = node.next) {
+        for (let node = this._first; node && node !== this._terminal; node = node.next) {
             count++;
         }
         return count;
@@ -3691,14 +4189,6 @@ class Enumerator {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-19 11:42:56
- * @LastEditTime: 2025-03-23 12:49:40
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\framework\core\fl-framework-multi-map.ts
- * @Description: 游戏框架多值字典类。
- */
 class FLFrameworkMultiMap {
     _linkedList;
     _keyMap;
@@ -3717,17 +4207,16 @@ class FLFrameworkMultiMap {
         this._linkedList.clear();
     }
     contains(key, value) {
-        if (value) {
-            if (!this._keyMap.has(key)) {
-                return false;
-            }
-            return this._keyMap.get(key).contains(value);
+        if (arguments.length >= 2 && value !== undefined) {
+            const range = this._keyMap.get(key);
+            return range ? range.contains(value) : false;
         }
         return this._keyMap.has(key);
     }
     add(key, value) {
-        if (this._keyMap.has(key)) {
-            this._linkedList.addBefore(this._keyMap.get(key).terminal, value);
+        const existingRange = this._keyMap.get(key);
+        if (existingRange) {
+            this._linkedList.addBefore(existingRange.terminal, value);
         }
         else {
             const first = this._linkedList.addLast(value);
@@ -3737,40 +4226,41 @@ class FLFrameworkMultiMap {
         }
     }
     remove(key, value) {
-        if (value) {
-            const linkedListRange = this._keyMap.get(key);
-            if (!linkedListRange) {
-                return false;
-            }
-            for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
-                if (current.value === value) {
-                    const isFirst = linkedListRange.first === current;
-                    const next = current.next;
-                    if (linkedListRange.terminal === next && isFirst) {
-                        this._linkedList.remove(current);
-                        this._linkedList.remove(linkedListRange.terminal);
-                        this._keyMap.delete(key);
-                        return true;
-                    }
-                    if (isFirst) {
-                        this._keyMap.set(key, new FLFrameworkLinkedListRange(next, linkedListRange.terminal));
-                    }
+        if (arguments.length < 2 || value === undefined) {
+            return false;
+        }
+        const linkedListRange = this._keyMap.get(key);
+        if (!linkedListRange) {
+            return false;
+        }
+        for (let current = linkedListRange.first; current != null && current != linkedListRange.terminal; current = current.next) {
+            if (current.value === value) {
+                const isFirst = linkedListRange.first === current;
+                const next = current.next;
+                if (linkedListRange.terminal === next && isFirst) {
                     this._linkedList.remove(current);
+                    this._linkedList.remove(linkedListRange.terminal);
+                    this._keyMap.delete(key);
                     return true;
                 }
+                if (isFirst && next) {
+                    this._keyMap.set(key, new FLFrameworkLinkedListRange(next, linkedListRange.terminal));
+                }
+                this._linkedList.remove(current);
+                return true;
             }
         }
         return false;
     }
     removeAll(key) {
-        if (this._keyMap.has(key)) {
-            const linkedListRange = this._keyMap.get(key);
+        const linkedListRange = this._keyMap.get(key);
+        if (linkedListRange) {
             this._keyMap.delete(key);
             let current = linkedListRange.first;
             while (current != null) {
-                let next = current != linkedListRange.terminal ? current.next : null;
+                const nextNode = current != linkedListRange.terminal ? current.next : null;
                 this._linkedList.remove(current);
-                current = next;
+                current = nextNode;
             }
             return true;
         }
@@ -3829,6 +4319,7 @@ class EventPool {
     _eventQueue;
     _cacheNodeMap;
     _tempNodeMap;
+    _ownerSubscriptions;
     _eventPoolModeType;
     _defaultEventHandler;
     constructor(eventPoolModeType) {
@@ -3836,6 +4327,7 @@ class EventPool {
         this._eventQueue = new Queue();
         this._cacheNodeMap = new Map();
         this._tempNodeMap = new Map();
+        this._ownerSubscriptions = new Map();
         this._eventPoolModeType = eventPoolModeType;
         this._defaultEventHandler = null;
     }
@@ -3854,9 +4346,11 @@ class EventPool {
     update(elapseSeconds, realElapseSeconds) {
         if (this._eventQueue.size > 0) {
             let updateError = null;
-            let event;
             while (this._eventQueue.size > 0) {
-                event = this._eventQueue.dequeue();
+                const event = this._eventQueue.dequeue();
+                if (!event) {
+                    continue;
+                }
                 try {
                     this.handleEvent(event.sender, event.eventArgs);
                 }
@@ -3877,6 +4371,7 @@ class EventPool {
         this._eventHandlerMap.clear();
         this._cacheNodeMap.clear();
         this._tempNodeMap.clear();
+        this._ownerSubscriptions.clear();
         this._defaultEventHandler = null;
     }
     clear() {
@@ -3902,12 +4397,13 @@ class EventPool {
         return this._eventHandlerMap.contains(id, handler);
     }
     /**
-     * @description: 订阅事件处理函数。
-     * @param {number} id 事件类型编号。
-     * @param {FLEventHandler<T>} handler 要订阅的事件处理函数。
-     * @return {*}
+     * 订阅事件处理函数，返回幂等取消订阅闭包。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 要订阅的事件处理函数。
+     * @param owner 可选宿主对象或字符串标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+     * @returns 幂等退订函数。
      */
-    subscribe(id, handler) {
+    subscribe(id, handler, owner) {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
@@ -3915,41 +4411,128 @@ class EventPool {
             this._eventHandlerMap.add(id, handler);
         }
         else if ((this._eventPoolModeType & 2 /* EventPoolModeType.AllowMultiHandler */) !== 2 /* EventPoolModeType.AllowMultiHandler */) {
-            throw new FlFrameworkException(`Event ${id.description} not allow multi handler.`);
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow multi handler.`);
         }
         else if ((this._eventPoolModeType & 4 /* EventPoolModeType.AllowDuplicateHandler */) !== 4 /* EventPoolModeType.AllowDuplicateHandler */ && this.check(id, handler)) {
-            throw new FlFrameworkException(`Event ${id.description} not allow duplicate handler.`);
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not allow duplicate handler.`);
         }
         else {
             this._eventHandlerMap.add(id, handler);
         }
+        if (owner != null) {
+            let list = this._ownerSubscriptions.get(owner);
+            if (!list) {
+                list = [];
+                this._ownerSubscriptions.set(owner, list);
+            }
+            list.push({ id, handler });
+        }
+        let unsubscribed = false;
+        return () => {
+            if (unsubscribed) {
+                return;
+            }
+            unsubscribed = true;
+            this.tryUnsubscribe(id, handler, owner);
+        };
     }
     /**
-     * @description: 取消订阅事件处理函数。
-     * @param {number} id 事件类型编号。
-     * @param {FLEventHandler<T>} handler 要取消订阅的事件处理函数。
-     * @return {*}
+     * 尝试移除事件处理函数（不抛异常）。
+     * @param id 事件标识。
+     * @param handler 要移除的事件处理函数。
+     * @param owner 可选宿主对象。
+     * @returns 实际移除成功时返回 `true`。
+     */
+    tryUnsubscribe(id, handler, owner) {
+        if (!handler) {
+            return false;
+        }
+        if (this._cacheNodeMap.size > 0) {
+            for (const [key, node] of this._cacheNodeMap) {
+                if (node && key?.id === id && node.value === handler) {
+                    this._tempNodeMap.set(key, node.next);
+                }
+            }
+            if (this._tempNodeMap.size > 0) {
+                for (const [key, node] of this._tempNodeMap) {
+                    this._cacheNodeMap.set(key, node);
+                }
+                this._tempNodeMap.clear();
+            }
+        }
+        const removed = this._eventHandlerMap.remove(id, handler);
+        if (removed) {
+            this.removeOwnerSubscriptionRecord(id, handler, owner);
+        }
+        return removed;
+    }
+    /**
+     * 取消订阅事件处理函数（未找到时抛出异常）。
+     * @param id 事件类型编号。
+     * @param handler 要取消订阅的事件处理函数。
      */
     unsubscribe(id, handler) {
         if (!handler) {
             throw new FlFrameworkException("Event handler is invalid.");
         }
-        if (this._cacheNodeMap.size > 0) {
-            this._cacheNodeMap.forEach((node, key) => {
-                if (node && node.value === handler) {
-                    this._tempNodeMap.set(key, node.next);
-                }
-            });
-            if (this._tempNodeMap.size > 0) {
-                this._tempNodeMap.forEach((node, key) => {
-                    this._cacheNodeMap.set(key, node);
-                });
-                this._tempNodeMap.clear();
+        if (!this.tryUnsubscribe(id, handler)) {
+            throw new FlFrameworkException(`Event ${String(id.description ?? id)} not exists specified handler.`);
+        }
+    }
+    /**
+     * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+     * @param owner 宿主对象或字符串标识。
+     * @returns 实际退订的监听器数量。
+     */
+    unsubscribeByOwner(owner) {
+        if (owner == null) {
+            return 0;
+        }
+        const records = this._ownerSubscriptions.get(owner);
+        if (!records || records.length === 0) {
+            this._ownerSubscriptions.delete(owner);
+            return 0;
+        }
+        this._ownerSubscriptions.delete(owner);
+        let removedCount = 0;
+        for (let i = 0; i < records.length; i++) {
+            const record = records[i];
+            if (this.tryUnsubscribe(record.id, record.handler)) {
+                removedCount++;
             }
         }
-        if (!this._eventHandlerMap.remove(id, handler)) {
-            throw new FlFrameworkException(`Event ${id.description} not exists specified handler.`);
+        return removedCount;
+    }
+    removeOwnerSubscriptionRecord(id, handler, ownerHint) {
+        if (this._ownerSubscriptions.size === 0) {
+            return;
         }
+        if (ownerHint != null) {
+            const list = this._ownerSubscriptions.get(ownerHint);
+            if (list && this.spliceSingleRecord(list, id, handler)) {
+                if (list.length === 0) {
+                    this._ownerSubscriptions.delete(ownerHint);
+                }
+                return;
+            }
+        }
+        for (const [owner, list] of this._ownerSubscriptions) {
+            if (this.spliceSingleRecord(list, id, handler)) {
+                if (list.length === 0) {
+                    this._ownerSubscriptions.delete(owner);
+                }
+                return;
+            }
+        }
+    }
+    spliceSingleRecord(list, id, handler) {
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id && list[i].handler === handler) {
+                list.splice(i, 1);
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * @description: 设置默认事件处理函数。
@@ -4025,6 +4608,10 @@ class EventPool {
     }
 }
 
+/**
+ * 事件管理模块。
+ * 支持幂等退订闭包、按宿主对象批量清理（`unsubscribeByOwner`）以及安全尝试退订（`tryUnsubscribe`）。
+ */
 class EventModule extends FLFrameworkModule {
     _eventPool;
     constructor() {
@@ -4046,56 +4633,80 @@ class EventModule extends FLFrameworkModule {
         return 100;
     }
     /**
-     * 轮询事件
-     * @param elapseSeconds 逻辑流逝时间
-     * @param realElapseSeconds 真实流逝时间
+     * 轮询事件队列。
+     * @param elapseSeconds 逻辑流逝时间。
+     * @param realElapseSeconds 真实流逝时间。
      */
     update(elapseSeconds, realElapseSeconds) {
         this._eventPool.update(elapseSeconds, realElapseSeconds);
     }
+    /**
+     * 关闭并清空事件池与全部监听。
+     */
     shutdown() {
         this._eventPool.shutDown();
     }
     /**
-     * 获取事件处理器数量
-     * @param id 事件id
+     * 获取指定事件 ID 下注册的处理器数量。
+     * @param id 事件标识（`symbol`）。
+     * @returns 处理器数量。
      */
     count(id) {
         return this._eventPool.getCount(id);
     }
     /**
-     * 检查事件处理器是否存在
-     * @param id 事件id
-     * @param handler 事件处理器
+     * 检查事件处理器是否存在。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理器。
+     * @returns 已注册时返回 `true`。
      */
     check(id, handler) {
         return this._eventPool.check(id, handler);
     }
     /**
-     * 订阅事件处理函数。
-     * @param id
-     * @param handler
+     * 订阅事件处理函数，返回幂等取消订阅闭包。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理函数。
+     * @param owner 可选宿主对象或标识（可通过 `unsubscribeByOwner(owner)` 批量清理）。
+     * @returns 幂等取消订阅闭包。
      */
-    subscribe(id, handler) {
-        this._eventPool.subscribe(id, handler);
+    subscribe(id, handler, owner) {
+        return this._eventPool.subscribe(id, handler, owner);
     }
     /**
-     * 移除事件处理函数。
-     * @param id
-     * @param handler
+     * 移除事件处理函数（未找到时抛出异常）。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理函数。
      */
     unsubscribe(id, handler) {
         this._eventPool.unsubscribe(id, handler);
     }
     /**
+     * 安全尝试移除事件处理函数（未找到时不抛异常）。
+     * @param id 事件标识（`symbol`）。
+     * @param handler 事件处理函数。
+     * @returns 移除成功时返回 `true`。
+     */
+    tryUnsubscribe(id, handler) {
+        return this._eventPool.tryUnsubscribe(id, handler);
+    }
+    /**
+     * 批量退订绑定到指定宿主对象或标识的全部事件监听器。
+     * @param owner 业务宿主对象或标识。
+     * @returns 实际退订的监听器数量。
+     */
+    unsubscribeByOwner(owner) {
+        return this._eventPool.unsubscribeByOwner(owner);
+    }
+    /**
      * 设置默认事件处理函数。
-     * @param handler
+     * @param handler 默认事件处理函数。
      */
     setDefaultHandler(handler) {
         this._eventPool.setDefaultHandler(handler);
     }
     /**
-     * 触发事件。(下一帧触发)
+     * 触发事件（下一帧触发）。
      * @param sender 事件发送者。
      * @param eventArgs 事件参数。
      */
@@ -4103,7 +4714,7 @@ class EventModule extends FLFrameworkModule {
         this._eventPool.fire(sender, eventArgs);
     }
     /**
-     * 触发事件。(立即触发)
+     * 触发事件（立即触发）。
      * @param sender 事件发送者。
      * @param eventArgs 事件参数。
      */
@@ -4121,7 +4732,7 @@ class EventModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$l = /*#__PURE__*/Object.freeze({
+var index$p = /*#__PURE__*/Object.freeze({
     __proto__: null,
     EventModule: EventModule,
     GameEventArgs: GameEventArgs
@@ -4131,7 +4742,7 @@ var index$l = /*#__PURE__*/Object.freeze({
  * Bundle 释放策略。
  */
 var FLBundleReleasePolicy;
-(function (FLBundleReleasePolicy) {
+/*#__PURE__*/ (function (FLBundleReleasePolicy) {
     /**
      * 常驻策略。
      * 不参与自动卸载，也不允许在非强制模式下手动卸载。
@@ -4153,7 +4764,7 @@ var FLBundleReleasePolicy;
  * 资源记录状态。
  */
 var FLAssetRecordState;
-(function (FLAssetRecordState) {
+/*#__PURE__*/ (function (FLAssetRecordState) {
     /**
      * 已加载，但当前还没有被任何 scope 持有。
      */
@@ -4205,6 +4816,7 @@ class FLAssetLease {
 class FLAssetRecord {
     _ownerRefCounts = new Map();
     _parentAssetKeys = new Set();
+    _refCount = 0;
     _state = FLAssetRecordState.Loaded;
     _lastAccessTime = Date.now();
     _releasedAt = null;
@@ -4233,11 +4845,7 @@ class FLAssetRecord {
         return this._isBackendRetained;
     }
     get refCount() {
-        let total = 0;
-        for (const count of this._ownerRefCounts.values()) {
-            total += count;
-        }
-        return total;
+        return this._refCount;
     }
     get isHistoryRecord() {
         return this._state === FLAssetRecordState.Released;
@@ -4286,10 +4894,11 @@ class FLAssetRecord {
         this.touch();
     }
     retain(scopeId) {
-        const refCountBefore = this.refCount;
+        const refCountBefore = this._refCount;
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         this._ownerRefCounts.set(scopeId, currentCount + 1);
         const refCountAfter = refCountBefore + 1;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(FLAssetRecordState.Retained);
         return { refCountBefore, refCountAfter };
@@ -4298,41 +4907,46 @@ class FLAssetRecord {
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         if (currentCount <= 0) {
             return {
-                refCountAfter: this.refCount,
-                refCountBefore: this.refCount,
-                released: false
+                refCountAfter: this._refCount,
+                refCountBefore: this._refCount,
+                released: false,
+                scopeExhausted: false
             };
         }
-        const refCountBefore = this.refCount;
-        if (currentCount === 1) {
+        const refCountBefore = this._refCount;
+        const scopeExhausted = currentCount === 1;
+        if (scopeExhausted) {
             this._ownerRefCounts.delete(scopeId);
         }
         else {
             this._ownerRefCounts.set(scopeId, currentCount - 1);
         }
         const refCountAfter = refCountBefore - 1;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(refCountAfter > 0 ? FLAssetRecordState.Retained : FLAssetRecordState.Idle);
-        return { refCountBefore, refCountAfter, released: true };
+        return { refCountBefore, refCountAfter, released: true, scopeExhausted };
     }
     releaseScope(scopeId) {
         const currentCount = this._ownerRefCounts.get(scopeId) ?? 0;
         if (currentCount <= 0) {
             return {
-                refCountAfter: this.refCount,
-                refCountBefore: this.refCount,
+                refCountAfter: this._refCount,
+                refCountBefore: this._refCount,
                 releasedCount: 0
             };
         }
-        const refCountBefore = this.refCount;
+        const refCountBefore = this._refCount;
         this._ownerRefCounts.delete(scopeId);
         const refCountAfter = refCountBefore - currentCount;
+        this._refCount = refCountAfter;
         this.touch();
         this.setState(refCountAfter > 0 ? FLAssetRecordState.Retained : FLAssetRecordState.Idle);
         return { refCountBefore, refCountAfter, releasedCount: currentCount };
     }
     markReleased() {
         this._ownerRefCounts.clear();
+        this._refCount = 0;
         this._parentAssetKeys.clear();
         this._isBackendRetained = false;
         this.enterReleasedHistory();
@@ -4374,6 +4988,7 @@ class FLAssetRecord {
 class FLAssetScope {
     _onDispose;
     _isDisposed = false;
+    _ownedAssetKeys = new Set();
     id;
     name;
     constructor(id, name, _onDispose) {
@@ -4383,6 +4998,20 @@ class FLAssetScope {
     }
     get isDisposed() {
         return this._isDisposed;
+    }
+    get ownedAssetKeys() {
+        return this._ownedAssetKeys;
+    }
+    addAssetKey(assetKey) {
+        if (assetKey) {
+            this._ownedAssetKeys.add(assetKey);
+        }
+    }
+    removeAssetKey(assetKey) {
+        this._ownedAssetKeys.delete(assetKey);
+    }
+    clearAssetKeys() {
+        this._ownedAssetKeys.clear();
     }
     markDisposed() {
         this._isDisposed = true;
@@ -4398,6 +5027,7 @@ class FLAssetScope {
 class FLBundleRecord {
     _assetKeys = new Set();
     _bundle = null;
+    _isBackendRetained = false;
     _lastAccessTime = Date.now();
     _policy;
     _refCount = 0;
@@ -4412,6 +5042,12 @@ class FLBundleRecord {
     }
     get bundle() {
         return this._bundle;
+    }
+    get isBackendRetained() {
+        return this._isBackendRetained;
+    }
+    setBackendRetained(value) {
+        this._isBackendRetained = Boolean(value);
     }
     get lastAccessTime() {
         return this._lastAccessTime;
@@ -4434,6 +5070,7 @@ class FLBundleRecord {
     }
     clearBundle() {
         this._bundle = null;
+        this._isBackendRetained = false;
         this.touch();
     }
     addAssetKey(assetKey) {
@@ -4519,12 +5156,34 @@ class FLAssetModule extends FLFrameworkModule {
     _assetDependencyMap = new Map();
     _assetReleaseCallbackMap = new Map();
     _bundleReleasePolicyMap = new Map();
+    _bundleActiveAssetKeyMap = new Map();
     _diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+    _assetBudgetProfile = null;
     _assetIdleReleaseSeconds = 0;
     _bundleIdleReleaseSeconds = 0;
+    _assetIdleSweepIntervalSeconds = 1;
+    _bundleIdleSweepIntervalSeconds = 1;
+    _diagnosticsPruneIntervalSeconds = 1;
+    _assetIdleSweepIterator = null;
+    _assetIdleSweepBatchSize = 128;
+    _nextAssetIdleSweepAt = 0;
+    _nextBundleIdleSweepAt = 0;
+    _nextDiagnosticsPruneAt = 0;
     _defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
     _nextScopeId = 1;
+    _lifecycleEpoch = 0;
+    _assetTypeTokenMap = new WeakMap();
+    _assetTypeNameOwnerMap = new Map();
+    _nextAssetTypeTokenId = 1;
+    constructor() {
+        super();
+        this.priority = 95;
+    }
+    get diagnosticModuleId() {
+        return "asset";
+    }
     init() {
+        this._lifecycleEpoch++;
         this._assetCache.clear();
         this._assetAliasCache.clear();
         this._assetAliasSourceMap.clear();
@@ -4535,15 +5194,25 @@ class FLAssetModule extends FLFrameworkModule {
         this._assetDependencyMap.clear();
         this._assetReleaseCallbackMap.clear();
         this._bundleReleasePolicyMap.clear();
+        this._bundleActiveAssetKeyMap.clear();
+        this._assetTypeTokenMap = new WeakMap();
+        this._assetTypeNameOwnerMap.clear();
+        this._nextAssetTypeTokenId = 1;
+        this.resetAssetIdleSweepCursor();
         this._assetHelper = null;
         this._releaseBackend = new EmptyAssetReleaseBackend();
         this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+        this._assetBudgetProfile = null;
         this._assetIdleReleaseSeconds = 0;
         this._bundleIdleReleaseSeconds = 0;
+        this._nextAssetIdleSweepAt = 0;
+        this._nextBundleIdleSweepAt = 0;
+        this._nextDiagnosticsPruneAt = 0;
         this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         this._nextScopeId = 1;
     }
     destroy() {
+        this._lifecycleEpoch++;
         const errorCollector = new FLErrorCollector();
         try {
             for (const scope of Array.from(this._assetScopeMap.values())) {
@@ -4571,11 +5240,20 @@ class FLAssetModule extends FLFrameworkModule {
             this._assetDependencyMap.clear();
             this._assetReleaseCallbackMap.clear();
             this._bundleReleasePolicyMap.clear();
+            this._bundleActiveAssetKeyMap.clear();
+            this._assetTypeTokenMap = new WeakMap();
+            this._assetTypeNameOwnerMap.clear();
+            this._nextAssetTypeTokenId = 1;
+            this.resetAssetIdleSweepCursor();
             this._assetHelper = null;
             this._releaseBackend = new EmptyAssetReleaseBackend();
             this._diagnosticsRetentionConfig = FLAssetModule.createDefaultDiagnosticsRetentionConfig();
+            this._assetBudgetProfile = null;
             this._assetIdleReleaseSeconds = 0;
             this._bundleIdleReleaseSeconds = 0;
+            this._nextAssetIdleSweepAt = 0;
+            this._nextBundleIdleSweepAt = 0;
+            this._nextDiagnosticsPruneAt = 0;
             this._defaultBundleReleasePolicy = FLBundleReleasePolicy.IdleUnload;
         }
         errorCollector.throwIfAny();
@@ -4607,6 +5285,7 @@ class FLAssetModule extends FLFrameworkModule {
             ...this._diagnosticsRetentionConfig,
             releasedHistoryRetentionSeconds: seconds
         };
+        this._nextDiagnosticsPruneAt = 0;
         this.pruneReleasedHistoryRecords();
     }
     /**
@@ -4622,6 +5301,7 @@ class FLAssetModule extends FLFrameworkModule {
             ...this._diagnosticsRetentionConfig,
             maxReleasedHistoryCount: count
         };
+        this._nextDiagnosticsPruneAt = 0;
         this.pruneReleasedHistoryRecords();
     }
     /**
@@ -4634,7 +5314,59 @@ class FLAssetModule extends FLFrameworkModule {
             defaultIncludeReleasedHistory: !!include
         };
     }
+    setAssetBudgetProfile(profile) {
+        this._assetBudgetProfile = profile ? { ...profile } : null;
+    }
+    getAssetBudgetProfile() {
+        return this._assetBudgetProfile ? { ...this._assetBudgetProfile } : null;
+    }
+    getAssetBudgetStatus() {
+        const assetGraph = this.buildSnapshotAssetGraph(this.resolveDiagnosticsSnapshotOptions({ includeReleasedHistory: false }));
+        const bundleGraph = this.buildSnapshotBundleGraph(assetGraph);
+        const summary = this.buildDiagnosticsSummary(assetGraph, bundleGraph, this.dumpScopeInfos());
+        return this.buildAssetBudgetStatus(summary);
+    }
+    runLowMemoryCleanup(level = "warning") {
+        if (level !== "warning" && level !== "critical") {
+            throw new FlFrameworkException("Low memory cleanup level is invalid.");
+        }
+        const before = this.getAssetBudgetStatus();
+        const releasedAssetKeys = [];
+        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+            if (this.releaseIdleAssetRecord(assetKey, record)) {
+                releasedAssetKeys.push(assetKey);
+            }
+        }
+        const releasedBundleNames = this.releaseUnusedBundles(level === "critical");
+        const after = this.getAssetBudgetStatus();
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                afterSeverity: after.severity,
+                beforeSeverity: before.severity,
+                level,
+                releasedAssetCount: releasedAssetKeys.length,
+                releasedBundleCount: releasedBundleNames.length
+            },
+            name: "asset.low_memory.cleanup",
+            ownerId: "asset-budget",
+            ownerType: "asset",
+            severity: after.severity === "critical" ? "error" : after.severity === "warning" ? "warning" : "info",
+            source: "FLAssetModule",
+            tags: ["asset", "budget", "low-memory"]
+        });
+        return {
+            after,
+            before,
+            level,
+            releasedAssetKeys,
+            releasedBundleNames
+        };
+    }
     addLoadAssetAgentHelper(helper) {
+        this._assetHelper = helper;
+    }
+    setLoadAssetAgentHelper(helper) {
         this._assetHelper = helper;
     }
     setReleaseBackend(backend) {
@@ -4649,6 +5381,17 @@ class FLAssetModule extends FLFrameworkModule {
             throw new FlFrameworkException("Asset idle release seconds is invalid.");
         }
         this._assetIdleReleaseSeconds = seconds;
+        this._nextAssetIdleSweepAt = 0;
+        this.resetAssetIdleSweepCursor();
+        if (seconds <= 0) {
+            for (const record of this._assetRecordMap.values()) {
+                if (record.kind !== "bundle" && record.refCount <= 0 && record.asset && record.isBackendRetained) {
+                    this._releaseBackend.releaseAsset(record.asset);
+                    record.setBackendRetained(false);
+                    this.upsertAssetProfilerAttribution(record);
+                }
+            }
+        }
     }
     /**
      * 设置 bundle 空闲清理窗口。
@@ -4659,6 +5402,7 @@ class FLAssetModule extends FLFrameworkModule {
             throw new FlFrameworkException("Bundle idle release seconds is invalid.");
         }
         this._bundleIdleReleaseSeconds = seconds;
+        this._nextBundleIdleSweepAt = 0;
     }
     /**
      * 设置默认 bundle 释放策略。
@@ -4730,9 +5474,18 @@ class FLAssetModule extends FLFrameworkModule {
     }
     update(_elapseSeconds, _realElapseSec) {
         const now = Date.now();
-        this.sweepIdleAssets(now);
-        this.sweepIdleBundles(now);
-        this.pruneReleasedHistoryRecords(now);
+        if (this.shouldRunTimedSweep(now, this._nextAssetIdleSweepAt, this._assetIdleReleaseSeconds)) {
+            this._nextAssetIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._assetIdleReleaseSeconds, this._assetIdleSweepIntervalSeconds));
+            this.sweepIdleAssets(now);
+        }
+        if (this.shouldRunTimedSweep(now, this._nextBundleIdleSweepAt, this._bundleIdleReleaseSeconds)) {
+            this._nextBundleIdleSweepAt = this.resolveNextSweepAt(now, this.resolveIdleSweepIntervalSeconds(this._bundleIdleReleaseSeconds, this._bundleIdleSweepIntervalSeconds));
+            this.sweepIdleBundles(now);
+        }
+        if (this.shouldRunDiagnosticsPrune(now)) {
+            this._nextDiagnosticsPruneAt = this.resolveNextSweepAt(now, this._diagnosticsPruneIntervalSeconds);
+            this.pruneReleasedHistoryRecords(now);
+        }
     }
     createAssetScope(name) {
         if (!name) {
@@ -4753,7 +5506,11 @@ class FLAssetModule extends FLFrameworkModule {
             return false;
         }
         scope.markDisposed();
-        for (const record of this._assetRecordMap.values()) {
+        for (const assetKey of scope.ownedAssetKeys) {
+            const record = this._assetRecordMap.get(assetKey);
+            if (!record) {
+                continue;
+            }
             const releaseResult = record.releaseScope(scopeId);
             if (releaseResult.releasedCount <= 0) {
                 continue;
@@ -4761,6 +5518,7 @@ class FLAssetModule extends FLFrameworkModule {
             this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
             this.releaseTrackedLeases(record.assetKey, scopeId);
         }
+        scope.clearAssetKeys();
         this._assetScopeMap.delete(scopeId);
         return true;
     }
@@ -4788,6 +5546,7 @@ class FLAssetModule extends FLFrameworkModule {
             return null;
         }
         const retainResult = record.retain(scopeId);
+        scope.addAssetKey(record.assetKey);
         this.afterRecordRetain(record, retainResult.refCountBefore, retainResult.refCountAfter);
         let lease;
         lease = new FLAssetLease(record.assetKey, record.asset, scopeId, () => this.releaseAsset(lease));
@@ -4803,6 +5562,9 @@ class FLAssetModule extends FLFrameworkModule {
             const releaseResult = record.release(assetOrLease.scopeId);
             if (!releaseResult.released) {
                 return false;
+            }
+            if (releaseResult.scopeExhausted) {
+                this._assetScopeMap.get(assetOrLease.scopeId)?.removeAssetKey(record.assetKey);
             }
             this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
             this.unregisterTrackedLease(assetOrLease);
@@ -4820,6 +5582,9 @@ class FLAssetModule extends FLFrameworkModule {
         const releaseResult = record.release(scopeId);
         if (!releaseResult.released) {
             return false;
+        }
+        if (releaseResult.scopeExhausted) {
+            this._assetScopeMap.get(scopeId)?.removeAssetKey(record.assetKey);
         }
         this.afterRecordRelease(record, releaseResult.refCountBefore, releaseResult.refCountAfter);
         this.releaseOneTrackedLease(record.assetKey, scopeId);
@@ -4850,9 +5615,10 @@ class FLAssetModule extends FLFrameworkModule {
             return null;
         }
         const assetKeys = [];
-        for (const record of this._assetRecordMap.values()) {
-            if (record.ownerScopeIds.includes(scopeId)) {
-                assetKeys.push(record.assetKey);
+        for (const assetKey of scope.ownedAssetKeys) {
+            const record = this._assetRecordMap.get(assetKey);
+            if (record && record.ownerScopeIds.includes(scopeId)) {
+                assetKeys.push(assetKey);
             }
         }
         assetKeys.sort();
@@ -4887,27 +5653,21 @@ class FLAssetModule extends FLFrameworkModule {
             .filter((item) => !!item.bundle && !item.isUnloadable)
             .map((item) => item.bundleName)
             .sort((a, b) => a.localeCompare(b));
+        const rawSummary = this.buildDiagnosticsSummary(assetGraph, bundleGraph, scopeInfos);
+        const budgetStatus = this.buildAssetBudgetStatus(rawSummary);
+        const summary = {
+            ...rawSummary,
+            budgetSeverity: budgetStatus.severity
+        };
         return {
             assetGraph,
             backendRetainedIdleAssetKeys,
+            budgetStatus,
             bundleGraph,
             historySummary,
             retentionConfig: this.cloneDiagnosticsRetentionConfig(),
             scopeInfos,
-            summary: {
-                currentRecordCount: assetGraph.filter((item) => !item.isHistoryRecord).length,
-                historyRecordCount: assetGraph.filter((item) => item.isHistoryRecord).length,
-                activeAssetCount: assetGraph.filter((item) => !!item.asset).length,
-                assetCount: assetGraph.length,
-                backendRetainedAssetCount: assetGraph.filter((item) => item.isBackendRetained).length,
-                backendRetainedIdleAssetCount: backendRetainedIdleAssetKeys.length,
-                bundleCount: bundleGraph.length,
-                idleAssetCount: assetGraph.filter((item) => item.refCount <= 0).length,
-                loadedBundleCount: bundleGraph.filter((item) => !!item.bundle).length,
-                retainedAssetCount: assetGraph.filter((item) => item.refCount > 0).length,
-                scopeCount: scopeInfos.length,
-                unloadableBundleCount: bundleGraph.filter((item) => item.isUnloadable).length
-            },
+            summary,
             unloadBlockedBundleNames
         };
     }
@@ -4927,73 +5687,109 @@ class FLAssetModule extends FLFrameworkModule {
             throw new FlFrameworkException("Runtime asset is invalid.");
         }
         const assetType = options?.assetType;
+        const typeToken = this.resolveAssetTypeToken(assetType);
         const primaryKey = this.createAssetCacheKey("runtime", "", assetName, assetType);
         const scopedKey = this.createScopedAssetCacheKey("", assetName, assetType);
+        const existingRecord = this._assetRecordMap.get(primaryKey);
+        if (existingRecord?.asset && existingRecord.asset !== runtimeAsset) {
+            this.runAssetReleaseCallbacks(primaryKey);
+        }
         this._assetCache.set(primaryKey, runtimeAsset);
         this._assetCache.set(scopedKey, runtimeAsset);
         this.setAliasSource(assetName, scopedKey, runtimeAsset);
-        this.bindAssetRecord(primaryKey, "", assetName, "runtime", assetType?.name || "", runtimeAsset);
+        this.bindAssetRecord(primaryKey, "", assetName, "runtime", typeToken, runtimeAsset);
         this.bindRuntimeAssetParent(primaryKey, options?.parentAssetOrKey ?? null);
         this.bindRuntimeAssetReleaseCallback(primaryKey, options?.onReleased ?? null);
+        this.traceAssetCached(primaryKey, "asset.runtime.registered");
         return primaryKey;
     }
     loadAsset(bundleName, assetName, assetType, loadAssetCallback) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper.loadAsset(bundleName, assetName, assetType, (handle) => {
-            this.cacheLoadedAsset("asset", bundleName, assetName, handle?.asset, assetType);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
+            }
             loadAssetCallback?.(handle);
         });
     }
     async loadAssetAsync(bundleName, assetName, assetType) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         const handle = await this._assetHelper.loadAssetAsync(bundleName, assetName, assetType);
-        this.cacheLoadedAsset("asset", bundleName, assetName, handle?.asset, assetType);
+        if (epoch === this._lifecycleEpoch) {
+            this.cacheLoadedHandleAsset("asset", bundleName, assetName, handle, assetType);
+        }
         return handle;
     }
     loadRemote(url, loadAssetCallback, ext) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper.loadRemote(url, (handle) => {
-            this.cacheLoadedAsset("remote", "", url, handle?.asset);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("remote", "", url, handle);
+            }
             loadAssetCallback?.(handle);
         }, ext);
     }
     async loadRemoteAsync(url, ext) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         const asset = await this._assetHelper.loadRemoteAsync(url, ext);
-        this.cacheLoadedAsset("remote", "", url, asset);
+        if (epoch === this._lifecycleEpoch && asset != null) {
+            this.cacheLoadedAsset("remote", "", url, asset);
+        }
         return asset;
     }
     loadPrefab(bundleName, assetName, loadAssetCallback) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper.loadPrefab(bundleName, assetName, (handle) => {
-            this.cacheLoadedAsset("prefab", bundleName, assetName, handle?.asset);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
+            }
             loadAssetCallback?.(handle);
         });
     }
     loadPrefabAsync(bundleName, assetName) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         return this._assetHelper.loadPrefabAsync(bundleName, assetName).then((handle) => {
-            this.cacheLoadedAsset("prefab", bundleName, assetName, handle?.asset);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("prefab", bundleName, assetName, handle);
+            }
             return handle;
         });
     }
     loadBundle(bundleName, loadAssetCallback) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         this._assetHelper.loadBundle(bundleName, (handle) => {
-            this.cacheLoadedAsset("bundle", "", bundleName, handle?.asset);
+            if (epoch === this._lifecycleEpoch) {
+                this.cacheLoadedHandleAsset("bundle", "", bundleName, handle);
+            }
             loadAssetCallback?.(handle);
         });
     }
     async loadBundleAsync(bundleName) {
         this.checkAssetHelperValid();
+        const epoch = this._lifecycleEpoch;
         const bundle = await this._assetHelper.loadBundleAsync(bundleName);
-        this.cacheLoadedAsset("bundle", "", bundleName, bundle);
+        if (epoch === this._lifecycleEpoch && bundle != null) {
+            this.cacheLoadedAsset("bundle", "", bundleName, bundle);
+        }
         return bundle;
     }
     checkAssetHelperValid() {
         if (!this._assetHelper) {
             throw new FlFrameworkException("Asset helper is invalid.");
         }
+    }
+    cacheLoadedHandleAsset(kind, bundleName, assetName, handle, assetType) {
+        if (!handle?.isSucceed || handle.asset == null) {
+            return;
+        }
+        this.cacheLoadedAsset(kind, bundleName, assetName, handle.asset, assetType);
     }
     cacheLoadedAsset(kind, bundleName, assetName, asset, assetType) {
         if (!assetName) {
@@ -5014,7 +5810,10 @@ class FLAssetModule extends FLFrameworkModule {
                 if (record.asset) {
                     this.unregisterAssetObjectKey(record.asset, record.assetKey);
                 }
+                this.removeBundleActiveAssetKey(record);
                 record.updateAsset(null);
+                this.removeAssetProfilerAttribution(record.assetKey);
+                this.traceAssetEvent("asset.unloaded", record, "info");
                 this.cleanupReleasedAssetRecord(record.assetKey, record);
             }
             return;
@@ -5023,7 +5822,8 @@ class FLAssetModule extends FLFrameworkModule {
         this._assetCache.set(scopedKey, asset);
         this.setAliasSource(assetName, scopedKey, asset);
         const recordBundleName = kind === "bundle" ? assetName : bundleName;
-        this.bindAssetRecord(primaryKey, recordBundleName, assetName, kind, assetType?.name || "", asset);
+        this.bindAssetRecord(primaryKey, recordBundleName, assetName, kind, this.resolveAssetTypeToken(assetType), asset);
+        this.traceAssetCached(primaryKey, kind === "bundle" ? "asset.bundle.loaded" : "asset.loaded");
     }
     bindAssetRecord(assetKey, bundleName, assetName, kind, typeName, asset) {
         let record = this._assetRecordMap.get(assetKey);
@@ -5043,6 +5843,7 @@ class FLAssetModule extends FLFrameworkModule {
             record.updateAsset(asset);
         }
         this.registerAssetObjectKey(asset, assetKey);
+        this.addBundleActiveAssetKey(record);
         this.ensureBundleRecord(bundleName, kind === "bundle" ? asset : null, assetKey);
     }
     bindRuntimeAssetParent(assetKey, parentAssetOrKey) {
@@ -5087,6 +5888,10 @@ class FLAssetModule extends FLFrameworkModule {
         }
         bundleRecord.setPolicy(this.resolveBundleReleasePolicy(normalizedBundleName));
         bundleRecord.addAssetKey(assetKey);
+        if (bundleRecord.refCount > 0 && bundleRecord.bundle && !bundleRecord.isBackendRetained) {
+            this._releaseBackend.retainBundle(bundleRecord.bundleName, bundleRecord.bundle);
+            bundleRecord.setBackendRetained(true);
+        }
     }
     afterRecordRetain(record, refCountBefore, refCountAfter) {
         if (refCountAfter > 0 && record.asset && !record.isBackendRetained) {
@@ -5096,12 +5901,18 @@ class FLAssetModule extends FLFrameworkModule {
         if (refCountBefore === 0 && refCountAfter > 0 && record.asset) {
             const bundleRecord = this._bundleRecordMap.get(record.bundleName || "");
             if (bundleRecord) {
-                const retainResult = bundleRecord.retain();
-                if (retainResult.refCountBefore === 0 && bundleRecord.bundle) {
+                bundleRecord.retain();
+                if (bundleRecord.refCount > 0 && bundleRecord.bundle && !bundleRecord.isBackendRetained) {
                     this._releaseBackend.retainBundle(bundleRecord.bundleName, bundleRecord.bundle);
+                    bundleRecord.setBackendRetained(true);
                 }
             }
         }
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent("asset.retained", record, "info", {
+            refCountAfter,
+            refCountBefore
+        });
     }
     afterRecordRelease(record, refCountBefore, refCountAfter) {
         if (refCountBefore > 0 && refCountAfter === 0 && record.asset) {
@@ -5114,6 +5925,11 @@ class FLAssetModule extends FLFrameworkModule {
                 bundleRecord.release();
             }
         }
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent("asset.released", record, "info", {
+            refCountAfter,
+            refCountBefore
+        });
         if (refCountAfter <= 0 && record.state === FLAssetRecordState.Idle && !record.asset) {
             record.markReleased();
             this.cleanupReleasedAssetRecord(record.assetKey, record);
@@ -5163,16 +5979,42 @@ class FLAssetModule extends FLFrameworkModule {
         }
         keySet.delete(assetKey);
     }
+    resolveAssetTypeToken(assetType) {
+        if (!assetType) {
+            return "";
+        }
+        const cachedToken = this._assetTypeTokenMap.get(assetType);
+        if (cachedToken !== undefined) {
+            return cachedToken;
+        }
+        const rawName = assetType.name || "";
+        let token;
+        if (!rawName) {
+            token = `AnonymousType#${this._nextAssetTypeTokenId++}`;
+        }
+        else {
+            const existingOwner = this._assetTypeNameOwnerMap.get(rawName);
+            if (!existingOwner || existingOwner === assetType) {
+                this._assetTypeNameOwnerMap.set(rawName, assetType);
+                token = rawName;
+            }
+            else {
+                token = `${rawName}#${this._nextAssetTypeTokenId++}`;
+            }
+        }
+        this._assetTypeTokenMap.set(assetType, token);
+        return token;
+    }
     createAssetCacheKey(kind, bundleName, assetName, assetType) {
         const normalizedBundleName = bundleName || "";
         const normalizedAssetName = assetName || "";
-        const typeName = assetType?.name || "";
+        const typeName = this.resolveAssetTypeToken(assetType);
         return `${kind}:${normalizedBundleName}:${normalizedAssetName}:${typeName}`;
     }
     createScopedAssetCacheKey(bundleName, assetName, assetType) {
         const normalizedBundleName = bundleName || "";
         const normalizedAssetName = assetName || "";
-        const typeName = assetType?.name || "";
+        const typeName = this.resolveAssetTypeToken(assetType);
         return `scope:${normalizedBundleName}:${normalizedAssetName}:${typeName}`;
     }
     setAliasSource(assetName, sourceKey, asset) {
@@ -5259,6 +6101,8 @@ class FLAssetModule extends FLFrameworkModule {
         if (record.asset || record.refCount > 0) {
             return;
         }
+        this.removeAssetProfilerAttribution(assetKey);
+        this.traceAssetEvent("asset.record.released", record, "info");
         this.cleanupRuntimeAssetBinding(assetKey);
         this.runAssetReleaseCallbacks(assetKey);
         this.pruneReleasedHistoryRecords();
@@ -5300,28 +6144,56 @@ class FLAssetModule extends FLFrameworkModule {
     }
     sweepIdleAssets(now) {
         if (this._assetIdleReleaseSeconds <= 0) {
+            this.resetAssetIdleSweepCursor();
             return;
         }
+        if (!this._assetIdleSweepIterator) {
+            this._assetIdleSweepIterator = this._assetRecordMap.entries();
+        }
         const idleWindowMs = this._assetIdleReleaseSeconds * 1000;
-        for (const [assetKey, record] of Array.from(this._assetRecordMap.entries())) {
+        let scannedCount = 0;
+        while (scannedCount < this._assetIdleSweepBatchSize) {
+            const nextRecord = this._assetIdleSweepIterator.next();
+            if (nextRecord.done) {
+                this.resetAssetIdleSweepCursor();
+                break;
+            }
+            scannedCount++;
+            const [assetKey, record] = nextRecord.value;
+            if (this._assetRecordMap.get(assetKey) !== record) {
+                continue;
+            }
             if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
                 continue;
             }
             if (now - record.lastAccessTime < idleWindowMs) {
                 continue;
             }
-            const scopedKey = this.createScopedAssetCacheKeyByTypeName(record.bundleName, record.assetName, record.typeName);
-            if (record.isBackendRetained && record.asset) {
-                this._releaseBackend.releaseAsset(record.asset);
-                record.setBackendRetained(false);
-            }
-            this.unregisterAssetObjectKey(record.asset, assetKey);
-            this._assetCache.delete(assetKey);
-            this._assetCache.delete(scopedKey);
-            this.removeAliasSource(record.assetName, scopedKey);
-            record.updateAsset(null);
-            this.cleanupReleasedAssetRecord(assetKey, record);
+            this.releaseIdleAssetRecord(assetKey, record);
         }
+    }
+    releaseIdleAssetRecord(assetKey, record) {
+        if (record.kind === "bundle" || record.refCount > 0 || !record.asset) {
+            return false;
+        }
+        const asset = record.asset;
+        const scopedKey = this.createScopedAssetCacheKeyByTypeName(record.bundleName, record.assetName, record.typeName);
+        if (record.isBackendRetained) {
+            this._releaseBackend.releaseAsset(asset);
+            record.setBackendRetained(false);
+        }
+        this.unregisterAssetObjectKey(asset, assetKey);
+        this._assetCache.delete(assetKey);
+        this._assetCache.delete(scopedKey);
+        this.removeAliasSource(record.assetName, scopedKey);
+        this.removeBundleActiveAssetKey(record);
+        record.updateAsset(null);
+        this.removeAssetProfilerAttribution(assetKey);
+        this.traceAssetEvent("asset.unloaded", record, "info", {
+            reason: "idle-or-low-memory"
+        });
+        this.cleanupReleasedAssetRecord(assetKey, record);
+        return true;
     }
     sweepIdleBundles(now) {
         if (this._bundleIdleReleaseSeconds <= 0) {
@@ -5367,6 +6239,89 @@ class FLAssetModule extends FLFrameworkModule {
         }
         this._releaseBackend.releaseBundle(bundleRecord.bundleName, bundleRecord.bundle);
         bundleRecord.clearBundle();
+        this.removeAssetProfilerAttribution(bundleAssetKey);
+        if (hasRuntimeProfilerTraceSinks()) {
+            recordRuntimeProfilerTimelineEvent({
+                category: "asset",
+                data: {
+                    bundleName: bundleRecord.bundleName
+                },
+                name: "asset.bundle.released",
+                ownerId: bundleRecord.bundleName,
+                ownerType: "bundle",
+                source: "FLAssetModule",
+                tags: ["asset", "bundle"]
+            });
+        }
+    }
+    traceAssetCached(assetKey, eventName) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        const record = this._assetRecordMap.get(assetKey);
+        if (!record) {
+            return;
+        }
+        this.upsertAssetProfilerAttribution(record);
+        this.traceAssetEvent(eventName, record, "info");
+    }
+    upsertAssetProfilerAttribution(record) {
+        if (!record.asset || !hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        upsertRuntimeProfilerResourceAttribution({
+            data: {
+                assetKey: record.assetKey,
+                assetName: record.assetName,
+                bundleName: record.bundleName,
+                isBackendRetained: record.isBackendRetained,
+                state: record.state,
+                typeName: record.typeName
+            },
+            dependencies: record.parentAssetKeys,
+            id: this.createAssetProfilerAttributionId(record.assetKey),
+            kind: record.kind,
+            key: record.assetKey,
+            ownerId: record.bundleName || record.kind,
+            ownerName: record.assetName,
+            ownerType: "asset-cache",
+            refCount: record.refCount,
+            source: "FLAssetModule",
+            tags: ["asset", record.kind]
+        });
+    }
+    removeAssetProfilerAttribution(assetKey) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        removeRuntimeProfilerResourceAttribution(this.createAssetProfilerAttributionId(assetKey));
+    }
+    traceAssetEvent(name, record, severity = "info", data) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        recordRuntimeProfilerTimelineEvent({
+            category: "asset",
+            data: {
+                assetKey: record.assetKey,
+                assetName: record.assetName,
+                bundleName: record.bundleName,
+                kind: record.kind,
+                refCount: record.refCount,
+                state: record.state,
+                typeName: record.typeName,
+                ...data
+            },
+            name,
+            ownerId: record.assetKey,
+            ownerType: "asset",
+            severity,
+            source: "FLAssetModule",
+            tags: ["asset", record.kind]
+        });
+    }
+    createAssetProfilerAttributionId(assetKey) {
+        return `fl-asset:${assetKey}`;
     }
     validateBundleName(bundleName) {
         if (!bundleName) {
@@ -5448,6 +6403,77 @@ class FLAssetModule extends FLFrameworkModule {
             .map((record) => this.buildBundleRecordInfo(record, visibleAssetKeyMap))
             .sort((a, b) => a.bundleName.localeCompare(b.bundleName));
     }
+    buildDiagnosticsSummary(assetGraph, bundleGraph, scopeInfos) {
+        const backendRetainedIdleAssetCount = assetGraph.filter((item) => item.isBackendRetained && item.refCount <= 0).length;
+        return {
+            activeAssetCount: assetGraph.filter((item) => !!item.asset).length,
+            assetCount: assetGraph.length,
+            backendRetainedAssetCount: assetGraph.filter((item) => item.isBackendRetained).length,
+            backendRetainedIdleAssetCount,
+            budgetSeverity: "ok",
+            bundleCount: bundleGraph.length,
+            currentRecordCount: assetGraph.filter((item) => !item.isHistoryRecord).length,
+            historyRecordCount: assetGraph.filter((item) => item.isHistoryRecord).length,
+            idleAssetCount: assetGraph.filter((item) => item.refCount <= 0).length,
+            loadedBundleCount: bundleGraph.filter((item) => !!item.bundle).length,
+            retainedAssetCount: assetGraph.filter((item) => item.refCount > 0).length,
+            scopeCount: scopeInfos.length,
+            unloadableBundleCount: bundleGraph.filter((item) => item.isUnloadable).length
+        };
+    }
+    buildAssetBudgetStatus(summary) {
+        const profile = this.getAssetBudgetProfile();
+        if (!profile) {
+            return {
+                capturedAt: Date.now(),
+                exceeded: [],
+                profile: null,
+                severity: "ok"
+            };
+        }
+        const exceeded = [];
+        this.collectBudgetExceeded(exceeded, "activeAssetCount", summary.activeAssetCount, profile.maxActiveAssetCount);
+        this.collectBudgetExceeded(exceeded, "retainedAssetCount", summary.retainedAssetCount, profile.maxRetainedAssetCount);
+        this.collectBudgetExceeded(exceeded, "idleAssetCount", summary.idleAssetCount, profile.maxIdleAssetCount);
+        this.collectBudgetExceeded(exceeded, "backendRetainedIdleAssetCount", summary.backendRetainedIdleAssetCount, profile.maxBackendRetainedIdleAssetCount);
+        this.collectBudgetExceeded(exceeded, "bundleCount", summary.bundleCount, profile.maxBundleCount);
+        this.collectBudgetExceeded(exceeded, "loadedBundleCount", summary.loadedBundleCount, profile.maxLoadedBundleCount);
+        this.collectBudgetExceeded(exceeded, "scopeCount", summary.scopeCount, profile.maxScopeCount);
+        return {
+            capturedAt: Date.now(),
+            exceeded,
+            profile,
+            severity: this.resolveBudgetSeverity(exceeded)
+        };
+    }
+    collectBudgetExceeded(outList, metric, value, limit) {
+        if (limit == null) {
+            return;
+        }
+        if (!Number.isFinite(limit) || limit < 0) {
+            throw new FlFrameworkException(`Asset budget limit for ${metric} is invalid.`);
+        }
+        if (value <= limit) {
+            return;
+        }
+        const severity = limit > 0 && value >= limit * 1.25 ? "critical" : "warning";
+        outList.push({
+            limit,
+            message: `${metric} ${value} exceeds budget ${limit}.`,
+            metric,
+            severity,
+            value
+        });
+    }
+    resolveBudgetSeverity(exceeded) {
+        if (exceeded.some((item) => item.severity === "critical")) {
+            return "critical";
+        }
+        if (exceeded.some((item) => item.severity === "warning")) {
+            return "warning";
+        }
+        return "ok";
+    }
     buildDiagnosticsHistorySummary() {
         const historyRecords = this.getReleasedHistoryRecords();
         if (historyRecords.length <= 0) {
@@ -5476,17 +6502,52 @@ class FLAssetModule extends FLFrameworkModule {
         return `scope:${normalizedBundleName}:${normalizedAssetName}:${typeName || ""}`;
     }
     hasActiveNonBundleAssets(bundleName) {
-        for (const record of this._assetRecordMap.values()) {
-            if (record.bundleName !== bundleName || record.kind === "bundle" || !record.asset) {
-                continue;
-            }
-            return true;
+        return (this._bundleActiveAssetKeyMap.get(bundleName)?.size ?? 0) > 0;
+    }
+    addBundleActiveAssetKey(record) {
+        if (!record.bundleName || record.kind === "bundle" || !record.asset) {
+            return;
         }
-        return false;
+        let activeAssetKeys = this._bundleActiveAssetKeyMap.get(record.bundleName);
+        if (!activeAssetKeys) {
+            activeAssetKeys = new Set();
+            this._bundleActiveAssetKeyMap.set(record.bundleName, activeAssetKeys);
+        }
+        activeAssetKeys.add(record.assetKey);
+    }
+    removeBundleActiveAssetKey(record) {
+        if (!record.bundleName || record.kind === "bundle") {
+            return;
+        }
+        const activeAssetKeys = this._bundleActiveAssetKeyMap.get(record.bundleName);
+        if (!activeAssetKeys) {
+            return;
+        }
+        activeAssetKeys.delete(record.assetKey);
+        if (activeAssetKeys.size === 0) {
+            this._bundleActiveAssetKeyMap.delete(record.bundleName);
+        }
     }
     pruneReleasedHistoryRecords(now = Date.now()) {
         this.pruneReleasedHistoryByRetentionWindow(now);
         this.pruneReleasedHistoryByMaxCount();
+    }
+    resetAssetIdleSweepCursor() {
+        this._assetIdleSweepIterator = null;
+    }
+    shouldRunTimedSweep(now, nextSweepAt, idleReleaseSeconds) {
+        return idleReleaseSeconds > 0 && (nextSweepAt <= 0 || now >= nextSweepAt);
+    }
+    shouldRunDiagnosticsPrune(now) {
+        const retentionConfig = this._diagnosticsRetentionConfig;
+        const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
+        return hasRetentionRule && (this._nextDiagnosticsPruneAt <= 0 || now >= this._nextDiagnosticsPruneAt);
+    }
+    resolveNextSweepAt(now, intervalSeconds) {
+        return now + Math.max(intervalSeconds, 0) * 1000;
+    }
+    resolveIdleSweepIntervalSeconds(idleReleaseSeconds, defaultIntervalSeconds) {
+        return Math.min(idleReleaseSeconds, defaultIntervalSeconds);
     }
     pruneReleasedHistoryByRetentionWindow(now) {
         const retentionSeconds = this._diagnosticsRetentionConfig.releasedHistoryRetentionSeconds;
@@ -5545,7 +6606,7 @@ class FLAssetModule extends FLFrameworkModule {
  * @Description:
 */
 var FLLoadAssetProgressType;
-(function (FLLoadAssetProgressType) {
+/*#__PURE__*/ (function (FLLoadAssetProgressType) {
     /**
      * 未知类型。
     */
@@ -5573,10 +6634,10 @@ var FLLoadAssetProgressType;
  * @Description:
  */
 class FLBaseHandle {
-    _status;
-    _asset;
-    _duration;
-    _error;
+    _status = 1 /* FLLoadAssetStatus.NotExist */;
+    _asset = null;
+    _duration = 0;
+    _error = null;
     set asset(value) {
         this._asset = value;
     }
@@ -5607,20 +6668,17 @@ class FLBaseHandle {
     clear() {
         this._asset = null;
         this._status = 1 /* FLLoadAssetStatus.NotExist */;
+        this._duration = 0;
+        this._error = null;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-05-19 09:37:49
- * @LastEditTime: 2025-06-09 21:53:10
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\handle\fl-asset-handle.ts
- * @Description:
-*/
+/**
+ * 资源加载完成句柄。
+ */
 class FLAssetHandle extends FLBaseHandle {
     static create(asset, duration, error) {
-        let handle = ReferencePool.acquire((FLAssetHandle));
+        const handle = ReferencePool.acquire((FLAssetHandle));
         handle.asset = asset;
         handle.duration = duration;
         handle.error = error;
@@ -5640,25 +6698,21 @@ class FLAssetHandle extends FLBaseHandle {
 class FlFrameworkEventArgs {
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-04-30 14:05:01
- * @LastEditTime: 2025-04-30 14:16:23
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\event-args\load-asset-agent-helper-error-event-args.ts
- * @Description:
-*/
 class LoadAssetAgentHelperErrorEventArgs extends FlFrameworkEventArgs {
-    _status;
-    _errorMessage;
+    _status = 0 /* FLLoadAssetStatus.Success */;
+    _errorMessage = null;
     /**
      * 获取加载资源状态。
-    */
-    get status() { return this._status; }
+     */
+    get status() {
+        return this._status;
+    }
     /**
      * 获取错误信息。
-    */
-    get errorMessage() { return this._errorMessage; }
+     */
+    get errorMessage() {
+        return this._errorMessage;
+    }
     constructor() {
         super();
         this.clear();
@@ -5672,32 +6726,21 @@ class LoadAssetAgentHelperErrorEventArgs extends FlFrameworkEventArgs {
      * @param status 加载资源状态。
      * @param errorMessage 错误信息。
      * @returns 创建的加载资源代理辅助器错误事件。
-    */
+     */
     static create(status, errorMessage) {
-        let eventArgs = ReferencePool.acquire(LoadAssetAgentHelperErrorEventArgs);
+        const eventArgs = ReferencePool.acquire(LoadAssetAgentHelperErrorEventArgs);
         eventArgs._status = status;
         eventArgs._errorMessage = errorMessage;
         return eventArgs;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-04-30 14:00:44
- * @LastEditTime: 2025-04-30 14:03:18
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\event-args\load-asset-agent-helper-load-complete-event-args.ts
- * @Description:
-*/
 class LoadAssetAgentHelperLoadCompleteEventArgs extends FlFrameworkEventArgs {
-    /**
-     * 资源类型
-    */
-    _asset;
+    _asset = null;
     /**
      * 获取加载的资源。
      * @returns 资源。
-    */
+     */
     get asset() {
         return this._asset;
     }
@@ -5715,9 +6758,9 @@ class LoadAssetAgentHelperLoadCompleteEventArgs extends FlFrameworkEventArgs {
      * 创建加载资源代理辅助器更新事件。
      * @param asset 加载完成的资源对象。
      * @returns 创建的加载资源代理辅助器更新事件。
-    */
+     */
     static create(asset) {
-        let eventArgs = ReferencePool.acquire(LoadAssetAgentHelperLoadCompleteEventArgs);
+        const eventArgs = ReferencePool.acquire(LoadAssetAgentHelperLoadCompleteEventArgs);
         eventArgs.asset = asset;
         return eventArgs;
     }
@@ -5764,7 +6807,7 @@ class LoadAssetAgentHelperUpdateEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-var index$k = /*#__PURE__*/Object.freeze({
+var index$o = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LoadAssetAgentHelperErrorEventArgs: LoadAssetAgentHelperErrorEventArgs,
     LoadAssetAgentHelperLoadCompleteEventArgs: LoadAssetAgentHelperLoadCompleteEventArgs,
@@ -5793,7 +6836,7 @@ var assetType = /*#__PURE__*/Object.freeze({
  * @Description:
 */
 
-var index$j = /*#__PURE__*/Object.freeze({
+var index$n = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FLAssetHandle: FLAssetHandle,
     FLAssetModule: FLAssetModule,
@@ -5801,18 +6844,10 @@ var index$j = /*#__PURE__*/Object.freeze({
     FLBaseHandle: FLBaseHandle,
     get FLBundleReleasePolicy () { return FLBundleReleasePolicy; },
     get FLLoadAssetProgressType () { return FLLoadAssetProgressType; },
-    event: index$k,
+    event: index$o,
     type: assetType
 });
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-20 23:27:15
- * @LastEditTime: 2025-06-09 22:09:17
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\object-pool\fl-object-base.ts
- * @Description: 对象基类。
- */
 class FLObjectBase {
     _name;
     _target;
@@ -5820,45 +6855,35 @@ class FLObjectBase {
     _priority;
     _lastUseTime;
     constructor() {
-        this._name = null;
+        this._name = "";
         this._target = null;
         this._locked = false;
         this._priority = 0;
         this._lastUseTime = 0;
     }
-    /**
-     * 对象名称。
-     */
+    /** 对象名称。 */
     get name() {
         return this._name;
     }
-    /**
-     * 对象目标。
-     */
+    /** 对象目标。 */
     get target() {
         return this._target;
     }
-    /**
-     * 获取或设置对象是否被加锁。
-     */
+    /** 获取或设置对象是否被加锁。 */
     get locked() {
         return this._locked;
     }
     set locked(value) {
         this._locked = value;
     }
-    /**
-     * 获取或设置对象优先级。
-     */
+    /** 获取或设置对象优先级。 */
     get priority() {
         return this._priority;
     }
     set priority(value) {
         this._priority = value;
     }
-    /**
-     * 获取或设置对象最后一次使用时间。
-     */
+    /** 获取或设置对象最后一次使用时间。 */
     get lastUseTime() {
         return this._lastUseTime;
     }
@@ -5874,20 +6899,20 @@ class FLObjectBase {
      * @param name 对象名称。
      * @param locked 对象是否被加锁。
      * @param priority 对象优先级。
-    */
+     */
     init(target, name, locked, priority) {
         if (!target) {
             throw new FlFrameworkException("Target is invalid.");
         }
         this._target = target;
-        this._name = name;
-        this._locked = locked;
-        this._priority = priority;
+        this._name = name ?? "";
+        this._locked = Boolean(locked);
+        this._priority = priority ?? 0;
         this._lastUseTime = Date.now();
     }
     clear() {
         this._target = null;
-        this._name = null;
+        this._name = "";
         this._locked = false;
         this._priority = 0;
         this._lastUseTime = 0;
@@ -6161,6 +7186,7 @@ class ObjectPool extends ObjectPoolBase {
         this._capacity = capacity;
         this._expiredTime = expireTime;
         this._priority = priority;
+        this._autoReleaseTime = 0;
     }
     /**
      * 对象类型。
@@ -6251,7 +7277,8 @@ class ObjectPool extends ObjectPoolBase {
             throw new FlFrameworkException(`Object ${object.name} is already registered in object pool ${this.fullName}.`);
         }
         const internalObject = FLObject.create(object, spawned);
-        this._objectNameMap.add(object.name, internalObject);
+        const normalizedName = object.name || "";
+        this._objectNameMap.add(normalizedName, internalObject);
         this._objectMap.set(object.target, internalObject);
         if (this.count > this._capacity) {
             this.release();
@@ -6263,7 +7290,7 @@ class ObjectPool extends ObjectPoolBase {
      * @returns 要检查的对象是否存在。
     */
     canSpawn(name) {
-        const objRange = this._objectNameMap.get(name);
+        const objRange = this._objectNameMap.get(name || "");
         if (objRange) {
             for (const internalObject of objRange) {
                 if (this._allowMultiSpawn || !internalObject.isInUse) {
@@ -6387,7 +7414,7 @@ class ObjectPool extends ObjectPoolBase {
         }
         let expiredTime = 0;
         if (this._expiredTime < Number.MAX_SAFE_INTEGER) {
-            expiredTime = Date.now() - this._expiredTime;
+            expiredTime = Date.now() - this._expiredTime * 1000;
         }
         this._autoReleaseTime = 0;
         this.getCanReleaseObjects(this._cacheCanReleaseObjects);
@@ -6416,6 +7443,7 @@ class ObjectPool extends ObjectPoolBase {
     */
     getAllObjectInfos(outList) {
         outList = outList || [];
+        outList.length = 0;
         for (const objectRanges of this._objectNameMap) {
             for (const internalObject of objectRanges.value) {
                 const internalObjectInfo = new FLObjectInfo(internalObject.name, internalObject.locked, internalObject.customCanReleaseFlag, internalObject.priority, internalObject.lastUseTime, internalObject.spawnCount);
@@ -6430,6 +7458,9 @@ class ObjectPool extends ObjectPoolBase {
      * @param realElapseSeconds
      */
     update(elapseSeconds, realElapseSeconds) {
+        if (this._autoReleaseInterval <= 0) {
+            return;
+        }
         this._autoReleaseTime += realElapseSeconds;
         if (this._autoReleaseTime < this._autoReleaseInterval) {
             return;
@@ -6472,24 +7503,29 @@ class ObjectPool extends ObjectPoolBase {
     defaultReleaseObjectFilterCallback(candidateObjects, toReleaseCount, expiredTime) {
         this._cacheToReleaseObjects.length = 0;
         if (expiredTime > 0) {
-            for (let index = candidateObjects.length - 1; index >= 0; index--) {
+            let writeIndex = 0;
+            for (let index = 0; index < candidateObjects.length; index++) {
                 const obj = candidateObjects[index];
                 if (obj.lastUseTime < expiredTime) {
                     this._cacheToReleaseObjects.push(obj);
-                    candidateObjects.splice(index, 1);
+                    continue;
                 }
+                candidateObjects[writeIndex++] = obj;
             }
+            candidateObjects.length = writeIndex;
             toReleaseCount -= this._cacheToReleaseObjects.length;
         }
-        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
-            for (let j = index + 1; j < candidateObjects.length; j++) {
-                if (candidateObjects[index].priority > candidateObjects[j].priority || (candidateObjects[index].priority === candidateObjects[j].priority &&
-                    candidateObjects[index].lastUseTime > candidateObjects[j].lastUseTime)) {
-                    const temp = candidateObjects[index];
-                    candidateObjects[index] = candidateObjects[j];
-                    candidateObjects[j] = temp;
-                }
+        if (toReleaseCount <= 0) {
+            return this._cacheToReleaseObjects;
+        }
+        candidateObjects.sort((left, right) => {
+            const priorityDelta = left.priority - right.priority;
+            if (priorityDelta !== 0) {
+                return priorityDelta;
             }
+            return left.lastUseTime - right.lastUseTime;
+        });
+        for (let index = 0; toReleaseCount > 0 && index < candidateObjects.length; index++) {
             this._cacheToReleaseObjects.push(candidateObjects[index]);
             toReleaseCount--;
         }
@@ -6514,11 +7550,13 @@ class FLObjectPoolModule extends FLFrameworkModule {
     _defaultExpiredTime = Number.MAX_SAFE_INTEGER;
     _defaultPriority = 0;
     _objectPoolMap;
+    _keyIndex;
     _cachedAllObjectPools;
     _objectPoolSortFunction;
     constructor() {
         super();
         this._objectPoolMap = new Map();
+        this._keyIndex = new Map();
         this._cachedAllObjectPools = [];
         this._objectPoolSortFunction = this.defaultObjectPoolSortFunction;
     }
@@ -6528,6 +7566,9 @@ class FLObjectPoolModule extends FLFrameworkModule {
      */
     get priority() {
         return 90;
+    }
+    get diagnosticModuleId() {
+        return "objectPool";
     }
     /**
      * 对象池数量
@@ -6553,6 +7594,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
             objectPool.shutdown();
         }
         this._objectPoolMap.clear();
+        this._keyIndex.clear();
         this._cachedAllObjectPools.length = 0;
     }
     hasObjectPool(type, name) {
@@ -6560,9 +7602,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
             throw new FlFrameworkException("type is null");
         }
         if (typeof type === 'function' && type.prototype && type.prototype.constructor === type) {
-            // 处理 Constructor<T> 的情况
-            const typeNamePair = new TypeNamePair(type, name);
-            return this.internalHasObjectPool(typeNamePair);
+            return this.findIndexedKey(type, name) != null;
         }
         else if (typeof type === 'function') {
             // 处理 Predicate<T> 的情况
@@ -6579,9 +7619,8 @@ class FLObjectPoolModule extends FLFrameworkModule {
             throw new FlFrameworkException("type is null");
         }
         if (typeof type === 'function' && type.prototype && type.prototype.constructor === type) {
-            // 处理 Constructor<T> 的情况
-            const typeNamePair = new TypeNamePair(type, name);
-            return this.internalGetObjectPool(typeNamePair);
+            const key = this.findIndexedKey(type, name);
+            return (key ? (this._objectPoolMap.get(key) ?? null) : null);
         }
         else if (typeof type === 'function') {
             // 处理 Predicate<T> 的情况
@@ -6601,10 +7640,11 @@ class FLObjectPoolModule extends FLFrameworkModule {
      * @throws 如果传入的 condition 为 null，则抛出 FlFrameworkException 异常。
     */
     getObjectPools(condition, outList) {
-        outList = outList || [];
         if (!condition) {
             throw new FlFrameworkException("condition is null");
         }
+        outList = outList || [];
+        outList.length = 0;
         for (const objectPool of this._objectPoolMap.values()) {
             if (condition(objectPool)) {
                 outList.push(objectPool);
@@ -6628,6 +7668,28 @@ class FLObjectPoolModule extends FLFrameworkModule {
             outList.sort(this._objectPoolSortFunction);
         }
         return outList;
+    }
+    dumpDiagnosticsSnapshot() {
+        const pools = Array.from(this._objectPoolMap.values())
+            .map((objectPool) => ({
+            allowMultiSpawn: objectPool.allowMultiSpawn,
+            autoReleaseInterval: objectPool.autoReleaseInterval,
+            canReleaseCount: objectPool.canReleaseCount,
+            capacity: objectPool.capacity,
+            count: objectPool.count,
+            expiredTime: objectPool.expiredTime,
+            fullName: objectPool.fullName,
+            name: objectPool.name,
+            objectTypeName: objectPool.objectType.name,
+            priority: objectPool.priority
+        }))
+            .sort((a, b) => a.priority - b.priority || a.fullName.localeCompare(b.fullName));
+        return {
+            canReleaseObjectCount: pools.reduce((total, item) => total + item.canReleaseCount, 0),
+            objectCount: pools.reduce((total, item) => total + item.count, 0),
+            poolCount: pools.length,
+            pools
+        };
     }
     /**
      * 创建一个单实例生成的对象池。单实例生成表示对象在同一时间只能被一个地方使用。
@@ -6671,14 +7733,13 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (!objectType) {
             throw new FlFrameworkException("objectType is null");
         }
-        let typeNamePair;
-        if (objectType instanceof ObjectPoolBase) {
-            typeNamePair = new TypeNamePair(objectType.objectType, objectType.name);
+        const resolvedKey = objectType instanceof ObjectPoolBase
+            ? this.findIndexedKey(objectType.objectType, objectType.name)
+            : this.findIndexedKey(objectType, name);
+        if (!resolvedKey) {
+            return false;
         }
-        else {
-            typeNamePair = new TypeNamePair(objectType, name);
-        }
-        return this.internalDestroyObjectPool(typeNamePair);
+        return this.destroyByResolvedKey(resolvedKey);
     }
     internalDestroyObjectPool(typeNamePair) {
         if (!typeNamePair) {
@@ -6688,19 +7749,20 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (!objectPoolKey) {
             return false;
         }
+        return this.destroyByResolvedKey(objectPoolKey);
+    }
+    destroyByResolvedKey(objectPoolKey) {
         const objectPool = this._objectPoolMap.get(objectPoolKey);
         if (objectPool) {
             objectPool.shutdown();
-            return this._objectPoolMap.delete(objectPoolKey);
+            const removed = this._objectPoolMap.delete(objectPoolKey);
+            this.unregisterIndexedKey(objectPoolKey);
+            if (removed) {
+                this.traceObjectPoolEvent("objectPool.destroyed", objectPool);
+            }
+            return removed;
         }
         return false;
-    }
-    internalHasObjectPool(typeNamePair) {
-        return this.findTypeNamePair(typeNamePair) != null;
-    }
-    internalGetObjectPool(typeNamePair) {
-        const objectPoolKey = this.findTypeNamePair(typeNamePair);
-        return objectPoolKey ? this._objectPoolMap.get(objectPoolKey) : null;
     }
     internalCreateObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority) {
         if (!type) {
@@ -6709,20 +7771,66 @@ class FLObjectPoolModule extends FLFrameworkModule {
         if (this.hasObjectPool(type, name)) {
             throw new FlFrameworkException(`ObjectPool ${type.name} is already exists.`);
         }
-        const objectPool = new ObjectPool(type, name, allowMultiSpawn, autoReleaseInterval, capacity, expiredTime, priority);
-        this._objectPoolMap.set(new TypeNamePair(type, name), objectPool);
+        const poolName = name ?? "";
+        const key = new TypeNamePair(type, poolName);
+        const objectPool = new ObjectPool(type, poolName, Boolean(allowMultiSpawn), autoReleaseInterval ?? this._defaultAutoReleaseInterval, capacity ?? this._defaultCapacity, expiredTime ?? this._defaultExpiredTime, priority ?? this._defaultPriority);
+        this._objectPoolMap.set(key, objectPool);
+        this.registerIndexedKey(type, poolName, key);
+        this.traceObjectPoolEvent("objectPool.created", objectPool);
         return objectPool;
     }
     findTypeNamePair(typeNamePair) {
-        for (const key of this._objectPoolMap.keys()) {
-            if (key.equals(typeNamePair)) {
-                return key;
-            }
+        if (!typeNamePair) {
+            return null;
         }
-        return null;
+        return this.findIndexedKey(typeNamePair.type, typeNamePair.name);
+    }
+    findIndexedKey(type, name) {
+        return this._keyIndex.get(type)?.get(name ?? "") ?? null;
+    }
+    registerIndexedKey(type, name, key) {
+        let byName = this._keyIndex.get(type);
+        if (!byName) {
+            byName = new Map();
+            this._keyIndex.set(type, byName);
+        }
+        byName.set(name ?? "", key);
+    }
+    unregisterIndexedKey(key) {
+        const byName = this._keyIndex.get(key.type);
+        if (!byName) {
+            return;
+        }
+        byName.delete(key.name);
+        if (byName.size === 0) {
+            this._keyIndex.delete(key.type);
+        }
     }
     defaultObjectPoolSortFunction(a, b) {
         return a.priority - b.priority;
+    }
+    traceObjectPoolEvent(name, objectPool) {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        recordRuntimeProfilerTimelineEvent({
+            category: "objectPool",
+            data: {
+                allowMultiSpawn: objectPool.allowMultiSpawn,
+                canReleaseCount: objectPool.canReleaseCount,
+                capacity: objectPool.capacity,
+                count: objectPool.count,
+                fullName: objectPool.fullName,
+                name: objectPool.name,
+                objectTypeName: objectPool.objectType.name,
+                priority: objectPool.priority
+            },
+            name,
+            ownerId: objectPool.fullName,
+            ownerType: "object-pool",
+            source: "FLObjectPoolModule",
+            tags: ["objectPool"]
+        });
     }
     /**
      * 释放对象池中的可释放对象。
@@ -6750,7 +7858,7 @@ class FLObjectPoolModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$i = /*#__PURE__*/Object.freeze({
+var index$m = /*#__PURE__*/Object.freeze({
     __proto__: null,
     FLObject: FLObject,
     FLObjectBase: FLObjectBase,
@@ -6762,16 +7870,459 @@ var index$i = /*#__PURE__*/Object.freeze({
 
 /*
  * @Author: Feeling
- * @Date: 2025-03-25 13:53:58
- * @LastEditTime: 2025-03-25 13:56:21
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\ui-ctrl-info.ts
- * @Description:
+ * @Date: 2025-06-12 10:05:29
+ * @LastEditTime: 2026-04-09
+ * @LastEditors: Codex
+ * @FilePath: \fl-framework\src\ui\ui-show-config.ts
+ * @Description: UI 显示配置协议。
  */
+/**
+ * 商业 UI 运行时使用的语义化 UI 类型。
+ */
+var UIKind;
+/*#__PURE__*/ (function (UIKind) {
+    UIKind[UIKind["Page"] = 1] = "Page";
+    UIKind[UIKind["HUD"] = 2] = "HUD";
+    UIKind[UIKind["Popup"] = 3] = "Popup";
+    UIKind[UIKind["Overlay"] = 4] = "Overlay";
+    UIKind[UIKind["Toast"] = 5] = "Toast";
+})(UIKind || (UIKind = {}));
+/**
+ * 标准化商业 UI 层级名称。
+ */
+var UILayerName;
+/*#__PURE__*/ (function (UILayerName) {
+    UILayerName[UILayerName["Page"] = 1] = "Page";
+    UILayerName[UILayerName["HUD"] = 2] = "HUD";
+    UILayerName[UILayerName["Popup"] = 3] = "Popup";
+    UILayerName[UILayerName["Overlay"] = 4] = "Overlay";
+    UILayerName[UILayerName["Toast"] = 5] = "Toast";
+})(UILayerName || (UILayerName = {}));
+/**
+ * UI 打开意图。
+ */
+var UINavigationIntent;
+/*#__PURE__*/ (function (UINavigationIntent) {
+    UINavigationIntent[UINavigationIntent["Auto"] = 1] = "Auto";
+    UINavigationIntent[UINavigationIntent["Push"] = 2] = "Push";
+    UINavigationIntent[UINavigationIntent["Replace"] = 3] = "Replace";
+    UINavigationIntent[UINavigationIntent["Popup"] = 4] = "Popup";
+    UINavigationIntent[UINavigationIntent["Overlay"] = 5] = "Overlay";
+    UINavigationIntent[UINavigationIntent["Toast"] = 6] = "Toast";
+})(UINavigationIntent || (UINavigationIntent = {}));
+/**
+ * 重复打开同一个 UIID 时的处理策略。
+ */
+var UIDuplicateOpenPolicy;
+/*#__PURE__*/ (function (UIDuplicateOpenPolicy) {
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["Reject"] = 1] = "Reject";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["FocusExisting"] = 2] = "FocusExisting";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["ReplaceExisting"] = 3] = "ReplaceExisting";
+    UIDuplicateOpenPolicy[UIDuplicateOpenPolicy["StackNew"] = 4] = "StackNew";
+})(UIDuplicateOpenPolicy || (UIDuplicateOpenPolicy = {}));
+/**
+ * 从底到顶的 UI 层级顺序。
+ */
+const UI_LAYER_ORDER = [
+    UILayerName.Page,
+    UILayerName.HUD,
+    UILayerName.Popup,
+    UILayerName.Overlay,
+    UILayerName.Toast
+];
+const UI_LAYER_GROUP_NAME_BY_LAYER = {
+    [UILayerName.Page]: "Page",
+    [UILayerName.HUD]: "HUD",
+    [UILayerName.Popup]: "Popup",
+    [UILayerName.Overlay]: "Overlay",
+    [UILayerName.Toast]: "Toast"
+};
+const UI_LAYER_BY_KIND = {
+    [UIKind.Page]: UILayerName.Page,
+    [UIKind.HUD]: UILayerName.HUD,
+    [UIKind.Popup]: UILayerName.Popup,
+    [UIKind.Overlay]: UILayerName.Overlay,
+    [UIKind.Toast]: UILayerName.Toast
+};
+const UI_KIND_BY_LAYER = {
+    [UILayerName.Page]: UIKind.Page,
+    [UILayerName.HUD]: UIKind.HUD,
+    [UILayerName.Popup]: UIKind.Popup,
+    [UILayerName.Overlay]: UIKind.Overlay,
+    [UILayerName.Toast]: UIKind.Toast
+};
+const DEFAULT_MASK_POLICY_BY_KIND = {
+    [UIKind.Popup]: {
+        enabled: true,
+        opacity: 180,
+        color: "#000000",
+        blockInput: true
+    },
+    [UIKind.Overlay]: {
+        enabled: true,
+        opacity: 160,
+        color: "#000000",
+        blockInput: true
+    }
+};
+const DEFAULT_MODAL_POLICY_BY_KIND = {
+    [UIKind.Page]: {
+        enabled: false,
+        affectLayers: []
+    },
+    [UIKind.HUD]: {
+        enabled: false,
+        affectLayers: []
+    },
+    [UIKind.Popup]: {
+        enabled: true,
+        affectLayers: [UILayerName.Page, UILayerName.HUD],
+        pauseBelow: true,
+        suspendHeavyEffectsBelow: true,
+        freezeBelow: true
+    },
+    [UIKind.Overlay]: {
+        enabled: true,
+        affectLayers: [UILayerName.Page, UILayerName.HUD, UILayerName.Popup],
+        pauseBelow: true,
+        suspendHeavyEffectsBelow: false,
+        freezeBelow: true
+    },
+    [UIKind.Toast]: {
+        enabled: false,
+        affectLayers: []
+    }
+};
+const DEFAULT_CLOSE_POLICY_BY_KIND = {
+    [UIKind.Page]: {
+        allowUserClose: false,
+        closeOnBackKey: false,
+        closeOnEscapeKey: false,
+        closeOnMaskTap: false
+    },
+    [UIKind.HUD]: {
+        allowUserClose: false,
+        closeOnBackKey: false,
+        closeOnEscapeKey: false,
+        closeOnMaskTap: false
+    },
+    [UIKind.Popup]: {
+        allowUserClose: true,
+        closeOnBackKey: true,
+        closeOnEscapeKey: true,
+        closeOnMaskTap: true
+    },
+    [UIKind.Overlay]: {
+        allowUserClose: true,
+        closeOnBackKey: true,
+        closeOnEscapeKey: true,
+        closeOnMaskTap: true
+    },
+    [UIKind.Toast]: {
+        allowUserClose: false,
+        closeOnBackKey: false,
+        closeOnEscapeKey: false,
+        closeOnMaskTap: false
+    }
+};
+const DEFAULT_RUNTIME_FEATURES_BY_KIND = {
+    [UIKind.Page]: {
+        allowStack: false,
+        keepAliveWhenCovered: false,
+        consumeInput: true
+    },
+    [UIKind.HUD]: {
+        persistent: true,
+        allowStack: false,
+        keepAliveWhenCovered: true,
+        consumeInput: false
+    },
+    [UIKind.Popup]: {
+        allowStack: true,
+        consumeInput: true
+    },
+    [UIKind.Overlay]: {
+        allowStack: true,
+        consumeInput: true
+    },
+    [UIKind.Toast]: {
+        allowStack: true,
+        keepAliveWhenCovered: true,
+        consumeInput: false
+    }
+};
+const DEFAULT_NAVIGATION_POLICY_BY_KIND = {
+    [UIKind.Page]: {
+        intent: UINavigationIntent.Push,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.HUD]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Popup]: {
+        intent: UINavigationIntent.Popup,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject,
+        popupPriority: 0,
+        popupQueue: true
+    },
+    [UIKind.Overlay]: {
+        intent: UINavigationIntent.Overlay,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    },
+    [UIKind.Toast]: {
+        intent: UINavigationIntent.Toast,
+        duplicatePolicy: UIDuplicateOpenPolicy.Reject
+    }
+};
+/**
+ * 根据显式层级或语义类型解析 UI 层级名称。
+ * @param layer 显式配置的层级。
+ * @param uiKind 语义化 UI 类型。
+ * @returns 解析后的层级名称。
+ */
+function resolveUILayerName(layer, uiKind) {
+    if (layer) {
+        return layer;
+    }
+    if (!uiKind) {
+        return undefined;
+    }
+    return UI_LAYER_BY_KIND[uiKind];
+}
+/**
+ * 根据显式类型或目标层级解析语义化 UI 类型。
+ * @param uiKind 显式配置的 UI 类型。
+ * @param layer 目标层级。
+ * @returns 解析后的语义化 UI 类型。
+ */
+function resolveUIKind(uiKind, layer) {
+    if (uiKind) {
+        return uiKind;
+    }
+    if (!layer) {
+        return undefined;
+    }
+    return UI_KIND_BY_LAYER[layer];
+}
+/**
+ * 获取层级对应的标准 UI 组名。
+ * @param layer UI 层级。
+ * @returns 对应 UI 组名；未知层级返回 `undefined`。
+ */
+function getUILayerGroupName(layer) {
+    return layer ? UI_LAYER_GROUP_NAME_BY_LAYER[layer] : undefined;
+}
+/**
+ * 从 UI 组名解析标准层级。
+ * @param name UI 组名。
+ * @returns 对应 UI 层级；非标准组名返回 `undefined`。
+ */
+function parseUILayerName(name) {
+    switch (name) {
+        case "Page":
+            return UILayerName.Page;
+        case "HUD":
+            return UILayerName.HUD;
+        case "Popup":
+            return UILayerName.Popup;
+        case "Overlay":
+            return UILayerName.Overlay;
+        case "Toast":
+            return UILayerName.Toast;
+        default:
+            return undefined;
+    }
+}
+/**
+ * 克隆遮罩策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+function cloneUIMaskPolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+/**
+ * 克隆模态策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+function cloneUIModalPolicy(policy) {
+    return policy
+        ? {
+            ...policy,
+            affectLayers: policy.affectLayers ? [...policy.affectLayers] : undefined
+        }
+        : undefined;
+}
+/**
+ * 克隆关闭策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+function cloneUIClosePolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+/**
+ * 克隆运行时特性开关。
+ * @param features 源特性配置。
+ * @returns 克隆后的特性配置；没有输入时返回 `undefined`。
+ */
+function cloneUIRuntimeFeatures(features) {
+    return features ? { ...features } : undefined;
+}
+/**
+ * 克隆导航策略。
+ * @param policy 源策略。
+ * @returns 克隆后的策略；没有输入时返回 `undefined`。
+ */
+function cloneUINavigationPolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+/**
+ * 根据语义类型或层级获取默认遮罩策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认遮罩策略。
+ */
+function getDefaultUIMaskPolicy(uiKind, layer) {
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIMaskPolicy(DEFAULT_MASK_POLICY_BY_KIND[resolved]) : undefined;
+}
+/**
+ * 根据语义类型或层级获取默认模态策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认模态策略。
+ */
+function getDefaultUIModalPolicy(uiKind, layer) {
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIModalPolicy(DEFAULT_MODAL_POLICY_BY_KIND[resolved]) : undefined;
+}
+/**
+ * 根据语义类型或层级获取默认关闭策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认关闭策略。
+ */
+function getDefaultUIClosePolicy(uiKind, layer) {
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIClosePolicy(DEFAULT_CLOSE_POLICY_BY_KIND[resolved]) : undefined;
+}
+/**
+ * 根据语义类型或层级获取默认运行时特性开关。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认运行时特性开关。
+ */
+function getDefaultUIRuntimeFeatures(uiKind, layer) {
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUIRuntimeFeatures(DEFAULT_RUNTIME_FEATURES_BY_KIND[resolved]) : undefined;
+}
+/**
+ * 根据语义类型或层级获取默认导航策略。
+ * @param uiKind 语义化 UI 类型。
+ * @param layer 目标层级。
+ * @returns 默认导航策略。
+ */
+function getDefaultUINavigationPolicy(uiKind, layer) {
+    const resolved = resolveUIKind(uiKind, layer);
+    return resolved ? cloneUINavigationPolicy(DEFAULT_NAVIGATION_POLICY_BY_KIND[resolved]) : undefined;
+}
+/**
+ * 解析兼容旧同组覆盖逻辑的默认暂停标记。
+ * @param showConfig 运行时 UI 配置。
+ * @returns 解析后的暂停标记。
+ */
+function resolvePauseCoveredUICtrl(showConfig) {
+    if (showConfig.pauseCovered != null) {
+        return showConfig.pauseCovered;
+    }
+    return showConfig.modalPolicy?.pauseBelow ?? false;
+}
+/**
+ * 将 UI 显示配置标准化为运行时可直接使用的配置。
+ * @param showConfig 基础显示配置。
+ * @param overrides 运行时覆盖配置。
+ * @returns 标准化后的运行时配置。
+ */
+function normalizeUIShowConfig(showConfig, overrides) {
+    const resolvedLayer = resolveUILayerName(overrides?.layer ?? showConfig.layer, showConfig.uiKind);
+    const resolvedKind = resolveUIKind(showConfig.uiKind, resolvedLayer);
+    if (!resolvedKind) {
+        throw new Error("UIShowConfig.uiKind is required.");
+    }
+    const maskPolicy = mergeMaskPolicy(getDefaultUIMaskPolicy(resolvedKind, resolvedLayer), showConfig.maskPolicy, overrides?.maskPolicy);
+    const modalPolicy = mergeModalPolicy(getDefaultUIModalPolicy(resolvedKind, resolvedLayer), showConfig.modalPolicy, overrides?.modalPolicy);
+    const closePolicy = mergeClosePolicy(getDefaultUIClosePolicy(resolvedKind, resolvedLayer), showConfig.closePolicy, overrides?.closePolicy);
+    const runtimeFeatures = mergeRuntimeFeatures(getDefaultUIRuntimeFeatures(resolvedKind, resolvedLayer), showConfig.runtimeFeatures, overrides?.runtimeFeatures);
+    const navigationPolicy = mergeNavigationPolicy(getDefaultUINavigationPolicy(resolvedKind, resolvedLayer), showConfig.navigationPolicy, overrides?.navigationPolicy);
+    const normalized = {
+        bundleName: showConfig.bundleName,
+        prefabPath: showConfig.prefabPath,
+        uiKind: resolvedKind,
+        layer: resolvedLayer,
+        maskPolicy,
+        modalPolicy,
+        closePolicy,
+        runtimeFeatures,
+        navigationPolicy
+    };
+    normalized.pauseCovered = overrides?.pauseCovered
+        ?? resolvePauseCoveredUICtrl({
+            pauseCovered: showConfig.pauseCovered,
+            modalPolicy
+        });
+    return normalized;
+}
+function mergeMaskPolicy(defaults, config, overrides) {
+    const merged = {
+        ...cloneUIMaskPolicy(defaults),
+        ...cloneUIMaskPolicy(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+function mergeModalPolicy(defaults, config, overrides) {
+    const merged = {
+        ...cloneUIModalPolicy(defaults),
+        ...cloneUIModalPolicy(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    if (overrides?.affectLayers) {
+        merged.affectLayers = [...overrides.affectLayers];
+    }
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+function mergeClosePolicy(defaults, config, overrides) {
+    const merged = {
+        ...cloneUIClosePolicy(defaults),
+        ...cloneUIClosePolicy(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+function mergeRuntimeFeatures(defaults, config, overrides) {
+    const merged = {
+        ...cloneUIRuntimeFeatures(defaults),
+        ...cloneUIRuntimeFeatures(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+function mergeNavigationPolicy(defaults, config, overrides) {
+    const merged = {
+        ...cloneUINavigationPolicy(defaults),
+        ...cloneUINavigationPolicy(config),
+        ...(overrides ? { ...overrides } : undefined)
+    };
+    return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
 class UICtrlInfo {
-    _uiCtrl;
-    _paused;
-    _covered;
+    _uiCtrl = null;
+    _paused = false;
+    _covered = false;
     constructor() {
         this.clear();
     }
@@ -6807,21 +8358,11 @@ class UICtrlInfo {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-24 18:28:50
- * @LastEditTime: 2025-04-30 14:17:30
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\close-ui-ctrl-complete-event-args.ts
- * @Description:
- */
 class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroup;
-    _userData;
-    _uiBundleName;
-    _uiPrefabName;
+    _serialId = 0;
+    _uiCtrlAssetName = null;
+    _uiGroup = null;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -6844,14 +8385,14 @@ class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroup 界面所属的界面组。
      * @param userData 用户自定义数据。
-     * @return {CloseUICtrlCompleteEventArgs} 事件参数。
+     * @returns 事件参数。
      */
     static create(serialId, uiCtrlAssetName, uiGroup, userData) {
-        let args = ReferencePool.acquire(CloseUICtrlCompleteEventArgs);
+        const args = ReferencePool.acquire(CloseUICtrlCompleteEventArgs);
         args._serialId = serialId;
         args._uiCtrlAssetName = uiCtrlAssetName;
         args._uiGroup = uiGroup;
-        args._userData = userData;
+        args._userData = userData ?? null;
         return args;
     }
     clear() {
@@ -6862,107 +8403,89 @@ class CloseUICtrlCompleteEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:26:03
- * @LastEditTime: 2025-03-25 10:38:52
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-dependency-asset-event-args.ts
- * @Description:
- */
 class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroupName;
-    _pauseCoverdUiCtrl;
-    _dependencyAssetName;
-    _loadedCount;
-    _totalCount;
-    _userData;
+    _serialId = 0;
+    _uiCtrlAssetName = null;
+    _uiGroupName = null;
+    _pauseCoverdUiCtrl = false;
+    _dependencyAssetName = null;
+    _loadedCount = 0;
+    _totalCount = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
     }
     /**
      * 获取序列ID。
-     *
      * @returns 返回序列ID。
-    */
+     */
     get serialId() {
         return this._serialId;
     }
     /**
      * 获取UI控件资源名称。
-     *
      * @returns 返回UI控件资源名称。
-    */
+     */
     get uiCtrlAssetName() {
         return this._uiCtrlAssetName;
     }
     /**
      * 获取UI组名称。
-     *
      * @returns 返回UI组名称。
-    */
+     */
     get uiGroupName() {
         return this._uiGroupName;
     }
     /**
      * 获取是否暂停覆盖的UI控件。
-     *
      * @returns 返回是否暂停覆盖的UI控件。
-    */
+     */
     get pauseCoverdUiCtrl() {
         return this._pauseCoverdUiCtrl;
     }
     /**
      * 获取依赖资源名称。
-     *
      * @returns 返回依赖资源名称。
-    */
+     */
     get dependencyAssetName() {
         return this._dependencyAssetName;
     }
     /**
      * 获取已加载的资源数量。
-     *
      * @returns 返回已加载的资源数量。
-    */
+     */
     get loadedCount() {
         return this._loadedCount;
     }
     /**
      * 获取总资源数量。
-     *
      * @returns 返回总资源数量。
-    */
+     */
     get totalCount() {
         return this._totalCount;
     }
     /**
      * 获取用户自定义数据。
-     *
      * @returns 返回用户自定义数据。
-    */
+     */
     get userData() {
         return this._userData;
     }
     /**
      * 创建打开界面时加载依赖资源事件。
-     *
-     * @param serialId - 序列ID，用于标识事件的唯一性。
-     * @param uiCtrlAssetName - UI控件资源名称，表示与事件相关的UI控件资源。
-     * @param uiGroupName - UI组名称，表示UI控件所属的组。
-     * @param pauseCoverdUiCtrl - 是否暂停覆盖的UI控件，控制UI控件的显示行为。
-     * @param dependencyAssetName - 依赖资源名称，表示UI控件所依赖的资源。
-     * @param loadedCount - 已加载的资源数量，用于跟踪资源加载进度。
-     * @param totalCount - 总资源数量，表示需要加载的资源总数。
-     * @param userData - 用户自定义数据，可选参数，用于传递额外的用户信息。
-     *
+     * @param serialId 序列ID。
+     * @param uiCtrlAssetName UI控件资源名称。
+     * @param uiGroupName UI组名称。
+     * @param pauseCoverdUiCtrl 是否暂停覆盖的UI控件。
+     * @param dependencyAssetName 依赖资源名称。
+     * @param loadedCount 已加载的资源数量。
+     * @param totalCount 总资源数量。
+     * @param userData 用户自定义数据。
      * @returns 返回一个初始化后的 `OpenUICtrlDependencyAssetEventArgs` 实例。
-    */
+     */
     static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoverdUiCtrl, dependencyAssetName, loadedCount, totalCount, userData) {
-        let evt = ReferencePool.acquire(OpenUICtrlDependencyAssetEventArgs);
+        const evt = ReferencePool.acquire(OpenUICtrlDependencyAssetEventArgs);
         evt._serialId = serialId;
         evt._uiCtrlAssetName = uiCtrlAssetName;
         evt._uiGroupName = uiGroupName;
@@ -6970,12 +8493,13 @@ class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
         evt._dependencyAssetName = dependencyAssetName;
         evt._loadedCount = loadedCount;
         evt._totalCount = totalCount;
-        evt._userData = userData;
+        evt._userData = userData ?? null;
         return evt;
     }
     clear() {
         this._serialId = 0;
         this._uiCtrlAssetName = null;
+        this._uiGroupName = null;
         this._pauseCoverdUiCtrl = false;
         this._dependencyAssetName = null;
         this._loadedCount = 0;
@@ -6984,21 +8508,13 @@ class OpenUICtrlDependencyAssetEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:42:37
- * @LastEditTime: 2025-03-29 17:02:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-failure-event-args.ts
- * @Description:
- */
 class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroupName;
-    _pauseCoveredUICtrl;
-    _errorMsg;
-    _userData;
+    _serialId = 0;
+    _uiCtrlAssetName = "";
+    _uiGroupName = "";
+    _pauseCoveredUICtrl = false;
+    _errorMsg = "";
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -7031,75 +8547,64 @@ class OpenUICtrlFailureEventArgs extends FlFrameworkEventArgs {
     }
     /**
      * 创建事件。
-     *
      * @param serialId 界面序列ID。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
-     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
+     * @param pauseCoveredUICtrl 是否暂停被覆盖的界面。
      * @param errorMsg 错误信息。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
-     *
-    **/
-    static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUIForm, errorMsg, userData) {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
+     */
+    static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUICtrl, errorMsg, userData) {
+        const eventArgs = ReferencePool.acquire(OpenUICtrlFailureEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
-        eventArgs._pauseCoveredUICtrl = pauseCoveredUIForm;
+        eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._errorMsg = errorMsg;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 10:38:38
- * @LastEditTime: 2025-03-25 10:41:14
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-success-event-args.ts
- * @Description: 打开界面成功事件。
- */
 class OpenUICtrlSuccessEventArgs extends FlFrameworkEventArgs {
-    _uiCtrl;
-    _duration;
-    _userData;
+    _uiCtrl = null;
+    _duration = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
     }
     /**
      * 获取打开成功的界面。
-    */
+     */
     get uiCtrl() {
         return this._uiCtrl;
     }
     /**
      * 获取打开界面耗时。
-    */
+     */
     get duration() {
         return this._duration;
     }
     /**
      * 获取用户自定义数据。
-    */
+     */
     get userData() {
         return this._userData;
     }
     /**
      * 创建事件。
-     *
      * @param uiCtrl 要打开的界面。
      * @param duration 打开界面耗时。
      * @param userData 用户自定义数据。
      * @returns 返回事件。
-    */
+     */
     static create(uiCtrl, duration, userData) {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlSuccessEventArgs);
+        const eventArgs = ReferencePool.acquire(OpenUICtrlSuccessEventArgs);
         eventArgs._uiCtrl = uiCtrl;
         eventArgs._duration = duration;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -7109,76 +8614,61 @@ class OpenUICtrlSuccessEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 11:10:40
- * @LastEditTime: 2025-04-22 11:03:57
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\ui\event-args\open-ui-ctrl-update-event-args.ts
- * @Description:
-*/
 class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
-    _serialId;
-    _uiCtrlAssetName;
-    _uiGroupName;
-    _pauseCoveredUICtrl;
-    _progress;
-    _userData;
+    _serialId = 0;
+    _uiCtrlAssetName = null;
+    _uiGroupName = null;
+    _pauseCoveredUICtrl = false;
+    _progress = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
     }
     /**
      * 获取界面组序列号。
-     *
      * @returns 返回界面组序列号。
-    **/
+     */
     get serialId() {
         return this._serialId;
     }
     /**
      * 获取界面资源名称。
-     *
      * @returns 返回界面资源名称。
-    **/
+     */
     get uiCtrlAssetName() {
         return this._uiCtrlAssetName;
     }
     /**
      * 获取界面组名称。
-     *
      * @returns 返回界面组名称。
-    **/
+     */
     get uiGroupName() {
         return this._uiGroupName;
     }
     /**
      * 获取是否暂停被覆盖的界面。
-     *
      * @returns 返回是否暂停被覆盖的界面。
-    **/
+     */
     get pauseCoveredUICtrl() {
         return this._pauseCoveredUICtrl;
     }
     /**
      * 获取进度。
-     *
      * @returns 返回进度。
-    **/
+     */
     get progress() {
         return this._progress;
     }
     /**
      * 获取用户自定义数据。
-     *
      * @returns 返回用户自定义数据。
-    **/
+     */
     get userData() {
         return this._userData;
     }
     /**
      * 创建事件参数。
-     *
      * @param serialId 界面组序列号。
      * @param uiCtrlAssetName 界面资源名称。
      * @param uiGroupName 界面组名称。
@@ -7186,15 +8676,15 @@ class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
      * @param progress 进度。
      * @param userData 用户自定义数据。
      * @returns 返回事件参数。
-    **/
+     */
     static create(serialId, uiCtrlAssetName, uiGroupName, pauseCoveredUICtrl, progress, userData) {
-        let eventArgs = ReferencePool.acquire(OpenUICtrlUpdateEventArgs);
+        const eventArgs = ReferencePool.acquire(OpenUICtrlUpdateEventArgs);
         eventArgs._serialId = serialId;
         eventArgs._uiCtrlAssetName = uiCtrlAssetName;
         eventArgs._uiGroupName = uiGroupName;
         eventArgs._pauseCoveredUICtrl = pauseCoveredUICtrl;
         eventArgs._progress = progress;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -7216,16 +8706,24 @@ class OpenUICtrlUpdateEventArgs extends FlFrameworkEventArgs {
  * @Description:
  */
 class OpenUICtrlInfo {
-    _uiid;
-    _uiGroup;
-    _pauseCoveredUICtrl;
-    _userData;
-    _showConfig;
+    _uiid = 0;
+    _sourceUIID = 0;
+    _loadSerialId = 0;
+    _uiGroup = null;
+    _pauseCoveredUICtrl = false;
+    _userData = null;
+    _showConfig = null;
     constructor() {
         this.clear();
     }
     get UIID() {
         return this._uiid;
+    }
+    get sourceUIID() {
+        return this._sourceUIID || this._uiid;
+    }
+    get loadSerialId() {
+        return this._loadSerialId;
     }
     get uiGroup() {
         return this._uiGroup;
@@ -7239,17 +8737,21 @@ class OpenUICtrlInfo {
     get showConfig() {
         return this._showConfig;
     }
-    static create(serialId, uiGroup, pauseCoveredUICtrl, userData, showConfig) {
+    static create(serialId, uiGroup, pauseCoveredUICtrl, userData, showConfig, sourceUIID, loadSerialId = 0) {
         let openUICtrlInfo = ReferencePool.acquire(OpenUICtrlInfo);
         openUICtrlInfo._uiid = serialId;
+        openUICtrlInfo._sourceUIID = sourceUIID ?? serialId;
+        openUICtrlInfo._loadSerialId = loadSerialId;
         openUICtrlInfo._uiGroup = uiGroup;
         openUICtrlInfo._pauseCoveredUICtrl = pauseCoveredUICtrl;
-        openUICtrlInfo._userData = userData;
+        openUICtrlInfo._userData = userData ?? null;
         openUICtrlInfo._showConfig = showConfig ?? null;
         return openUICtrlInfo;
     }
     clear() {
         this._uiid = 0;
+        this._sourceUIID = 0;
+        this._loadSerialId = 0;
         this._uiGroup = null;
         this._pauseCoveredUICtrl = false;
         this._userData = null;
@@ -7258,9 +8760,9 @@ class OpenUICtrlInfo {
 }
 
 class UICtrlInstanceObject extends FLObjectBase {
-    _uiCtrlAsset;
-    _uiCtrlHelper;
-    _instanceScope;
+    _uiCtrlAsset = null;
+    _uiCtrlHelper = null;
+    _instanceScope = null;
     constructor() {
         super();
         this._uiCtrlAsset = null;
@@ -7330,6 +8832,7 @@ class UIGroup {
         this._uiGroupHelper = uiGroupHelper;
         this._uiCtrlInfoList = new FLFrameworkLinkedList();
         this._cacheNode = null;
+        this._uiGroupHelper.setDepth(this._depth);
     }
     /**
      * @description: 获取界面组名称。
@@ -7379,7 +8882,7 @@ class UIGroup {
      * @return {IUICtrl}
     */
     get currentUICtrl() {
-        return this._uiCtrlInfoList.first?.value?.uiCtrl;
+        return this._uiCtrlInfoList.first?.value?.uiCtrl ?? null;
     }
     /**
      * @description: 获取界面组辅助器。
@@ -7543,6 +9046,9 @@ class UIGroup {
         if (!uiCtrlInfo) {
             throw new FlFrameworkException(`Can not find UI ctrl info for serial id ${uiCtrl.UIID}, UI ctrl asset name is ${uiCtrl.uiCtrlAssetName}.`);
         }
+        if (this._cacheNode && this._cacheNode.value === uiCtrlInfo) {
+            this._cacheNode = this._cacheNode.next;
+        }
         this._uiCtrlInfoList.remove(uiCtrlInfo);
         this._uiCtrlInfoList.addFirst(uiCtrlInfo);
     }
@@ -7551,16 +9057,17 @@ class UIGroup {
      * @return {void}
     */
     refresh() {
+        let bottomCursor = this._uiCtrlInfoList.last;
+        let ascendingDepth = 1;
+        while (bottomCursor && bottomCursor.value) {
+            const nextTowardTop = bottomCursor.prev;
+            bottomCursor.value.uiCtrl.onDepthChanged(this.depth, ascendingDepth++);
+            bottomCursor = nextTowardTop;
+        }
         let current = this._uiCtrlInfoList.first;
         let pause = this._pause;
         let cover = false;
-        let depth = this.uiCtrlCount;
         while (current && current.value) {
-            const next = current.next;
-            current.value.uiCtrl.onDepthChanged(this.depth, depth--);
-            if (!current.value) {
-                return;
-            }
             if (pause) {
                 if (!current.value.covered) {
                     current.value.covered = true;
@@ -7585,7 +9092,8 @@ class UIGroup {
                         return;
                     }
                 }
-                if (current.value.uiCtrl.pauseCoverdUICtrl) {
+                const ctrlWithAlias = current.value.uiCtrl;
+                if (ctrlWithAlias.pauseCoveredUICtrl ?? current.value.uiCtrl.pauseCoverdUICtrl) {
                     pause = true;
                 }
                 if (cover) {
@@ -7608,7 +9116,7 @@ class UIGroup {
                     cover = true;
                 }
             }
-            current = next;
+            current = current.next;
         }
     }
     internalGetUICtrls(uiCtrl, outList) {
@@ -7645,6 +9153,301 @@ class UIGroup {
     }
 }
 
+/**
+ * 基于已计算的模态层级状态协调运行时 freeze 会话。
+ * 该类只依赖框架抽象，不直接触碰引擎对象。
+ */
+class UIFreezeCoordinator {
+    _activeSessionMap;
+    _lifecycle;
+    _operationVersionMap;
+    _globalEpoch = 0;
+    constructor(lifecycle) {
+        this._activeSessionMap = new Map();
+        this._lifecycle = lifecycle ?? null;
+        this._operationVersionMap = new WeakMap();
+    }
+    /**
+     * 对齐当前存活 UI 控制器期望的 freeze 状态。
+     * @param uiCtrls 已加载的 UI 控制器。
+     * @param layerStateMap 当前模态层级状态。
+     * @param resolveShowConfig 运行时显示配置解析器。
+     * @param backend 当前注入的 freeze 后端。
+     */
+    reconcile(uiCtrls, layerStateMap, resolveShowConfig, backend) {
+        const aliveUICtrlSet = new Set();
+        const desiredRequestMap = new Map();
+        for (const uiCtrl of uiCtrls) {
+            aliveUICtrlSet.add(uiCtrl);
+            const request = this.buildRequest(uiCtrl, layerStateMap, resolveShowConfig);
+            if (request) {
+                desiredRequestMap.set(uiCtrl, request);
+            }
+        }
+        if (!backend) {
+            this.releaseStaleSessions(aliveUICtrlSet, desiredRequestMap, null);
+            return;
+        }
+        for (const [uiCtrl, request] of desiredRequestMap) {
+            this.ensureSession(uiCtrl, request, backend);
+        }
+        this.releaseStaleSessions(aliveUICtrlSet, desiredRequestMap, backend);
+    }
+    /**
+     * 释放指定 UI 控制器关联的 freeze 会话。
+     * @param uiCtrl 目标 UI 控制器。
+     */
+    releaseForUICtrl(uiCtrl) {
+        if (!uiCtrl) {
+            return;
+        }
+        this.bumpOperationVersion(uiCtrl);
+        const record = this._activeSessionMap.get(uiCtrl);
+        if (!record) {
+            return;
+        }
+        this._activeSessionMap.delete(uiCtrl);
+        this.releaseSessionRecord(record);
+    }
+    /**
+     * 释放全部托管的 freeze 会话，并使待完成操作失效。
+     */
+    releaseAll() {
+        const records = [...this._activeSessionMap.values()];
+        this._activeSessionMap.clear();
+        this._globalEpoch += 1;
+        this._operationVersionMap = new WeakMap();
+        for (const record of records) {
+            this.releaseSessionRecord(record);
+        }
+    }
+    buildRequest(uiCtrl, layerStateMap, resolveShowConfig) {
+        if (!uiCtrl?.uiGroup || uiCtrl.uiGroup.currentUICtrl !== uiCtrl) {
+            return null;
+        }
+        const showConfig = resolveShowConfig(uiCtrl);
+        const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
+        if (!layer) {
+            return null;
+        }
+        const layerState = layerStateMap.get(layer);
+        if (!layerState?.isCoveredByModal || !layerState.isFreezeRequestedByModal) {
+            return null;
+        }
+        const sourceLayers = [...layerState.freezeSources];
+        if (sourceLayers.length <= 0) {
+            return null;
+        }
+        const targetLayerName = getUILayerGroupName(layer) ?? String(layer);
+        const sourceLayerNames = sourceLayers
+            .map((sourceLayer) => getUILayerGroupName(sourceLayer) ?? String(sourceLayer))
+            .join("|");
+        return {
+            sessionKey: `${uiCtrl.UIID}:${targetLayerName}:${sourceLayerNames}`,
+            uiCtrl,
+            targetLayer: layer,
+            sourceLayers,
+            modalState: layerState
+        };
+    }
+    ensureSession(uiCtrl, request, backend) {
+        const activeRecord = this._activeSessionMap.get(uiCtrl);
+        if (activeRecord && activeRecord.backend === backend && activeRecord.requestKey === request.sessionKey) {
+            return;
+        }
+        if (activeRecord) {
+            this._activeSessionMap.delete(uiCtrl);
+            this.releaseSessionRecord(activeRecord);
+        }
+        const capability = this.tryGetCapability(backend, request);
+        if (!capability?.supported || capability.mode === "none") {
+            return;
+        }
+        const operationEpoch = this._globalEpoch;
+        const operationVersion = this.bumpOperationVersion(uiCtrl);
+        let created = null;
+        try {
+            created = backend.createSession(request);
+        }
+        catch {
+            return;
+        }
+        if (!created) {
+            return;
+        }
+        if (this.isPromiseLike(created)) {
+            void created.then((session) => {
+                if (!session) {
+                    return;
+                }
+                if (this._globalEpoch !== operationEpoch || this.getOperationVersion(uiCtrl) !== operationVersion) {
+                    this.tryReleaseLooseSession(backend, session);
+                    return;
+                }
+                this._activeSessionMap.set(uiCtrl, {
+                    uiCtrl,
+                    backend,
+                    requestKey: request.sessionKey,
+                    session
+                });
+                this._lifecycle?.onSessionActivated?.(uiCtrl, session);
+            }).catch(() => {
+            });
+            return;
+        }
+        this._activeSessionMap.set(uiCtrl, {
+            uiCtrl,
+            backend,
+            requestKey: request.sessionKey,
+            session: created
+        });
+        this._lifecycle?.onSessionActivated?.(uiCtrl, created);
+    }
+    releaseStaleSessions(aliveUICtrlSet, desiredRequestMap, backend) {
+        for (const [uiCtrl, record] of [...this._activeSessionMap]) {
+            const desiredRequest = desiredRequestMap.get(uiCtrl);
+            const shouldKeep = aliveUICtrlSet.has(uiCtrl)
+                && backend != null
+                && record.backend === backend
+                && desiredRequest?.sessionKey === record.requestKey;
+            if (shouldKeep) {
+                continue;
+            }
+            this._activeSessionMap.delete(uiCtrl);
+            this.releaseSessionRecord(record);
+        }
+    }
+    tryGetCapability(backend, request) {
+        try {
+            return backend.getCapability(request);
+        }
+        catch {
+            return null;
+        }
+    }
+    releaseSessionRecord(record) {
+        try {
+            this._lifecycle?.onSessionReleased?.(record.uiCtrl, record.session);
+            const released = record.backend.releaseSession(record.session);
+            if (this.isPromiseLike(released)) {
+                void released.catch(() => {
+                });
+            }
+        }
+        catch {
+        }
+    }
+    tryReleaseLooseSession(backend, session) {
+        try {
+            const released = backend.releaseSession(session);
+            if (this.isPromiseLike(released)) {
+                void released.catch(() => {
+                });
+            }
+        }
+        catch {
+        }
+    }
+    bumpOperationVersion(uiCtrl) {
+        const nextVersion = (this._operationVersionMap.get(uiCtrl) ?? 0) + 1;
+        this._operationVersionMap.set(uiCtrl, nextVersion);
+        return nextVersion;
+    }
+    getOperationVersion(uiCtrl) {
+        return this._operationVersionMap.get(uiCtrl) ?? 0;
+    }
+    tryParseLayerName(groupName) {
+        return parseUILayerName(groupName);
+    }
+    isPromiseLike(value) {
+        return typeof value?.then === "function";
+    }
+}
+
+/**
+ * 计算当前已打开 UI 分组产生的跨层级模态影响。
+ */
+class UIModalCoordinator {
+    /**
+     * 根据当前 UI 分组构建模态层级状态。
+     * @param uiGroups 当前 UI 分组。
+     * @param resolveShowConfig 控制器运行时显示配置解析器。
+     * @returns 计算后的层级状态映射。
+     */
+    buildLayerState(uiGroups, resolveShowConfig) {
+        const activeCtrlsByLayer = this.collectLayerCtrls(uiGroups, resolveShowConfig);
+        const layerStateMap = new Map();
+        for (let index = UI_LAYER_ORDER.length - 1; index >= 0; index--) {
+            const sourceLayer = UI_LAYER_ORDER[index];
+            const sourceCtrls = activeCtrlsByLayer.get(sourceLayer);
+            if (!sourceCtrls || sourceCtrls.length <= 0) {
+                continue;
+            }
+            for (const sourceCtrl of sourceCtrls) {
+                const showConfig = resolveShowConfig(sourceCtrl);
+                const modalPolicy = showConfig?.modalPolicy;
+                if (!modalPolicy?.enabled) {
+                    continue;
+                }
+                const affectLayers = (modalPolicy.affectLayers ?? [])
+                    .filter((targetLayer) => this.getLayerOrder(targetLayer) < index);
+                for (const targetLayer of affectLayers) {
+                    const state = layerStateMap.get(targetLayer) ?? {
+                        layer: targetLayer,
+                        modalSources: [],
+                        isCoveredByModal: false,
+                        isPausedByModal: false,
+                        isHeavyEffectsSuspended: false,
+                        isFreezeRequestedByModal: false,
+                        freezeSources: []
+                    };
+                    state.isCoveredByModal = true;
+                    state.isPausedByModal = state.isPausedByModal || Boolean(modalPolicy.pauseBelow);
+                    state.isHeavyEffectsSuspended = state.isHeavyEffectsSuspended || Boolean(modalPolicy.suspendHeavyEffectsBelow);
+                    state.isFreezeRequestedByModal = state.isFreezeRequestedByModal || Boolean(modalPolicy.freezeBelow);
+                    if (!state.modalSources.includes(sourceLayer)) {
+                        state.modalSources.push(sourceLayer);
+                    }
+                    if (modalPolicy.freezeBelow && !state.freezeSources.includes(sourceLayer)) {
+                        state.freezeSources.push(sourceLayer);
+                    }
+                    layerStateMap.set(targetLayer, state);
+                }
+            }
+        }
+        return layerStateMap;
+    }
+    collectLayerCtrls(uiGroups, resolveShowConfig) {
+        const ctrlsByLayer = new Map();
+        for (const uiGroup of uiGroups) {
+            const groupCtrls = uiGroup.getAllUICtrls();
+            for (const ctrl of groupCtrls) {
+                if (!ctrl) {
+                    continue;
+                }
+                const showConfig = resolveShowConfig(ctrl);
+                const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup.name);
+                if (!layer) {
+                    continue;
+                }
+                let list = ctrlsByLayer.get(layer);
+                if (!list) {
+                    list = [];
+                    ctrlsByLayer.set(layer, list);
+                }
+                list.push(ctrl);
+            }
+        }
+        return ctrlsByLayer;
+    }
+    tryParseLayerName(groupName) {
+        return parseUILayerName(groupName);
+    }
+    getLayerOrder(layer) {
+        return UI_LAYER_ORDER.indexOf(layer);
+    }
+}
+
 /*
  * @Author: Feeling
  * @Date: 2025-03-25 16:32:58
@@ -7656,14 +9459,35 @@ class UIGroup {
 class UIModule extends FLFrameworkModule {
     _uiGroupMap;
     _uiCtrlBeingLoadedMap;
-    _uiCtrlToReleaseOnLoadSet;
+    _uiCtrlToReleaseOnLoadMap;
+    _uiCtrlLoadingSerialMap;
+    _uiCtrlLoadingLayerMap;
     _uiCtrlSessionScopeMap;
+    _uiCtrlRuntimeConfigMap;
+    _uiCtrlSourceUIIDMap;
+    _uiCtrlLoadingSourceMap;
+    _uiCtrlLoadingPromiseMap;
+    _uiCtrlLoadingListenersMap;
+    _uiCtrlPendingPopupQueueMap;
+    _uiCtrlAppliedModalStateMap;
+    _uiNavigationEntryMap;
+    _modalPauseBaselineMap;
+    _popupQueue;
     _recycleQueue;
+    _freezeCoordinator;
+    _modalCoordinator;
     _objectPoolManager;
     _assetManager;
+    _uiFreezeBackend;
     _instancePool;
     _uiCtrlHelper;
     _isShutdown;
+    _nextLoadSerialId;
+    _nextNavigationOpenOrder;
+    _nextStackedRuntimeUIID;
+    _nextPopupQueueId;
+    _isProcessingPopupQueue;
+    _isInterruptingPopup;
     _openUICtrlSuccessEventHandler;
     _openUICtrlFailureEventHandler;
     _openUICtrlUpdateEventHandler;
@@ -7671,21 +9495,56 @@ class UIModule extends FLFrameworkModule {
     _closeUICtrlCompleteEventHandler;
     constructor() {
         super();
+        this.priority = 10;
         this._uiGroupMap = new Map();
         this._uiCtrlBeingLoadedMap = new Map();
-        this._uiCtrlToReleaseOnLoadSet = new Set();
+        this._uiCtrlToReleaseOnLoadMap = new Map();
+        this._uiCtrlLoadingSerialMap = new Map();
+        this._uiCtrlLoadingLayerMap = new Map();
         this._uiCtrlSessionScopeMap = new Map();
+        this._uiCtrlRuntimeConfigMap = new Map();
+        this._uiCtrlSourceUIIDMap = new Map();
+        this._uiCtrlLoadingSourceMap = new Map();
+        this._uiCtrlLoadingPromiseMap = new Map();
+        this._uiCtrlLoadingListenersMap = new Map();
+        this._uiCtrlPendingPopupQueueMap = new Map();
+        this._uiCtrlAppliedModalStateMap = new Map();
+        this._uiNavigationEntryMap = new Map();
+        this._modalPauseBaselineMap = new Map();
+        this._popupQueue = [];
         this._recycleQueue = new Queue();
+        this._freezeCoordinator = new UIFreezeCoordinator({
+            onSessionActivated: (uiCtrl, session) => {
+                this.notifyFreezeSessionStarted(uiCtrl, session);
+            },
+            onSessionReleased: (uiCtrl, session) => {
+                this.notifyFreezeSessionEnded(uiCtrl, session);
+            }
+        });
+        this._modalCoordinator = new UIModalCoordinator();
         this._objectPoolManager = null;
         this._assetManager = null;
+        this._uiFreezeBackend = null;
         this._uiCtrlHelper = null;
         this._instancePool = null;
         this._isShutdown = false;
+        this._nextLoadSerialId = 1;
+        this._nextNavigationOpenOrder = 1;
+        this._nextStackedRuntimeUIID = -1;
+        this._nextPopupQueueId = 1;
+        this._isProcessingPopupQueue = false;
+        this._isInterruptingPopup = false;
         this._openUICtrlSuccessEventHandler = new FCEventHandler();
         this._openUICtrlFailureEventHandler = new FCEventHandler();
         this._openUICtrlUpdateEventHandler = new FCEventHandler();
         this._openUICtrlDependencyAssetEventHandler = new FCEventHandler();
         this._closeUICtrlCompleteEventHandler = new FCEventHandler();
+    }
+    get diagnosticModuleId() {
+        return "ui";
+    }
+    init() {
+        this._isShutdown = false;
     }
     /**
      * 获取所有UI组数量。
@@ -7731,7 +9590,7 @@ class UIModule extends FLFrameworkModule {
     }
     openUICtrlSuccess = {
         add: (value) => {
-            this._openUICtrlSuccessEventHandler.subscribe(value);
+            return this._openUICtrlSuccessEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlSuccessEventHandler.unsubscribe(value);
@@ -7739,7 +9598,7 @@ class UIModule extends FLFrameworkModule {
     };
     openUICtrlFail = {
         add: (value) => {
-            this._openUICtrlFailureEventHandler.subscribe(value);
+            return this._openUICtrlFailureEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlFailureEventHandler.unsubscribe(value);
@@ -7747,7 +9606,7 @@ class UIModule extends FLFrameworkModule {
     };
     openUICtrlUpdate = {
         add: (value) => {
-            this._openUICtrlUpdateEventHandler.subscribe(value);
+            return this._openUICtrlUpdateEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlUpdateEventHandler.unsubscribe(value);
@@ -7755,7 +9614,7 @@ class UIModule extends FLFrameworkModule {
     };
     closeUICtrlComplete = {
         add: (value) => {
-            this._closeUICtrlCompleteEventHandler.subscribe(value);
+            return this._closeUICtrlCompleteEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._closeUICtrlCompleteEventHandler.unsubscribe(value);
@@ -7763,22 +9622,24 @@ class UIModule extends FLFrameworkModule {
     };
     openUICtrlDependencyAsset = {
         add: (value) => {
-            this._openUICtrlDependencyAssetEventHandler.subscribe(value);
+            return this._openUICtrlDependencyAssetEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._openUICtrlDependencyAssetEventHandler.unsubscribe(value);
         }
     };
     /**
-     * Update UI module state.
-     * @param elapseSeconds Logical elapsed seconds.
-     * @param realElapseSec Real elapsed seconds.
+     * 更新 UI 模块状态。
+     * @param elapseSeconds 逻辑流逝时间，单位秒。
+     * @param realElapseSec 真实流逝时间，单位秒。
     */
     update(elapseSeconds, realElapseSec) {
         this.drainRecycleQueue();
-        this._uiGroupMap.forEach((uiGroup) => {
+        this.dropExpiredPopupQueueEntries();
+        this.processPopupQueue();
+        for (const uiGroup of this._uiGroupMap.values()) {
             uiGroup.update(elapseSeconds, realElapseSec);
-        });
+        }
     }
     destroy() {
         this._isShutdown = true;
@@ -7792,6 +9653,8 @@ class UIModule extends FLFrameworkModule {
             for (const scope of this._uiCtrlSessionScopeMap.values()) {
                 this.disposeAssetScopeSafely(scope);
             }
+            this._freezeCoordinator.releaseAll();
+            this.restoreModalPausedGroups();
             this._openUICtrlSuccessEventHandler.clear();
             this._openUICtrlFailureEventHandler.clear();
             this._openUICtrlUpdateEventHandler.clear();
@@ -7799,9 +9662,28 @@ class UIModule extends FLFrameworkModule {
             this._closeUICtrlCompleteEventHandler.clear();
             this._uiGroupMap.clear();
             this._uiCtrlBeingLoadedMap.clear();
-            this._uiCtrlToReleaseOnLoadSet.clear();
+            this._uiCtrlToReleaseOnLoadMap.clear();
+            this._uiCtrlLoadingSerialMap.clear();
+            this._uiCtrlLoadingLayerMap.clear();
             this._uiCtrlSessionScopeMap.clear();
+            this._uiCtrlRuntimeConfigMap.clear();
+            this._uiCtrlSourceUIIDMap.clear();
+            this._uiCtrlLoadingSourceMap.clear();
+            this.rejectAndClearLoadingListeners("UIModule destroyed while UI was loading.");
+            this._uiCtrlLoadingPromiseMap.clear();
+            this._uiCtrlPendingPopupQueueMap.clear();
+            this._uiCtrlAppliedModalStateMap.clear();
+            this._uiNavigationEntryMap.clear();
+            this._uiFreezeBackend = null;
+            this._modalPauseBaselineMap.clear();
+            this.rejectAndClearPopupQueue("ui.module.destroy");
             this._recycleQueue.clear();
+            this._nextLoadSerialId = 1;
+            this._nextNavigationOpenOrder = 1;
+            this._nextStackedRuntimeUIID = -1;
+            this._nextPopupQueueId = 1;
+            this._isProcessingPopupQueue = false;
+            this._isInterruptingPopup = false;
         }
         errorCollector.throwIfAny();
     }
@@ -7814,7 +9696,9 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException("ObjectPoolModule is invalid.");
         }
         this._objectPoolManager = objectPoolManager;
-        this._instancePool = this._objectPoolManager.createSingleSpawnObjectPool(UICtrlInstanceObject, "UI Instance Pool");
+        this._instancePool = this._objectPoolManager.hasObjectPool(UICtrlInstanceObject, "UI Instance Pool")
+            ? this._objectPoolManager.getObjectPool(UICtrlInstanceObject, "UI Instance Pool")
+            : this._objectPoolManager.createSingleSpawnObjectPool(UICtrlInstanceObject, "UI Instance Pool");
     }
     /**
      * 设置资源管理器。
@@ -7825,6 +9709,27 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException("FLAssetModule is invalid.");
         }
         this._assetManager = assetManager;
+    }
+    /**
+     * 设置 UI freeze 后端。
+     * @param backend freeze 后端实例，传入 `null` 表示禁用该能力。
+     */
+    setFreezeBackend(backend) {
+        if (this._uiFreezeBackend === backend) {
+            return;
+        }
+        this._freezeCoordinator.releaseAll();
+        this._uiFreezeBackend = backend ?? null;
+        if (this._uiGroupMap.size > 0) {
+            this.refreshModalState();
+        }
+    }
+    /**
+     * 获取当前 UI freeze 后端。
+     * @returns 已注入的 freeze 后端。
+     */
+    getFreezeBackend() {
+        return this._uiFreezeBackend;
     }
     /**
      * 设置界面控制器辅助器。
@@ -7844,7 +9749,7 @@ class UIModule extends FLFrameworkModule {
         if (!uiGroupName) {
             throw new FlFrameworkException("uiGroupName is invalid.");
         }
-        return this._uiGroupMap.get(uiGroupName);
+        return this._uiGroupMap.get(uiGroupName) ?? null;
     }
     /**
      * 是否存在界面组。
@@ -7876,6 +9781,10 @@ class UIModule extends FLFrameworkModule {
             return false;
         }
         this._uiGroupMap.set(uiGroupName, new UIGroup(uiGroupName, uiGroupDepth, uiGroupHelper));
+        this.traceUIEvent("ui.group.added", {
+            depth: uiGroupDepth,
+            groupName: uiGroupName
+        });
         return true;
     }
     /**
@@ -7933,6 +9842,7 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException("uiCtrlAssetName is invalid.");
         }
         outList = outList || [];
+        outList.length = 0;
         for (const [_, uiGroup] of this._uiGroupMap) {
             uiGroup.getUICtrls(uiCtrlAssetName, outList);
         }
@@ -7964,6 +9874,134 @@ class UIModule extends FLFrameworkModule {
         }
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const groups = [];
+        const loadedUICtrls = [];
+        const navigationEntries = [];
+        const popupQueueEntries = this.createDiagnosticsPopupQueueEntries();
+        for (const uiGroup of this._uiGroupMap.values()) {
+            const currentUICtrl = uiGroup.currentUICtrl;
+            groups.push({
+                currentAssetName: currentUICtrl?.uiCtrlAssetName ?? null,
+                currentUIId: currentUICtrl?.UIID ?? null,
+                depth: uiGroup.depth,
+                name: uiGroup.name,
+                pause: uiGroup.pause,
+                uiCtrlCount: uiGroup.uiCtrlCount
+            });
+            for (const uiCtrl of uiGroup.internalGetAllUICtrls()) {
+                const uiCtrlInfo = uiGroup.getUICtrlInfo(uiCtrl);
+                const modalState = this._uiCtrlAppliedModalStateMap.get(uiCtrl);
+                const navigationEntry = this.createDiagnosticsNavigationEntry(uiCtrl, uiGroup, uiCtrl.depthInGroup);
+                loadedUICtrls.push({
+                    assetName: uiCtrl.uiCtrlAssetName,
+                    covered: uiCtrlInfo?.covered ?? false,
+                    coveredByModal: modalState?.coveredByModal ?? false,
+                    depthInGroup: uiCtrl.depthInGroup,
+                    groupName: uiGroup.name,
+                    heavyEffectsSuspended: modalState?.heavyEffectsSuspended ?? false,
+                    pauseCoveredUICtrl: uiCtrl.pauseCoveredUICtrl ?? uiCtrl.pauseCoverdUICtrl,
+                    paused: uiCtrlInfo?.paused ?? false,
+                    sourceUIId: this.resolveSourceUIID(uiCtrl),
+                    uiId: uiCtrl.UIID
+                });
+                navigationEntries.push(navigationEntry);
+            }
+        }
+        groups.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
+        loadedUICtrls.sort((a, b) => a.groupName.localeCompare(b.groupName) || b.depthInGroup - a.depthInGroup || a.uiId - b.uiId);
+        navigationEntries.sort((a, b) => this.compareDiagnosticsNavigationEntries(a, b));
+        return {
+            freezeBackendReady: this._uiFreezeBackend != null,
+            groups,
+            hudStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.HUD || entry.layer === UILayerName.HUD),
+            loadedUICtrlCount: loadedUICtrls.length,
+            loadedUICtrls,
+            loadingUICtrlCount: this._uiCtrlBeingLoadedMap.size,
+            loadingUIIds: Array.from(this._uiCtrlBeingLoadedMap.keys()).sort((a, b) => a - b),
+            navigationStack: navigationEntries,
+            overlayStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Overlay || entry.layer === UILayerName.Overlay),
+            pageStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Page || entry.layer === UILayerName.Page),
+            popupQueue: popupQueueEntries,
+            popupStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Popup || entry.layer === UILayerName.Popup),
+            releaseOnLoadUICtrlCount: this._uiCtrlToReleaseOnLoadMap.size,
+            releaseOnLoadUIIds: Array.from(this._uiCtrlToReleaseOnLoadMap.values()).sort((a, b) => a - b),
+            toastStack: navigationEntries.filter((entry) => entry.uiKind === UIKind.Toast || entry.layer === UILayerName.Toast),
+            uiGroupCount: this._uiGroupMap.size
+        };
+    }
+    findTopmostUserClosableUICtrl(trigger) {
+        const candidates = this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.isUserCloseAllowed(uiCtrl, trigger))
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+        return candidates[0] ?? null;
+    }
+    closeTopmostUserClosableUICtrl(trigger, userData) {
+        const uiCtrl = this.findTopmostUserClosableUICtrl(trigger);
+        if (!uiCtrl) {
+            return false;
+        }
+        this.closeUICtrl(uiCtrl, userData);
+        return true;
+    }
+    pushPage(UIID, options) {
+        return this.openUICtrl(UIID, this.createPageNavigationOpenOptions(options, UINavigationIntent.Push));
+    }
+    pushPageAsync(UIID, options) {
+        return this.openUICtrlAsync(UIID, this.createPageNavigationOpenOptions(options, UINavigationIntent.Push));
+    }
+    replacePage(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
+        if (previousTopPage) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+            this.drainRecycleQueue();
+        }
+        return this.openUICtrl(UIID, pageOptions);
+    }
+    async replacePageAsync(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        const previousTopPage = this.getTopmostLayerUICtrl(UILayerName.Page);
+        if (previousTopPage && (previousTopPage.UIID === UIID || this.resolveSourceUIID(previousTopPage) === UIID)) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+            this.drainRecycleQueue();
+            return this.openUICtrlAsync(UIID, pageOptions);
+        }
+        const uiCtrl = await this.openUICtrlAsync(UIID, pageOptions);
+        if (previousTopPage && previousTopPage !== uiCtrl && this.hasUICtrl(previousTopPage.UIID)) {
+            this.closeUICtrl(previousTopPage, pageOptions.userData);
+        }
+        return uiCtrl;
+    }
+    popPage(userData) {
+        const pages = this.getLayerUICtrlsTopFirst(UILayerName.Page);
+        if (pages.length <= 1) {
+            return false;
+        }
+        this.closeUICtrl(pages[0], userData);
+        return true;
+    }
+    popToPage(UIID, userData) {
+        return this.popToPageByPredicate((uiCtrl) => uiCtrl.UIID === UIID || this.resolveSourceUIID(uiCtrl) === UIID, userData);
+    }
+    popToRoute(routeKey, userData) {
+        if (!routeKey) {
+            throw new FlFrameworkException("UI route key is invalid.");
+        }
+        return this.popToPageByPredicate((uiCtrl) => this._uiNavigationEntryMap.get(uiCtrl)?.routeKey === routeKey, userData);
+    }
+    resetPageStack(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        this.drainRecycleQueue();
+        return this.openUICtrl(UIID, pageOptions);
+    }
+    async resetPageStackAsync(UIID, options) {
+        const pageOptions = this.createPageNavigationOpenOptions(options, UINavigationIntent.Replace);
+        this.closeLoadedUICtrls(this.getLayerUICtrlsTopFirst(UILayerName.Page), pageOptions.userData);
+        this.drainRecycleQueue();
+        return this.openUICtrlAsync(UIID, pageOptions);
+    }
     isLoadingUICtrl(UIID) {
         if (typeof UIID === "string" && !UIID) {
             throw new FlFrameworkException("uiCtrlAssetName is invalid.");
@@ -7989,15 +10027,7 @@ class UIModule extends FLFrameworkModule {
         }
         return this.hasUICtrl(uiCtrl.UIID);
     }
-    /**
-     * 打开指定的界面控制器。
-     * @param UIID 界面唯一编号。
-     * @param uiGroupName 界面组名称。
-     * @param userData 传递给界面控制器的用户数据。
-     * @param pauseCoveredUIForm 是否暂停被覆盖的界面。
-     * @returns 打开的界面控制器序列号。
-    */
-    openUICtrl(UIID, uiGroupName, userData, pauseCoveredUIForm) {
+    openUICtrl(UIID, uiGroupNameOrOptions, userData, pauseCoveredUICtrl) {
         if (!this._assetManager) {
             throw new FlFrameworkException("You must set asset manager first.");
         }
@@ -8011,99 +10041,85 @@ class UIModule extends FLFrameworkModule {
         if (!showConfig) {
             throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
         }
-        this.ensureUICtrlCanOpen(UIID);
-        const uiCtrlAssetName = showConfig.prefabPath;
-        const bundleName = showConfig.bundleName;
-        if (!uiCtrlAssetName) {
-            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        const loadingRuntimeId = this.findLoadingRuntimeUIIDBySourceUIID(UIID);
+        if (loadingRuntimeId !== null && duplicatePolicy === UIDuplicateOpenPolicy.FocusExisting) {
+            return loadingRuntimeId;
         }
-        if (!uiGroupName) {
-            throw new FlFrameworkException("UI group name is invalid.");
+        const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
+        if (duplicateUICtrl) {
+            return duplicateUICtrl.UIID;
         }
-        const uiGroup = this.getUIGroup(uiGroupName);
-        if (!uiGroup) {
-            throw new FlFrameworkException(`UI group ${uiGroupName} is not exist.`);
+        const runtimeUIID = this.createRuntimeUIIDForOpen(UIID, openOptions);
+        const scheduledResult = this.trySchedulePopupOpen(UIID, runtimeUIID, openOptions);
+        if (scheduledResult.scheduled) {
+            return scheduledResult.uiCtrl?.UIID ?? scheduledResult.entry?.runtimeUIID ?? runtimeUIID;
         }
-        // bundleName = bundleName || "resources";
-        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
-        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
-        if (!uiCtrlInstanceObject) {
-            this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
-                let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData, showConfig);
-                if (handle.isSucceed) {
-                    //加载回调需要提供一个加载耗时
-                    this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
-                }
-                else {
-                    this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
-                }
+        this.startOpenUICtrl(runtimeUIID, UIID, openOptions);
+        return runtimeUIID;
+    }
+    async openUICtrlAsync(UIID, uiGroupNameOrOptions, userData, pauseCoveredUICtrl) {
+        if (!this._assetManager) {
+            throw new FlFrameworkException("You must set asset manager first.");
+        }
+        if (!this._uiCtrlHelper) {
+            throw new FlFrameworkException("You must set ui ctrl helper first.");
+        }
+        if (!this._instancePool) {
+            throw new FlFrameworkException("You must set object pool module first.");
+        }
+        const showConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
+        if (!showConfig) {
+            throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
+        }
+        const openOptions = this.resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, userData, pauseCoveredUICtrl);
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        const loadingRuntimeId = this.findLoadingRuntimeUIIDBySourceUIID(UIID);
+        if (loadingRuntimeId !== null && duplicatePolicy === UIDuplicateOpenPolicy.FocusExisting) {
+            const inFlight = this._uiCtrlLoadingPromiseMap.get(loadingRuntimeId);
+            if (inFlight) {
+                return inFlight;
+            }
+            return new Promise((resolve, reject) => {
+                const list = this._uiCtrlLoadingListenersMap.get(loadingRuntimeId) ?? [];
+                list.push({ resolve, reject });
+                this._uiCtrlLoadingListenersMap.set(loadingRuntimeId, list);
             });
         }
-        else {
-            this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData, showConfig);
+        const duplicateUICtrl = this.prepareDuplicateOpen(UIID, openOptions);
+        if (duplicateUICtrl) {
+            return duplicateUICtrl;
         }
-        return UIID;
-    }
-    async openUICtrlAsync(UIID, uiGroupName, userData, pauseCoveredUIForm) {
-        if (!this._assetManager) {
-            throw new FlFrameworkException("You must set asset manager first.");
+        const runtimeUIID = this.createRuntimeUIIDForOpen(UIID, openOptions);
+        const scheduledResult = this.trySchedulePopupOpen(UIID, runtimeUIID, openOptions);
+        if (scheduledResult.uiCtrl) {
+            return scheduledResult.uiCtrl;
         }
-        if (!this._uiCtrlHelper) {
-            throw new FlFrameworkException("You must set ui ctrl helper first.");
+        if (scheduledResult.scheduled) {
+            return new Promise((resolve, reject) => {
+                scheduledResult.entry?.listeners.push({ reject, resolve });
+            });
         }
-        if (!this._instancePool) {
-            throw new FlFrameworkException("You must set object pool module first.");
-        }
-        const showConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
-        if (!showConfig) {
-            throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
-        }
-        this.ensureUICtrlCanOpen(UIID);
-        const uiCtrlAssetName = showConfig.prefabPath;
-        const bundleName = showConfig.bundleName;
-        if (!uiCtrlAssetName) {
-            throw new FlFrameworkException("UI ctrl asset name is invalid.");
-        }
-        if (!uiGroupName) {
-            throw new FlFrameworkException("UI group name is invalid.");
-        }
-        const uiGroup = this.getUIGroup(uiGroupName);
-        if (!uiGroup) {
-            throw new FlFrameworkException(`UI group ${uiGroupName} is not exist.`);
-        }
-        // bundleName = bundleName || "resources";
-        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
-        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
-        if (!uiCtrlInstanceObject) {
-            this._uiCtrlBeingLoadedMap.set(UIID, assetPath);
-            let handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
-            let showData = OpenUICtrlInfo.create(UIID, uiGroup, pauseCoveredUIForm, userData, showConfig);
-            if (handle.isSucceed) {
-                //加载回调需要提供一个加载耗时
-                const uiCtrl = this.loadAssetSuccessCallback(UIID, assetPath, handle.asset, handle.duration, showData);
-                if (uiCtrl) {
-                    return uiCtrl;
-                }
-                throw new FlFrameworkException(`UI ctrl ${UIID} open was cancelled.`);
-            }
-            this.loadAssetFailureCallback(assetPath, handle.status, handle.error?.message ?? "Load UI ctrl failure.", showData);
-            throw new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${handle.status}.`);
-        }
-        else {
-            return this.internalOpenUICtrl(UIID, assetPath, uiGroup, uiCtrlInstanceObject.target, pauseCoveredUIForm, false, 0, userData, showConfig);
-        }
+        return this.startOpenUICtrlAsync(runtimeUIID, UIID, openOptions);
     }
     closeUICtrl(UIID, userData) {
         let uiCtrl;
         if (typeof UIID === "number") {
             if (this.isLoadingUICtrl(UIID)) {
-                this._uiCtrlToReleaseOnLoadSet.add(UIID);
-                this._uiCtrlBeingLoadedMap.delete(UIID);
+                const loadSerialId = this._uiCtrlLoadingSerialMap.get(UIID);
+                if (loadSerialId != null) {
+                    this._uiCtrlToReleaseOnLoadMap.set(loadSerialId, UIID);
+                }
+                this.clearLoadingTrackingForUIID(UIID);
+                this.processPopupQueue();
                 return;
             }
             uiCtrl = this.getUICtrl(UIID);
             if (!uiCtrl) {
+                if (this.cancelQueuedPopupByUIID(UIID)) {
+                    return;
+                }
                 throw new FlFrameworkException(`UI ctrl ${UIID} is not exist.`);
             }
         }
@@ -8118,6 +10134,7 @@ class UIModule extends FLFrameworkModule {
             throw new FlFrameworkException(`UI group is not exist.`);
         }
         uiGroup.removeUICtrl(uiCtrl);
+        this._freezeCoordinator.releaseForUICtrl(uiCtrl);
         let closeError = null;
         try {
             uiCtrl.onClose(this._isShutdown, userData);
@@ -8127,13 +10144,26 @@ class UIModule extends FLFrameworkModule {
         }
         finally {
             this.disposeUICtrlSessionScope(uiCtrl);
+            this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
+            this._uiCtrlSourceUIIDMap.delete(uiCtrl);
+            this._uiCtrlPendingPopupQueueMap.delete(uiCtrl.UIID);
+            this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            this._uiNavigationEntryMap.delete(uiCtrl);
             uiGroup.refresh();
+            this.refreshModalState();
             if (!this._closeUICtrlCompleteEventHandler.isEmpty) {
                 const closeUICtrlCompleteEventArgs = CloseUICtrlCompleteEventArgs.create(uiCtrl.UIID, uiCtrl.uiCtrlAssetName, uiGroup, userData);
                 this._closeUICtrlCompleteEventHandler.fire(this, closeUICtrlCompleteEventArgs);
                 ReferencePool.release(closeUICtrlCompleteEventArgs);
             }
+            this.traceUIEvent("ui.close.complete", {
+                assetName: uiCtrl.uiCtrlAssetName,
+                groupName: uiGroup.name,
+                shutdown: this._isShutdown,
+                uiId: uiCtrl.UIID
+            });
             this._recycleQueue.enqueue(uiCtrl);
+            this.processPopupQueue();
         }
         if (closeError != null) {
             throw closeError;
@@ -8144,6 +10174,7 @@ class UIModule extends FLFrameworkModule {
      * @param userData 可选的用户数据，将传递给每个界面控制器的关闭事件。
     */
     closeAllLoadedUICtrls(userData) {
+        this.rejectAndClearPopupQueue("ui.close_all_loaded");
         const uiCtrlList = this.getAllLoadedUICtrls();
         const errorCollector = new FLErrorCollector();
         for (const uiCtrl of uiCtrlList) {
@@ -8158,10 +10189,14 @@ class UIModule extends FLFrameworkModule {
      * 关闭所有正在加载的界面。
     */
     closeAllLoadingUICtrls() {
-        for (const value of this._uiCtrlBeingLoadedMap) {
-            this._uiCtrlToReleaseOnLoadSet.add(value[0]);
+        for (const [uiId, loadSerialId] of this._uiCtrlLoadingSerialMap.entries()) {
+            this._uiCtrlToReleaseOnLoadMap.set(loadSerialId, uiId);
         }
         this._uiCtrlBeingLoadedMap.clear();
+        this._uiCtrlLoadingSourceMap.clear();
+        this._uiCtrlLoadingSerialMap.clear();
+        this._uiCtrlLoadingLayerMap.clear();
+        this._uiCtrlPendingPopupQueueMap.clear();
     }
     /**
      * 激活指定的界面控制器。
@@ -8181,6 +10216,7 @@ class UIModule extends FLFrameworkModule {
         uiGroup.activeUICtrl(uiCtrl, userData);
         uiGroup.refresh();
         uiCtrl.onActive(userData);
+        this.refreshModalState();
     }
     /**
      * 设置界面实例是否被加锁。
@@ -8217,36 +10253,71 @@ class UIModule extends FLFrameworkModule {
         if (!openUICtrlInfo) {
             throw new FlFrameworkException(`Open ui ctrl info is invalid.`);
         }
-        if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
-            this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
-            this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        const isCurrentLoad = !openUICtrlInfo.loadSerialId
+            || this._uiCtrlLoadingSerialMap.get(openUICtrlInfo.UIID) === openUICtrlInfo.loadSerialId;
+        if (this._isShutdown || (openUICtrlInfo.loadSerialId > 0 && this._uiCtrlToReleaseOnLoadMap.has(openUICtrlInfo.loadSerialId))) {
+            if (openUICtrlInfo.loadSerialId > 0) {
+                this._uiCtrlToReleaseOnLoadMap.delete(openUICtrlInfo.loadSerialId);
+            }
+            if (isCurrentLoad) {
+                this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+                this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+            }
+            this.traceUIEvent("ui.load.cancelled", {
+                assetName,
+                groupName: openUICtrlInfo.uiGroup.name,
+                uiId: openUICtrlInfo.UIID
+            });
             ReferencePool.release(openUICtrlInfo);
             this._uiCtrlHelper.releaseUICtrl(asset, null);
+            this.processPopupQueue();
             return null;
         }
-        this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        if (isCurrentLoad) {
+            this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+        }
+        this.traceUIEvent("ui.load.success", {
+            assetName,
+            durationMs: duration,
+            groupName: openUICtrlInfo.uiGroup.name,
+            uiId: openUICtrlInfo.UIID
+        });
         let uiCtrlInstanceObject = null;
         let instanceScope = null;
+        let rawInstance = null;
+        let instanceRegistered = false;
         try {
             instanceScope = this.createAssetScopeSafely(`ui-instance:${assetName}`);
             this.retainLoadedAssetSafely(asset, instanceScope);
-            uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, this._uiCtrlHelper.instantiateUICtrl(asset), this._uiCtrlHelper, instanceScope);
+            rawInstance = this._uiCtrlHelper.instantiateUICtrl(asset);
+            uiCtrlInstanceObject = UICtrlInstanceObject.create(assetName, asset, rawInstance, this._uiCtrlHelper, instanceScope);
+            if (!uiCtrlInstanceObject) {
+                throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
+            }
             this._instancePool.register(uiCtrlInstanceObject, true);
+            instanceRegistered = true;
         }
         catch (error) {
-            this.disposeAssetScopeSafely(instanceScope);
+            if (!instanceRegistered) {
+                if (rawInstance != null) {
+                    try {
+                        this._uiCtrlHelper.releaseUICtrl(asset, rawInstance);
+                    }
+                    catch {
+                    }
+                }
+                this.disposeAssetScopeSafely(instanceScope);
+            }
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
             throw error;
         }
-        if (!uiCtrlInstanceObject) {
-            ReferencePool.release(openUICtrlInfo);
-            throw new FlFrameworkException(`Create ui ctrl instance object ${assetName} failed.`);
-        }
         try {
-            return this.internalOpenUICtrl(UIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig);
+            return this.internalOpenUICtrl(UIID, openUICtrlInfo.sourceUIID, assetName, openUICtrlInfo.uiGroup, uiCtrlInstanceObject.target, openUICtrlInfo.pauseCoveredUICtrl, true, duration, openUICtrlInfo.userData, openUICtrlInfo.showConfig ?? undefined);
         }
         finally {
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
         }
     }
     loadAssetFailureCallback(assetName, status, errorMsg, userData) {
@@ -8254,22 +10325,42 @@ class UIModule extends FLFrameworkModule {
         if (!openUICtrlInfo) {
             throw new FlFrameworkException(`Open ui ctrl info is invalid.`);
         }
-        if (this._isShutdown || this._uiCtrlToReleaseOnLoadSet.has(openUICtrlInfo.UIID)) {
-            this._uiCtrlToReleaseOnLoadSet.delete(openUICtrlInfo.UIID);
-            this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        const isCurrentLoad = !openUICtrlInfo.loadSerialId
+            || this._uiCtrlLoadingSerialMap.get(openUICtrlInfo.UIID) === openUICtrlInfo.loadSerialId;
+        if (this._isShutdown || (openUICtrlInfo.loadSerialId > 0 && this._uiCtrlToReleaseOnLoadMap.has(openUICtrlInfo.loadSerialId))) {
+            if (openUICtrlInfo.loadSerialId > 0) {
+                this._uiCtrlToReleaseOnLoadMap.delete(openUICtrlInfo.loadSerialId);
+            }
+            if (isCurrentLoad) {
+                this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+                this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+            }
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
             return null;
         }
-        this._uiCtrlBeingLoadedMap.delete(openUICtrlInfo.UIID);
+        if (isCurrentLoad) {
+            this.clearLoadingTrackingForUIID(openUICtrlInfo.UIID);
+            this._uiCtrlPendingPopupQueueMap.delete(openUICtrlInfo.UIID);
+        }
         const appendErrorMessage = `Load UI form failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        this.traceUIEvent("ui.load.failure", {
+            assetName,
+            errorMsg,
+            groupName: openUICtrlInfo.uiGroup.name,
+            status,
+            uiId: openUICtrlInfo.UIID
+        }, "error");
         if (!this._openUICtrlFailureEventHandler.isEmpty) {
             const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(openUICtrlInfo.UIID, assetName, openUICtrlInfo.uiGroup.name, openUICtrlInfo.pauseCoveredUICtrl, appendErrorMessage, openUICtrlInfo.userData);
             this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlInfo);
+            this.processPopupQueue();
             return null;
         }
         ReferencePool.release(openUICtrlInfo);
+        this.processPopupQueue();
         throw new FlFrameworkException(appendErrorMessage);
     }
     loadAssetUpdateCallback(assetName, progress, userData) {
@@ -8295,11 +10386,11 @@ class UIModule extends FLFrameworkModule {
             ReferencePool.release(openUICtrlDependencyAssetEventArgs);
         }
     }
-    internalOpenUICtrl(UIID, uiFormAssetName, uiGroup, uiFormInstance, pauseCoveredUIForm, isNewInstance, duration, userData, showConfig) {
+    internalOpenUICtrl(UIID, sourceUIID, uiFormAssetName, uiGroup, uiFormInstance, pauseCoveredUICtrl, isNewInstance, duration, userData, showConfig) {
         let uiCtrl = null;
         let sessionScope = null;
         try {
-            const context = this.buildUICtrlCreateContext(UIID, uiFormAssetName, showConfig);
+            const context = this.buildUICtrlCreateContext(UIID, sourceUIID, uiFormAssetName, showConfig);
             uiCtrl = this._uiCtrlHelper.createUICtrl(uiFormInstance, uiGroup, userData, context);
             if (!uiCtrl) {
                 throw new FlFrameworkException(`Create ui ctrl ${uiFormAssetName} failed.`);
@@ -8308,53 +10399,961 @@ class UIModule extends FLFrameworkModule {
             if (sessionScope) {
                 this._uiCtrlSessionScopeMap.set(uiCtrl, sessionScope);
             }
-            uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUIForm, isNewInstance, userData);
+            const runtimeShowConfig = {
+                ...normalizeUIShowConfig(showConfig ?? contextToShowConfig(context), {
+                    pauseCovered: pauseCoveredUICtrl
+                }),
+                pauseCovered: pauseCoveredUICtrl
+            };
+            this._uiCtrlRuntimeConfigMap.set(uiCtrl, runtimeShowConfig);
+            this._uiCtrlSourceUIIDMap.set(uiCtrl, sourceUIID);
+            const queueMeta = this._uiCtrlPendingPopupQueueMap.get(UIID) ?? null;
+            this._uiCtrlPendingPopupQueueMap.delete(UIID);
+            this._uiNavigationEntryMap.set(uiCtrl, this.createRuntimeNavigationEntry(sourceUIID, runtimeShowConfig.navigationPolicy, queueMeta));
+            uiCtrl.onInit(UIID, uiFormAssetName, uiGroup, pauseCoveredUICtrl, isNewInstance, userData);
             uiGroup.addUICtrl(uiCtrl);
-            uiCtrl.onShow(userData);
+            uiCtrl.onShow(userData ?? undefined);
             uiGroup.refresh();
+            this.refreshModalState();
             if (!this._openUICtrlSuccessEventHandler.isEmpty) {
                 const openUICtrlSuccessEventArgs = OpenUICtrlSuccessEventArgs.create(uiCtrl, duration, userData);
                 this._openUICtrlSuccessEventHandler.fire(this, openUICtrlSuccessEventArgs);
                 ReferencePool.release(openUICtrlSuccessEventArgs);
             }
+            this.traceUIEvent("ui.open.success", {
+                assetName: uiFormAssetName,
+                durationMs: duration,
+                groupName: uiGroup.name,
+                isNewInstance,
+                pauseCoveredUICtrl,
+                uiId: UIID
+            });
             return uiCtrl;
         }
         catch (error) {
+            this._uiCtrlPendingPopupQueueMap.delete(UIID);
             this.disposeUICtrlSessionScope(uiCtrl, sessionScope);
+            if (uiCtrl) {
+                this._uiCtrlRuntimeConfigMap.delete(uiCtrl);
+                this._uiCtrlSourceUIIDMap.delete(uiCtrl);
+                this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+                this._uiNavigationEntryMap.delete(uiCtrl);
+            }
             this.rollbackFailedUICtrlOpen(uiGroup, uiCtrl, uiFormInstance, userData);
             if (!this._openUICtrlFailureEventHandler.isEmpty) {
-                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUIForm, error.toString(), userData);
+                const openUICtrlFailureEventArgs = OpenUICtrlFailureEventArgs.create(UIID, uiFormAssetName, uiGroup.name, pauseCoveredUICtrl, error instanceof Error ? error.toString() : String(error), userData);
                 this._openUICtrlFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
                 ReferencePool.release(openUICtrlFailureEventArgs);
             }
+            this.traceUIEvent("ui.open.failure", {
+                assetName: uiFormAssetName,
+                error: error instanceof Error ? error.message : String(error),
+                groupName: uiGroup.name,
+                isNewInstance,
+                uiId: UIID
+            }, "error");
             throw error;
         }
     }
-    buildUICtrlCreateContext(UIID, uiFormAssetName, showConfig) {
+    startOpenUICtrl(runtimeUIID, sourceUIID, openOptions, queueEntry) {
+        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
+        const bundleName = openOptions.showConfig.bundleName;
+        if (!uiCtrlAssetName) {
+            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        }
+        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.markPendingPopupQueue(runtimeUIID, queueEntry);
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            sourceUIId: sourceUIID,
+            uiId: runtimeUIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
+        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
+        if (!uiCtrlInstanceObject) {
+            const loadSerialId = this._nextLoadSerialId++;
+            const targetLayer = resolveUILayerName(openOptions.showConfig.layer, openOptions.showConfig.uiKind)
+                ?? this.tryParseLayerName(openOptions.uiGroup.name);
+            this._uiCtrlBeingLoadedMap.set(runtimeUIID, assetPath);
+            this._uiCtrlLoadingSourceMap.set(runtimeUIID, sourceUIID);
+            this._uiCtrlLoadingSerialMap.set(runtimeUIID, loadSerialId);
+            this._uiCtrlLoadingLayerMap.set(runtimeUIID, targetLayer);
+            const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID, loadSerialId);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(bundleName, uiCtrlAssetName, (handle) => {
+                    loadCallbackInvoked = true;
+                    const isSucceed = Boolean(handle?.isSucceed);
+                    const loadedAsset = handle?.asset;
+                    const loadedDuration = handle?.duration ?? 0;
+                    const failStatus = handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */;
+                    const failMsg = handle?.error?.message ?? "Load UI ctrl failure.";
+                    this.releaseAssetHandleSafely(handle);
+                    if (isSucceed) {
+                        const opened = this.loadAssetSuccessCallback(runtimeUIID, assetPath, loadedAsset, loadedDuration, showData);
+                        this.settleLoadingListeners(runtimeUIID, opened, opened ? null : new FlFrameworkException(`UI ctrl ${runtimeUIID} open was cancelled.`));
+                    }
+                    else {
+                        this.loadAssetFailureCallback(assetPath, failStatus, failMsg, showData);
+                        this.settleLoadingListeners(runtimeUIID, null, new FlFrameworkException(failMsg));
+                    }
+                });
+            }
+            catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
+                }
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+                this.settleLoadingListeners(runtimeUIID, null, error);
+            }
+            return null;
+        }
+        return this.internalOpenUICtrl(runtimeUIID, sourceUIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUICtrl, false, 0, openOptions.userData, openOptions.showConfig);
+    }
+    async startOpenUICtrlAsync(runtimeUIID, sourceUIID, openOptions, queueEntry) {
+        const uiCtrlAssetName = openOptions.showConfig.prefabPath;
+        const bundleName = openOptions.showConfig.bundleName;
+        if (!uiCtrlAssetName) {
+            throw new FlFrameworkException("UI ctrl asset name is invalid.");
+        }
+        const assetPath = `${bundleName || "resources"}_${uiCtrlAssetName}`;
+        this.markPendingPopupQueue(runtimeUIID, queueEntry);
+        this.traceUIEvent("ui.open.request", {
+            assetName: uiCtrlAssetName,
+            assetPath,
+            bundleName: bundleName || "resources",
+            groupName: openOptions.uiGroup.name,
+            layer: openOptions.showConfig.layer,
+            sourceUIId: sourceUIID,
+            uiId: runtimeUIID,
+            uiKind: openOptions.showConfig.uiKind
+        });
+        const uiCtrlInstanceObject = this._instancePool.spawn(assetPath);
+        if (uiCtrlInstanceObject) {
+            return this.internalOpenUICtrl(runtimeUIID, sourceUIID, assetPath, openOptions.uiGroup, uiCtrlInstanceObject.target, openOptions.pauseCoveredUICtrl, false, 0, openOptions.userData, openOptions.showConfig);
+        }
+        const loadSerialId = this._nextLoadSerialId++;
+        const targetLayer = resolveUILayerName(openOptions.showConfig.layer, openOptions.showConfig.uiKind)
+            ?? this.tryParseLayerName(openOptions.uiGroup.name);
+        this._uiCtrlBeingLoadedMap.set(runtimeUIID, assetPath);
+        this._uiCtrlLoadingSourceMap.set(runtimeUIID, sourceUIID);
+        this._uiCtrlLoadingSerialMap.set(runtimeUIID, loadSerialId);
+        this._uiCtrlLoadingLayerMap.set(runtimeUIID, targetLayer);
+        const showData = OpenUICtrlInfo.create(runtimeUIID, openOptions.uiGroup, openOptions.pauseCoveredUICtrl, openOptions.userData, openOptions.showConfig, sourceUIID, loadSerialId);
+        const loadPromise = (async () => {
+            let handle;
+            try {
+                handle = await this._assetManager.loadPrefabAsync(bundleName, uiCtrlAssetName);
+            }
+            catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(assetPath, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showData);
+                const ex = new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${5 /* FLLoadAssetStatus.AssetError */}, error message ${errorMessage}.`);
+                this.settleLoadingListeners(runtimeUIID, null, ex);
+                throw ex;
+            }
+            const isSucceed = Boolean(handle?.isSucceed);
+            const loadedAsset = handle?.asset;
+            const loadedDuration = handle?.duration ?? 0;
+            const failStatus = handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */;
+            const failMsg = handle?.error?.message ?? "Load UI ctrl failure.";
+            this.releaseAssetHandleSafely(handle);
+            if (isSucceed) {
+                const uiCtrl = this.loadAssetSuccessCallback(runtimeUIID, assetPath, loadedAsset, loadedDuration, showData);
+                if (uiCtrl) {
+                    this.settleLoadingListeners(runtimeUIID, uiCtrl, null);
+                    return uiCtrl;
+                }
+                const cancelEx = new FlFrameworkException(`UI ctrl ${runtimeUIID} open was cancelled.`);
+                this.settleLoadingListeners(runtimeUIID, null, cancelEx);
+                throw cancelEx;
+            }
+            this.loadAssetFailureCallback(assetPath, failStatus, failMsg, showData);
+            const failEx = new FlFrameworkException(`Load UI ctrl failure, asset name ${assetPath}, status ${failStatus}, error message ${failMsg}.`);
+            this.settleLoadingListeners(runtimeUIID, null, failEx);
+            throw failEx;
+        })();
+        this._uiCtrlLoadingPromiseMap.set(runtimeUIID, loadPromise);
+        try {
+            return await loadPromise;
+        }
+        finally {
+            if (this._uiCtrlLoadingPromiseMap.get(runtimeUIID) === loadPromise) {
+                this._uiCtrlLoadingPromiseMap.delete(runtimeUIID);
+            }
+        }
+    }
+    resolveOpenUICtrlOptions(showConfig, uiGroupNameOrOptions, legacyUserData, legacyPauseCoveredUICtrl) {
+        const normalizedShowConfig = normalizeUIShowConfig(showConfig);
+        if (typeof uiGroupNameOrOptions === "string") {
+            const resolvedShowConfig = {
+                ...normalizedShowConfig,
+                pauseCovered: legacyPauseCoveredUICtrl ?? resolvePauseCoveredUICtrl(normalizedShowConfig)
+            };
+            return {
+                uiGroup: this.getRequiredUIGroup(uiGroupNameOrOptions),
+                userData: legacyUserData,
+                pauseCoveredUICtrl: resolvedShowConfig.pauseCovered ?? false,
+                showConfig: resolvedShowConfig
+            };
+        }
+        const options = uiGroupNameOrOptions ?? {};
+        const resolvedShowConfig = normalizeUIShowConfig(showConfig, {
+            layer: options.targetLayer,
+            maskPolicy: options.maskPolicyOverride,
+            modalPolicy: options.modalPolicyOverride,
+            closePolicy: options.closePolicyOverride,
+            navigationPolicy: options.navigationPolicyOverride,
+            pauseCovered: options.pauseCoveredUICtrl
+        });
+        const resolvedLayer = resolvedShowConfig.layer;
+        const resolvedGroupName = options.uiGroupName ?? this.inferUIGroupNameByLayer(resolvedLayer);
+        return {
+            uiGroup: this.getRequiredUIGroup(resolvedGroupName, resolvedLayer),
+            userData: options.userData,
+            pauseCoveredUICtrl: resolvedShowConfig.pauseCovered ?? false,
+            showConfig: resolvedShowConfig
+        };
+    }
+    inferUIGroupNameByLayer(layer) {
+        return getUILayerGroupName(layer) ?? null;
+    }
+    getRequiredUIGroup(uiGroupName, layer) {
+        if (!uiGroupName) {
+            throw new FlFrameworkException("UI group name is invalid. Pass uiGroupName explicitly or configure UIShowConfig.layer/uiKind.");
+        }
+        const uiGroup = this.getUIGroup(uiGroupName);
+        if (!uiGroup) {
+            if (layer) {
+                throw new FlFrameworkException(`UI group inferred from layer ${layer} is not exist.`);
+            }
+            throw new FlFrameworkException(`UI group ${uiGroupName} is not exist.`);
+        }
+        return uiGroup;
+    }
+    buildUICtrlCreateContext(UIID, sourceUIID, uiFormAssetName, showConfig) {
         if (showConfig) {
+            const resolvedShowConfig = normalizeUIShowConfig(showConfig);
             return {
                 UIID,
+                sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
-                bundleName: showConfig.bundleName || "resources",
-                prefabPath: showConfig.prefabPath || uiFormAssetName
+                bundleName: resolvedShowConfig.bundleName || "resources",
+                prefabPath: resolvedShowConfig.prefabPath || uiFormAssetName,
+                uiKind: resolvedShowConfig.uiKind,
+                layer: resolveUILayerName(resolvedShowConfig.layer, resolvedShowConfig.uiKind),
+                maskPolicy: cloneMaskPolicy(resolvedShowConfig.maskPolicy),
+                modalPolicy: cloneModalPolicy(resolvedShowConfig.modalPolicy),
+                closePolicy: cloneClosePolicy(resolvedShowConfig.closePolicy),
+                runtimeFeatures: resolvedShowConfig.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig.navigationPolicy)
             };
         }
         try {
-            const resolvedShowConfig = this._uiCtrlHelper.getUICtrlShowConfig(UIID);
+            const resolvedShowConfig = normalizeUIShowConfig(this._uiCtrlHelper.getUICtrlShowConfig(UIID));
             return {
                 UIID,
+                sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
                 bundleName: resolvedShowConfig?.bundleName || "resources",
-                prefabPath: resolvedShowConfig?.prefabPath || uiFormAssetName
+                prefabPath: resolvedShowConfig?.prefabPath || uiFormAssetName,
+                uiKind: resolvedShowConfig?.uiKind,
+                layer: resolveUILayerName(resolvedShowConfig?.layer, resolvedShowConfig?.uiKind),
+                maskPolicy: cloneMaskPolicy(resolvedShowConfig?.maskPolicy),
+                modalPolicy: cloneModalPolicy(resolvedShowConfig?.modalPolicy),
+                closePolicy: cloneClosePolicy(resolvedShowConfig?.closePolicy),
+                runtimeFeatures: resolvedShowConfig?.runtimeFeatures ? { ...resolvedShowConfig.runtimeFeatures } : undefined,
+                navigationPolicy: cloneUINavigationPolicy(resolvedShowConfig?.navigationPolicy)
             };
         }
         catch {
             return {
                 UIID,
+                sourceUIID,
                 uiCtrlAssetName: uiFormAssetName,
                 bundleName: "resources",
-                prefabPath: uiFormAssetName
+                prefabPath: uiFormAssetName,
+                uiKind: UIKind.Page,
+                layer: UILayerName.Page
             };
+        }
+    }
+    refreshModalState() {
+        const layerStateMap = this._modalCoordinator.buildLayerState(this._uiGroupMap.values(), (uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl));
+        for (const uiGroup of this._uiGroupMap.values()) {
+            const layer = this.resolveLayerForGroup(uiGroup);
+            const layerState = layer ? layerStateMap.get(layer) : undefined;
+            this.applyModalPauseToGroup(uiGroup, Boolean(layerState?.isPausedByModal));
+        }
+        const loadedUICtrls = this.getAllLoadedUICtrls();
+        const aliveUICtrlSet = new Set(loadedUICtrls);
+        for (const uiCtrl of loadedUICtrls) {
+            const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+            const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiCtrl.uiGroup?.name);
+            const layerState = layer ? layerStateMap.get(layer) : undefined;
+            const nextState = {
+                coveredByModal: Boolean(layerState?.isCoveredByModal),
+                heavyEffectsSuspended: Boolean(layerState?.isHeavyEffectsSuspended)
+            };
+            const previousState = this._uiCtrlAppliedModalStateMap.get(uiCtrl) ?? {
+                coveredByModal: false,
+                heavyEffectsSuspended: false
+            };
+            if (!previousState.coveredByModal && nextState.coveredByModal) {
+                uiCtrl.onCoveredByModal?.(layerState);
+            }
+            else if (previousState.coveredByModal && !nextState.coveredByModal) {
+                uiCtrl.onUncoveredByModal?.(layerState);
+            }
+            if (!previousState.heavyEffectsSuspended && nextState.heavyEffectsSuspended) {
+                uiCtrl.onSuspendHeavyEffects?.();
+            }
+            else if (previousState.heavyEffectsSuspended && !nextState.heavyEffectsSuspended) {
+                uiCtrl.onResumeHeavyEffects?.();
+            }
+            if (nextState.coveredByModal || nextState.heavyEffectsSuspended) {
+                this._uiCtrlAppliedModalStateMap.set(uiCtrl, nextState);
+            }
+            else {
+                this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            }
+        }
+        for (const uiCtrl of [...this._uiCtrlAppliedModalStateMap.keys()]) {
+            if (!aliveUICtrlSet.has(uiCtrl)) {
+                this._uiCtrlAppliedModalStateMap.delete(uiCtrl);
+            }
+        }
+        this._freezeCoordinator.reconcile(loadedUICtrls, layerStateMap, (uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl), this._uiFreezeBackend);
+    }
+    notifyFreezeSessionStarted(uiCtrl, session) {
+        this.traceUIEvent("ui.freeze.started", {
+            assetName: uiCtrl.uiCtrlAssetName,
+            groupName: uiCtrl.uiGroup?.name,
+            hasSession: session != null,
+            uiId: uiCtrl.UIID
+        });
+        try {
+            uiCtrl.onFreezeStart?.(session);
+        }
+        catch {
+        }
+    }
+    notifyFreezeSessionEnded(uiCtrl, session) {
+        this.traceUIEvent("ui.freeze.ended", {
+            assetName: uiCtrl.uiCtrlAssetName,
+            groupName: uiCtrl.uiGroup?.name,
+            hasSession: session != null,
+            uiId: uiCtrl.UIID
+        });
+        try {
+            uiCtrl.onFreezeEnd?.(session);
+        }
+        catch {
+        }
+    }
+    resolveRuntimeShowConfig(uiCtrl) {
+        if (!uiCtrl) {
+            return null;
+        }
+        const runtimeConfig = this._uiCtrlRuntimeConfigMap.get(uiCtrl);
+        if (runtimeConfig) {
+            return runtimeConfig;
+        }
+        try {
+            return normalizeUIShowConfig(this._uiCtrlHelper.getUICtrlShowConfig(uiCtrl.UIID));
+        }
+        catch {
+            return null;
+        }
+    }
+    resolveLayerForGroup(uiGroup) {
+        if (!uiGroup) {
+            return undefined;
+        }
+        const currentUICtrl = uiGroup.currentUICtrl;
+        const currentShowConfig = currentUICtrl ? this.resolveRuntimeShowConfig(currentUICtrl) : null;
+        const resolvedFromCtrl = currentUICtrl
+            ? resolveUILayerName(currentShowConfig?.layer, currentShowConfig?.uiKind)
+            : undefined;
+        return resolvedFromCtrl ?? this.tryParseLayerName(uiGroup.name);
+    }
+    applyModalPauseToGroup(uiGroup, shouldPause) {
+        const groupName = uiGroup.name;
+        if (shouldPause) {
+            if (!this._modalPauseBaselineMap.has(groupName)) {
+                this._modalPauseBaselineMap.set(groupName, uiGroup.pause);
+            }
+            if (!uiGroup.pause) {
+                uiGroup.pause = true;
+            }
+            return;
+        }
+        if (!this._modalPauseBaselineMap.has(groupName)) {
+            return;
+        }
+        const baselinePause = this._modalPauseBaselineMap.get(groupName) ?? false;
+        this._modalPauseBaselineMap.delete(groupName);
+        if (uiGroup.pause !== baselinePause) {
+            uiGroup.pause = baselinePause;
+        }
+    }
+    restoreModalPausedGroups() {
+        for (const [groupName, baselinePause] of this._modalPauseBaselineMap) {
+            const uiGroup = this._uiGroupMap.get(groupName);
+            if (uiGroup && uiGroup.pause !== baselinePause) {
+                uiGroup.pause = baselinePause;
+            }
+        }
+        this._modalPauseBaselineMap.clear();
+    }
+    tryParseLayerName(name) {
+        return parseUILayerName(name);
+    }
+    prepareDuplicateOpen(sourceUIID, openOptions) {
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        const loadingRuntimeId = this.findLoadingRuntimeUIIDBySourceUIID(sourceUIID);
+        if (loadingRuntimeId !== null && duplicatePolicy !== UIDuplicateOpenPolicy.StackNew) {
+            if (duplicatePolicy === UIDuplicateOpenPolicy.ReplaceExisting) {
+                this.closeUICtrl(loadingRuntimeId, openOptions.userData);
+            }
+            else {
+                throw new FlFrameworkException(`UI ctrl ${sourceUIID} is loading.`);
+            }
+        }
+        const existingUICtrl = this.getLoadedUICtrlsBySourceUIID(sourceUIID)[0] ?? null;
+        if (!existingUICtrl) {
+            if (!openOptions.showConfig.navigationPolicy?.popupMergeKey) {
+                const queuedEntry = this.findQueuedPopupBySourceUIID(sourceUIID);
+                if (queuedEntry) {
+                    if (duplicatePolicy === UIDuplicateOpenPolicy.Reject) {
+                        throw new FlFrameworkException(`UI ctrl ${sourceUIID} is already exist.`);
+                    }
+                    if (duplicatePolicy === UIDuplicateOpenPolicy.ReplaceExisting) {
+                        this.cancelQueuedPopupEntry(queuedEntry, "ui.popup.replaced");
+                    }
+                }
+            }
+            return null;
+        }
+        switch (duplicatePolicy) {
+            case UIDuplicateOpenPolicy.Reject:
+                throw new FlFrameworkException(`UI ctrl ${sourceUIID} is already exist.`);
+            case UIDuplicateOpenPolicy.FocusExisting:
+                this.activeUICtrl(existingUICtrl, openOptions.userData);
+                this.traceUIEvent("ui.open.duplicate.focus", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    sourceUIId: sourceUIID,
+                    uiId: existingUICtrl.UIID
+                });
+                return existingUICtrl;
+            case UIDuplicateOpenPolicy.ReplaceExisting:
+                this.closeUICtrl(existingUICtrl, openOptions.userData);
+                this.drainRecycleQueue();
+                this.traceUIEvent("ui.open.duplicate.replace", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    sourceUIId: sourceUIID,
+                    uiId: existingUICtrl.UIID
+                });
+                return null;
+            case UIDuplicateOpenPolicy.StackNew:
+                this.traceUIEvent("ui.open.duplicate.stack_new", {
+                    assetName: existingUICtrl.uiCtrlAssetName,
+                    duplicatePolicy,
+                    groupName: existingUICtrl.uiGroup?.name,
+                    sourceUIId: sourceUIID,
+                    uiId: existingUICtrl.UIID
+                });
+                return null;
+            default:
+                throw new FlFrameworkException(`UI ctrl ${sourceUIID} duplicate policy ${duplicatePolicy} is invalid.`);
+        }
+    }
+    createRuntimeUIIDForOpen(sourceUIID, openOptions) {
+        const duplicatePolicy = openOptions.showConfig.navigationPolicy?.duplicatePolicy ?? UIDuplicateOpenPolicy.Reject;
+        if (duplicatePolicy !== UIDuplicateOpenPolicy.StackNew
+            || (!this.hasUICtrl(sourceUIID) && !this.isSourceUIIDLoading(sourceUIID) && !this.isSourceUIIDQueued(sourceUIID))) {
+            return sourceUIID;
+        }
+        return this.allocateStackedRuntimeUIID();
+    }
+    allocateStackedRuntimeUIID() {
+        while (this.hasUICtrl(this._nextStackedRuntimeUIID)
+            || this.isLoadingUICtrl(this._nextStackedRuntimeUIID)
+            || this.isRuntimeUIIDQueued(this._nextStackedRuntimeUIID)) {
+            this._nextStackedRuntimeUIID -= 1;
+        }
+        return this._nextStackedRuntimeUIID--;
+    }
+    resolveSourceUIID(uiCtrl) {
+        if (!uiCtrl) {
+            return 0;
+        }
+        return this._uiCtrlSourceUIIDMap.get(uiCtrl) ?? uiCtrl.UIID;
+    }
+    isSourceUIIDLoading(sourceUIID) {
+        return this.findLoadingRuntimeUIIDBySourceUIID(sourceUIID) !== null;
+    }
+    findLoadingRuntimeUIIDBySourceUIID(sourceUIID) {
+        for (const [runtimeUIID, loadingSourceUIID] of this._uiCtrlLoadingSourceMap.entries()) {
+            if (loadingSourceUIID === sourceUIID) {
+                return runtimeUIID;
+            }
+        }
+        return null;
+    }
+    settleLoadingListeners(runtimeUIID, uiCtrl, error) {
+        const listeners = this._uiCtrlLoadingListenersMap.get(runtimeUIID);
+        if (!listeners || listeners.length === 0) {
+            return;
+        }
+        this._uiCtrlLoadingListenersMap.delete(runtimeUIID);
+        for (const listener of listeners) {
+            if (uiCtrl) {
+                listener.resolve(uiCtrl);
+            }
+            else {
+                listener.reject(error ?? new FlFrameworkException(`UI ctrl ${runtimeUIID} failed to open.`));
+            }
+        }
+    }
+    releaseAssetHandleSafely(handle) {
+        if (handle && typeof handle.clear === "function") {
+            try {
+                ReferencePool.release(handle);
+            }
+            catch {
+                // Ignore plain non-pooled mock handles in unit tests.
+            }
+        }
+    }
+    getLoadedUICtrlsBySourceUIID(sourceUIID) {
+        return this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.resolveSourceUIID(uiCtrl) === sourceUIID)
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+    }
+    markPendingPopupQueue(runtimeUIID, queueEntry) {
+        if (!queueEntry) {
+            this._uiCtrlPendingPopupQueueMap.delete(runtimeUIID);
+            return;
+        }
+        this._uiCtrlPendingPopupQueueMap.set(runtimeUIID, {
+            enqueuedAt: queueEntry.enqueuedAt,
+            expiresAt: queueEntry.expiresAt,
+            queueId: queueEntry.queueId
+        });
+    }
+    trySchedulePopupOpen(sourceUIID, runtimeUIID, openOptions) {
+        if (!this.shouldSchedulePopupOpen(openOptions.showConfig)) {
+            return { scheduled: false };
+        }
+        this.dropExpiredPopupQueueEntries();
+        const navigationPolicy = openOptions.showConfig.navigationPolicy;
+        const popupMergeKey = navigationPolicy?.popupMergeKey;
+        if (popupMergeKey) {
+            const loadedMergedPopup = this.findLoadedPopupByMergeKey(popupMergeKey);
+            if (loadedMergedPopup) {
+                this.activeUICtrl(loadedMergedPopup, openOptions.userData);
+                this.traceUIEvent("ui.popup.merge.loaded", {
+                    mergeKey: popupMergeKey,
+                    sourceUIId: sourceUIID,
+                    uiId: loadedMergedPopup.UIID
+                });
+                return { scheduled: true, uiCtrl: loadedMergedPopup };
+            }
+            const queuedMergedPopup = this.findQueuedPopupByMergeKey(popupMergeKey);
+            if (queuedMergedPopup) {
+                this.traceUIEvent("ui.popup.merge.queued", {
+                    mergeKey: popupMergeKey,
+                    queueId: queuedMergedPopup.queueId,
+                    sourceUIId: sourceUIID,
+                    uiId: queuedMergedPopup.runtimeUIID
+                });
+                return { scheduled: true, entry: queuedMergedPopup };
+            }
+        }
+        const topPopup = this.getTopmostLayerUICtrl(UILayerName.Popup);
+        const hasLoadingPopup = this.hasLoadingPopupInLayer();
+        if (!topPopup && !hasLoadingPopup && !this._isProcessingPopupQueue) {
+            return { scheduled: false };
+        }
+        if (topPopup && !hasLoadingPopup) {
+            const topPolicy = this.resolveRuntimeShowConfig(topPopup)?.navigationPolicy;
+            const sameMutexGroup = navigationPolicy?.popupMutexGroup
+                && topPolicy?.popupMutexGroup
+                && navigationPolicy.popupMutexGroup === topPolicy.popupMutexGroup;
+            const newPriority = navigationPolicy?.popupPriority ?? 0;
+            const topPriority = topPolicy?.popupPriority ?? 0;
+            if (sameMutexGroup && navigationPolicy?.popupInterruptLowerPriority === true && newPriority > topPriority) {
+                this.traceUIEvent("ui.popup.interrupt", {
+                    mutexGroup: navigationPolicy.popupMutexGroup,
+                    sourceUIId: sourceUIID,
+                    targetUIId: topPopup.UIID,
+                    targetPriority: topPriority,
+                    uiId: runtimeUIID,
+                    uiPriority: newPriority
+                });
+                this._isInterruptingPopup = true;
+                try {
+                    this.closeUICtrl(topPopup, {
+                        by: runtimeUIID,
+                        reason: "popup-interrupt"
+                    });
+                    this.drainRecycleQueue();
+                }
+                finally {
+                    this._isInterruptingPopup = false;
+                }
+                return { scheduled: false };
+            }
+        }
+        const now = Date.now();
+        const expireMs = navigationPolicy?.popupExpireMs ?? 0;
+        const entry = {
+            enqueuedAt: now,
+            expiresAt: expireMs > 0 ? now + expireMs : null,
+            listeners: [],
+            openOptions,
+            queueId: this._nextPopupQueueId++,
+            runtimeUIID,
+            sourceUIID
+        };
+        this._popupQueue.push(entry);
+        this._popupQueue.sort((a, b) => this.comparePopupQueueEntries(a, b));
+        this.traceUIEvent("ui.popup.queued", {
+            expiresAt: entry.expiresAt,
+            mutexGroup: navigationPolicy?.popupMutexGroup ?? null,
+            priority: navigationPolicy?.popupPriority ?? 0,
+            queueId: entry.queueId,
+            sourceUIId: sourceUIID,
+            uiId: runtimeUIID
+        });
+        return { scheduled: true, entry };
+    }
+    shouldSchedulePopupOpen(showConfig) {
+        if (showConfig.navigationPolicy?.popupQueue === false) {
+            return false;
+        }
+        return showConfig.uiKind === UIKind.Popup
+            || showConfig.layer === UILayerName.Popup
+            || showConfig.navigationPolicy?.intent === UINavigationIntent.Popup;
+    }
+    comparePopupQueueEntries(a, b) {
+        const aPolicy = a.openOptions.showConfig.navigationPolicy;
+        const bPolicy = b.openOptions.showConfig.navigationPolicy;
+        return (bPolicy?.popupPriority ?? 0) - (aPolicy?.popupPriority ?? 0)
+            || a.enqueuedAt - b.enqueuedAt
+            || a.queueId - b.queueId;
+    }
+    findLoadedPopupByMergeKey(popupMergeKey) {
+        return this.getLayerUICtrlsTopFirst(UILayerName.Popup)
+            .find((uiCtrl) => this.resolveRuntimeShowConfig(uiCtrl)?.navigationPolicy?.popupMergeKey === popupMergeKey) ?? null;
+    }
+    findQueuedPopupByMergeKey(popupMergeKey) {
+        return this._popupQueue.find((entry) => entry.openOptions.showConfig.navigationPolicy?.popupMergeKey === popupMergeKey) ?? null;
+    }
+    findQueuedPopupBySourceUIID(sourceUIID) {
+        return this._popupQueue.find((entry) => entry.sourceUIID === sourceUIID) ?? null;
+    }
+    isSourceUIIDQueued(sourceUIID) {
+        return this._popupQueue.some((entry) => entry.sourceUIID === sourceUIID);
+    }
+    isRuntimeUIIDQueued(runtimeUIID) {
+        return this._popupQueue.some((entry) => entry.runtimeUIID === runtimeUIID);
+    }
+    hasLoadingPopupInLayer() {
+        for (const layer of this._uiCtrlLoadingLayerMap.values()) {
+            if (layer === UILayerName.Popup) {
+                return true;
+            }
+        }
+        return false;
+    }
+    clearLoadingTrackingForUIID(uiId) {
+        this._uiCtrlBeingLoadedMap.delete(uiId);
+        this._uiCtrlLoadingSourceMap.delete(uiId);
+        this._uiCtrlLoadingSerialMap.delete(uiId);
+        this._uiCtrlLoadingLayerMap.delete(uiId);
+    }
+    cancelQueuedPopupByUIID(uiId) {
+        const index = this._popupQueue.findIndex((entry) => entry.runtimeUIID === uiId || entry.sourceUIID === uiId);
+        if (index < 0) {
+            return false;
+        }
+        const [entry] = this._popupQueue.splice(index, 1);
+        this.rejectPopupQueueEntry(entry, new FlFrameworkException(`Queued popup ${entry.runtimeUIID} was cancelled.`), "ui.popup.cancelled");
+        return true;
+    }
+    cancelQueuedPopupEntry(targetEntry, eventName) {
+        const index = this._popupQueue.indexOf(targetEntry);
+        if (index >= 0) {
+            this._popupQueue.splice(index, 1);
+        }
+        this.rejectPopupQueueEntry(targetEntry, new FlFrameworkException(`Queued popup ${targetEntry.runtimeUIID} was cancelled.`), eventName);
+    }
+    dropExpiredPopupQueueEntries() {
+        const len = this._popupQueue.length;
+        if (len <= 0) {
+            return;
+        }
+        const now = Date.now();
+        let hasExpired = false;
+        for (let i = 0; i < len; i += 1) {
+            const exp = this._popupQueue[i].expiresAt;
+            if (exp != null && exp <= now) {
+                hasExpired = true;
+                break;
+            }
+        }
+        if (!hasExpired) {
+            return;
+        }
+        let writeIndex = 0;
+        for (let i = 0; i < len; i += 1) {
+            const entry = this._popupQueue[i];
+            if (entry.expiresAt != null && entry.expiresAt <= now) {
+                this.rejectPopupQueueEntry(entry, new FlFrameworkException(`Queued popup ${entry.runtimeUIID} expired.`), "ui.popup.expired");
+            }
+            else {
+                this._popupQueue[writeIndex++] = entry;
+            }
+        }
+        this._popupQueue.length = writeIndex;
+    }
+    processPopupQueue() {
+        if (this._isShutdown || this._isProcessingPopupQueue || this._isInterruptingPopup || this._popupQueue.length <= 0) {
+            return;
+        }
+        if (this.getTopmostLayerUICtrl(UILayerName.Popup) || this.hasLoadingPopupInLayer()) {
+            return;
+        }
+        this.dropExpiredPopupQueueEntries();
+        const entry = this._popupQueue.shift();
+        if (!entry) {
+            return;
+        }
+        this._isProcessingPopupQueue = true;
+        this.startOpenUICtrlAsync(entry.runtimeUIID, entry.sourceUIID, entry.openOptions, entry)
+            .then((uiCtrl) => {
+            for (const listener of entry.listeners) {
+                listener.resolve(uiCtrl);
+            }
+        })
+            .catch((error) => {
+            for (const listener of entry.listeners) {
+                listener.reject(error);
+            }
+        })
+            .finally(() => {
+            this._isProcessingPopupQueue = false;
+            this.processPopupQueue();
+        });
+    }
+    rejectAndClearLoadingListeners(reason) {
+        if (this._uiCtrlLoadingListenersMap.size <= 0) {
+            return;
+        }
+        const error = new FlFrameworkException(reason);
+        for (const listeners of this._uiCtrlLoadingListenersMap.values()) {
+            for (const listener of listeners) {
+                listener.reject(error);
+            }
+        }
+        this._uiCtrlLoadingListenersMap.clear();
+    }
+    rejectAndClearPopupQueue(reason) {
+        if (this._popupQueue.length <= 0) {
+            return;
+        }
+        const error = new FlFrameworkException(`Popup queue cleared: ${reason}.`);
+        for (const entry of this._popupQueue.splice(0)) {
+            this.rejectPopupQueueEntry(entry, error, "ui.popup.queue_cleared");
+        }
+    }
+    rejectPopupQueueEntry(entry, error, eventName) {
+        this.traceUIEvent(eventName, {
+            queueId: entry.queueId,
+            reason: error instanceof Error ? error.message : String(error),
+            sourceUIId: entry.sourceUIID,
+            uiId: entry.runtimeUIID
+        }, "warning");
+        for (const listener of entry.listeners) {
+            listener.reject(error);
+        }
+    }
+    createDiagnosticsPopupQueueEntries() {
+        this.dropExpiredPopupQueueEntries();
+        return this._popupQueue
+            .map((entry, index) => this.createDiagnosticsPopupQueueEntry(entry, index))
+            .sort((a, b) => this.compareDiagnosticsNavigationEntries(a, b));
+    }
+    createDiagnosticsPopupQueueEntry(entry, index) {
+        const showConfig = entry.openOptions.showConfig;
+        const navigationPolicy = showConfig.navigationPolicy;
+        const layer = resolveUILayerName(showConfig.layer, showConfig.uiKind) ?? null;
+        const assetName = `${showConfig.bundleName || "resources"}_${showConfig.prefabPath}`;
+        return {
+            assetName,
+            depthInGroup: -index - 1,
+            duplicatePolicy: navigationPolicy?.duplicatePolicy ?? null,
+            groupDepth: entry.openOptions.uiGroup.depth,
+            groupName: entry.openOptions.uiGroup.name,
+            intent: navigationPolicy?.intent ?? null,
+            layer,
+            openOrder: 0,
+            popupEnqueuedAt: entry.enqueuedAt,
+            popupExpiresAt: entry.expiresAt,
+            popupInterruptLowerPriority: navigationPolicy?.popupInterruptLowerPriority === true,
+            popupMergeKey: navigationPolicy?.popupMergeKey ?? null,
+            popupMutexGroup: navigationPolicy?.popupMutexGroup ?? null,
+            popupPriority: navigationPolicy?.popupPriority ?? null,
+            popupQueueId: entry.queueId,
+            popupQueued: true,
+            routeKey: navigationPolicy?.routeKey ?? null,
+            sourceUIId: entry.sourceUIID,
+            topInGroup: false,
+            uiId: entry.runtimeUIID,
+            uiKind: showConfig.uiKind
+        };
+    }
+    createRuntimeNavigationEntry(sourceUIID, policy, queueEntry) {
+        return {
+            duplicatePolicy: policy?.duplicatePolicy ?? null,
+            intent: policy?.intent ?? null,
+            openOrder: this._nextNavigationOpenOrder++,
+            popupEnqueuedAt: queueEntry?.enqueuedAt ?? null,
+            popupExpiresAt: queueEntry?.expiresAt ?? null,
+            popupInterruptLowerPriority: policy?.popupInterruptLowerPriority === true,
+            popupMergeKey: policy?.popupMergeKey ?? null,
+            popupMutexGroup: policy?.popupMutexGroup ?? null,
+            popupPriority: policy?.popupPriority ?? null,
+            popupQueueId: queueEntry?.queueId ?? null,
+            popupQueued: queueEntry != null,
+            sourceUIID,
+            routeKey: policy?.routeKey ?? null
+        };
+    }
+    createDiagnosticsNavigationEntry(uiCtrl, uiGroup, depthInGroup) {
+        const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+        const navigationPolicy = showConfig?.navigationPolicy;
+        const runtimeEntry = this._uiNavigationEntryMap.get(uiCtrl);
+        const layer = resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup.name) ?? null;
+        return {
+            assetName: uiCtrl.uiCtrlAssetName,
+            depthInGroup,
+            duplicatePolicy: runtimeEntry?.duplicatePolicy ?? navigationPolicy?.duplicatePolicy ?? null,
+            groupDepth: uiGroup.depth,
+            groupName: uiGroup.name,
+            intent: runtimeEntry?.intent ?? navigationPolicy?.intent ?? null,
+            layer,
+            openOrder: runtimeEntry?.openOrder ?? 0,
+            popupEnqueuedAt: runtimeEntry?.popupEnqueuedAt ?? null,
+            popupExpiresAt: runtimeEntry?.popupExpiresAt ?? null,
+            popupInterruptLowerPriority: runtimeEntry?.popupInterruptLowerPriority ?? (navigationPolicy?.popupInterruptLowerPriority === true),
+            popupMergeKey: runtimeEntry?.popupMergeKey ?? navigationPolicy?.popupMergeKey ?? null,
+            popupMutexGroup: runtimeEntry?.popupMutexGroup ?? navigationPolicy?.popupMutexGroup ?? null,
+            popupPriority: runtimeEntry?.popupPriority ?? navigationPolicy?.popupPriority ?? null,
+            popupQueueId: runtimeEntry?.popupQueueId ?? null,
+            popupQueued: runtimeEntry?.popupQueued ?? false,
+            routeKey: runtimeEntry?.routeKey ?? navigationPolicy?.routeKey ?? null,
+            sourceUIId: runtimeEntry?.sourceUIID ?? this.resolveSourceUIID(uiCtrl),
+            topInGroup: uiGroup.currentUICtrl === uiCtrl,
+            uiId: uiCtrl.UIID,
+            uiKind: showConfig?.uiKind ?? null
+        };
+    }
+    compareDiagnosticsNavigationEntries(a, b) {
+        return this.getLayerSortOrder(b.layer) - this.getLayerSortOrder(a.layer)
+            || b.groupDepth - a.groupDepth
+            || b.depthInGroup - a.depthInGroup
+            || b.openOrder - a.openOrder
+            || a.uiId - b.uiId;
+    }
+    compareTopmostUICtrl(a, b) {
+        const aSort = this.getUICtrlSortInfo(a);
+        const bSort = this.getUICtrlSortInfo(b);
+        return bSort.layerOrder - aSort.layerOrder
+            || bSort.groupDepth - aSort.groupDepth
+            || bSort.depthInGroup - aSort.depthInGroup
+            || bSort.openOrder - aSort.openOrder
+            || a.UIID - b.UIID;
+    }
+    getUICtrlSortInfo(uiCtrl) {
+        const uiGroup = uiCtrl.uiGroup;
+        const layer = this.getUICtrlLayer(uiCtrl);
+        return {
+            depthInGroup: uiCtrl.depthInGroup,
+            groupDepth: uiGroup?.depth ?? 0,
+            layerOrder: this.getLayerSortOrder(layer),
+            openOrder: this._uiNavigationEntryMap.get(uiCtrl)?.openOrder ?? 0
+        };
+    }
+    getUICtrlLayer(uiCtrl) {
+        const uiGroup = uiCtrl.uiGroup;
+        const showConfig = this.resolveRuntimeShowConfig(uiCtrl);
+        return resolveUILayerName(showConfig?.layer, showConfig?.uiKind) ?? this.tryParseLayerName(uiGroup?.name);
+    }
+    getLayerSortOrder(layer) {
+        return layer ?? 0;
+    }
+    isUserCloseAllowed(uiCtrl, trigger) {
+        const closePolicy = this.resolveRuntimeShowConfig(uiCtrl)?.closePolicy;
+        if (closePolicy?.allowUserClose === false) {
+            return false;
+        }
+        switch (trigger) {
+            case "mask":
+                return closePolicy?.closeOnMaskTap === true;
+            case "back":
+                return closePolicy?.closeOnBackKey === true;
+            case "escape":
+                return closePolicy?.closeOnEscapeKey === true;
+            case "button":
+                return closePolicy != null;
+            default:
+                return false;
+        }
+    }
+    createPageNavigationOpenOptions(options, intent) {
+        return {
+            ...options,
+            targetLayer: UILayerName.Page,
+            navigationPolicyOverride: {
+                ...options?.navigationPolicyOverride,
+                intent
+            }
+        };
+    }
+    getLayerUICtrlsTopFirst(layer) {
+        return this.getAllLoadedUICtrls()
+            .filter((uiCtrl) => this.getUICtrlLayer(uiCtrl) === layer)
+            .sort((a, b) => this.compareTopmostUICtrl(a, b));
+    }
+    getTopmostLayerUICtrl(layer) {
+        return this.getLayerUICtrlsTopFirst(layer)[0] ?? null;
+    }
+    popToPageByPredicate(predicate, userData) {
+        const pages = this.getLayerUICtrlsTopFirst(UILayerName.Page);
+        const targetIndex = pages.findIndex(predicate);
+        if (targetIndex < 0) {
+            return false;
+        }
+        this.closeLoadedUICtrls(pages.slice(0, targetIndex), userData);
+        return true;
+    }
+    closeLoadedUICtrls(uiCtrls, userData) {
+        for (const uiCtrl of uiCtrls) {
+            if (this.hasUICtrl(uiCtrl.UIID)) {
+                this.closeUICtrl(uiCtrl, userData);
+            }
         }
     }
     ensureUICtrlCanOpen(UIID) {
@@ -8393,9 +11392,12 @@ class UIModule extends FLFrameworkModule {
         }
     }
     /**
-     * Drain the recycle queue and ensure onRecycle/unspawn is not skipped.
+     * 清空回收队列，确保 onRecycle/unspawn 不会被跳过。
      */
     drainRecycleQueue() {
+        if (this._recycleQueue.size <= 0) {
+            return;
+        }
         const errorCollector = new FLErrorCollector();
         while (this._recycleQueue.size > 0) {
             const uiCtrl = this._recycleQueue.dequeue();
@@ -8439,6 +11441,355 @@ class UIModule extends FLFrameworkModule {
         this._uiCtrlSessionScopeMap.delete(uiCtrl);
         this.disposeAssetScopeSafely(sessionScope);
     }
+    traceUIEvent(name, data, severity = "info") {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        recordRuntimeProfilerTimelineEvent({
+            category: "ui",
+            data,
+            name,
+            ownerId: String(data.uiId ?? data.groupName ?? data.assetName ?? name),
+            ownerType: data.uiId != null ? "ui" : "ui-group",
+            severity,
+            source: "UIModule",
+            tags: ["ui"]
+        });
+    }
+}
+function cloneMaskPolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+function cloneModalPolicy(policy) {
+    return policy
+        ? {
+            ...policy,
+            affectLayers: policy.affectLayers ? [...policy.affectLayers] : undefined
+        }
+        : undefined;
+}
+function cloneClosePolicy(policy) {
+    return policy ? { ...policy } : undefined;
+}
+function contextToShowConfig(context) {
+    return normalizeUIShowConfig({
+        bundleName: context.bundleName || "resources",
+        prefabPath: context.prefabPath || context.uiCtrlAssetName,
+        uiKind: context.uiKind ?? UIKind.Page,
+        layer: context.layer,
+        maskPolicy: cloneMaskPolicy(context.maskPolicy),
+        modalPolicy: cloneModalPolicy(context.modalPolicy),
+        closePolicy: cloneClosePolicy(context.closePolicy),
+        runtimeFeatures: context.runtimeFeatures ? { ...context.runtimeFeatures } : undefined,
+        navigationPolicy: cloneUINavigationPolicy(context.navigationPolicy)
+    });
+}
+
+function normalizePositiveSize(raw, fallback) {
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+function normalizeNonNegative(raw) {
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+function normalizeLayout(viewport) {
+    const rawItemCount = Number.isFinite(viewport.itemCount) ? viewport.itemCount : 0;
+    const rawOverscan = Number.isFinite(viewport.overscan) ? viewport.overscan : 1;
+    const rawColumns = Number.isFinite(viewport.columns) ? viewport.columns : 1;
+    return {
+        itemCount: Math.max(0, Math.floor(rawItemCount)),
+        itemSize: normalizePositiveSize(viewport.itemSize, 1),
+        viewportSize: normalizeNonNegative(viewport.viewportSize),
+        scrollOffset: normalizeNonNegative(viewport.scrollOffset),
+        overscan: Math.max(0, Math.floor(rawOverscan)),
+        columns: Math.max(1, Math.floor(rawColumns)),
+        rowGap: normalizeNonNegative(viewport.rowGap),
+        columnGap: normalizeNonNegative(viewport.columnGap),
+        crossItemSize: normalizeNonNegative(viewport.crossItemSize),
+        paddingStart: normalizeNonNegative(viewport.paddingStart),
+        paddingEnd: normalizeNonNegative(viewport.paddingEnd),
+        itemSizeResolver: typeof viewport.itemSizeResolver === "function" ? viewport.itemSizeResolver : undefined
+    };
+}
+function buildVariableOffsets(itemCount, defaultSize, rowGap, paddingStart, resolver) {
+    const offsets = new Float64Array(itemCount);
+    const sizes = new Float64Array(itemCount);
+    let cursor = paddingStart;
+    for (let i = 0; i < itemCount; i++) {
+        const resolved = resolver(i);
+        const size = typeof resolved === "number" && Number.isFinite(resolved) && resolved > 0 ? resolved : defaultSize;
+        offsets[i] = cursor;
+        sizes[i] = size;
+        cursor += size + (i + 1 < itemCount ? rowGap : 0);
+    }
+    return { offsets, sizes, contentEnd: cursor };
+}
+function findFirstVisibleVariableIndex(offsets, sizes, targetScroll) {
+    let low = 0;
+    let high = offsets.length - 1;
+    let answer = offsets.length - 1;
+    while (low <= high) {
+        const mid = (low + high) >>> 1;
+        if (offsets[mid] + sizes[mid] > targetScroll) {
+            answer = mid;
+            high = mid - 1;
+        }
+        else {
+            low = mid + 1;
+        }
+    }
+    return answer;
+}
+function findLastVisibleVariableIndex(offsets, viewportEnd, minIndex) {
+    let low = minIndex;
+    let high = offsets.length - 1;
+    let answer = minIndex;
+    while (low <= high) {
+        const mid = (low + high) >>> 1;
+        if (offsets[mid] < viewportEnd) {
+            answer = mid;
+            low = mid + 1;
+        }
+        else {
+            high = mid - 1;
+        }
+    }
+    return answer;
+}
+/**
+ * 计算虚拟列表可见区间（纯函数，支持单列、多列网格与不等高模式）。
+ * @param viewport 视口与布局参数。
+ * @returns 可见范围描述。
+ */
+function calculateVirtualListRange(viewport) {
+    const layout = normalizeLayout(viewport);
+    const { itemCount, itemSize, viewportSize, scrollOffset, overscan, columns, rowGap, paddingStart, paddingEnd, itemSizeResolver } = layout;
+    if (itemCount === 0) {
+        return {
+            startIndex: 0,
+            endIndex: -1,
+            visibleCount: 0,
+            totalSize: paddingStart + paddingEnd,
+            offsetBefore: 0
+        };
+    }
+    if (columns === 1 && itemSizeResolver) {
+        const { offsets, sizes, contentEnd } = buildVariableOffsets(itemCount, itemSize, rowGap, paddingStart, itemSizeResolver);
+        const totalSize = contentEnd + paddingEnd;
+        if (viewportSize === 0) {
+            return {
+                startIndex: 0,
+                endIndex: -1,
+                visibleCount: 0,
+                totalSize,
+                offsetBefore: 0
+            };
+        }
+        const firstRaw = findFirstVisibleVariableIndex(offsets, sizes, scrollOffset);
+        const lastRaw = findLastVisibleVariableIndex(offsets, scrollOffset + viewportSize, firstRaw);
+        const startIndex = Math.max(0, firstRaw - overscan);
+        const endIndex = Math.min(itemCount - 1, lastRaw + overscan);
+        return {
+            startIndex,
+            endIndex,
+            visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
+            totalSize,
+            offsetBefore: offsets[startIndex]
+        };
+    }
+    const rowCount = Math.ceil(itemCount / columns);
+    const rowStride = itemSize + rowGap;
+    const totalSize = paddingStart + rowCount * itemSize + Math.max(0, rowCount - 1) * rowGap + paddingEnd;
+    if (viewportSize === 0) {
+        return {
+            startIndex: 0,
+            endIndex: -1,
+            visibleCount: 0,
+            totalSize,
+            offsetBefore: 0
+        };
+    }
+    const adjustedScroll = Math.max(0, scrollOffset - paddingStart);
+    const rawStartRow = Math.min(rowCount - 1, Math.floor(adjustedScroll / rowStride));
+    const viewportEnd = Math.max(0, scrollOffset + viewportSize - paddingStart);
+    const rawEndRow = Math.min(rowCount - 1, Math.max(rawStartRow, Math.floor(viewportEnd / rowStride)));
+    const startRow = Math.max(0, rawStartRow - overscan);
+    const endRow = Math.min(rowCount - 1, rawEndRow + overscan);
+    const startIndex = startRow * columns;
+    const endIndex = Math.min(itemCount - 1, (endRow + 1) * columns - 1);
+    const offsetBefore = startRow === 0 && paddingStart === 0 ? 0 : paddingStart + startRow * rowStride;
+    return {
+        startIndex,
+        endIndex,
+        visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
+        totalSize,
+        offsetBefore
+    };
+}
+/**
+ * 跨引擎虚拟列表/虚拟网格状态控制器。
+ * 在滚动未跨越可见索引边界且数据源未变化时自动复用上一帧渲染结果，实现滚动热路径零对象分配。
+ */
+class VirtualListController {
+    _items = [];
+    _getKey = (_, index) => index;
+    _dataVersion = 0;
+    _cachedMeasureKey = "";
+    _cachedMeasureResolver;
+    _cachedOffsets = null;
+    _cachedSizes = null;
+    _cachedContentEnd = 0;
+    _cachedFrameSignature = "";
+    _cachedFrameResolver;
+    _cachedFrame = null;
+    /**
+     * 绑定或更新完整数据源（自动触发测量与渲染缓存失效）。
+     * @param source 数据源描述。
+     */
+    setDataSource(source) {
+        this._items = source.items;
+        this._getKey = source.getKey ?? ((_, index) => index);
+        this.invalidate();
+    }
+    /**
+     * 当外部原地修改数组内容或不等高尺寸发生变化时，手动标记缓存失效。
+     */
+    invalidate() {
+        this._dataVersion += 1;
+        this._cachedOffsets = null;
+        this._cachedSizes = null;
+        this._cachedFrame = null;
+    }
+    /** 当前数据源总条数。 */
+    get itemCount() {
+        return this._items.length;
+    }
+    /**
+     * 根据当前视口采样输出可见条目视图帧。
+     * @param viewport 视口与布局配置。
+     * @returns 可见范围与条目描述。
+     */
+    render(viewport) {
+        const layout = normalizeLayout({
+            ...viewport,
+            itemCount: this._items.length
+        });
+        let range;
+        let varOffsets = null;
+        let varSizes = null;
+        if (layout.columns === 1 && layout.itemSizeResolver && layout.itemCount > 0) {
+            const measureKey = `${this._dataVersion}|${layout.itemCount}|${layout.itemSize}|${layout.rowGap}|${layout.paddingStart}`;
+            if (this._cachedOffsets &&
+                this._cachedSizes &&
+                this._cachedMeasureKey === measureKey &&
+                this._cachedMeasureResolver === layout.itemSizeResolver) {
+                varOffsets = this._cachedOffsets;
+                varSizes = this._cachedSizes;
+            }
+            else {
+                const built = buildVariableOffsets(layout.itemCount, layout.itemSize, layout.rowGap, layout.paddingStart, layout.itemSizeResolver);
+                varOffsets = built.offsets;
+                varSizes = built.sizes;
+                this._cachedOffsets = varOffsets;
+                this._cachedSizes = varSizes;
+                this._cachedContentEnd = built.contentEnd;
+                this._cachedMeasureKey = measureKey;
+                this._cachedMeasureResolver = layout.itemSizeResolver;
+            }
+            const totalSize = this._cachedContentEnd + layout.paddingEnd;
+            if (layout.viewportSize === 0) {
+                range = {
+                    startIndex: 0,
+                    endIndex: -1,
+                    visibleCount: 0,
+                    totalSize,
+                    offsetBefore: 0
+                };
+            }
+            else {
+                const firstRaw = findFirstVisibleVariableIndex(varOffsets, varSizes, layout.scrollOffset);
+                const lastRaw = findLastVisibleVariableIndex(varOffsets, layout.scrollOffset + layout.viewportSize, firstRaw);
+                const startIndex = Math.max(0, firstRaw - layout.overscan);
+                const endIndex = Math.min(layout.itemCount - 1, lastRaw + layout.overscan);
+                range = {
+                    startIndex,
+                    endIndex,
+                    visibleCount: endIndex >= startIndex ? endIndex - startIndex + 1 : 0,
+                    totalSize,
+                    offsetBefore: varOffsets[startIndex]
+                };
+            }
+        }
+        else {
+            range = calculateVirtualListRange(layout);
+        }
+        const frameSignature = `${this._dataVersion}|${range.startIndex}|${range.endIndex}|${range.totalSize}|${range.offsetBefore}|${layout.itemSize}|${layout.columns}|${layout.rowGap}|${layout.columnGap}|${layout.crossItemSize}|${layout.paddingStart}`;
+        if (this._cachedFrame &&
+            this._cachedFrameSignature === frameSignature &&
+            this._cachedFrameResolver === layout.itemSizeResolver) {
+            return this._cachedFrame;
+        }
+        const views = [];
+        const rowStride = layout.itemSize + layout.rowGap;
+        const colStride = layout.crossItemSize + layout.columnGap;
+        for (let index = range.startIndex; index <= range.endIndex; index += 1) {
+            const item = this._items[index];
+            if (item === undefined) {
+                continue;
+            }
+            const rowIndex = layout.columns === 1 ? index : Math.floor(index / layout.columns);
+            const columnIndex = layout.columns === 1 ? 0 : index % layout.columns;
+            const offset = varOffsets ? varOffsets[index] : layout.paddingStart + rowIndex * rowStride;
+            const size = varSizes ? varSizes[index] : layout.itemSize;
+            const crossOffset = columnIndex === 0 ? 0 : columnIndex * colStride;
+            views.push({
+                index,
+                item,
+                key: this._getKey(item, index),
+                offset,
+                size,
+                rowIndex,
+                columnIndex,
+                crossOffset
+            });
+        }
+        const frame = {
+            range,
+            items: views
+        };
+        this._cachedFrameSignature = frameSignature;
+        this._cachedFrameResolver = layout.itemSizeResolver;
+        this._cachedFrame = frame;
+        return frame;
+    }
+    /**
+     * 计算滚动至指定数据下标所需的主轴偏移量。
+     * @param index 目标数据下标。
+     * @param itemSizeOrOptions 单条尺寸或完整布局参数（含 `columns` / `rowGap` / `itemSizeResolver`）。
+     * @returns 目标滚动偏移量。
+     */
+    getScrollOffsetForIndex(index, itemSizeOrOptions) {
+        if (this._items.length === 0) {
+            return 0;
+        }
+        const safeIndex = Number.isFinite(index) ? Math.floor(index) : 0;
+        const normalizedIndex = Math.min(Math.max(0, safeIndex), this._items.length - 1);
+        if (typeof itemSizeOrOptions === "number") {
+            const safeItemSize = normalizePositiveSize(itemSizeOrOptions, 1);
+            return normalizedIndex * safeItemSize;
+        }
+        const layout = normalizeLayout({
+            ...itemSizeOrOptions,
+            itemCount: this._items.length,
+            scrollOffset: 0,
+            viewportSize: 1
+        });
+        if (layout.columns === 1 && layout.itemSizeResolver) {
+            const { offsets } = buildVariableOffsets(layout.itemCount, layout.itemSize, layout.rowGap, layout.paddingStart, layout.itemSizeResolver);
+            return offsets[normalizedIndex];
+        }
+        const rowIndex = Math.floor(normalizedIndex / layout.columns);
+        return layout.paddingStart + rowIndex * (layout.itemSize + layout.rowGap);
+    }
 }
 
 /*
@@ -8450,7 +11801,7 @@ class UIModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$h = /*#__PURE__*/Object.freeze({
+var index$l = /*#__PURE__*/Object.freeze({
     __proto__: null,
     CloseUICtrlCompleteEventArgs: CloseUICtrlCompleteEventArgs,
     OpenUICtrlDependencyAssetEventArgs: OpenUICtrlDependencyAssetEventArgs,
@@ -8458,22 +11809,38 @@ var index$h = /*#__PURE__*/Object.freeze({
     OpenUICtrlSuccessEventArgs: OpenUICtrlSuccessEventArgs,
     OpenUICtrlUpdateEventArgs: OpenUICtrlUpdateEventArgs,
     UICtrlInfo: UICtrlInfo,
+    get UIDuplicateOpenPolicy () { return UIDuplicateOpenPolicy; },
     UIGroup: UIGroup,
-    UIModule: UIModule
+    get UIKind () { return UIKind; },
+    get UILayerName () { return UILayerName; },
+    UIModalCoordinator: UIModalCoordinator,
+    UIModule: UIModule,
+    get UINavigationIntent () { return UINavigationIntent; },
+    UI_LAYER_ORDER: UI_LAYER_ORDER,
+    VirtualListController: VirtualListController,
+    calculateVirtualListRange: calculateVirtualListRange,
+    cloneUIClosePolicy: cloneUIClosePolicy,
+    cloneUIMaskPolicy: cloneUIMaskPolicy,
+    cloneUIModalPolicy: cloneUIModalPolicy,
+    cloneUINavigationPolicy: cloneUINavigationPolicy,
+    cloneUIRuntimeFeatures: cloneUIRuntimeFeatures,
+    getDefaultUIClosePolicy: getDefaultUIClosePolicy,
+    getDefaultUIMaskPolicy: getDefaultUIMaskPolicy,
+    getDefaultUIModalPolicy: getDefaultUIModalPolicy,
+    getDefaultUINavigationPolicy: getDefaultUINavigationPolicy,
+    getDefaultUIRuntimeFeatures: getDefaultUIRuntimeFeatures,
+    getUILayerGroupName: getUILayerGroupName,
+    normalizeUIShowConfig: normalizeUIShowConfig,
+    parseUILayerName: parseUILayerName,
+    resolvePauseCoveredUICtrl: resolvePauseCoveredUICtrl,
+    resolveUIKind: resolveUIKind,
+    resolveUILayerName: resolveUILayerName
 });
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-30 17:35:45
- * @LastEditTime: 2025-03-31 16:32:59
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\entity-instance-object.ts
- * @Description:
- */
 class EntityInstanceObject extends FLObjectBase {
-    _entityAsset;
-    _entityHelper;
-    _instanceScope;
+    _entityAsset = null;
+    _entityHelper = null;
+    _instanceScope = null;
     constructor() {
         super();
         this._entityAsset = null;
@@ -8487,7 +11854,7 @@ class EntityInstanceObject extends FLObjectBase {
         if (!entityHelper) {
             throw new FlFrameworkException("EntityInstanceObject entityHelper is invalid.");
         }
-        let instanceObject = ReferencePool.acquire(EntityInstanceObject);
+        const instanceObject = ReferencePool.acquire(EntityInstanceObject);
         instanceObject.init(entityInstance, name);
         instanceObject._entityAsset = entityAsset;
         instanceObject._entityHelper = entityHelper;
@@ -8531,7 +11898,10 @@ class EntityGroup {
         }
         this._name = groupName;
         this._entityGroupHelper = entityGroupHelper;
-        this._instancePool = objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, `Entity Instance Pool (${groupName})`, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
+        const poolName = `Entity Instance Pool (${groupName})`;
+        this._instancePool = objectPoolManager.hasObjectPool(EntityInstanceObject, poolName)
+            ? objectPoolManager.getObjectPool(EntityInstanceObject, poolName)
+            : objectPoolManager.createSingleSpawnObjectPool(EntityInstanceObject, poolName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority);
         this._entityList = new FLFrameworkLinkedList();
         this._cachedNode = null;
     }
@@ -8721,19 +12091,11 @@ class EntityGroup {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-30 17:03:38
- * @LastEditTime: 2025-03-31 16:53:32
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\entity-info.ts
- * @Description: 实体信息。
-*/
 class EntityInfo {
-    _entity;
-    _status;
-    _parentEntity;
-    _childEntities;
+    _entity = null;
+    _status = 0 /* EntityStatus.Unknown */;
+    _parentEntity = null;
+    _childEntities = [];
     constructor(entity) {
         this._entity = entity;
         this._status = 0 /* EntityStatus.Unknown */;
@@ -8805,67 +12167,11 @@ class EntityInfo {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-25 17:00:46
- * @LastEditTime: 2025-03-25 17:32:52
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\asset\fl-load-asset-callbacks.ts
- * @Description: 加载资源回调函数集。
- */
-class FLLoadAssetCallbacks {
-    _loadAssetSuccessCallback;
-    _loadAssetFailureCallback;
-    _loadAssetUpdateCallback;
-    _loadAssetDependencyAssetCallback;
-    constructor(loadAssetSuccessCallback, loadAssetFailureCallback, loadAssetUpdateCallback, loadAssetDependencyAssetCallback) {
-        if (!loadAssetSuccessCallback) {
-            throw new FlFrameworkException("Load asset success callback is invalid.");
-        }
-        this._loadAssetSuccessCallback = loadAssetSuccessCallback;
-        this._loadAssetFailureCallback = loadAssetFailureCallback;
-        this._loadAssetUpdateCallback = loadAssetUpdateCallback;
-        this._loadAssetDependencyAssetCallback = loadAssetDependencyAssetCallback;
-    }
-    /**
-     * 加载资源成功回调函数。
-    */
-    get loadAssetSuccessCallback() {
-        return this._loadAssetSuccessCallback;
-    }
-    /**
-     * 加载资源失败回调函数。
-    */
-    get loadAssetFailureCallback() {
-        return this._loadAssetFailureCallback;
-    }
-    /**
-     * 加载资源更新回调函数。
-    */
-    get loadAssetUpdateCallback() {
-        return this._loadAssetUpdateCallback;
-    }
-    /**
-     * 加载资源依赖资源回调函数。
-    */
-    get loadAssetDependencyAssetCallback() {
-        return this._loadAssetDependencyAssetCallback;
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:52:28
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\hide-entity-complete-event-args.ts
- * @Description:
-*/
 class HideEntityCompleteEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroup;
-    _userData;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroup = null;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -8889,13 +12195,13 @@ class HideEntityCompleteEventArgs extends FlFrameworkEventArgs {
      * @param entityGroup 实体所属的实体组。
      * @param userData 用户自定义数据。
      * @returns 创建的隐藏实体完成事件。
-    */
+     */
     static create(entityId, entityAssetName, entityGroup, userData) {
-        let eventArgs = ReferencePool.acquire(HideEntityCompleteEventArgs);
+        const eventArgs = ReferencePool.acquire(HideEntityCompleteEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroup = entityGroup;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -8906,22 +12212,14 @@ class HideEntityCompleteEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:52:57
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-dependency-event-args.ts
- * @Description:
-*/
 class ShowEntityDependencyAssetEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroupName;
-    _dependencyAssetName;
-    _loadedCount;
-    _totalCount;
-    _userData;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroupName = null;
+    _dependencyAssetName = null;
+    _loadedCount = 0;
+    _totalCount = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -8957,16 +12255,16 @@ class ShowEntityDependencyAssetEventArgs extends FlFrameworkEventArgs {
      * @param totalCount 总共加载依赖资源数量。
      * @param userData 用户自定义数据。
      * @returns 创建的显示实体时加载依赖资源事件。
-    */
+     */
     static create(entityId, entityAssetName, entityGroupName, dependencyAssetName, loadedCount, totalCount, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntityDependencyAssetEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntityDependencyAssetEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._dependencyAssetName = dependencyAssetName;
         eventArgs._loadedCount = loadedCount;
         eventArgs._totalCount = totalCount;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -8980,20 +12278,12 @@ class ShowEntityDependencyAssetEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:51:34
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-failure-event-args.ts
- * @Description:
-*/
 class ShowEntityFailureEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroupName;
-    _userData;
-    _errorMessage;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroupName = null;
+    _userData = null;
+    _errorMessage = null;
     constructor() {
         super();
         this.clear();
@@ -9014,21 +12304,21 @@ class ShowEntityFailureEventArgs extends FlFrameworkEventArgs {
         return this._userData;
     }
     /**
-     * 创建隐藏实体完成事件。
+     * 创建显示实体失败事件。
      * @param entityId 实体编号。
      * @param entityAssetName 实体资源名称。
      * @param entityGroupName 实体所属的实体组名称。
      * @param errorMessage 错误信息。
      * @param userData 用户自定义数据。
-     * @returns 创建的隐藏实体完成事件。
-    */
+     * @returns 创建的显示实体失败事件。
+     */
     static create(entityId, entityAssetName, entityGroupName, errorMessage, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntityFailureEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntityFailureEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._errorMessage = errorMessage;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -9040,18 +12330,10 @@ class ShowEntityFailureEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:34:00
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-success-event-args.ts
- * @Description:
-*/
 class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
-    _entity;
-    _duration;
-    _userData;
+    _entity = null;
+    _duration = 0;
+    _userData = null;
     constructor() {
         super();
         this.clear();
@@ -9071,12 +12353,12 @@ class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
      * @param duration 显示耗时。
      * @param userData 用户自定义数据。
      * @returns 创建的显示实体成功事件。
-    */
+     */
     static create(entity, duration, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntitySuccessEventArgs);
         eventArgs._entity = entity;
         eventArgs._duration = duration;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -9086,20 +12368,12 @@ class ShowEntitySuccessEventArgs extends FlFrameworkEventArgs {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-29 20:44:47
- * @LastEditTime: 2025-03-31 16:51:25
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\entity\event-args\show-entity-update-event-args.ts
- * @Description:
-*/
 class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
-    _entityId;
-    _entityAssetName;
-    _entityGroupName;
-    _userData;
-    _progress;
+    _entityId = 0;
+    _entityAssetName = null;
+    _entityGroupName = null;
+    _userData = null;
+    _progress = 0;
     constructor() {
         super();
         this.clear();
@@ -9120,21 +12394,21 @@ class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
         return this._entityAssetName;
     }
     /**
-     * 创建隐藏实体完成事件。
+     * 创建显示实体进度更新事件。
      * @param entityId 实体编号。
      * @param entityAssetName 实体资源名称。
      * @param entityGroupName 实体所属的实体组名称。
      * @param progress 显示实体进度。
      * @param userData 用户自定义数据。
-     * @returns 创建的隐藏实体完成事件。
-    */
+     * @returns 创建的显示实体进度更新事件。
+     */
     static create(entityId, entityAssetName, entityGroupName, progress, userData) {
-        let eventArgs = ReferencePool.acquire(ShowEntityUpdateEventArgs);
+        const eventArgs = ReferencePool.acquire(ShowEntityUpdateEventArgs);
         eventArgs._entityId = entityId;
         eventArgs._entityAssetName = entityAssetName;
         eventArgs._entityGroupName = entityGroupName;
         eventArgs._progress = progress;
-        eventArgs._userData = userData;
+        eventArgs._userData = userData ?? null;
         return eventArgs;
     }
     clear() {
@@ -9158,12 +12432,12 @@ class ShowEntityUpdateEventArgs extends FlFrameworkEventArgs {
  * 实体显示请求上下文。
  */
 class ShowEntityInfo {
-    _serialId;
-    _entityId;
-    _entityGroup;
-    _userData;
-    _entityAssetName;
-    _prefabLoadConfig;
+    _serialId = 0;
+    _entityId = 0;
+    _entityGroup = null;
+    _userData = null;
+    _entityAssetName = "";
+    _prefabLoadConfig = null;
     constructor() {
         this.clear();
     }
@@ -9206,7 +12480,7 @@ class ShowEntityInfo {
         info._serialId = serialId;
         info._entityId = entityId;
         info._entityGroup = entityGroup;
-        info._userData = userData;
+        info._userData = userData ?? null;
         info._entityAssetName = entityAssetName ?? "";
         info._prefabLoadConfig = prefabLoadConfig ?? null;
         return info;
@@ -9238,8 +12512,8 @@ class EntityModule extends FLFrameworkModule {
     _entityBeingLoadedMap;
     _entityToReleaseOnLoadSet;
     _entitySessionScopeMap;
+    _showEntityAsyncPendingMap;
     _recycleQueue;
-    _loadAssetCallbacks;
     _objectPoolManager;
     _assetManager;
     _entityHelper;
@@ -9252,13 +12526,14 @@ class EntityModule extends FLFrameworkModule {
     _hideEntityCompleteEventHandler;
     constructor() {
         super();
+        this.priority = 20;
         this._entityInfoMap = new Map();
         this._entityGroupMap = new Map();
         this._entityBeingLoadedMap = new Map();
         this._entityToReleaseOnLoadSet = new Set();
         this._entitySessionScopeMap = new Map();
+        this._showEntityAsyncPendingMap = new Map();
         this._recycleQueue = new Queue();
-        this._loadAssetCallbacks = new FLLoadAssetCallbacks(this.loadAssetSuccessCallback, this.loadAssetFailureCallback, this.loadAssetUpdateCallback, this.loadAssetDependencyAssetCallback);
         this._objectPoolManager = null;
         this._assetManager = null;
         this._entityHelper = null;
@@ -9270,6 +12545,12 @@ class EntityModule extends FLFrameworkModule {
         this._showEntityDependencyAssetEventHandler = new FCEventHandler();
         this._hideEntityCompleteEventHandler = new FCEventHandler();
     }
+    get diagnosticModuleId() {
+        return "entity";
+    }
+    init() {
+        this._isShutdown = false;
+    }
     get entityCount() {
         return this._entityInfoMap.size;
     }
@@ -9278,7 +12559,7 @@ class EntityModule extends FLFrameworkModule {
     }
     showEntitySuccess = {
         add: (value) => {
-            this._showEntitySuccessEventHandler.subscribe(value);
+            return this._showEntitySuccessEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntitySuccessEventHandler.unsubscribe(value);
@@ -9286,7 +12567,7 @@ class EntityModule extends FLFrameworkModule {
     };
     showEntityFailure = {
         add: (value) => {
-            this._showEntityFailureEventHandler.subscribe(value);
+            return this._showEntityFailureEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntityFailureEventHandler.unsubscribe(value);
@@ -9294,7 +12575,7 @@ class EntityModule extends FLFrameworkModule {
     };
     showEntityUpdate = {
         add: (value) => {
-            this._showEntityUpdateEventHandler.subscribe(value);
+            return this._showEntityUpdateEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntityUpdateEventHandler.unsubscribe(value);
@@ -9302,7 +12583,7 @@ class EntityModule extends FLFrameworkModule {
     };
     showEntityDependencyAsset = {
         add: (value) => {
-            this._showEntityDependencyAssetEventHandler.subscribe(value);
+            return this._showEntityDependencyAssetEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._showEntityDependencyAssetEventHandler.unsubscribe(value);
@@ -9310,7 +12591,7 @@ class EntityModule extends FLFrameworkModule {
     };
     hideEntityComplete = {
         add: (value) => {
-            this._hideEntityCompleteEventHandler.subscribe(value);
+            return this._hideEntityCompleteEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._hideEntityCompleteEventHandler.unsubscribe(value);
@@ -9349,9 +12630,11 @@ class EntityModule extends FLFrameworkModule {
             this._showEntityDependencyAssetEventHandler.clear();
             this._hideEntityCompleteEventHandler.clear();
             this._entityGroupMap.clear();
+            this._entityInfoMap.clear();
             this._entityBeingLoadedMap.clear();
             this._entityToReleaseOnLoadSet.clear();
             this._entitySessionScopeMap.clear();
+            this.rejectAllShowEntityAsyncPending(new FlFrameworkException("Entity module destroyed."));
             this._recycleQueue.clear();
         }
         errorCollector.throwIfAny();
@@ -9366,11 +12649,17 @@ class EntityModule extends FLFrameworkModule {
         }
         this._objectPoolManager = objectPoolManager;
     }
+    setObjectPoolModule(objectPoolManager) {
+        this.setObjectPoolManager(objectPoolManager);
+    }
     setFLAssetManager(assetManager) {
         if (!assetManager) {
             throw new FlFrameworkException("FLAssetManager is invalid.");
         }
         this._assetManager = assetManager;
+    }
+    setAssetModule(assetManager) {
+        this.setFLAssetManager(assetManager);
     }
     setEntityHelper(entityHelper) {
         if (!entityHelper) {
@@ -9388,7 +12677,7 @@ class EntityModule extends FLFrameworkModule {
         if (!entityGroupName) {
             throw new FlFrameworkException("Entity group name is invalid.");
         }
-        return this._entityGroupMap.get(entityGroupName);
+        return this._entityGroupMap.get(entityGroupName) ?? null;
     }
     getAllEntityGroups(outList) {
         outList = outList || [];
@@ -9410,6 +12699,13 @@ class EntityModule extends FLFrameworkModule {
             return false;
         }
         this._entityGroupMap.set(entityGroupName, new EntityGroup(entityGroupName, instanceAutoReleaseInterval, instanceCapacity, instanceExpireTime, instancePriority, entityGroupHelper, this._objectPoolManager));
+        this.traceEntityEvent("entity.group.added", {
+            entityGroupName,
+            instanceAutoReleaseInterval,
+            instanceCapacity,
+            instanceExpireTime,
+            instancePriority
+        });
         return true;
     }
     hasEntity(entityId) {
@@ -9472,6 +12768,44 @@ class EntityModule extends FLFrameworkModule {
         outList.push(...this._entityBeingLoadedMap.keys());
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const groups = [];
+        for (const entityGroup of this._entityGroupMap.values()) {
+            groups.push({
+                entityCount: entityGroup.entityCount,
+                instanceAutoReleaseInterval: entityGroup.instanceAutoReleaseInterval,
+                instanceCapacity: entityGroup.instanceCapacity,
+                instanceExpireTime: entityGroup.instanceExpireTime,
+                instancePriority: entityGroup.instancePriority,
+                name: entityGroup.name
+            });
+        }
+        groups.sort((a, b) => a.name.localeCompare(b.name));
+        const entities = [];
+        for (const entityInfo of this._entityInfoMap.values()) {
+            const entity = entityInfo.entity;
+            entities.push({
+                assetName: entity.entityAssetName,
+                bundleName: entity.bundleName,
+                childEntityIds: entityInfo.getChildEntities().map((childEntity) => childEntity.id).sort((a, b) => a - b),
+                entityId: entity.id,
+                groupName: entity.entityGroup?.name ?? "",
+                parentEntityId: entityInfo.parentEntity?.id ?? null,
+                status: entityInfo.status
+            });
+        }
+        entities.sort((a, b) => a.entityId - b.entityId);
+        return {
+            entities,
+            entityCount: this._entityInfoMap.size,
+            entityGroupCount: this._entityGroupMap.size,
+            groups,
+            loadingEntityCount: this._entityBeingLoadedMap.size,
+            loadingEntityIds: Array.from(this._entityBeingLoadedMap.keys()).sort((a, b) => a - b),
+            releaseOnLoadEntityCount: this._entityToReleaseOnLoadSet.size,
+            releaseOnLoadEntityIds: Array.from(this._entityToReleaseOnLoadSet.values()).sort((a, b) => a - b)
+        };
+    }
     isLoadingEntity(entityId) {
         return this._entityBeingLoadedMap.has(entityId);
     }
@@ -9508,23 +12842,69 @@ class EntityModule extends FLFrameworkModule {
         const loadBundleName = prefabLoadConfig?.bundleName ?? null;
         const loadPrefabPath = prefabLoadConfig?.prefabPath ?? entityAssetName;
         const entityCacheAssetName = this.createEntityAssetCacheName(loadBundleName, loadPrefabPath);
+        this.traceEntityEvent("entity.show.request", {
+            bundleName: loadBundleName || "resources",
+            entityAssetName,
+            entityGroupName,
+            entityId,
+            prefabPath: loadPrefabPath
+        });
         const entityInstanceObject = entityGroup.spawnEntityInstanceObject(entityCacheAssetName);
         if (!entityInstanceObject) {
             //池子里没有，走资源加载逻辑
             let serialId = ++this._serialId;
             this._entityBeingLoadedMap.set(entityId, serialId);
-            this._assetManager.loadPrefab(loadBundleName, loadPrefabPath, (handle) => {
-                let newUserData = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
-                if (handle.isSucceed) {
-                    this.loadAssetSuccessCallback(entityCacheAssetName, handle.asset, handle.duration, newUserData);
+            const pendingAsync = this._showEntityAsyncPendingMap.get(entityId);
+            if (pendingAsync && pendingAsync.serialId === null) {
+                pendingAsync.serialId = serialId;
+            }
+            const showEntityInfo = ShowEntityInfo.create(serialId, entityId, entityGroup, userData, entityAssetName, prefabLoadConfig);
+            let loadCallbackInvoked = false;
+            try {
+                this._assetManager.loadPrefab(loadBundleName ?? "", loadPrefabPath, (handle) => {
+                    loadCallbackInvoked = true;
+                    const isSucceed = Boolean(handle?.isSucceed);
+                    const loadedAsset = handle?.asset;
+                    const loadedDuration = handle?.duration ?? 0;
+                    const failStatus = handle?.status ?? 5 /* FLLoadAssetStatus.AssetError */;
+                    const failMsg = handle?.error?.message ?? "Load entity failure.";
+                    this.releaseAssetHandleSafely(handle);
+                    if (isSucceed) {
+                        this.loadAssetSuccessCallback(entityCacheAssetName, loadedAsset, loadedDuration, showEntityInfo);
+                    }
+                    else {
+                        this.loadAssetFailureCallback(entityCacheAssetName, failStatus, failMsg, showEntityInfo);
+                    }
+                });
+            }
+            catch (error) {
+                if (loadCallbackInvoked) {
+                    throw error;
                 }
-                else {
-                    this.loadAssetFailureCallback(entityCacheAssetName, handle.status, handle.error?.message ?? "Load entity failure.", newUserData);
-                }
-            });
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                this.loadAssetFailureCallback(entityCacheAssetName, 5 /* FLLoadAssetStatus.AssetError */, errorMessage, showEntityInfo);
+            }
             return;
         }
-        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData, prefabLoadConfig);
+        this.internalShowEntity(entityId, entityAssetName, entityGroup, entityInstanceObject.target, false, 0, userData ?? null, prefabLoadConfig);
+    }
+    showEntityAsync(entityId, entityAssetName, entityGroupName, priority, userData) {
+        return new Promise((resolve, reject) => {
+            if (this._showEntityAsyncPendingMap.has(entityId)) {
+                reject(new FlFrameworkException(`Entity id ${entityId} is already waiting for async show.`));
+                return;
+            }
+            this._showEntityAsyncPendingMap.set(entityId, { serialId: null, reject, resolve });
+            try {
+                this.showEntity(entityId, entityAssetName, entityGroupName, priority, userData);
+            }
+            catch (error) {
+                if (this._showEntityAsyncPendingMap.get(entityId)?.resolve === resolve) {
+                    this._showEntityAsyncPendingMap.delete(entityId);
+                }
+                reject(error);
+            }
+        });
     }
     hideEntity(entity, userData) {
         let entityId = -1;
@@ -9535,8 +12915,16 @@ class EntityModule extends FLFrameworkModule {
             entityId = entity.id;
         }
         if (this.isLoadingEntity(entityId)) {
-            this._entityToReleaseOnLoadSet.add(this._entityBeingLoadedMap.get(entityId));
+            const serialId = this._entityBeingLoadedMap.get(entityId);
+            if (serialId != null) {
+                this._entityToReleaseOnLoadSet.add(serialId);
+            }
             this._entityBeingLoadedMap.delete(entityId);
+            this.rejectShowEntityAsyncPending(entityId, new FlFrameworkException(`Entity id ${entityId} show was cancelled.`), serialId);
+            this.traceEntityEvent("entity.load.cancelled", {
+                entityId,
+                serialId
+            });
             return;
         }
         const entityInfo = this._entityInfoMap.get(entityId);
@@ -9553,8 +12941,9 @@ class EntityModule extends FLFrameworkModule {
         errorCollector.throwIfAny();
     }
     hideAllLoadingEntities() {
-        for (const serialId of this._entityBeingLoadedMap.values()) {
+        for (const [entityId, serialId] of this._entityBeingLoadedMap.entries()) {
             this._entityToReleaseOnLoadSet.add(serialId);
+            this.rejectShowEntityAsyncPending(entityId, new FlFrameworkException(`Entity id ${entityId} show was cancelled.`), serialId);
         }
         this._entityBeingLoadedMap.clear();
     }
@@ -9642,6 +13031,13 @@ class EntityModule extends FLFrameworkModule {
         if (parentEntityInfo.status >= 5 /* EntityStatus.WillHide */) {
             throw new FlFrameworkException(`Can not attach entity when parent entity status is ${parentEntityInfo.status}`);
         }
+        let ancestorEntity = parentEntityInfo.parentEntity;
+        while (ancestorEntity) {
+            if (ancestorEntity.id === childEntityId) {
+                throw new FlFrameworkException(`Can not attach child entity id ${childEntityId} to descendant entity id ${parentEntityId}.`);
+            }
+            ancestorEntity = this.getEntityInfo(ancestorEntity.id)?.parentEntity ?? null;
+        }
         const _childEntity = childEntityInfo.entity;
         const _parentEntity = parentEntityInfo.entity;
         this.detachEntity(childEntity, userData);
@@ -9649,6 +13045,10 @@ class EntityModule extends FLFrameworkModule {
         parentEntityInfo.addChildEntity(_childEntity);
         _parentEntity.onAttached(_childEntity, userData);
         _childEntity.onAttachTo(_parentEntity, userData);
+        this.traceEntityEvent("entity.attached", {
+            childEntityId,
+            parentEntityId
+        });
     }
     detachEntity(childEntity, userData) {
         let childEntityId = -1;
@@ -9675,6 +13075,10 @@ class EntityModule extends FLFrameworkModule {
         parentEntityInfo.removeChildEntity(entity);
         parentEntity.onDetached(entity, userData);
         entity.onDetachFrom(parentEntity, userData);
+        this.traceEntityEvent("entity.detached", {
+            childEntityId,
+            parentEntityId: parentEntity.id
+        });
     }
     detachChildEntities(parentEntity, userData) {
         let entityId = -1;
@@ -9689,7 +13093,7 @@ class EntityModule extends FLFrameworkModule {
             throw new FlFrameworkException(`Can not find parent entity ${entityId}.`);
         }
         while (parentEntityInfo.childEntityCount > 0) {
-            let childEntity = parentEntityInfo.getChildEntity();
+            const childEntity = parentEntityInfo.getChildEntity();
             this.detachEntity(childEntity.id, userData);
         }
     }
@@ -9716,13 +13120,21 @@ class EntityModule extends FLFrameworkModule {
             entityInfo.status = 2 /* EntityStatus.Inited */;
             entityGroup.addEntity(entity);
             entityInfo.status = 3 /* EntityStatus.WillShow */;
-            entity.onShow(userData);
+            entity.onShow(userData ?? undefined);
             entityInfo.status = 4 /* EntityStatus.Showed */;
             if (!this._showEntitySuccessEventHandler.isEmpty) {
                 const showEntitySuccessEventArgs = ShowEntitySuccessEventArgs.create(entity, duration, userData);
                 this._showEntitySuccessEventHandler.fire(this, showEntitySuccessEventArgs);
                 ReferencePool.release(showEntitySuccessEventArgs);
             }
+            this.resolveShowEntityAsyncPending(entityId, entity);
+            this.traceEntityEvent("entity.show.success", {
+                durationMs: duration,
+                entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId,
+                isNewInstance
+            });
         }
         catch (error) {
             this.disposeEntitySessionScope(entity, sessionScope);
@@ -9733,6 +13145,13 @@ class EntityModule extends FLFrameworkModule {
                 this._showEntityFailureEventHandler.fire(this, showEntityFailureEventArgs);
                 ReferencePool.release(showEntityFailureEventArgs);
             }
+            this.rejectShowEntityAsyncPending(entityId, error);
+            this.traceEntityEvent("entity.show.failure", {
+                entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId,
+                error: error instanceof Error ? error.message : String(error)
+            }, "error");
             throw error;
         }
     }
@@ -9792,6 +13211,12 @@ class EntityModule extends FLFrameworkModule {
                 this._hideEntityCompleteEventHandler.fire(this, hideEntityCompleteEventArgs);
                 ReferencePool.release(hideEntityCompleteEventArgs);
             }
+            this.traceEntityEvent("entity.hide.complete", {
+                entityAssetName: entity.entityAssetName,
+                entityGroupName: entityGroup.name,
+                entityId: entity.id,
+                shutdown: this._isShutdown
+            });
             this._recycleQueue.enqueue(entityInfo);
         }
         if (hideError != null) {
@@ -9813,29 +13238,62 @@ class EntityModule extends FLFrameworkModule {
         }
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
-            this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            if (this._entityBeingLoadedMap.get(showEntityInfo.entityId) === showEntityInfo.serialId) {
+                this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            }
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, new FlFrameworkException(`Entity id ${showEntityInfo.entityId} show was cancelled.`), showEntityInfo.serialId);
+            this.traceEntityEvent("entity.load.cancelled", {
+                assetName,
+                entityAssetName: showEntityInfo.entityAssetName,
+                entityGroupName: showEntityInfo.entityGroup.name,
+                entityId: showEntityInfo.entityId,
+                serialId: showEntityInfo.serialId
+            });
             ReferencePool.release(showEntityInfo);
             this._entityHelper.releaseEntity(asset, null);
             return;
         }
-        this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        if (this._entityBeingLoadedMap.get(showEntityInfo.entityId) === showEntityInfo.serialId) {
+            this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        }
+        this.traceEntityEvent("entity.load.success", {
+            assetName,
+            durationMs: duration,
+            entityAssetName: showEntityInfo.entityAssetName,
+            entityGroupName: showEntityInfo.entityGroup.name,
+            entityId: showEntityInfo.entityId,
+            serialId: showEntityInfo.serialId
+        });
         let entityInstanceObject = null;
         let instanceScope = null;
+        let rawEntityInstance = null;
+        let instanceRegistered = false;
         try {
             instanceScope = this.createAssetScopeSafely(`entity-instance:${assetName}`);
             this.retainLoadedAssetSafely(asset, instanceScope);
-            entityInstanceObject = EntityInstanceObject.create(assetName, asset, this._entityHelper.instantiateEntity(asset), this._entityHelper, instanceScope);
+            rawEntityInstance = this._entityHelper.instantiateEntity(asset);
+            entityInstanceObject = EntityInstanceObject.create(assetName, asset, rawEntityInstance, this._entityHelper, instanceScope);
+            if (!entityInstanceObject) {
+                throw new FlFrameworkException(`Create entity instance object ${assetName} failed.`);
+            }
+            showEntityInfo.entityGroup.registerEntityInstanceObject(entityInstanceObject, true);
+            instanceRegistered = true;
         }
         catch (error) {
-            this.disposeAssetScopeSafely(instanceScope);
+            if (!instanceRegistered) {
+                if (rawEntityInstance != null) {
+                    try {
+                        this._entityHelper.releaseEntity(asset, rawEntityInstance);
+                    }
+                    catch {
+                    }
+                }
+                this.disposeAssetScopeSafely(instanceScope);
+            }
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, error, showEntityInfo.serialId);
             ReferencePool.release(showEntityInfo);
             throw error;
         }
-        if (!entityInstanceObject) {
-            ReferencePool.release(showEntityInfo);
-            throw new FlFrameworkException(`Create entity instance object ${assetName} failed.`);
-        }
-        showEntityInfo.entityGroup.registerEntityInstanceObject(entityInstanceObject, true);
         try {
             this.internalShowEntity(showEntityInfo.entityId, showEntityInfo.entityAssetName || assetName, showEntityInfo.entityGroup, entityInstanceObject.target, true, duration, showEntityInfo.userData, showEntityInfo.prefabLoadConfig);
         }
@@ -9850,21 +13308,38 @@ class EntityModule extends FLFrameworkModule {
         }
         if (this._isShutdown || this._entityToReleaseOnLoadSet.has(showEntityInfo.serialId)) {
             this._entityToReleaseOnLoadSet.delete(showEntityInfo.serialId);
-            this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            if (this._entityBeingLoadedMap.get(showEntityInfo.entityId) === showEntityInfo.serialId) {
+                this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+            }
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, new FlFrameworkException(`Entity id ${showEntityInfo.entityId} show was cancelled.`), showEntityInfo.serialId);
             ReferencePool.release(showEntityInfo);
             return;
         }
-        this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        if (this._entityBeingLoadedMap.get(showEntityInfo.entityId) === showEntityInfo.serialId) {
+            this._entityBeingLoadedMap.delete(showEntityInfo.entityId);
+        }
         const appendErrorMessage = `Load entity failure, asset name ${assetName}, status ${status}, error message ${errorMsg}.`;
+        const failure = new FlFrameworkException(appendErrorMessage);
+        this.traceEntityEvent("entity.load.failure", {
+            assetName,
+            entityAssetName: showEntityInfo.entityAssetName,
+            entityGroupName: showEntityInfo.entityGroup.name,
+            entityId: showEntityInfo.entityId,
+            errorMsg,
+            serialId: showEntityInfo.serialId,
+            status
+        }, "error");
         if (!this._showEntityFailureEventHandler.isEmpty) {
             const openUICtrlFailureEventArgs = ShowEntityFailureEventArgs.create(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup.name, appendErrorMessage, showEntityInfo.userData);
             this._showEntityFailureEventHandler.fire(this, openUICtrlFailureEventArgs);
             ReferencePool.release(openUICtrlFailureEventArgs);
             ReferencePool.release(showEntityInfo);
+            this.rejectShowEntityAsyncPending(showEntityInfo.entityId, failure, showEntityInfo.serialId);
             return;
         }
         ReferencePool.release(showEntityInfo);
-        throw new FlFrameworkException(appendErrorMessage);
+        this.rejectShowEntityAsyncPending(showEntityInfo.entityId, failure, showEntityInfo.serialId);
+        throw failure;
     }
     loadAssetUpdateCallback(assetName, progress, userData) {
         let showEntityInfo = userData;
@@ -9884,12 +13359,15 @@ class EntityModule extends FLFrameworkModule {
             throw new FlFrameworkException(`Show entity info is invalid.`);
         }
         if (!this._showEntityDependencyAssetEventHandler.isEmpty) {
-            const showEntityDependencyAssetEventArgs = ShowEntityDependencyAssetEventArgs.create(showEntityInfo.serialId, assetName, showEntityInfo.entityGroup.name, dependencyAssetName, loadedCount, totalCount, showEntityInfo.userData);
+            const showEntityDependencyAssetEventArgs = ShowEntityDependencyAssetEventArgs.create(showEntityInfo.entityId, assetName, showEntityInfo.entityGroup.name, dependencyAssetName, loadedCount, totalCount, showEntityInfo.userData);
             this._showEntityDependencyAssetEventHandler.fire(this, showEntityDependencyAssetEventArgs);
             ReferencePool.release(showEntityDependencyAssetEventArgs);
         }
     }
     drainRecycleQueue() {
+        if (this._recycleQueue.size <= 0) {
+            return;
+        }
         const errorCollector = new FLErrorCollector();
         while (this._recycleQueue.size > 0) {
             const entityInfo = this._recycleQueue.dequeue();
@@ -9920,6 +13398,30 @@ class EntityModule extends FLFrameworkModule {
     }
     createEntityAssetCacheName(bundleName, prefabPath) {
         return `${bundleName || "resources"}_${prefabPath}`;
+    }
+    resolveShowEntityAsyncPending(entityId, entity) {
+        const pending = this._showEntityAsyncPendingMap.get(entityId);
+        if (!pending) {
+            return;
+        }
+        this._showEntityAsyncPendingMap.delete(entityId);
+        pending.resolve(entity);
+    }
+    rejectShowEntityAsyncPending(entityId, reason, expectedSerialId) {
+        const pending = this._showEntityAsyncPendingMap.get(entityId);
+        if (!pending) {
+            return;
+        }
+        if (expectedSerialId !== undefined && pending.serialId !== null && pending.serialId !== expectedSerialId) {
+            return;
+        }
+        this._showEntityAsyncPendingMap.delete(entityId);
+        pending.reject(reason);
+    }
+    rejectAllShowEntityAsyncPending(reason) {
+        for (const entityId of Array.from(this._showEntityAsyncPendingMap.keys())) {
+            this.rejectShowEntityAsyncPending(entityId, reason);
+        }
     }
     createAssetScopeSafely(name) {
         const assetManager = this._assetManager;
@@ -9953,9 +13455,35 @@ class EntityModule extends FLFrameworkModule {
         this._entitySessionScopeMap.delete(entity);
         this.disposeAssetScopeSafely(sessionScope);
     }
+    releaseAssetHandleSafely(handle) {
+        if (!handle || typeof handle !== "object" || typeof handle.clear !== "function") {
+            return;
+        }
+        try {
+            ReferencePool.release(handle);
+        }
+        catch {
+            // Custom test helpers may pass non-pooled handles.
+        }
+    }
+    traceEntityEvent(name, data, severity = "info") {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        recordRuntimeProfilerTimelineEvent({
+            category: "entity",
+            data,
+            name,
+            ownerId: String(data.entityId ?? data.childEntityId ?? data.entityGroupName ?? name),
+            ownerType: data.entityId != null || data.childEntityId != null ? "entity" : "entity-group",
+            severity,
+            source: "EntityModule",
+            tags: ["entity"]
+        });
+    }
 }
 
-var index$g = /*#__PURE__*/Object.freeze({
+var index$k = /*#__PURE__*/Object.freeze({
     __proto__: null,
     HideEntityCompleteEventArgs: HideEntityCompleteEventArgs,
     ShowEntityDependencyAssetEventArgs: ShowEntityDependencyAssetEventArgs,
@@ -9973,13 +13501,13 @@ var index$g = /*#__PURE__*/Object.freeze({
  * @Description:
 */
 
-var index$f = /*#__PURE__*/Object.freeze({
+var index$j = /*#__PURE__*/Object.freeze({
     __proto__: null,
     EntityGroup: EntityGroup,
     EntityInfo: EntityInfo,
     EntityInstanceObject: EntityInstanceObject,
     EntityModule: EntityModule,
-    event: index$g
+    event: index$k
 });
 
 /*
@@ -10055,6 +13583,9 @@ class ProcedureModule extends FLFrameworkModule {
     get priority() {
         return -10;
     }
+    get diagnosticModuleId() {
+        return "procedure";
+    }
     /**
      * 获取当前流程。
      */
@@ -10075,7 +13606,30 @@ class ProcedureModule extends FLFrameworkModule {
      */
     startProcedure(procedureType) {
         this.ensureInitialized();
+        FLLogger.info(`[framework][procedure] start ${procedureType.name}`);
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.start.request",
+            ownerId: procedureType.name,
+            ownerType: "procedure",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureName: procedureType.name
+            }
+        });
         this._procedureFsm.start(procedureType);
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.started",
+            ownerId: procedureType.name,
+            ownerType: "procedure",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureName: procedureType.name
+            }
+        });
     }
     /**
      * 检查是否存在指定流程。
@@ -10089,13 +13643,49 @@ class ProcedureModule extends FLFrameworkModule {
     /**
      * 获取指定流程实例。
      * @param procedureType 流程类型。
-     * @returns 流程实例。
+     * @returns 流程实例，不存在时返回 `null`。
      */
     getProcedure(procedureType) {
         this.ensureInitialized();
-        return this._procedureFsm.getState(procedureType);
+        return this._procedureFsm.getState(procedureType) ?? null;
+    }
+    /**
+     * 导出当前流程模块诊断快照。
+     * 该方法只读取状态，不会触发流程初始化或状态切换。
+     */
+    dumpDiagnosticsSnapshot() {
+        if (!this._procedureFsm) {
+            return {
+                currentProcedureName: null,
+                currentProcedureStayTime: 0,
+                initialized: false,
+                procedureCount: 0,
+                procedures: [],
+                running: false
+            };
+        }
+        const currentProcedure = this._procedureFsm.currentState;
+        const currentProcedureName = currentProcedure?.constructor.name ?? null;
+        const procedures = this._procedureFsm.getAllStates()
+            .map((state) => ({
+            current: state === currentProcedure,
+            name: state.constructor.name
+        }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        return {
+            currentProcedureName,
+            currentProcedureStayTime: this._procedureFsm.isRunning ? this._procedureFsm.currentStateTime : 0,
+            initialized: true,
+            procedureCount: procedures.length,
+            procedures,
+            running: this._procedureFsm.isRunning
+        };
     }
     update(elapseSeconds, realElapseSec) {
+        if (FLFrameworkLaunch.isUpdating && this._fsmManager && FLFrameworkLaunch.tryGetModule(FsmModule) === this._fsmManager) {
+            // FsmModule 已在同一轮 FLFrameworkLaunch.update 中驱动过 _procedureFsm，避免每帧双倍轮询。
+            return;
+        }
         this._procedureFsm?.update(elapseSeconds, realElapseSec);
     }
     destroy() {
@@ -10124,6 +13714,7 @@ class ProcedureModule extends FLFrameworkModule {
             throw new FlFrameworkException("You must initialize FSM manager first.");
         }
         this.validateProcedures(procedures);
+        FLLogger.info(`[framework][procedure] initialize with ${procedures.map(procedure => procedure.constructor.name).join(", ")}`);
         if (this._fsmManager && this._procedureFsm) {
             const previousFsmManager = this._fsmManager;
             const previousProcedureFsm = this._procedureFsm;
@@ -10154,6 +13745,18 @@ class ProcedureModule extends FLFrameworkModule {
             this._procedureFsm = null;
             throw error;
         }
+        recordRuntimeProfilerTimelineEvent({
+            category: "procedure",
+            name: "procedure.initialized",
+            ownerId: "ProcedureModule",
+            ownerType: "procedure-module",
+            source: "ProcedureModule",
+            tags: ["procedure"],
+            data: {
+                procedureCount: procedures.length,
+                procedures: procedures.map((procedure) => procedure.constructor.name)
+            }
+        });
     }
     /**
      * 确保流程系统已初始化。
@@ -10203,7 +13806,7 @@ class ProcedureModule extends FLFrameworkModule {
  * @Description:
  */
 
-var index$e = /*#__PURE__*/Object.freeze({
+var index$i = /*#__PURE__*/Object.freeze({
     __proto__: null,
     ProcedureBase: ProcedureBase,
     ProcedureModule: ProcedureModule
@@ -10212,28 +13815,33 @@ var index$e = /*#__PURE__*/Object.freeze({
 /*
  * @Author: Feeling
  * @Date: 2025-06-17 17:02:34
- * @LastEditTime: 2025-06-18 16:36:41
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\http\http-base-result.ts
- * @Description:
+ * @Description: HTTP 结果引用池对象
  */
 class HttpBaseResult {
-    status;
-    statusText;
-    data;
-    headers;
+    status = 0;
+    httpStatus;
+    statusText = "";
+    data = null;
+    headers = null;
     expire;
-    static create(status, statusText, data) {
+    static create(status, statusText, data, httpStatus) {
         const result = ReferencePool.acquire(HttpBaseResult);
         result.status = status;
+        result.httpStatus = httpStatus;
         result.statusText = statusText;
         result.data = data;
         return result;
     }
     clear() {
         this.status = 0;
+        this.httpStatus = undefined;
         this.statusText = null;
         this.data = null;
+        this.headers = null;
+        this.expire = undefined;
     }
 }
 
@@ -10246,23 +13854,216 @@ class HttpBaseResult {
  * @Description:
  */
 var HttpCodeEnum;
-(function (HttpCodeEnum) {
+/*#__PURE__*/ (function (HttpCodeEnum) {
     HttpCodeEnum[HttpCodeEnum["SUCCESS"] = 0] = "SUCCESS";
     HttpCodeEnum[HttpCodeEnum["StatusError"] = 201] = "StatusError";
+    /**
+     * 响应或网络传输异常。
+     */
+    HttpCodeEnum[HttpCodeEnum["ResponseError"] = 301] = "ResponseError";
+    /**
+     * 响应异常（保留历史拼写兼容）。
+     * @deprecated 请改用 `HttpCodeEnum.ResponseError`。
+     */
     HttpCodeEnum[HttpCodeEnum["ResopnseError"] = 301] = "ResopnseError";
     HttpCodeEnum[HttpCodeEnum["TimeOutError"] = 302] = "TimeOutError";
     HttpCodeEnum[HttpCodeEnum["AbortError"] = 303] = "AbortError";
 })(HttpCodeEnum || (HttpCodeEnum = {}));
 
+/**
+ * 基于宿主 `XMLHttpRequest` 的默认 HTTP 传输后端。
+ * 若运行环境不存在全局 `XMLHttpRequest`（例如纯 GodotJS 或小游戏无适配层环境），不会在模块加载期崩溃，
+ * 而是在发起请求时返回明确的 `HttpCodeEnum.ResopnseError` 错误结果。
+ */
+class XhrHttpTransportBackend {
+    /**
+     * 发送单次 XHR 请求。
+     * @param request 传输请求参数。
+     * @returns 支持 abort 的传输执行对象。
+     */
+    send(request) {
+        const XhrCtor = globalThis.XMLHttpRequest;
+        if (typeof XhrCtor !== "function") {
+            return {
+                promise: Promise.resolve({
+                    status: HttpCodeEnum.ResponseError,
+                    httpStatus: 0,
+                    statusText: "XMLHttpRequest is not available in current runtime. Configure HttpModule.setTransportBackend() instead.",
+                    headers: {},
+                    data: null
+                })
+            };
+        }
+        let xhr = null;
+        let finished = false;
+        const promise = new Promise((resolve) => {
+            const failRequest = (error) => {
+                if (finished) {
+                    return;
+                }
+                finished = true;
+                resolve({
+                    status: HttpCodeEnum.ResponseError,
+                    httpStatus: 0,
+                    statusText: error instanceof Error ? error.message : String(error),
+                    headers: {},
+                    data: null
+                });
+            };
+            try {
+                xhr = new XhrCtor();
+                const requestMethod = request.method || "GET";
+                const requestResponseType = request.responseType || "json";
+                const requestHeaders = { ...(request.headers || {}) };
+                const finishRequest = (status) => {
+                    if (finished || !xhr) {
+                        return;
+                    }
+                    try {
+                        const { response: parsed, parseFailed } = this.parseXhrResponse(xhr, requestResponseType);
+                        parsed.status = status === HttpCodeEnum.SUCCESS && parseFailed
+                            ? HttpCodeEnum.ResponseError
+                            : status;
+                        if (status === HttpCodeEnum.SUCCESS && parseFailed) {
+                            parsed.statusText = parsed.statusText || "Invalid JSON response.";
+                        }
+                        finished = true;
+                        resolve(parsed);
+                    }
+                    catch (error) {
+                        failRequest(error);
+                    }
+                };
+                xhr.open(requestMethod, request.url, true);
+                xhr.timeout = request.timeoutMs > 0 ? request.timeoutMs : 0;
+                try {
+                    xhr.responseType = requestResponseType === "document" ? "document"
+                        : requestResponseType === "arraybuffer" ? "arraybuffer"
+                            : requestResponseType === "blob" ? "blob" : "text";
+                }
+                catch {
+                    xhr.responseType = "text";
+                }
+                const params = request.body;
+                let payload = params;
+                if (params != null) {
+                    const isFormData = typeof FormData !== "undefined" && params instanceof FormData;
+                    const isBlob = typeof Blob !== "undefined" && params instanceof Blob;
+                    const isBinary = params instanceof ArrayBuffer || ArrayBuffer.isView(params);
+                    if (isBinary) {
+                        if (!hasHeaderCaseInsensitive(requestHeaders, "Content-Type")) {
+                            requestHeaders["Content-Type"] = "application/octet-stream";
+                        }
+                    }
+                    else if (typeof params === "object" && !isFormData && !isBlob) {
+                        if (!hasHeaderCaseInsensitive(requestHeaders, "Content-Type")) {
+                            requestHeaders["Content-Type"] = "application/json;charset=UTF-8";
+                        }
+                        payload = JSON.stringify(params);
+                    }
+                    else if (typeof params === "string" && !hasHeaderCaseInsensitive(requestHeaders, "Content-Type")) {
+                        requestHeaders["Content-Type"] = "text/plain;charset=UTF-8";
+                    }
+                }
+                for (const key of Object.keys(requestHeaders)) {
+                    xhr.setRequestHeader(key, requestHeaders[key]);
+                }
+                xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
+                xhr.onerror = () => finishRequest(HttpCodeEnum.ResponseError);
+                xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
+                xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
+                xhr.send(payload);
+            }
+            catch (error) {
+                failRequest(error);
+            }
+        });
+        return {
+            promise,
+            abort: () => {
+                if (!finished && xhr) {
+                    xhr.abort();
+                }
+            }
+        };
+    }
+    parseXhrResponse(xhr, responseType) {
+        const headers = {};
+        const headerStr = xhr.getAllResponseHeaders();
+        if (headerStr) {
+            for (const line of headerStr.split(/\r?\n/)) {
+                const index = line.indexOf(":");
+                if (index > 0) {
+                    headers[line.substring(0, index).trim()] = line.substring(index + 1).trim();
+                }
+            }
+        }
+        let data = null;
+        let parseFailed = false;
+        try {
+            switch (responseType) {
+                case "arraybuffer":
+                    data = xhr.response;
+                    break;
+                case "blob":
+                    data = typeof Blob !== "undefined"
+                        ? new Blob([xhr.response], { type: headers["content-type"] || headers["Content-Type"] })
+                        : xhr.response;
+                    break;
+                case "document":
+                    data = xhr.responseXML;
+                    break;
+                case "text":
+                    data = xhr.responseText;
+                    break;
+                default:
+                    data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+                    break;
+            }
+        }
+        catch {
+            parseFailed = true;
+            data = null;
+        }
+        return {
+            parseFailed,
+            response: {
+                status: HttpCodeEnum.SUCCESS,
+                httpStatus: xhr.status,
+                statusText: xhr.statusText,
+                headers,
+                data
+            }
+        };
+    }
+}
+function hasHeaderCaseInsensitive(headers, targetKey) {
+    const normalized = targetKey.toLowerCase();
+    return Object.keys(headers).some((key) => key.toLowerCase() === normalized);
+}
+
 class HttpModule extends FLFrameworkModule {
     _waitingQueue = new Queue();
     _responseCacheMap = new Map();
+    _customCacheKeyMap = new Map();
     _pendingRequestMap = new Map();
-    _activeRequestSet = new Set();
+    _activeAbortSet = new Set();
+    _defaultTransportBackend = new XhrHttpTransportBackend();
+    _transportBackend = null;
     _isDestroyed = false;
     _processingCount = 0;
     maxConnectionPerServer = 5;
+    maxCacheEntries = 256;
     requestTimeout;
+    init() {
+        this._isDestroyed = false;
+    }
+    setTransportBackend(backend) {
+        this._transportBackend = backend ?? null;
+    }
+    getTransportBackend() {
+        return this._transportBackend ?? this._defaultTransportBackend;
+    }
     update(elapseSeconds, realElapseSec) {
         this.processQueue();
     }
@@ -10270,16 +14071,23 @@ class HttpModule extends FLFrameworkModule {
         this._isDestroyed = true;
         while (this._waitingQueue.size > 0) {
             const pending = this._waitingQueue.dequeue();
-            if (!pending?.started) {
+            if (pending && !pending.started) {
                 pending.resolve(this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule destroyed before request started."));
             }
         }
-        for (const xhr of Array.from(this._activeRequestSet)) {
-            xhr.abort();
+        for (const abort of Array.from(this._activeAbortSet)) {
+            try {
+                abort();
+            }
+            catch {
+                // Ignore transport abort failures during module teardown.
+            }
         }
+        this._activeAbortSet.clear();
         this._pendingRequestMap.clear();
         this.clearCache();
         this._processingCount = 0;
+        this._transportBackend = null;
     }
     async requestResult(url, method, responseType, params, headers, timeout, dedupe, cache, cacheKey) {
         return this.createRawRequest(url, method, responseType, params, headers, timeout, dedupe, cache, cacheKey);
@@ -10309,10 +14117,53 @@ class HttpModule extends FLFrameworkModule {
         return this.request(url, "POST", responseType, params, headers, timeout, false, cache, cacheKey);
     }
     removeCache(key) {
-        this._responseCacheMap.delete(key);
+        this.deleteCachedRequestKey(key);
+        const mappedKeys = this._customCacheKeyMap.get(key);
+        if (mappedKeys) {
+            for (const requestKey of mappedKeys) {
+                this._responseCacheMap.delete(requestKey);
+            }
+            this._customCacheKeyMap.delete(key);
+        }
     }
     clearCache() {
         this._responseCacheMap.clear();
+        this._customCacheKeyMap.clear();
+    }
+    storeCachedSnapshot(requestKey, snapshot, cacheKey) {
+        const maxEntries = Math.max(0, Math.floor(this.maxCacheEntries));
+        if (maxEntries <= 0) {
+            return;
+        }
+        if (this._responseCacheMap.has(requestKey)) {
+            this._responseCacheMap.delete(requestKey);
+        }
+        this._responseCacheMap.set(requestKey, snapshot);
+        if (cacheKey) {
+            let mappedSet = this._customCacheKeyMap.get(cacheKey);
+            if (!mappedSet) {
+                mappedSet = new Set();
+                this._customCacheKeyMap.set(cacheKey, mappedSet);
+            }
+            mappedSet.add(requestKey);
+        }
+        while (this._responseCacheMap.size > maxEntries) {
+            const oldestKey = this._responseCacheMap.keys().next().value;
+            if (oldestKey === undefined) {
+                break;
+            }
+            this.deleteCachedRequestKey(oldestKey);
+        }
+    }
+    deleteCachedRequestKey(requestKey) {
+        if (!this._responseCacheMap.delete(requestKey)) {
+            return;
+        }
+        for (const [customKey, keySet] of this._customCacheKeyMap) {
+            if (keySet.delete(requestKey) && keySet.size === 0) {
+                this._customCacheKeyMap.delete(customKey);
+            }
+        }
     }
     processQueue() {
         if (this._isDestroyed) {
@@ -10333,8 +14184,10 @@ class HttpModule extends FLFrameworkModule {
             return Promise.resolve(this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule has been destroyed."));
         }
         const requestKey = this.generateRequestKey(url, method, responseType, params, headers, cacheKey);
-        if (dedupe && this._pendingRequestMap.has(requestKey)) {
-            return this._pendingRequestMap.get(requestKey).then(snapshot => this.snapshotToResult(snapshot));
+        const shouldDedupe = Boolean(dedupe);
+        const existingPendingSnapshot = shouldDedupe ? this._pendingRequestMap.get(requestKey) : undefined;
+        if (existingPendingSnapshot) {
+            return existingPendingSnapshot.then(snapshot => this.snapshotToResult(snapshot));
         }
         if (cache) {
             const cached = this._responseCacheMap.get(requestKey);
@@ -10342,7 +14195,7 @@ class HttpModule extends FLFrameworkModule {
                 return Promise.resolve(this.snapshotToResult(cached));
             }
             if (cached) {
-                this._responseCacheMap.delete(requestKey);
+                this.deleteCachedRequestKey(requestKey);
             }
         }
         let resolveRequest;
@@ -10350,6 +14203,7 @@ class HttpModule extends FLFrameworkModule {
             resolveRequest = resolve;
         });
         const pending = {
+            deduped: shouldDedupe,
             headers,
             key: requestKey,
             method,
@@ -10366,7 +14220,7 @@ class HttpModule extends FLFrameworkModule {
                 if (!this._isDestroyed && cache && snapshot.status === HttpCodeEnum.SUCCESS) {
                     const cacheTime = typeof cache === "number" ? cache : 60000;
                     snapshot.expire = Date.now() + cacheTime;
-                    this._responseCacheMap.set(requestKey, snapshot);
+                    this.storeCachedSnapshot(requestKey, snapshot, cacheKey);
                 }
                 return snapshot;
             }
@@ -10374,7 +14228,8 @@ class HttpModule extends FLFrameworkModule {
                 ReferencePool.release(result);
             }
         });
-        if (dedupe !== false) {
+        pending.snapshotPromise = sharedSnapshotPromise;
+        if (shouldDedupe) {
             this._pendingRequestMap.set(requestKey, sharedSnapshotPromise);
         }
         this._waitingQueue.enqueue(pending);
@@ -10385,124 +14240,80 @@ class HttpModule extends FLFrameworkModule {
         this._processingCount++;
         this.executeRequest(pending.url, pending.method, pending.responseType, pending.params, pending.headers, pending.timeout).then((response) => {
             pending.resolve(response);
+        }).catch((error) => {
+            pending.resolve(this.createFailureResult(HttpCodeEnum.ResponseError, error instanceof Error ? error.message : String(error)));
         }).finally(() => {
-            this._pendingRequestMap.delete(pending.key);
+            if (pending.deduped && this._pendingRequestMap.get(pending.key) === pending.snapshotPromise) {
+                this._pendingRequestMap.delete(pending.key);
+            }
             this._processingCount = Math.max(0, this._processingCount - 1);
             if (!this._isDestroyed) {
                 this.processQueue();
             }
         });
     }
-    executeRequest(url, method, responseType, params, headers, timeout) {
-        return new Promise((resolve) => {
-            const xhr = new XMLHttpRequest();
-            this._activeRequestSet.add(xhr);
-            const requestMethod = method || "GET";
-            const requestResponseType = responseType || "json";
-            const requestHeaders = headers || {};
-            const finishRequest = (status) => {
-                const response = this.parseResponse(xhr, requestResponseType);
-                response.status = status;
-                this._activeRequestSet.delete(xhr);
-                resolve(response);
-            };
-            xhr.open(requestMethod, url, true);
-            xhr.timeout = timeout ?? this.requestTimeout ?? 0;
-            try {
-                xhr.responseType = requestResponseType === "document" ? "document"
-                    : requestResponseType === "arraybuffer" ? "arraybuffer"
-                        : requestResponseType === "blob" ? "blob" : "text";
-            }
-            catch {
-                xhr.responseType = "text";
-            }
-            for (const key in requestHeaders) {
-                if (Object.prototype.hasOwnProperty.call(requestHeaders, key)) {
-                    xhr.setRequestHeader(key, requestHeaders[key]);
-                }
-            }
-            xhr.onload = () => finishRequest(xhr.status >= 200 && xhr.status < 300 ? HttpCodeEnum.SUCCESS : HttpCodeEnum.StatusError);
-            xhr.onerror = () => finishRequest(HttpCodeEnum.ResopnseError);
-            xhr.ontimeout = () => finishRequest(HttpCodeEnum.TimeOutError);
-            xhr.onabort = () => finishRequest(HttpCodeEnum.AbortError);
-            let args = params;
-            if (requestResponseType === "arraybuffer") {
-                xhr.setRequestHeader("Content-Type", "application/octet-stream");
-            }
-            else if (params != null) {
-                if (typeof params === "object" && !(params instanceof FormData) && !(params instanceof Blob) && !(params instanceof ArrayBuffer)) {
-                    if (!Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                        xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
-                    }
-                    args = JSON.stringify(params);
-                }
-                else if (typeof params === "string" && !Object.prototype.hasOwnProperty.call(requestHeaders, "Content-Type")) {
-                    xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
-                }
-            }
-            try {
-                xhr.send(args);
-            }
-            catch {
-                finishRequest(HttpCodeEnum.ResopnseError);
-            }
-        });
-    }
-    parseResponse(xhr, responseType) {
-        const res = HttpBaseResult.create(HttpCodeEnum.SUCCESS, xhr.statusText);
-        res.status = xhr.status;
-        res.statusText = xhr.statusText;
-        res.headers = {};
-        const headerStr = xhr.getAllResponseHeaders();
-        if (headerStr) {
-            headerStr.split("\n").forEach(line => {
-                const index = line.indexOf(":");
-                if (index > 0) {
-                    res.headers[line.substring(0, index).trim()] = line.substring(index + 1).trim();
-                }
-            });
-        }
+    async executeRequest(url, method, responseType, params, headers, timeout) {
+        const backend = this.getTransportBackend();
+        const requestMethod = method || "GET";
+        const requestResponseType = responseType || "json";
+        const requestHeaders = headers ? { ...headers } : {};
+        const timeoutMs = timeout ?? this.requestTimeout ?? 0;
+        let abortCallback;
         try {
-            switch (responseType) {
-                case "arraybuffer":
-                    res.data = xhr.response;
-                    break;
-                case "blob":
-                    res.data = new Blob([xhr.response], { type: res.headers["content-type"] });
-                    break;
-                case "document":
-                    res.data = xhr.responseXML;
-                    break;
-                case "text":
-                    res.data = xhr.responseText;
-                    break;
-                default:
-                    res.data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-                    break;
+            const rawExecution = backend.send({
+                url,
+                method: requestMethod,
+                responseType: requestResponseType,
+                body: params,
+                headers: requestHeaders,
+                timeoutMs
+            });
+            const execution = isTransportExecution(rawExecution)
+                ? rawExecution
+                : { promise: rawExecution };
+            abortCallback = execution.abort;
+            if (abortCallback) {
+                if (this._isDestroyed) {
+                    abortCallback();
+                    return this.createFailureResult(HttpCodeEnum.AbortError, "HttpModule has been destroyed.");
+                }
+                this._activeAbortSet.add(abortCallback);
+            }
+            const transportResponse = await execution.promise;
+            return this.transportResponseToResult(transportResponse);
+        }
+        catch (error) {
+            return this.createFailureResult(HttpCodeEnum.ResponseError, error instanceof Error ? error.message : String(error));
+        }
+        finally {
+            if (abortCallback) {
+                this._activeAbortSet.delete(abortCallback);
             }
         }
-        catch {
-            res.data = xhr.response;
-        }
-        return res;
+    }
+    transportResponseToResult(response) {
+        const result = HttpBaseResult.create(response.status, response.statusText ?? "", response.data, response.httpStatus);
+        result.headers = response.headers ? { ...response.headers } : {};
+        return result;
     }
     resultToSnapshot(result) {
         return {
             data: result.data,
             expire: result.expire,
             headers: result.headers ? { ...result.headers } : {},
+            httpStatus: result.httpStatus,
             status: result.status,
             statusText: result.statusText
         };
     }
     snapshotToResult(snapshot) {
-        const result = HttpBaseResult.create(snapshot.status, snapshot.statusText, snapshot.data);
+        const result = HttpBaseResult.create(snapshot.status, snapshot.statusText, snapshot.data, snapshot.httpStatus);
         result.headers = snapshot.headers ? { ...snapshot.headers } : {};
         result.expire = snapshot.expire;
         return result;
     }
     createFailureResult(status, statusText) {
-        const result = HttpBaseResult.create(status, statusText, null);
+        const result = HttpBaseResult.create(status, statusText, null, 0);
         result.headers = {};
         return result;
     }
@@ -10547,10 +14358,11 @@ class HttpModule extends FLFrameworkModule {
             return `Blob:${value.type}:${value.size}`;
         }
         if (value instanceof ArrayBuffer) {
-            return `ArrayBuffer:${value.byteLength}`;
+            return `ArrayBuffer:${value.byteLength}:${hashBytes(new Uint8Array(value))}`;
         }
         if (ArrayBuffer.isView(value)) {
-            return `${value.constructor.name}:${value.byteLength}`;
+            const viewBytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+            return `${value.constructor.name}:${value.byteOffset}:${value.byteLength}:${hashBytes(viewBytes)}`;
         }
         const entries = Object.keys(value)
             .sort()
@@ -10558,22 +14370,29 @@ class HttpModule extends FLFrameworkModule {
         return `{${entries.join(",")}}`;
     }
 }
+function hashBytes(bytes) {
+    let hash = 0x811c9dc5;
+    const limit = Math.min(bytes.byteLength, 4096);
+    for (let i = 0; i < limit; i++) {
+        hash ^= bytes[i];
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16);
+}
+function isTransportExecution(value) {
+    return typeof value === "object"
+        && value !== null
+        && "promise" in value
+        && typeof value.promise?.then === "function";
+}
 
-/*
- * @Author: Feeling
- * @Date: 2025-06-17 16:03:13
- * @LastEditTime: 2025-06-18 16:03:16
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\http\http-base-request.ts
- * @Description:
-*/
 class HttpBaseRequest {
     method;
     headers;
     data;
     timeout;
     responseType;
-    URL;
+    URL = "";
     static create(url, method, headers, data, timeout, responseType) {
         const result = ReferencePool.acquire(HttpBaseRequest);
         result.URL = url;
@@ -10586,29 +14405,30 @@ class HttpBaseRequest {
     }
     clear() {
         this.URL = null;
-        this.method = null;
-        this.headers = null;
-        this.data = null;
-        this.timeout = null;
-        this.responseType = null;
+        this.method = undefined;
+        this.headers = undefined;
+        this.data = undefined;
+        this.timeout = undefined;
+        this.responseType = undefined;
     }
 }
 
 /*
  * @Author: Feeling
  * @Date: 2025-06-17 18:02:39
- * @LastEditTime: 2025-06-17 18:02:48
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\http\index.ts
- * @Description:
+ * @Description: HTTP 模块公开导出
  */
 
-var index$d = /*#__PURE__*/Object.freeze({
+var index$h = /*#__PURE__*/Object.freeze({
     __proto__: null,
     HttpBaseRequest: HttpBaseRequest,
     HttpBaseResult: HttpBaseResult,
     get HttpCodeEnum () { return HttpCodeEnum; },
-    HttpModule: HttpModule
+    HttpModule: HttpModule,
+    XhrHttpTransportBackend: XhrHttpTransportBackend
 });
 
 class BaseMessageSendHandler {
@@ -10663,7 +14483,7 @@ class BaseMessageSendHandler {
  * 用于显式区分单向通知、请求、响应与服务端推送。
  */
 var NetMessageType;
-(function (NetMessageType) {
+/*#__PURE__*/ (function (NetMessageType) {
     /**
      * 未知类型。
      * 主要用于兼容缺少显式 `type` 字段的旧协议包。
@@ -10835,7 +14655,7 @@ class BaseMessageReceiveBodyHandler {
  * @Description:
  */
 
-var index$c = /*#__PURE__*/Object.freeze({
+var index$g = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
     BaseMessageReceiveHeaderHandler: BaseMessageReceiveHeaderHandler,
@@ -10843,9 +14663,9 @@ var index$c = /*#__PURE__*/Object.freeze({
 });
 
 class BaseNetworkChannelHelper {
-    _channel;
+    _channel = null;
     get binaryType() {
-        return "blob";
+        return "arraybuffer";
     }
     shutDown() {
         this._channel = null;
@@ -10886,17 +14706,160 @@ class StringNetworkChannelHelper extends BaseNetworkChannelHelper {
 
 /*
  * @Author: Feeling
- * @Date: 2025-07-23 14:19:57
- * @LastEditTime: 2025-07-31 15:54:01
+ * @Date: 2025-06-20 17:52:31
+ * @LastEditTime: 2025-06-20 17:52:39
  * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\impl\net-message-cmd-handler.ts
- * @Description:
+ * @FilePath: \fl-framework\src\network\enum\address-family.ts
+ * @Description: 网络地址类型。
  */
+var AddressFamily;
+/*#__PURE__*/ (function (AddressFamily) {
+    AddressFamily[AddressFamily["Unknown"] = 0] = "Unknown";
+    /**
+     * IPv4
+     */
+    AddressFamily[AddressFamily["IPv4"] = 1] = "IPv4";
+    /**
+     * IPv6
+     */
+    AddressFamily[AddressFamily["IPv6"] = 2] = "IPv6";
+})(AddressFamily || (AddressFamily = {}));
+
+/**
+ * 网络通道关闭来源。
+ */
+var NetChannelCloseSource;
+/*#__PURE__*/ (function (NetChannelCloseSource) {
+    /**
+     * 当前没有关闭记录。
+     */
+    NetChannelCloseSource[NetChannelCloseSource["None"] = 0] = "None";
+    /**
+     * 由业务层主动调用 `close()` 关闭。
+     */
+    NetChannelCloseSource[NetChannelCloseSource["Manual"] = 1] = "Manual";
+    /**
+     * 由框架内部逻辑触发关闭，例如心跳超时。
+     */
+    NetChannelCloseSource[NetChannelCloseSource["Internal"] = 2] = "Internal";
+    /**
+     * 由底层连接中断、服务端断开等远端原因触发关闭。
+     */
+    NetChannelCloseSource[NetChannelCloseSource["Remote"] = 3] = "Remote";
+})(NetChannelCloseSource || (NetChannelCloseSource = {}));
+
+/*
+ * @Author: Codex
+ * @Date: 2026-03-25 09:15:00
+ * @LastEditTime: 2026-03-25 09:15:00
+ * @LastEditors: Codex
+ * @FilePath: \fl-framework\src\network\enum\net-channel-state.ts
+ * @Description: 网络通道状态定义。
+ */
+var NetChannelState;
+/*#__PURE__*/ (function (NetChannelState) {
+    /**
+     * 通道未连接或已断开。
+     */
+    NetChannelState[NetChannelState["Disconnected"] = 0] = "Disconnected";
+    /**
+     * 通道正在建立连接。
+     */
+    NetChannelState[NetChannelState["Connecting"] = 1] = "Connecting";
+    /**
+     * 通道已建立连接。
+     */
+    NetChannelState[NetChannelState["Connected"] = 2] = "Connected";
+    /**
+     * 通道正在主动关闭。
+     */
+    NetChannelState[NetChannelState["Closing"] = 3] = "Closing";
+    /**
+     * 通道已被销毁。
+     */
+    NetChannelState[NetChannelState["Destroyed"] = 4] = "Destroyed";
+})(NetChannelState || (NetChannelState = {}));
+
+/*
+ * @Author: Feeling
+ * @Date: 2025-06-21 15:49:52
+ * @LastEditTime: 2026-03-24 18:18:00
+ * @LastEditors: Codex
+ * @FilePath: \fl-framework\src\network\enum\network-error-code-enum.ts
+ * @Description: 网络错误码定义。
+ */
+var NetworkErrorCodeEnum;
+/*#__PURE__*/ (function (NetworkErrorCodeEnum) {
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["Unknown"] = 0] = "Unknown";
+    /**
+     * 地址族错误。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["AddressFamilyError"] = 1] = "AddressFamilyError";
+    /**
+     * Socket 初始化或底层套接字错误。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["SocketError"] = 2] = "SocketError";
+    /**
+     * 连接建立失败。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ConnectError"] = 3] = "ConnectError";
+    /**
+     * 发送消息失败。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["SendError"] = 4] = "SendError";
+    /**
+     * 接收消息失败。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ReceiveError"] = 5] = "ReceiveError";
+    /**
+     * 消息序列化失败。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["SerializeError"] = 6] = "SerializeError";
+    /**
+     * 消息反序列化失败。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["DeserializeError"] = 7] = "DeserializeError";
+    /**
+     * 连接建立前被关闭。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ConnectClosed"] = 8] = "ConnectClosed";
+    /**
+     * 已建立的网络通道被关闭。
+    */
+    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ChannelClosed"] = 9] = "ChannelClosed";
+})(NetworkErrorCodeEnum || (NetworkErrorCodeEnum = {}));
+
+/*
+ * @Author: Feeling
+ * @Date: 2025-07-30 17:31:52
+ * @LastEditTime: 2025-07-30 18:17:48
+ * @LastEditors: Feeling
+ * @FilePath: \fl-framework\src\network\stream\net-send-stream.ts
+ * @Description:
+*/
+class NetSendStream {
+    _netData = null;
+    setNetData(netData) {
+        this._netData = netData;
+    }
+    getNetData() {
+        return this._netData;
+    }
+    reset() {
+        this._netData = null;
+    }
+}
+
 class NetMessageCMDHandler {
-    static _constructorMap = new Map();
-    static _messageMap = new Map();
+    static _constructorMapCache = null;
+    static _messageMapCache = null;
+    static get _constructorMap() {
+        return (this._constructorMapCache ??= new Map());
+    }
+    static get _messageMap() {
+        return (this._messageMapCache ??= new Map());
+    }
     static addMessageCMDHandler(cmd, handler) {
-        //调用形式 cmd  object+funcName
         if (this._constructorMap.has(cmd)) {
             throw new FlFrameworkException(`请求协议Id重复==>当前ID:${cmd},已有ID类型:${handler.constructor.name}`);
         }
@@ -10904,15 +14867,10 @@ class NetMessageCMDHandler {
         this._messageMap.set(handler, cmd);
     }
     static getMessageCMDByHandler(handler) {
-        // for (let [key, value] of this._constructorMap) {
-        //     if (value == handler.constructor) {
-        //         return key;
-        //     }
-        // }
-        return this._messageMap.get(handler.constructor);
+        return this._messageMapCache?.get(handler.constructor);
     }
     static getMessageHandlerByCMD(cmd) {
-        return this._constructorMap.get(cmd);
+        return this._constructorMapCache?.get(cmd);
     }
 }
 
@@ -10925,32 +14883,233 @@ class NetMessageCMDHandler {
  * @Description:
  */
 class NetMessageHandler {
-    static _messageHandlerMap = new Map();
-    static _constructorMap = new Map();
+    static _messageHandlerMapCache = null;
+    static _constructorMapCache = null;
+    static get _messageHandlerMap() {
+        return (this._messageHandlerMapCache ??= new Map());
+    }
+    static get _constructorMap() {
+        return (this._constructorMapCache ??= new Map());
+    }
     static addHandler(handler) {
         if (!this._constructorMap.has(handler.constructor)) {
             this._constructorMap.set(handler.constructor, handler);
         }
     }
     static addMessageHandler(cmd, handler, funcName) {
-        //调用形式 cmd  object+funcName
-        // if (!this._constructorMap.has(handler.constructor as any)) {
-        //     throw new Error(`addMessageHandler: handler class ${handler.constructor} is not registered`);
-        // }
         let funcList = this._messageHandlerMap.get(cmd);
         if (!funcList) {
             funcList = [];
             this._messageHandlerMap.set(cmd, funcList);
         }
-        funcList.push({ target: handler, func: funcName });
+        const alreadyExists = funcList.some((item) => item.target === handler && item.func === funcName);
+        if (!alreadyExists) {
+            funcList.push({ target: handler, func: funcName });
+        }
+    }
+    static removeMessageHandler(cmd, handler, funcName) {
+        const funcList = this._messageHandlerMap.get(cmd);
+        if (!funcList || funcList.length === 0) {
+            return false;
+        }
+        const beforeLength = funcList.length;
+        for (let index = funcList.length - 1; index >= 0; index--) {
+            const item = funcList[index];
+            if (item.target === handler && (funcName === undefined || item.func === funcName)) {
+                funcList.splice(index, 1);
+            }
+        }
+        if (funcList.length === 0) {
+            this._messageHandlerMap.delete(cmd);
+        }
+        return funcList.length !== beforeLength;
+    }
+    static removeHandlersByTarget(handler) {
+        if (!handler) {
+            return 0;
+        }
+        let removedCount = 0;
+        for (const [cmd, funcList] of Array.from(this._messageHandlerMap.entries())) {
+            for (let index = funcList.length - 1; index >= 0; index--) {
+                if (funcList[index].target === handler) {
+                    funcList.splice(index, 1);
+                    removedCount++;
+                }
+            }
+            if (funcList.length === 0) {
+                this._messageHandlerMap.delete(cmd);
+            }
+        }
+        if (this._constructorMap.get(handler.constructor) === handler) {
+            this._constructorMap.delete(handler.constructor);
+        }
+        return removedCount;
+    }
+    static clear() {
+        this._messageHandlerMap.clear();
+        this._constructorMap.clear();
     }
     static getHandlerList(cmd, outList) {
         outList.length = 0;
-        const list = this._messageHandlerMap.get(cmd) || [];
-        list.forEach(handler => {
-            outList.push(handler);
-        });
+        const list = this._messageHandlerMap.get(cmd);
+        if (list) {
+            for (let i = 0; i < list.length; i++) {
+                outList.push(list[i]);
+            }
+        }
         return outList;
+    }
+}
+
+/**
+ * 网络层内部使用的 RPC 请求句柄实现。
+ */
+class NetRpcRequest {
+    _task;
+    _resolve = null;
+    _reject = null;
+    _isCompleted = false;
+    _isCancelled = false;
+    _timeoutTimer = null;
+    _cleanup;
+    /**
+     * 当前 RPC 请求序号。
+     */
+    sequence;
+    constructor(sequence, timeout, cleanup) {
+        this.sequence = sequence;
+        this._cleanup = cleanup;
+        this._task = new Promise((resolve, reject) => {
+            this._resolve = resolve;
+            this._reject = reject;
+        }).finally(() => {
+            this._clearTimer();
+            this._cleanup?.();
+            this._cleanup = null;
+            this._resolve = null;
+            this._reject = null;
+        });
+        if (timeout > 0 && typeof globalThis.setTimeout === "function") {
+            this._timeoutTimer = globalThis.setTimeout(() => {
+                this._timeoutTimer = null;
+                this.reject(new Error("Async task timeout."));
+            }, timeout);
+        }
+    }
+    /**
+     * 获取当前 RPC 的异步结果。
+     * @returns RPC 完成后返回的响应结果 Promise。
+     */
+    get task() {
+        return this._task;
+    }
+    /**
+     * 获取当前 RPC 是否已经结束。
+     * @returns 已完成、失败、超时或取消后返回 `true`。
+     */
+    get isCompleted() {
+        return this._isCompleted;
+    }
+    /**
+     * 获取当前 RPC 是否由业务层主动取消。
+     * @returns 业务主动调用 `cancel` 后返回 `true`。
+     */
+    get isCancelled() {
+        return this._isCancelled;
+    }
+    /**
+     * 成功结束当前 RPC。
+     * @param data 响应消息。
+     * @returns 是否成功结束。
+     */
+    resolve(data) {
+        if (this._isCompleted) {
+            return false;
+        }
+        this._isCompleted = true;
+        this._clearTimer();
+        this._resolve?.(data);
+        return true;
+    }
+    /**
+     * 失败结束当前 RPC。
+     * @param reason 失败原因。
+     * @returns 是否成功结束。
+     */
+    reject(reason) {
+        if (this._isCompleted) {
+            return false;
+        }
+        this._isCompleted = true;
+        this._clearTimer();
+        this._reject?.(reason ?? new Error("Async task failed."));
+        return true;
+    }
+    /**
+     * 主动取消当前 RPC 请求。
+     * @param reason 可选取消原因。
+     * @returns 本次调用是否成功触发取消。
+     */
+    cancel(reason) {
+        if (this._isCompleted) {
+            return false;
+        }
+        this._isCancelled = true;
+        return this.reject(reason ?? new FlFrameworkException("RPC request cancelled."));
+    }
+    _clearTimer() {
+        if (this._timeoutTimer && typeof globalThis.clearTimeout === "function") {
+            globalThis.clearTimeout(this._timeoutTimer);
+            this._timeoutTimer = null;
+        }
+    }
+}
+
+/**
+ * RPC 响应失败时抛出的标准错误对象。
+ * 业务层可以稳定读取错误码、错误消息、请求序号以及原始响应体。
+ */
+class NetRpcResponseError extends FlFrameworkException {
+    /**
+     * 服务端或协议层返回的错误码。
+     */
+    errorCode;
+    /**
+     * 对应 RPC 的请求序号。
+     */
+    sequence;
+    /**
+     * 对应响应的消息协议号。
+     */
+    messageId;
+    /**
+     * 标准化后的错误消息。
+     */
+    errorMessage;
+    /**
+     * 原始响应对象。
+     * 可能来自响应体解析结果，也可能为 `null`。
+     */
+    response;
+    /**
+     * 创建 RPC 响应错误对象。
+     * @param errorCode 错误码。
+     * @param sequence RPC 请求序号。
+     * @param messageId 响应消息协议号。
+     * @param errorMessage 错误消息。
+     * @param response 原始响应对象。
+     */
+    constructor(errorCode, sequence, messageId, errorMessage, response) {
+        const normalizedMessage = errorMessage?.trim() || null;
+        super(normalizedMessage
+            ? `RPC response error, code: ${errorCode}, message: ${normalizedMessage}.`
+            : `RPC response error, code: ${errorCode}.`);
+        this.name = "NetRpcResponseError";
+        this.errorCode = errorCode;
+        this.sequence = sequence;
+        this.messageId = messageId;
+        this.errorMessage = normalizedMessage;
+        this.response = response ?? null;
     }
 }
 
@@ -11033,859 +15192,6 @@ class NetRequestObject {
 
 /*
  * @Author: Feeling
- * @Date: 2025-07-22 17:56:43
- * @LastEditTime: 2026-03-30 00:00:00
- * @LastEditors: Codex
- * @FilePath: \fl-framework\src\network\impl\net-response-object.ts
- * @Description:
- */
-class NetResponseObject {
-    /** 消息协议号。 */
-    messageId = 0;
-    /** 消息体数据。 */
-    messageData = null;
-    /** 消息序号，`0` 表示非 RPC 消息。 */
-    sequence = 0;
-    /** 消息语义类型。 */
-    messageType = NetMessageType.Unknown;
-    /** 错误码。 */
-    errorCode = 0;
-    /** 错误消息。 */
-    errorMessage = null;
-    setSequence(sequence) {
-        this.sequence = sequence;
-    }
-    getSequence() {
-        return this.sequence;
-    }
-    setRpcCallId(rpcCallId) {
-        this.sequence = rpcCallId;
-    }
-    getRpcCallId() {
-        return this.sequence;
-    }
-    setMessageType(messageType) {
-        this.messageType = messageType;
-    }
-    getMessageType() {
-        return this.messageType;
-    }
-    setErrorCode(errorCode) {
-        this.errorCode = errorCode;
-    }
-    getErrorCode() {
-        return this.errorCode;
-    }
-    setErrorMessage(errorMessage) {
-        this.errorMessage = errorMessage ?? null;
-    }
-    getErrorMessage() {
-        return this.errorMessage;
-    }
-    clear() {
-        this.messageId = 0;
-        this.messageData = null;
-        this.sequence = 0;
-        this.messageType = NetMessageType.Unknown;
-        this.errorCode = 0;
-        this.errorMessage = null;
-    }
-    static create() {
-        return ReferencePool.acquire(NetResponseObject);
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-30 17:31:52
- * @LastEditTime: 2025-07-30 18:17:48
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\stream\net-send-stream.ts
- * @Description:
-*/
-class NetSendStream {
-    _netData = null;
-    setNetData(netData) {
-        this._netData = netData;
-    }
-    getNetData() {
-        return this._netData;
-    }
-    reset() {
-        this._netData = null;
-    }
-}
-
-/**
- * 网络适配扩展层导出。
- * 该命名空间面向引擎适配器、协议扩展和高级接入代码，
- * 用于集中暴露网络子系统中偏底层但对适配层确实有价值的类型。
- */
-
-var index$b = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    BaseNetworkChannelHelper: BaseNetworkChannelHelper,
-    NetMessageCMDHandler: NetMessageCMDHandler,
-    NetMessageHandler: NetMessageHandler,
-    NetRequestObject: NetRequestObject,
-    NetResponseObject: NetResponseObject,
-    NetSendStream: NetSendStream,
-    StringNetworkChannelHelper: StringNetworkChannelHelper
-});
-
-var index$a = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    BaseNetworkChannelHelper: BaseNetworkChannelHelper,
-    StringNetworkChannelHelper: StringNetworkChannelHelper
-});
-
-const PROTOBUF_HEADER_LENGTH$1 = 1 + 4 + 2 + 4 + 4;
-/**
- * protobuf 消息发送处理器。
- * 负责将消息体补齐为框架约定的 protobuf 包头格式。
- *
- * 当前包头仍保持旧项目兼容语义：
- * - RPC 序号统一写入包头中的 `rpcCallId` 位置
- * - 框架内部继续把它视为 `sequence` 的兼容别名
- */
-class ProtobufMessageSendHandler extends BaseMessageSendHandler {
-    constructor() {
-        super();
-        this._msgHeaderLength = PROTOBUF_HEADER_LENGTH$1;
-        this._limitCompressLength = Number.MAX_SAFE_INTEGER;
-    }
-    handler(sendStream, request) {
-        const bodyBuffer = this.toUint8Array(sendStream.getNetData());
-        const packet = new Uint8Array(PROTOBUF_HEADER_LENGTH$1 + bodyBuffer.length);
-        const view = new DataView(packet.buffer);
-        // 当前 protobuf 头布局仍与历史项目兼容：
-        // flags(1) + bodyLen(4) + cmd(2) + rpcCallId/seq(4) + errorCode(4)
-        view.setUint8(0, 0);
-        view.setInt32(1, bodyBuffer.length, false);
-        view.setInt16(5, request.messageId, false);
-        view.setInt32(7, request.getRpcCallId(), false);
-        view.setInt32(11, 0, false);
-        packet.set(bodyBuffer, PROTOBUF_HEADER_LENGTH$1);
-        sendStream.setNetData(packet.buffer);
-        this._isCompressed = false;
-        return true;
-    }
-    toUint8Array(data) {
-        if (data instanceof Uint8Array) {
-            return data;
-        }
-        if (ArrayBuffer.isView(data)) {
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        }
-        if (data instanceof ArrayBuffer) {
-            return new Uint8Array(data);
-        }
-        throw new FlFrameworkException("Protobuf message body must be binary data.");
-    }
-}
-
-const PROTOBUF_HEADER_LENGTH = 1 + 4 + 2 + 4 + 4;
-class ProtobufMessageReceiveHeaderHandler extends BaseMessageReceiveHeaderHandler {
-    constructor() {
-        super();
-        this.msgHeaderLength = PROTOBUF_HEADER_LENGTH;
-    }
-    handler(data) {
-        this.clear();
-        const buffer = this.toUint8Array(data);
-        if (buffer.byteLength < PROTOBUF_HEADER_LENGTH) {
-            return false;
-        }
-        const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-        this.isCompressed = view.getUint8(0) === 1;
-        this.msgLength = view.getInt32(1, false);
-        this.id = view.getInt16(5, false);
-        this.sequence = view.getInt32(7, false);
-        this.rpcCallId = this.sequence;
-        this.messageType = NetMessageType.Unknown;
-        this.errorCode = view.getInt32(11, false);
-        this.errorMessage = null;
-        const bodyEnd = PROTOBUF_HEADER_LENGTH + this.msgLength;
-        if (this.msgLength < 0 || bodyEnd > buffer.byteLength) {
-            this.clear();
-            return false;
-        }
-        this.bodyData = buffer.slice(PROTOBUF_HEADER_LENGTH, bodyEnd);
-        return true;
-    }
-    toUint8Array(data) {
-        if (data instanceof Uint8Array) {
-            return data;
-        }
-        if (ArrayBuffer.isView(data)) {
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        }
-        if (data instanceof ArrayBuffer) {
-            return new Uint8Array(data);
-        }
-        throw new FlFrameworkException("Unsupported protobuf packet data type.");
-    }
-}
-
-/**
- * protobuf 消息体接收处理器。
- * 负责把已解码的 protobuf 消息体挂载到响应对象上。
- */
-class ProtobufMessageReceiveBodyHandler extends BaseMessageReceiveBodyHandler {
-    handler(data, messageObject) {
-        messageObject.messageData = data;
-        return true;
-    }
-}
-
-/**
- * Protobuf 网络通道辅助器。
- * 负责在 protobuf 消息定义和框架网络通道之间建立命令号、消息类型与消息体的映射关系。
- *
- * 当前默认兼容 Cocos 项目常见的 `MessageEnum + CMD_XXX_RQ/RS/PUSH` 命名规则，
- * 并继续兼容旧包头里的 `rpcCallId` 字段。
- */
-class ProtobufNetworkChannelHelper extends BaseNetworkChannelHelper {
-    _lookupMap = {};
-    _messageNameToCmdMap = {};
-    _cmdToMessageNameMap = {};
-    _isInit = false;
-    get binaryType() {
-        return "arraybuffer";
-    }
-    init(channel) {
-        this._channel = channel;
-        this._channel.registerReceiveHeaderHandler(new ProtobufMessageReceiveHeaderHandler());
-        this._channel.registerReceiveBodyHandler(new ProtobufMessageReceiveBodyHandler());
-        this._channel.registerSendHandler(new ProtobufMessageSendHandler());
-    }
-    prepareConnect() {
-    }
-    /**
-     * 初始化 protobuf 协议描述。
-     * @param pbJson protobufjs 可识别的 JSON namespace 描述对象。
-     */
-    initProtocol(pbJson) {
-        const root = protobufjs.Root.fromJSON(pbJson);
-        const nestedKeys = Object.keys(pbJson.nested || {});
-        for (const key of nestedKeys) {
-            this._lookupMap[key] = root.lookup(key);
-        }
-        const messageEnum = this._lookupMap["MessageEnum"];
-        if (messageEnum) {
-            for (const [name, value] of Object.entries(messageEnum.values)) {
-                this._messageNameToCmdMap[name] = value;
-                this._cmdToMessageNameMap[value] = name;
-            }
-        }
-        this._isInit = true;
-    }
-    serializeMessage(sendStream, request) {
-        const cmd = Number(request.messageId);
-        const messageType = this.getMessageType(this.getMessageNameByCmd(cmd));
-        const buffer = messageType.encode(request.message).finish();
-        sendStream.setNetData(buffer);
-        return this._channel.messageSendHandler?.handler(sendStream, request) ?? false;
-    }
-    deserializeMessageHeader(data) {
-        const result = this._channel.messageReceiveHeaderHandler?.handler(data) ?? false;
-        if (!result || !this._channel.messageReceiveHeaderHandler) {
-            return result;
-        }
-        const headerHandler = this._channel.messageReceiveHeaderHandler;
-        headerHandler.messageType = this.resolveReceiveMessageType(Number(headerHandler.id), headerHandler.sequence);
-        return true;
-    }
-    deserializeMessageBody(data, responseObject) {
-        const bodyData = this.toUint8Array(data);
-        const messageType = this.getMessageType(this.getMessageNameByCmd(Number(responseObject.messageId), true));
-        const decoded = messageType.decode(bodyData);
-        const message = messageType.toObject(decoded, {
-            longs: String,
-            defaults: false
-        });
-        if (!message.errorCode) {
-            message.errorCode = responseObject.getErrorCode();
-        }
-        return this._channel.messageReceiveBodyHandler?.handler(message, responseObject) ?? false;
-    }
-    /**
-     * 根据消息枚举名查询对应命令号。
-     * @param key protobuf 中定义的消息枚举名。
-     * @returns 对应命令号；未初始化或不存在时返回 `0`。
-     */
-    getMessageCmd(key) {
-        if (!this._isInit) {
-            return 0;
-        }
-        return this._messageNameToCmdMap[key] || 0;
-    }
-    /**
-     * 根据命令号推导 protobuf 消息类型名。
-     * @param cmd 消息命令号。
-     * @param isResponse 是否按响应消息规则推导。
-     * @returns protobuf 消息类型名；未找到时返回空字符串。
-     */
-    getMessageNameByCmd(cmd, isResponse = false) {
-        if (!this._isInit) {
-            return "";
-        }
-        const enumName = this.getMessageEnumNameByCmd(cmd);
-        return enumName ? this.getMessageNameByCmdEnum(enumName, isResponse) : "";
-    }
-    /**
-     * 根据命令号查询原始消息枚举名。
-     * @param cmd 消息命令号。
-     * @returns `MessageEnum` 中定义的枚举名；未找到时返回空字符串。
-     */
-    getMessageEnumNameByCmd(cmd) {
-        if (!this._isInit) {
-            return "";
-        }
-        return this._cmdToMessageNameMap[cmd] ?? "";
-    }
-    /**
-     * 根据消息枚举名称推导 protobuf 消息类型名。
-     *
-     * 默认规则：
-     * - `CMD_CREATE_ACTOR_RQ -> CreateActorRq`
-     * - `CMD_CREATE_ACTOR_RQ` 的响应类型推导为 `CreateActorRs`
-     * - `CMD_XXX_PUSH` 推导为 `Sync...Rs`
-     *
-     * @param key 枚举项名称。
-     * @param isResponse 是否按响应消息规则推导。
-     * @returns protobuf 消息类型名。
-     */
-    getMessageNameByCmdEnum(key, isResponse = false) {
-        const keyList = key.split("_");
-        let apiName = "";
-        for (let index = 0; index < keyList.length; index++) {
-            let currentKey = keyList[index];
-            if (index === 0) {
-                continue;
-            }
-            if (isResponse && index === keyList.length - 1 && currentKey !== "PUSH") {
-                currentKey = "RS";
-            }
-            currentKey = currentKey.charAt(0).toUpperCase() + currentKey.slice(1).toLowerCase();
-            apiName += currentKey;
-        }
-        if (keyList[keyList.length - 1] === "PUSH") {
-            apiName = `Sync${apiName}Rs`;
-        }
-        return apiName;
-    }
-    /**
-     * 根据 protobuf 命令号和序号推导接收消息语义。
-     * 兼容当前项目的生成规则：
-     * - `CMD_XXX_PUSH -> Push`
-     * - 非 push 且 `sequence > 0` 时视为 `Response`
-     * - 其余情况回退为 `Unknown`，交由上层继续判断
-     *
-     * @param cmd 消息命令号。
-     * @param sequence 消息序号。
-     * @returns 推导后的消息语义类型。
-     */
-    resolveReceiveMessageType(cmd, sequence) {
-        const enumName = this.getMessageEnumNameByCmd(cmd);
-        if (this.isPushMessageEnum(enumName)) {
-            return NetMessageType.Push;
-        }
-        if (sequence > 0) {
-            return NetMessageType.Response;
-        }
-        return NetMessageType.Unknown;
-    }
-    /**
-     * 判断消息枚举名是否为服务端推送。
-     * @param enumName `MessageEnum` 中定义的枚举名。
-     * @returns 是否是以 `_PUSH` 结尾的推送消息。
-     */
-    isPushMessageEnum(enumName) {
-        return !!enumName && enumName.endsWith("_PUSH");
-    }
-    getMessageType(name) {
-        if (!name) {
-            throw new FlFrameworkException("Protobuf message name is invalid.");
-        }
-        const messageType = this._lookupMap[name];
-        if (!messageType || !(messageType instanceof protobufjs.Type)) {
-            throw new FlFrameworkException(`Can not find protobuf message type ${name}.`);
-        }
-        return messageType;
-    }
-    toUint8Array(data) {
-        if (data instanceof Uint8Array) {
-            return data;
-        }
-        if (ArrayBuffer.isView(data)) {
-            return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        }
-        if (data instanceof ArrayBuffer) {
-            return new Uint8Array(data);
-        }
-        throw new FlFrameworkException("Unsupported protobuf body data type.");
-    }
-}
-
-var index$9 = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    ProtobufMessageReceiveBodyHandler: ProtobufMessageReceiveBodyHandler,
-    ProtobufMessageReceiveHeaderHandler: ProtobufMessageReceiveHeaderHandler,
-    ProtobufMessageSendHandler: ProtobufMessageSendHandler,
-    ProtobufNetworkChannelHelper: ProtobufNetworkChannelHelper
-});
-
-/*
- * @Author: Feeling
- * @Date: 2025-06-20 17:52:31
- * @LastEditTime: 2025-06-20 17:52:39
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\enum\address-family.ts
- * @Description: 网络地址类型。
- */
-var AddressFamily;
-(function (AddressFamily) {
-    AddressFamily[AddressFamily["Unknown"] = 0] = "Unknown";
-    /**
-     * IPv4
-     */
-    AddressFamily[AddressFamily["IPv4"] = 1] = "IPv4";
-    /**
-     * IPv6
-     */
-    AddressFamily[AddressFamily["IPv6"] = 2] = "IPv6";
-})(AddressFamily || (AddressFamily = {}));
-
-/**
- * 网络通道关闭来源。
- */
-var NetChannelCloseSource;
-(function (NetChannelCloseSource) {
-    /**
-     * 当前没有关闭记录。
-     */
-    NetChannelCloseSource[NetChannelCloseSource["None"] = 0] = "None";
-    /**
-     * 由业务层主动调用 `close()` 关闭。
-     */
-    NetChannelCloseSource[NetChannelCloseSource["Manual"] = 1] = "Manual";
-    /**
-     * 由框架内部逻辑触发关闭，例如心跳超时。
-     */
-    NetChannelCloseSource[NetChannelCloseSource["Internal"] = 2] = "Internal";
-    /**
-     * 由底层连接中断、服务端断开等远端原因触发关闭。
-     */
-    NetChannelCloseSource[NetChannelCloseSource["Remote"] = 3] = "Remote";
-})(NetChannelCloseSource || (NetChannelCloseSource = {}));
-
-/*
- * @Author: Codex
- * @Date: 2026-03-25 09:15:00
- * @LastEditTime: 2026-03-25 09:15:00
- * @LastEditors: Codex
- * @FilePath: \fl-framework\src\network\enum\net-channel-state.ts
- * @Description: 网络通道状态定义。
- */
-var NetChannelState;
-(function (NetChannelState) {
-    /**
-     * 通道未连接或已断开。
-     */
-    NetChannelState[NetChannelState["Disconnected"] = 0] = "Disconnected";
-    /**
-     * 通道正在建立连接。
-     */
-    NetChannelState[NetChannelState["Connecting"] = 1] = "Connecting";
-    /**
-     * 通道已建立连接。
-     */
-    NetChannelState[NetChannelState["Connected"] = 2] = "Connected";
-    /**
-     * 通道正在主动关闭。
-     */
-    NetChannelState[NetChannelState["Closing"] = 3] = "Closing";
-    /**
-     * 通道已被销毁。
-     */
-    NetChannelState[NetChannelState["Destroyed"] = 4] = "Destroyed";
-})(NetChannelState || (NetChannelState = {}));
-
-/*
- * @Author: Feeling
- * @Date: 2025-06-21 15:49:52
- * @LastEditTime: 2026-03-24 18:18:00
- * @LastEditors: Codex
- * @FilePath: \fl-framework\src\network\enum\network-error-code-enum.ts
- * @Description: 网络错误码定义。
- */
-var NetworkErrorCodeEnum;
-(function (NetworkErrorCodeEnum) {
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["Unknown"] = 0] = "Unknown";
-    /**
-     * 地址族错误。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["AddressFamilyError"] = 1] = "AddressFamilyError";
-    /**
-     * Socket 初始化或底层套接字错误。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["SocketError"] = 2] = "SocketError";
-    /**
-     * 连接建立失败。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ConnectError"] = 3] = "ConnectError";
-    /**
-     * 发送消息失败。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["SendError"] = 4] = "SendError";
-    /**
-     * 接收消息失败。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ReceiveError"] = 5] = "ReceiveError";
-    /**
-     * 消息序列化失败。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["SerializeError"] = 6] = "SerializeError";
-    /**
-     * 消息反序列化失败。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["DeserializeError"] = 7] = "DeserializeError";
-    /**
-     * 连接建立前被关闭。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ConnectClosed"] = 8] = "ConnectClosed";
-    /**
-     * 已建立的网络通道被关闭。
-    */
-    NetworkErrorCodeEnum[NetworkErrorCodeEnum["ChannelClosed"] = 9] = "ChannelClosed";
-})(NetworkErrorCodeEnum || (NetworkErrorCodeEnum = {}));
-
-/**
- * 网络消息基类。
- * 所有请求消息、推送消息和响应消息都可以围绕该抽象基类建立引用池生命周期。
- */
-class IMessage {
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 11:55:11
- * @LastEditTime: 2025-07-17 11:55:51
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-closed-event-args.ts
- * @Description:
- */
-class NetworkClosedEventArgs extends GameEventArgs {
-    /**
-     * 网络频道。
-    */
-    networkChannel;
-    clear() {
-        this.networkChannel = null;
-    }
-    constructor() {
-        super();
-        this.clear();
-    }
-    /**
-     * 创建网络连接事件。
-     * @param networkChannel 网络频道。
-     * @return 网络连接事件。
-    */
-    static create(networkChannel) {
-        let eventArgs = ReferencePool.acquire(NetworkClosedEventArgs);
-        eventArgs.networkChannel = networkChannel;
-        return eventArgs;
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 11:23:23
- * @LastEditTime: 2025-07-17 11:54:50
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-connected-event-args.ts
- * @Description:
- */
-class NetworkConnectedEventArgs extends GameEventArgs {
-    /**
-     * 网络频道。
-    */
-    networkChannel;
-    /**
-     * 用户自定义数据。
-    */
-    userData;
-    clear() {
-        this.networkChannel = null;
-        this.userData = null;
-    }
-    constructor() {
-        super();
-        this.clear();
-    }
-    /**
-     * 创建网络连接事件。
-     * @param networkChannel 网络频道。
-     * @param userData 用户自定义数据。
-     * @return 网络连接事件。
-    */
-    static create(networkChannel, userData) {
-        let eventArgs = ReferencePool.acquire(NetworkConnectedEventArgs);
-        eventArgs.networkChannel = networkChannel;
-        eventArgs.userData = userData;
-        return eventArgs;
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 11:56:56
- * @LastEditTime: 2025-07-17 11:58:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-error-event-args.ts
- * @Description: 网络错误事件。
- */
-class NetworkErrorEventArgs extends GameEventArgs {
-    /**
-     * 网络频道。
-    */
-    networkChannel;
-    errorCode;
-    errorMsg;
-    clear() {
-        this.networkChannel = null;
-        this.errorCode = NetworkErrorCodeEnum.SocketError;
-        this.errorMsg = null;
-    }
-    constructor() {
-        super();
-        this.clear();
-    }
-    /**
-     * 创建网络连接事件。
-     * @param networkChannel 网络频道。
-     * @param errorCode 错误码。
-     * @param message 错误信息。
-     * @return 网络连接事件。
-    */
-    static create(networkChannel, errorCode, message) {
-        let eventArgs = ReferencePool.acquire(NetworkErrorEventArgs);
-        eventArgs.networkChannel = networkChannel;
-        eventArgs.errorCode = errorCode;
-        eventArgs.errorMsg = message;
-        return eventArgs;
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 14:21:33
- * @LastEditTime: 2025-07-17 14:23:13
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\network-miss-heartbeat-event-args.ts
- * @Description:
- */
-class NetworkMissHeartBeatEventArgs extends GameEventArgs {
-    /**
-     * 网络频道。
-    */
-    networkChannel;
-    /**
-     * 丢失心跳的次数。
-    */
-    missCount;
-    clear() {
-        this.networkChannel = null;
-    }
-    constructor() {
-        super();
-        this.clear();
-    }
-    /**
-     * 创建网络连接事件。
-     * @param networkChannel 网络频道。
-     * @param missCount 心跳包已丢失次数。
-     * @return 网络连接事件。
-    */
-    static create(networkChannel, missCount) {
-        let eventArgs = ReferencePool.acquire(NetworkMissHeartBeatEventArgs);
-        eventArgs.networkChannel = networkChannel;
-        eventArgs.missCount = missCount;
-        return eventArgs;
-    }
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-07-17 12:00:04
- * @LastEditTime: 2025-07-17 14:23:28
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\event-args\index.ts
- * @Description:
- */
-
-var index$8 = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    NetworkClosedEventArgs: NetworkClosedEventArgs,
-    NetworkConnectedEventArgs: NetworkConnectedEventArgs,
-    NetworkErrorEventArgs: NetworkErrorEventArgs,
-    NetworkMissHeartBeatEventArgs: NetworkMissHeartBeatEventArgs
-});
-
-/**
- * 网络层内部使用的 RPC 请求句柄实现。
- */
-class NetRpcRequest {
-    _task;
-    _resolve;
-    _reject;
-    _isCompleted = false;
-    _isCancelled = false;
-    _timeoutTimer = null;
-    _cleanup;
-    /**
-     * 当前 RPC 请求序号。
-     */
-    sequence;
-    constructor(sequence, timeout, cleanup) {
-        this.sequence = sequence;
-        this._cleanup = cleanup;
-        this._task = new Promise((resolve, reject) => {
-            this._resolve = resolve;
-            this._reject = reject;
-        }).finally(() => {
-            this._clearTimer();
-            this._cleanup?.();
-            this._cleanup = null;
-            this._resolve = null;
-            this._reject = null;
-        });
-        if (timeout > 0) {
-            this._timeoutTimer = setTimeout(() => {
-                this._timeoutTimer = null;
-                this.reject(new Error("Async task timeout."));
-            }, timeout);
-        }
-    }
-    /**
-     * 获取当前 RPC 的异步结果。
-     * @returns RPC 完成后返回的响应结果 Promise。
-     */
-    get task() {
-        return this._task;
-    }
-    /**
-     * 获取当前 RPC 是否已经结束。
-     * @returns 已完成、失败、超时或取消后返回 `true`。
-     */
-    get isCompleted() {
-        return this._isCompleted;
-    }
-    /**
-     * 获取当前 RPC 是否由业务层主动取消。
-     * @returns 业务主动调用 `cancel` 后返回 `true`。
-     */
-    get isCancelled() {
-        return this._isCancelled;
-    }
-    /**
-     * 成功结束当前 RPC。
-     * @param data 响应消息。
-     * @returns 是否成功结束。
-     */
-    resolve(data) {
-        if (this._isCompleted) {
-            return false;
-        }
-        this._isCompleted = true;
-        this._resolve?.(data);
-        return true;
-    }
-    /**
-     * 失败结束当前 RPC。
-     * @param reason 失败原因。
-     * @returns 是否成功结束。
-     */
-    reject(reason) {
-        if (this._isCompleted) {
-            return false;
-        }
-        this._isCompleted = true;
-        this._reject?.(reason ?? new Error("Async task failed."));
-        return true;
-    }
-    /**
-     * 主动取消当前 RPC 请求。
-     * @param reason 可选取消原因。
-     * @returns 本次调用是否成功触发取消。
-     */
-    cancel(reason) {
-        if (this._isCompleted) {
-            return false;
-        }
-        this._isCancelled = true;
-        return this.reject(reason ?? new FlFrameworkException("RPC request cancelled."));
-    }
-    _clearTimer() {
-        if (this._timeoutTimer) {
-            clearTimeout(this._timeoutTimer);
-            this._timeoutTimer = null;
-        }
-    }
-}
-
-/**
- * RPC 响应失败时抛出的标准错误对象。
- * 业务层可以稳定读取错误码、错误消息、请求序号以及原始响应体。
- */
-class NetRpcResponseError extends FlFrameworkException {
-    /**
-     * 服务端或协议层返回的错误码。
-     */
-    errorCode;
-    /**
-     * 对应 RPC 的请求序号。
-     */
-    sequence;
-    /**
-     * 对应响应的消息协议号。
-     */
-    messageId;
-    /**
-     * 标准化后的错误消息。
-     */
-    errorMessage;
-    /**
-     * 原始响应对象。
-     * 可能来自响应体解析结果，也可能为 `null`。
-     */
-    response;
-    /**
-     * 创建 RPC 响应错误对象。
-     * @param errorCode 错误码。
-     * @param sequence RPC 请求序号。
-     * @param messageId 响应消息协议号。
-     * @param errorMessage 错误消息。
-     * @param response 原始响应对象。
-     */
-    constructor(errorCode, sequence, messageId, errorMessage, response) {
-        const normalizedMessage = errorMessage?.trim() || null;
-        super(normalizedMessage
-            ? `RPC response error, code: ${errorCode}, message: ${normalizedMessage}.`
-            : `RPC response error, code: ${errorCode}.`);
-        this.name = "NetRpcResponseError";
-        this.errorCode = errorCode;
-        this.sequence = sequence;
-        this.messageId = messageId;
-        this.errorMessage = normalizedMessage;
-        this.response = response ?? null;
-    }
-}
-
-/*
- * @Author: Feeling
  * @Date: 2025-06-21 17:57:19
  * @LastEditTime: 2025-06-21 18:02:11
  * @LastEditors: Feeling
@@ -11955,8 +15261,7 @@ class NetChannelBase {
      */
     connect(address, protocols) {
         if (this.socket) {
-            this.close();
-            this.socket = null;
+            this._cleanupSocketBeforeReconnect();
         }
         return new Promise((resolve) => {
             if (!address) {
@@ -11971,6 +15276,38 @@ class NetChannelBase {
                 resolve(true);
             }
         });
+    }
+    /**
+     * 在发起新一轮连接前静默清理残留 socket，避免误标记为 Manual 关闭从而打断自动重连记录。
+     */
+    _cleanupSocketBeforeReconnect() {
+        const previousSocket = this.socket;
+        const wasActive = this.active;
+        this.active = false;
+        this.socket = null;
+        if (previousSocket) {
+            try {
+                previousSocket.shutDown();
+            }
+            catch (error) {
+                FLLogger.error("[framework][network] socket shutdown failed", error);
+            }
+            try {
+                previousSocket.close();
+            }
+            catch (error) {
+                FLLogger.error("[framework][network] socket close failed", error);
+            }
+        }
+        this._resetChannelRuntimeState();
+        this._releasePendingSendRequests();
+        this._clearWaitRequests();
+        this._releasePendingReceiveMessages();
+        if (wasActive) {
+            this._lastCloseSource = NetChannelCloseSource.Internal;
+            this.setState(NetChannelState.Disconnected);
+            this.onNetChannelClosed?.(this);
+        }
     }
     /**
      * 关闭当前网络频道。
@@ -11997,9 +15334,15 @@ class NetChannelBase {
             this.socket.shutDown();
         }
         catch (error) {
+            FLLogger.error("[framework][network] socket shutdown failed", error);
+        }
+        try {
+            this.socket.close();
+        }
+        catch (error) {
+            FLLogger.error("[framework][network] socket close failed", error);
         }
         finally {
-            this.socket.close();
             this.socket = null;
         }
         this._resetChannelRuntimeState();
@@ -12096,12 +15439,10 @@ class NetChannelBase {
     /** 频道 ID。 */
     channelId;
     /**
-     * 获取是否正在连接。
-     * @description 当频道正在连接时，返回 true。
-     * @returns {boolean}
+     * 获取是否正在连接（当频道正在连接时为 `true`）。
      */
     isConnecting = false;
-    _isDestroyed;
+    _isDestroyed = false;
     _isActive = false;
     /**
      * 数据发送流。
@@ -12262,12 +15603,25 @@ class NetChannelBase {
             return false;
         }
         while (this._sendMessagePoolQueue.size) {
-            let msg = this._sendMessagePoolQueue.dequeue();
+            const msg = this._sendMessagePoolQueue.dequeue();
             let serializeResult = false;
             try {
                 serializeResult = this._processSendMessage(msg);
+                if (!serializeResult) {
+                    const serializeError = new FlFrameworkException("Serialized message failure.");
+                    this._rejectWaitRequestForSendFailure(msg, serializeError);
+                    if (!this.active) {
+                        return;
+                    }
+                    if (this.onNetChannelError) {
+                        this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
+                        return;
+                    }
+                    throw serializeError;
+                }
             }
             catch (error) {
+                this._rejectWaitRequestForSendFailure(msg, error);
                 this.active = false;
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 if (this.onNetChannelError) {
@@ -12280,16 +15634,6 @@ class NetChannelBase {
                 if (msg) {
                     ReferencePool.release(msg);
                 }
-            }
-            if (!serializeResult) {
-                if (!this.active) {
-                    return;
-                }
-                if (this.onNetChannelError) {
-                    this.onNetChannelError(this, NetworkErrorCodeEnum.SerializeError, "Serialized message failure.");
-                    return;
-                }
-                throw new FlFrameworkException("Serialized message failure.");
             }
         }
     }
@@ -12312,15 +15656,16 @@ class NetChannelBase {
                     continue;
                 }
                 // 执行消息处理器回调。
-                let handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
-                handlers.forEach((handler) => {
+                const handlers = NetMessageHandler.getHandlerList(msg.messageId, this._messageHandlerList);
+                for (let i = 0; i < handlers.length; i++) {
+                    const handler = handlers[i];
                     try {
                         handler.func.call(handler.target, msg.messageData);
                     }
                     catch (error) {
                         FLLogger.error(`_processReceive error:${handler.target.constructor.name}.${handler.func.name}`);
                     }
-                });
+                }
                 // 执行业务回调。
                 // 已支持同步调用，这里不再额外提供回调包装形式，避免频繁创建匿名函数。
             }
@@ -12328,10 +15673,7 @@ class NetChannelBase {
                 const errorMessage = error instanceof Error ? error.message : String(error);
                 FLLogger.error(`_processReceive error:${errorMessage}`, error);
             }
-            // finally {
-            // }
-            const obj = this._executionMessageLinkedList.removeFirst();
-            if (obj && obj.value) ;
+            this._executionMessageLinkedList.removeFirst();
             ReferencePool.release(msg);
         }
     }
@@ -12392,9 +15734,10 @@ class NetChannelBase {
     }
     _releasePendingReceiveMessages() {
         while (this._executionMessageLinkedList.first) {
-            const node = this._executionMessageLinkedList.removeFirst();
-            if (node?.value) {
-                ReferencePool.release(node.value);
+            const msg = this._executionMessageLinkedList.first.value;
+            this._executionMessageLinkedList.removeFirst();
+            if (msg) {
+                ReferencePool.release(msg);
             }
         }
     }
@@ -12428,13 +15771,14 @@ class NetChannelBase {
         this.ignoreSendIds = ignoreSendIds;
         this.ignoreReceiveIds = ignoreReceiveIds;
     }
-    destroy(isDestroy) {
+    destroy(isDestroy = true) {
         if (this._isDestroyed) {
             return;
         }
         if (isDestroy) {
             this.close();
             this._releasePendingSendRequests();
+            this._networkChannelHelper?.shutDown();
             this._isDestroyed = true;
             this.setState(NetChannelState.Destroyed);
         }
@@ -12503,12 +15847,19 @@ class NetChannelBase {
         return true;
     }
     _allocateRpcSequence() {
-        const sequence = this._nextRpcSequence;
-        this._nextRpcSequence++;
-        if (this._nextRpcSequence <= 0 || this._nextRpcSequence > Number.MAX_SAFE_INTEGER) {
-            this._nextRpcSequence = 1;
+        const maxSequence = 0x7fffffff;
+        const maxAttempts = this._waitRequestMap.size + 2;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            const sequence = this._nextRpcSequence;
+            this._nextRpcSequence++;
+            if (this._nextRpcSequence <= 0 || this._nextRpcSequence > maxSequence) {
+                this._nextRpcSequence = 1;
+            }
+            if (!this._waitRequestMap.has(sequence)) {
+                return sequence;
+            }
         }
-        return sequence;
+        return this._nextRpcSequence++;
     }
     _shouldHandleAsRpcResponse(msg) {
         const sequence = msg.getSequence();
@@ -12563,6 +15914,21 @@ class NetChannelBase {
         this._waitRequestMap.set(sequence, request);
         return request;
     }
+    _rejectWaitRequestForSendFailure(request, reason) {
+        if (!request || request.getMessageType() !== NetMessageType.Request) {
+            return;
+        }
+        const sequence = request.getSequence();
+        if (!sequence) {
+            return;
+        }
+        const waitRequest = this._waitRequestMap.get(sequence);
+        if (!waitRequest) {
+            return;
+        }
+        this._waitRequestMap.delete(sequence);
+        waitRequest.reject(reason ?? new FlFrameworkException("Send async message failure."));
+    }
     _createRejectedRpcRequest(sequence, reason) {
         const request = new NetRpcRequest(sequence, 0, () => {
         });
@@ -12573,20 +15939,287 @@ class NetChannelBase {
 
 /*
  * @Author: Feeling
- * @Date: 2025-06-27 16:01:44
- * @LastEditTime: 2025-07-31 14:37:19
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\network\impl\websocket\web-net-socket.ts
+ * @Date: 2025-07-22 17:56:43
+ * @LastEditTime: 2026-03-30 00:00:00
+ * @LastEditors: Codex
+ * @FilePath: \fl-framework\src\network\impl\net-response-object.ts
  * @Description:
-*/
+ */
+class NetResponseObject {
+    /** 消息协议号。 */
+    messageId = 0;
+    /** 消息体数据。 */
+    messageData = null;
+    /** 消息序号，`0` 表示非 RPC 消息。 */
+    sequence = 0;
+    /** 消息语义类型。 */
+    messageType = NetMessageType.Unknown;
+    /** 错误码。 */
+    errorCode = 0;
+    /** 错误消息。 */
+    errorMessage = null;
+    setSequence(sequence) {
+        this.sequence = sequence;
+    }
+    getSequence() {
+        return this.sequence;
+    }
+    setRpcCallId(rpcCallId) {
+        this.sequence = rpcCallId;
+    }
+    getRpcCallId() {
+        return this.sequence;
+    }
+    setMessageType(messageType) {
+        this.messageType = messageType;
+    }
+    getMessageType() {
+        return this.messageType;
+    }
+    setErrorCode(errorCode) {
+        this.errorCode = errorCode;
+    }
+    getErrorCode() {
+        return this.errorCode;
+    }
+    setErrorMessage(errorMessage) {
+        this.errorMessage = errorMessage ?? null;
+    }
+    getErrorMessage() {
+        return this.errorMessage;
+    }
+    clear() {
+        this.messageId = 0;
+        this.messageData = null;
+        this.sequence = 0;
+        this.messageType = NetMessageType.Unknown;
+        this.errorCode = 0;
+        this.errorMessage = null;
+    }
+    static create() {
+        return ReferencePool.acquire(NetResponseObject);
+    }
+}
+
+const DEFAULT_HEADER_BYTES = 4;
+const DEFAULT_MAX_FRAME_BYTES = 4 * 1024 * 1024;
+const DEFAULT_INITIAL_BUFFER_BYTES = 4096;
+/**
+ * 纯 TypeScript 长度前缀流式拆包/封包器。
+ * 具备自动紧凑化缓冲（避免高频 `slice` 分配）、粘包连续拆解、半包等待以及断线重连干净重置能力。
+ */
+class LengthPrefixedPacketFramer {
+    _headerBytes;
+    _littleEndian;
+    _lengthIncludesHeader;
+    _maxFrameBytes;
+    _allowEmptyPayload;
+    _initialBufferBytes;
+    _buffer;
+    _readOffset = 0;
+    _writeOffset = 0;
+    constructor(options = {}) {
+        const headerBytes = options.headerBytes ?? DEFAULT_HEADER_BYTES;
+        if (headerBytes !== 2 && headerBytes !== 4) {
+            throw new FlFrameworkException(`Unsupported frame headerBytes: ${String(headerBytes)}. Expected 2 or 4.`);
+        }
+        const maxFrameBytes = options.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES;
+        if (!Number.isInteger(maxFrameBytes) || maxFrameBytes <= 0) {
+            throw new FlFrameworkException(`Invalid maxFrameBytes: ${String(maxFrameBytes)}.`);
+        }
+        if (headerBytes === 2) {
+            const maxUint16Payload = (options.lengthIncludesHeader ? 0xffff - 2 : 0xffff);
+            this._maxFrameBytes = Math.min(maxFrameBytes, maxUint16Payload);
+        }
+        else {
+            this._maxFrameBytes = maxFrameBytes;
+        }
+        const initialBufferBytes = Math.max(headerBytes * 2, options.initialBufferBytes ?? DEFAULT_INITIAL_BUFFER_BYTES);
+        this._headerBytes = headerBytes;
+        this._littleEndian = options.littleEndian === true;
+        this._lengthIncludesHeader = options.lengthIncludesHeader === true;
+        this._allowEmptyPayload = options.allowEmptyPayload === true;
+        this._initialBufferBytes = initialBufferBytes;
+        this._buffer = new Uint8Array(initialBufferBytes);
+    }
+    /** 当前尚未凑齐完整帧的缓存字节数。 */
+    get pendingByteLength() {
+        return this._writeOffset - this._readOffset;
+    }
+    /** 包头字节长度（2 或 4）。 */
+    get headerBytes() {
+        return this._headerBytes;
+    }
+    /**
+     * 清空未完成的半包残留数据，并在经历峰值大包扩容后收缩回常规缓冲容量。
+     */
+    reset() {
+        this._readOffset = 0;
+        this._writeOffset = 0;
+        if (this._buffer.byteLength > this._initialBufferBytes * 4) {
+            this._buffer = new Uint8Array(this._initialBufferBytes);
+        }
+    }
+    /**
+     * 将单条业务数据包封装为带长度前缀的字节帧。
+     * @param payload 待发送的原始消息负载。
+     * @returns 包含长度包头与负载体的完整帧。
+     */
+    encodeFrame(payload) {
+        const payloadBytes = toPayloadBytes(payload);
+        const payloadLength = payloadBytes.byteLength;
+        if (!this._allowEmptyPayload && payloadLength === 0) {
+            throw new FlFrameworkException("Cannot encode empty network frame payload.");
+        }
+        if (payloadLength > this._maxFrameBytes) {
+            throw new FlFrameworkException(`Outgoing frame payload (${payloadLength} bytes) exceeds maxFrameBytes (${this._maxFrameBytes}).`);
+        }
+        const declaredLength = this._lengthIncludesHeader
+            ? payloadLength + this._headerBytes
+            : payloadLength;
+        const frame = new Uint8Array(this._headerBytes + payloadLength);
+        if (this._headerBytes === 2) {
+            if (this._littleEndian) {
+                frame[0] = declaredLength & 0xff;
+                frame[1] = (declaredLength >>> 8) & 0xff;
+            }
+            else {
+                frame[0] = (declaredLength >>> 8) & 0xff;
+                frame[1] = declaredLength & 0xff;
+            }
+        }
+        else if (this._littleEndian) {
+            frame[0] = declaredLength & 0xff;
+            frame[1] = (declaredLength >>> 8) & 0xff;
+            frame[2] = (declaredLength >>> 16) & 0xff;
+            frame[3] = (declaredLength >>> 24) & 0xff;
+        }
+        else {
+            frame[0] = (declaredLength >>> 24) & 0xff;
+            frame[1] = (declaredLength >>> 16) & 0xff;
+            frame[2] = (declaredLength >>> 8) & 0xff;
+            frame[3] = declaredLength & 0xff;
+        }
+        frame.set(payloadBytes, this._headerBytes);
+        return frame;
+    }
+    /**
+     * 推入一段底层收到的字节流分片，并提取所有已就绪的完整业务负载帧。
+     * @param chunk 底层 Socket 收到的字节流分片。
+     * @param outFrames 可选复用的输出数组。
+     * @returns 本次解出的完整业务负载帧列表（无完整帧时返回空数组）。
+     */
+    push(chunk, outFrames) {
+        const frames = outFrames ?? [];
+        frames.length = 0;
+        const incoming = toPayloadBytes(chunk);
+        if (incoming.byteLength === 0) {
+            return frames;
+        }
+        this.appendBytes(incoming);
+        while (this.pendingByteLength >= this._headerBytes) {
+            const declaredLength = this.readDeclaredLength(this._readOffset);
+            const payloadLength = this._lengthIncludesHeader
+                ? declaredLength - this._headerBytes
+                : declaredLength;
+            if (payloadLength < 0 || (!this._allowEmptyPayload && payloadLength === 0)) {
+                this.reset();
+                throw new FlFrameworkException(`Invalid incoming frame length: declared=${declaredLength}, payload=${payloadLength}.`);
+            }
+            if (payloadLength > this._maxFrameBytes) {
+                this.reset();
+                throw new FlFrameworkException(`Incoming frame payload (${payloadLength} bytes) exceeds maxFrameBytes (${this._maxFrameBytes}).`);
+            }
+            const totalFrameBytes = this._headerBytes + payloadLength;
+            if (this.pendingByteLength < totalFrameBytes) {
+                break;
+            }
+            const payloadStart = this._readOffset + this._headerBytes;
+            const payloadEnd = payloadStart + payloadLength;
+            frames.push(this._buffer.slice(payloadStart, payloadEnd));
+            this._readOffset = payloadEnd;
+        }
+        if (this._readOffset === this._writeOffset) {
+            this._readOffset = 0;
+            this._writeOffset = 0;
+        }
+        return frames;
+    }
+    readDeclaredLength(offset) {
+        const b = this._buffer;
+        if (this._headerBytes === 2) {
+            return this._littleEndian
+                ? (b[offset] | (b[offset + 1] << 8))
+                : ((b[offset] << 8) | b[offset + 1]);
+        }
+        return this._littleEndian
+            ? ((b[offset] | (b[offset + 1] << 8) | (b[offset + 2] << 16) | (b[offset + 3] << 24)) >>> 0)
+            : (((b[offset] << 24) | (b[offset + 1] << 16) | (b[offset + 2] << 8) | b[offset + 3]) >>> 0);
+    }
+    appendBytes(incoming) {
+        if (this._readOffset === this._writeOffset) {
+            this._readOffset = 0;
+            this._writeOffset = 0;
+        }
+        const unread = this._writeOffset - this._readOffset;
+        const requiredTotal = unread + incoming.byteLength;
+        const tailSpace = this._buffer.byteLength - this._writeOffset;
+        if (tailSpace < incoming.byteLength) {
+            if (requiredTotal <= this._buffer.byteLength && this._readOffset > 0) {
+                this._buffer.copyWithin(0, this._readOffset, this._writeOffset);
+                this._readOffset = 0;
+                this._writeOffset = unread;
+            }
+            else {
+                let nextCapacity = Math.max(this._buffer.byteLength, DEFAULT_INITIAL_BUFFER_BYTES);
+                while (nextCapacity < requiredTotal) {
+                    nextCapacity *= 2;
+                }
+                const nextBuffer = new Uint8Array(nextCapacity);
+                if (unread > 0) {
+                    nextBuffer.set(this._buffer.subarray(this._readOffset, this._writeOffset), 0);
+                }
+                this._buffer = nextBuffer;
+                this._readOffset = 0;
+                this._writeOffset = unread;
+            }
+        }
+        this._buffer.set(incoming, this._writeOffset);
+        this._writeOffset += incoming.byteLength;
+    }
+}
+function toPayloadBytes(data) {
+    if (data instanceof Uint8Array) {
+        return data;
+    }
+    if (ArrayBuffer.isView(data)) {
+        return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    }
+    if (data instanceof ArrayBuffer) {
+        return new Uint8Array(data);
+    }
+    if (typeof data === "string") {
+        return encodeUtf8(data);
+    }
+    throw new FlFrameworkException("Unsupported network frame payload type. Expected ArrayBuffer, ArrayBufferView, or string.");
+}
+
+/*
+ * @Author: Feeling
+ * @Date: 2025-06-27 16:01:44
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
+ * @FilePath: \fl-framework\src\network\impl\websocket\web-net-socket.ts
+ * @Description: 默认宿主 WebSocket 封装实现
+ */
 class WebNetSocket {
     _isConnecting = false;
     _socket;
-    _connectTask;
+    _connectTask = null;
     _address;
     _protocols;
     _isConnected = false;
-    _binaryType = "blob";
+    _binaryType = "arraybuffer";
     _onMessage;
     _onClose;
     _onError;
@@ -12639,14 +16272,25 @@ class WebNetSocket {
         this._isConnected = false;
     }
     async connectAsync() {
+        const WebSocketCtor = globalThis.WebSocket;
+        if (typeof WebSocketCtor !== "function") {
+            throw new FlFrameworkException("Global WebSocket is not available in current runtime. Configure NetworkModule.setSocketFactory() or pass socketFactory in createNetChannel options.");
+        }
         this._isConnecting = true;
         this._connectTask = FLAsyncTask.create(false);
-        this._socket = new WebSocket(this._address, this._protocols);
+        this._socket = this._protocols !== undefined
+            ? new WebSocketCtor(this._address, this._protocols)
+            : new WebSocketCtor(this._address);
         this._socket.onopen = this.onOpen.bind(this);
         this._socket.onmessage = this.onMessage.bind(this);
         this._socket.onerror = this.onError.bind(this);
         this._socket.onclose = this.onClose.bind(this);
-        this._socket.binaryType = this._binaryType;
+        try {
+            this._socket.binaryType = this._binaryType;
+        }
+        catch {
+            // Ignore custom socket implementations with read-only binaryType.
+        }
         return this._connectTask.task;
     }
     onOpen(ev) {
@@ -12699,19 +16343,24 @@ class WebNetSocket {
 /*
  * @Author: Feeling
  * @Date: 2025-06-27 16:15:23
- * @LastEditTime: 2026-03-24 18:21:00
- * @LastEditors: Codex
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\network\impl\websocket\websocket-channel.ts
- * @Description: WebSocket 通道实现。
+ * @Description: 面向完整数据帧（WebSocket / 小游戏 SocketTask 等）的网络通道实现。
  */
 /**
- * WebSocket 网络通道实现。
- * 基于浏览器或运行时提供的 WebSocket 对象完成连接、收发包与关闭处理。
+ * 面向完整消息边界的数据包网络通道实现。
+ * 默认使用 `WebNetSocket`，也可通过 `socketFactory` 注入微信/抖音小游戏 `SocketTask` 或自定义跨引擎传输层。
  */
 class WebSocketChannel extends NetChannelBase {
+    _socketFactory;
+    constructor(channelId, networkChannelHelper, rpcTimeout = 5000, socketFactory) {
+        super(channelId, networkChannelHelper, rpcTimeout);
+        this._socketFactory = socketFactory ?? ((address, protocols) => new WebNetSocket(address, protocols));
+    }
     /**
-     * 连接到目标 WebSocket 地址。
-     * @param address WebSocket 地址。
+     * 连接到目标地址。
+     * @param address 网络地址。
      * @param protocols 可选子协议。
      * @returns 连接是否成功建立。
      */
@@ -12721,12 +16370,28 @@ class WebSocketChannel extends NetChannelBase {
         }
         this.isConnecting = true;
         const canConnect = await super.connect(address, protocols);
+        if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+            this.isConnecting = false;
+            return false;
+        }
         if (!canConnect) {
             this.isConnecting = false;
             this.setState(NetChannelState.Disconnected);
             return false;
         }
-        this.socket = new WebNetSocket(address, protocols);
+        try {
+            this.socket = this._socketFactory(address, protocols);
+        }
+        catch (error) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            this.setState(NetChannelState.Disconnected);
+            this.isConnecting = false;
+            if (this.onNetChannelError) {
+                this.onNetChannelError(this, NetworkErrorCodeEnum.SocketError, errorMessage);
+                return false;
+            }
+            throw error;
+        }
         if (!this.socket) {
             const errorMessage = "Initialize network channel failure.";
             this.setState(NetChannelState.Disconnected);
@@ -12738,7 +16403,7 @@ class WebSocketChannel extends NetChannelBase {
             throw new FlFrameworkException(errorMessage);
         }
         this.socket.initBinaryType(this._networkChannelHelper.binaryType);
-        this.socket.initHandler(null, this._onMessage.bind(this), this._onClose.bind(this));
+        this.socket.initHandler?.(undefined, this._onMessage.bind(this), this._onClose.bind(this));
         this._networkChannelHelper.prepareConnect();
         return this._connectAsync();
     }
@@ -12748,13 +16413,44 @@ class WebSocketChannel extends NetChannelBase {
      * @returns 连接是否成功。
      */
     async _connectAsync(userData) {
+        const socket = this.socket;
         try {
-            const socket = this.socket;
             const connected = await socket.connectAsync();
+            if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+                this.isConnecting = false;
+                if (socket) {
+                    try {
+                        socket.shutDown();
+                    }
+                    catch {
+                    }
+                    try {
+                        socket.close();
+                    }
+                    catch {
+                    }
+                }
+                if (this.socket === socket) {
+                    this.socket = null;
+                }
+                return false;
+            }
             if (!connected) {
                 this.isConnecting = false;
                 this.setState(NetChannelState.Disconnected);
-                if (this.socket) {
+                const isStillCurrentSocket = this.socket === socket;
+                if (isStillCurrentSocket && socket) {
+                    try {
+                        socket.shutDown();
+                    }
+                    catch {
+                    }
+                    try {
+                        socket.close();
+                    }
+                    catch {
+                    }
+                    this.socket = null;
                     this.onNetChannelError?.(this, NetworkErrorCodeEnum.ConnectError, "Connect failure.");
                 }
                 return false;
@@ -12763,6 +16459,27 @@ class WebSocketChannel extends NetChannelBase {
         }
         catch (error) {
             this.isConnecting = false;
+            if (!this._isDestroyed && this.state !== NetChannelState.Destroyed) {
+                this.setState(NetChannelState.Disconnected);
+            }
+            if (socket && (this.socket === socket || this._isDestroyed || this.state === NetChannelState.Destroyed)) {
+                try {
+                    socket.shutDown();
+                }
+                catch {
+                }
+                try {
+                    socket.close();
+                }
+                catch {
+                }
+                if (this.socket === socket) {
+                    this.socket = null;
+                }
+            }
+            if (this._isDestroyed || this.state === NetChannelState.Destroyed) {
+                return false;
+            }
             if (this.onNetChannelError) {
                 this.onNetChannelError(this, NetworkErrorCodeEnum.ConnectError, error instanceof Error ? error.message : String(error));
                 return false;
@@ -12785,7 +16502,7 @@ class WebSocketChannel extends NetChannelBase {
         }
         this.sendMsgCount = 0;
         this.receiveMsgCount = 0;
-        this._sendMessagePoolQueue.clear();
+        this._releasePendingSendRequests();
         this._setLastCloseSource(NetChannelCloseSource.None);
         this.setState(NetChannelState.Connected);
         this.onNetChannelConnected?.(this, userData);
@@ -12808,9 +16525,8 @@ class WebSocketChannel extends NetChannelBase {
             if (!serializeResult) {
                 throw new FlFrameworkException("serialize message error");
             }
-            const socket = this.socket;
-            const data = this._sendStream.getNetData();
-            socket.send(data);
+            const data = this._transformOutgoingPacket(this._sendStream.getNetData());
+            this.socket.send(data);
             return serializeResult;
         }
         finally {
@@ -12818,20 +16534,36 @@ class WebSocketChannel extends NetChannelBase {
         }
     }
     /**
-     * 处理底层收到的网络数据。
-     * @param data 原始网络数据。
+     * 对序列化完成的单条逻辑包做传输层封装（子类如 `StreamNetChannel` 可在此添加长度包头）。
+     * @param packetData 逻辑数据包。
+     * @returns 交给底层 Socket 发送的数据。
      */
-    _onMessage(data) {
+    _transformOutgoingPacket(packetData) {
+        return packetData;
+    }
+    /**
+     * 接收底层 Socket 回调的原始数据（子类如 `StreamNetChannel` 可覆写做粘包/半包拆帧）。
+     * @param rawData 原始网络数据。
+     */
+    _onMessage(rawData) {
+        this._dispatchCompletePacket(rawData);
+    }
+    /**
+     * 处理一条已具备完整边界的逻辑数据包。
+     * @param data 完整数据包字节或文本。
+     */
+    _dispatchCompletePacket(data) {
         let messageObject = null;
         let enqueued = false;
         try {
             this.receiveMsgCount++;
             let processSuccess = this._networkChannelHelper.deserializeMessageHeader(data);
             if (processSuccess) {
+                let payloadData = data;
                 if (this.messageReceiveHeaderHandler) {
-                    data = this.messageReceiveHeaderHandler.bodyData;
+                    payloadData = this.messageReceiveHeaderHandler.bodyData;
                     if (!this.messageReceiveHeaderHandler.errorCode && this.messageReceiveHeaderHandler.isCompressed && this.messageDecompressHandler) {
-                        data = this.messageDecompressHandler.handler(data);
+                        payloadData = this.messageDecompressHandler.handler(payloadData);
                     }
                 }
                 messageObject = NetResponseObject.create();
@@ -12846,7 +16578,7 @@ class WebSocketChannel extends NetChannelBase {
                 }
                 messageObject.messageId = cmd;
                 if (!messageObject.getErrorCode()) {
-                    processSuccess = this._networkChannelHelper.deserializeMessageBody(data, messageObject);
+                    processSuccess = this._networkChannelHelper.deserializeMessageBody(payloadData, messageObject);
                     if (!processSuccess) {
                         this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, "message body is invalid.");
                         ReferencePool.release(messageObject);
@@ -12868,7 +16600,7 @@ class WebSocketChannel extends NetChannelBase {
         }
     }
     /**
-     * 处理底层 WebSocket 关闭事件。
+     * 处理底层连接关闭事件。
      * @param ev 关闭事件对象。
      */
     _onClose(ev) {
@@ -12885,10 +16617,7 @@ class WebSocketChannel extends NetChannelBase {
         this._releasePendingSendRequests();
         this._releasePendingReceiveMessages();
         this.socket = null;
-        if (wasConnecting) {
-            this.onNetChannelError?.(this, closeErrorCode, closeReason);
-        }
-        else if (wasActive) {
+        if (wasConnecting || wasActive) {
             this.onNetChannelError?.(this, closeErrorCode, closeReason);
         }
         this.onNetChannelClosed?.(this);
@@ -12901,11 +16630,247 @@ class WebSocketChannel extends NetChannelBase {
     }
 }
 
+/**
+ * 面向字节流传输（TCP / KCP 流模式 / 原生 Socket 桥接）的长度前缀分帧网络通道。
+ * 自动在发送端追加长度头，并在接收端处理粘包连续拆解、半包缓存等待、异常帧长度防护以及重连缓冲区清理。
+ */
+class StreamNetChannel extends WebSocketChannel {
+    _framer;
+    _reusableFrames = [];
+    _reusableFramesInUse = false;
+    constructor(channelId, networkChannelHelper, rpcTimeout = 5000, socketFactory, frameOptions) {
+        super(channelId, networkChannelHelper, rpcTimeout, socketFactory);
+        this._framer = new LengthPrefixedPacketFramer(frameOptions);
+    }
+    /** 当前流式拆包器中尚未凑齐完整帧的半包残留字节数。 */
+    get pendingStreamByteLength() {
+        return this._framer.pendingByteLength;
+    }
+    close() {
+        this._framer.reset();
+        super.close();
+    }
+    destroy(isDestroy = true) {
+        if (isDestroy) {
+            this._framer.reset();
+        }
+        super.destroy(isDestroy);
+    }
+    _onConnected(userData) {
+        this._framer.reset();
+        return super._onConnected(userData);
+    }
+    _onClose(ev) {
+        this._framer.reset();
+        super._onClose(ev);
+    }
+    _transformOutgoingPacket(packetData) {
+        return this._framer.encodeFrame(packetData);
+    }
+    _onMessage(rawData) {
+        const usePrimaryBuffer = !this._reusableFramesInUse;
+        const targetFrames = usePrimaryBuffer ? this._reusableFrames : [];
+        if (usePrimaryBuffer) {
+            this._reusableFramesInUse = true;
+        }
+        try {
+            const frames = this._framer.push(rawData, targetFrames);
+            const count = frames.length;
+            for (let i = 0; i < count; i++) {
+                this._dispatchCompletePacket(frames[i]);
+            }
+        }
+        catch (error) {
+            this._framer.reset();
+            this.onNetChannelError?.(this, NetworkErrorCodeEnum.DeserializeError, error instanceof Error ? error.message : String(error));
+        }
+        finally {
+            targetFrames.length = 0;
+            if (usePrimaryBuffer) {
+                this._reusableFramesInUse = false;
+            }
+        }
+    }
+}
+
+/**
+ * 网络适配扩展层导出。
+ * 该命名空间面向引擎适配器、协议扩展和高级接入代码，
+ * 用于集中暴露网络子系统中偏底层但对适配层确实有价值的类型。
+ */
+
+var index$f = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
+    BaseMessageReceiveHeaderHandler: BaseMessageReceiveHeaderHandler,
+    BaseMessageSendHandler: BaseMessageSendHandler,
+    BaseNetworkChannelHelper: BaseNetworkChannelHelper,
+    LengthPrefixedPacketFramer: LengthPrefixedPacketFramer,
+    NetChannelBase: NetChannelBase,
+    NetMessageCMDHandler: NetMessageCMDHandler,
+    NetMessageHandler: NetMessageHandler,
+    NetRequestObject: NetRequestObject,
+    NetResponseObject: NetResponseObject,
+    NetSendStream: NetSendStream,
+    StreamNetChannel: StreamNetChannel,
+    StringNetworkChannelHelper: StringNetworkChannelHelper,
+    WebNetSocket: WebNetSocket,
+    WebSocketChannel: WebSocketChannel
+});
+
+var index$e = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    BaseNetworkChannelHelper: BaseNetworkChannelHelper,
+    StringNetworkChannelHelper: StringNetworkChannelHelper
+});
+
+/**
+ * 网络消息基类。
+ * 所有请求消息、推送消息和响应消息都可以围绕该抽象基类建立引用池生命周期。
+ */
+class IMessage {
+}
+
+class NetworkClosedEventArgs extends GameEventArgs {
+    /**
+     * 网络频道。
+     */
+    networkChannel = null;
+    clear() {
+        this.networkChannel = null;
+    }
+    constructor() {
+        super();
+        this.clear();
+    }
+    /**
+     * 创建网络连接关闭事件。
+     * @param networkChannel 网络频道。
+     * @returns 网络连接关闭事件。
+     */
+    static create(networkChannel) {
+        const eventArgs = ReferencePool.acquire(NetworkClosedEventArgs);
+        eventArgs.networkChannel = networkChannel;
+        return eventArgs;
+    }
+}
+
+class NetworkConnectedEventArgs extends GameEventArgs {
+    /**
+     * 网络频道。
+     */
+    networkChannel = null;
+    /**
+     * 用户自定义数据。
+     */
+    userData = null;
+    clear() {
+        this.networkChannel = null;
+        this.userData = null;
+    }
+    constructor() {
+        super();
+        this.clear();
+    }
+    /**
+     * 创建网络连接事件。
+     * @param networkChannel 网络频道。
+     * @param userData 用户自定义数据。
+     * @returns 网络连接事件。
+     */
+    static create(networkChannel, userData) {
+        const eventArgs = ReferencePool.acquire(NetworkConnectedEventArgs);
+        eventArgs.networkChannel = networkChannel;
+        eventArgs.userData = userData ?? null;
+        return eventArgs;
+    }
+}
+
+class NetworkErrorEventArgs extends GameEventArgs {
+    /**
+     * 网络频道。
+     */
+    networkChannel = null;
+    errorCode = NetworkErrorCodeEnum.SocketError;
+    errorMsg = null;
+    clear() {
+        this.networkChannel = null;
+        this.errorCode = NetworkErrorCodeEnum.SocketError;
+        this.errorMsg = null;
+    }
+    constructor() {
+        super();
+        this.clear();
+    }
+    /**
+     * 创建网络错误事件。
+     * @param networkChannel 网络频道。
+     * @param errorCode 错误码。
+     * @param message 错误信息。
+     * @returns 网络错误事件。
+     */
+    static create(networkChannel, errorCode, message) {
+        const eventArgs = ReferencePool.acquire(NetworkErrorEventArgs);
+        eventArgs.networkChannel = networkChannel;
+        eventArgs.errorCode = errorCode;
+        eventArgs.errorMsg = message;
+        return eventArgs;
+    }
+}
+
+class NetworkMissHeartBeatEventArgs extends GameEventArgs {
+    /**
+     * 网络频道。
+     */
+    networkChannel = null;
+    /**
+     * 丢失心跳的次数。
+     */
+    missCount = 0;
+    clear() {
+        this.networkChannel = null;
+        this.missCount = 0;
+    }
+    constructor() {
+        super();
+        this.clear();
+    }
+    /**
+     * 创建网络丢失心跳事件。
+     * @param networkChannel 网络频道。
+     * @param missCount 心跳包已丢失次数。
+     * @returns 网络丢失心跳事件。
+     */
+    static create(networkChannel, missCount) {
+        const eventArgs = ReferencePool.acquire(NetworkMissHeartBeatEventArgs);
+        eventArgs.networkChannel = networkChannel;
+        eventArgs.missCount = missCount;
+        return eventArgs;
+    }
+}
+
+/*
+ * @Author: Feeling
+ * @Date: 2025-07-17 12:00:04
+ * @LastEditTime: 2025-07-17 14:23:28
+ * @LastEditors: Feeling
+ * @FilePath: \fl-framework\src\network\event-args\index.ts
+ * @Description:
+ */
+
+var index$d = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    NetworkClosedEventArgs: NetworkClosedEventArgs,
+    NetworkConnectedEventArgs: NetworkConnectedEventArgs,
+    NetworkErrorEventArgs: NetworkErrorEventArgs,
+    NetworkMissHeartBeatEventArgs: NetworkMissHeartBeatEventArgs
+});
+
 /*
  * @Author: Feeling
  * @Date: 2025-07-17 10:52:55
- * @LastEditTime: 2025-07-31 14:24:04
- * @LastEditors: Feeling
+ * @LastEditTime: 2026-11-24
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\network\impl\network-module.ts
  * @Description: 网络模块实现。
  */
@@ -12919,8 +16884,12 @@ class NetworkModule extends FLFrameworkModule {
     _networkMissHeartBeatEventHandler;
     _networkErrorEventHandler;
     _reconnectPolicy = null;
+    _socketFactory = null;
     get channelCount() {
         return this._channelMap.size;
+    }
+    get diagnosticModuleId() {
+        return "network";
     }
     get reconnectPolicy() {
         return this._reconnectPolicy;
@@ -12938,9 +16907,15 @@ class NetworkModule extends FLFrameworkModule {
         this._networkMissHeartBeatEventHandler = new FCEventHandler();
         this._networkErrorEventHandler = new FCEventHandler();
     }
+    setSocketFactory(socketFactory) {
+        this._socketFactory = socketFactory ?? null;
+    }
+    getSocketFactory() {
+        return this._socketFactory;
+    }
     networkConnectedEvent = {
         add: (value) => {
-            this._networkConnectedEventHandler.subscribe(value);
+            return this._networkConnectedEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkConnectedEventHandler.unsubscribe(value);
@@ -12948,7 +16923,7 @@ class NetworkModule extends FLFrameworkModule {
     };
     networkClosedEvent = {
         add: (value) => {
-            this._networkClosedEventHandler.subscribe(value);
+            return this._networkClosedEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkClosedEventHandler.unsubscribe(value);
@@ -12956,7 +16931,7 @@ class NetworkModule extends FLFrameworkModule {
     };
     networkMissHeartBeatEvent = {
         add: (value) => {
-            this._networkMissHeartBeatEventHandler.subscribe(value);
+            return this._networkMissHeartBeatEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkMissHeartBeatEventHandler.unsubscribe(value);
@@ -12964,29 +16939,29 @@ class NetworkModule extends FLFrameworkModule {
     };
     networkErrorEvent = {
         add: (value) => {
-            this._networkErrorEventHandler.subscribe(value);
+            return this._networkErrorEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._networkErrorEventHandler.unsubscribe(value);
         }
     };
     update(elapseSeconds, realElapseSec) {
-        this._channelMap.forEach(channel => {
+        for (const channel of this._channelMap.values()) {
             channel.update(elapseSeconds, realElapseSec);
-        });
+        }
         this._updateReconnects(realElapseSec);
     }
     destroy() {
         this.shutdown();
     }
     shutdown() {
-        this._channelMap.forEach(channel => {
-            channel.onNetChannelConnected = null;
-            channel.onNetChannelClosed = null;
-            channel.onNetChannelMissedHeartBeat = null;
-            channel.onNetChannelError = null;
+        for (const channel of this._channelMap.values()) {
+            channel.onNetChannelConnected = undefined;
+            channel.onNetChannelClosed = undefined;
+            channel.onNetChannelMissedHeartBeat = undefined;
+            channel.onNetChannelError = undefined;
             channel.destroy(true);
-        });
+        }
         this._channelMap.clear();
         this._pendingReconnectMap.clear();
         this._channelErrorMap.clear();
@@ -12995,6 +16970,7 @@ class NetworkModule extends FLFrameworkModule {
         this._networkClosedEventHandler.clear();
         this._networkMissHeartBeatEventHandler.clear();
         this._networkErrorEventHandler.clear();
+        this._socketFactory = null;
     }
     hasNetChannel(channelId) {
         return this._channelMap.has(channelId);
@@ -13025,24 +17001,74 @@ class NetworkModule extends FLFrameworkModule {
         outList.push(...this._channelMap.values());
         return outList;
     }
+    dumpDiagnosticsSnapshot() {
+        const pendingReconnects = Array.from(this._pendingReconnectMap.entries())
+            .map(([channelId, record]) => this.createPendingReconnectDiagnosticsInfo(channelId, record))
+            .sort((a, b) => a.channelId - b.channelId);
+        const pendingReconnectMap = new Map();
+        for (const item of pendingReconnects) {
+            pendingReconnectMap.set(item.channelId, item);
+        }
+        const channels = Array.from(this._channelMap.values())
+            .map((channel) => {
+            const lastError = this._channelErrorMap.get(channel.channelId);
+            const protocols = Array.isArray(channel.lastConnectProtocols)
+                ? [...channel.lastConnectProtocols]
+                : channel.lastConnectProtocols;
+            return {
+                active: channel.active,
+                addressFamily: channel.addressFamily,
+                channelId: channel.channelId,
+                heartBeatIntervalSeconds: channel.heartBeatIntervalSeconds,
+                heartBeatTimeoutSeconds: channel.heartBeatTimeoutSeconds,
+                isConnected: channel.isConnected,
+                isConnecting: channel.isConnecting,
+                lastCloseSource: channel.lastCloseSource,
+                lastConnectAddress: channel.lastConnectAddress,
+                lastConnectProtocols: protocols,
+                lastErrorCode: lastError?.errorCode ?? null,
+                lastErrorMessage: lastError?.errorMsg ?? null,
+                missedHeartBeatCount: channel.missedHeartBeatCount,
+                pendingReconnect: pendingReconnectMap.get(channel.channelId) ?? null,
+                pendingSendMsgCount: channel.hasSendMsgCount,
+                receiveMsgCount: channel.receiveMsgCount,
+                sendMsgCount: channel.sendMsgCount,
+                state: channel.state
+            };
+        })
+            .sort((a, b) => a.channelId - b.channelId);
+        return {
+            channelCount: this._channelMap.size,
+            channels,
+            pendingReconnectCount: pendingReconnects.length,
+            pendingReconnects,
+            reconnectPolicyEnabled: this._reconnectPolicy != null
+        };
+    }
     destroyNetChannel(channelId) {
         if (channelId == null) {
             return false;
         }
         const channel = this._channelMap.get(channelId);
         if (channel) {
-            channel.onNetChannelConnected = null;
-            channel.onNetChannelClosed = null;
-            channel.onNetChannelMissedHeartBeat = null;
-            channel.onNetChannelError = null;
+            channel.onNetChannelConnected = undefined;
+            channel.onNetChannelClosed = undefined;
+            channel.onNetChannelMissedHeartBeat = undefined;
+            channel.onNetChannelError = undefined;
             channel.destroy(true);
         }
         this._pendingReconnectMap.delete(channelId);
         this._channelErrorMap.delete(channelId);
         this._reconnectGenerationMap.delete(channelId);
-        return this._channelMap.delete(channelId);
+        const removed = this._channelMap.delete(channelId);
+        if (removed) {
+            this.traceNetworkEvent("network.channel.destroyed", {
+                channelId
+            });
+        }
+        return removed;
     }
-    createNetChannel(channelId, networkChannelHelper, rpcTimeout) {
+    createNetChannel(channelId, networkChannelHelper, rpcTimeout, options) {
         if (channelId == null) {
             throw new FlFrameworkException("channelId can not be null.");
         }
@@ -13052,12 +17078,17 @@ class NetworkModule extends FLFrameworkModule {
         if (this.hasNetChannel(channelId)) {
             throw new FlFrameworkException(`NetChannel ${channelId} already exists.`);
         }
-        let channel = this.createNetChannelInstance(channelId, networkChannelHelper, rpcTimeout);
+        const channel = this.createNetChannelInstance(channelId, networkChannelHelper, rpcTimeout, options);
         channel.onNetChannelConnected = this._onNetChannelConnected.bind(this);
         channel.onNetChannelClosed = this._onNetChannelClosed.bind(this);
         channel.onNetChannelMissedHeartBeat = this._onNetChannelMissedHeartBeat.bind(this);
         channel.onNetChannelError = this._onNetChannelError.bind(this);
         this._channelMap.set(channelId, channel);
+        this.traceNetworkEvent("network.channel.created", {
+            channelId,
+            rpcTimeout,
+            transportMode: options?.transportMode ?? "packet"
+        });
         return channel;
     }
     cancelReconnect(channelId) {
@@ -13073,29 +17104,46 @@ class NetworkModule extends FLFrameworkModule {
     }
     /**
      * 创建底层网络通道实例。
-     * 子类可覆写该方法，用于在测试或特定运行时注入自定义通道。
+     * 子类可覆写该方法，或通过 `options` / `setSocketFactory` 注入自定义传输与流式分帧模式。
      * @param channelId 通道编号。
      * @param networkChannelHelper 通道辅助器。
      * @param rpcTimeout RPC 超时时间。
+     * @param options 可选传输层配置。
      * @returns 网络通道实例。
      */
-    createNetChannelInstance(channelId, networkChannelHelper, rpcTimeout) {
-        return new WebSocketChannel(channelId, networkChannelHelper, rpcTimeout);
+    createNetChannelInstance(channelId, networkChannelHelper, rpcTimeout, options) {
+        const socketFactory = options?.socketFactory ?? this._socketFactory ?? undefined;
+        if (options?.transportMode === "stream") {
+            return new StreamNetChannel(channelId, networkChannelHelper, rpcTimeout, socketFactory, options.frameOptions);
+        }
+        return new WebSocketChannel(channelId, networkChannelHelper, rpcTimeout, socketFactory);
     }
     _onNetChannelConnected(channel) {
         this._pendingReconnectMap.delete(channel.channelId);
         this._channelErrorMap.delete(channel.channelId);
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.connected", this.createChannelTraceData(channel));
+        }
         const eventArgs = NetworkConnectedEventArgs.create(channel);
         this._networkConnectedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
     _onNetChannelClosed(channel) {
         this._scheduleReconnect(channel);
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.closed", this.createChannelTraceData(channel));
+        }
         const eventArgs = NetworkClosedEventArgs.create(channel);
         this._networkClosedEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
     }
     _onNetChannelMissedHeartBeat(channel, missCount) {
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.heartbeat.missed", {
+                ...this.createChannelTraceData(channel),
+                missCount
+            }, "warning");
+        }
         const eventArgs = NetworkMissHeartBeatEventArgs.create(channel, missCount);
         this._networkMissHeartBeatEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -13105,6 +17153,13 @@ class NetworkModule extends FLFrameworkModule {
             errorCode,
             errorMsg: errorMsg ?? null
         });
+        if (hasRuntimeProfilerTraceSinks()) {
+            this.traceNetworkEvent("network.channel.error", {
+                ...this.createChannelTraceData(channel),
+                errorCode,
+                errorMsg
+            }, "error");
+        }
         const eventArgs = NetworkErrorEventArgs.create(channel, errorCode, errorMsg);
         this._networkErrorEventHandler?.fire(this, eventArgs);
         ReferencePool.release(eventArgs);
@@ -13113,7 +17168,8 @@ class NetworkModule extends FLFrameworkModule {
         if (!this._reconnectPolicy || this._pendingReconnectMap.size <= 0) {
             return;
         }
-        for (const [channelId, record] of Array.from(this._pendingReconnectMap.entries())) {
+        let readyList = null;
+        for (const [channelId, record] of this._pendingReconnectMap) {
             if (record.isConnecting) {
                 continue;
             }
@@ -13121,7 +17177,14 @@ class NetworkModule extends FLFrameworkModule {
             if (record.remainingDelaySeconds > 0) {
                 continue;
             }
-            void this._tryReconnect(channelId, record);
+            readyList ??= [];
+            readyList.push([channelId, record]);
+        }
+        if (readyList) {
+            for (let i = 0; i < readyList.length; i++) {
+                const [channelId, record] = readyList[i];
+                void this._tryReconnect(channelId, record);
+            }
         }
     }
     async _tryReconnect(channelId, record) {
@@ -13137,22 +17200,28 @@ class NetworkModule extends FLFrameworkModule {
         record.isConnecting = true;
         try {
             const result = await channel.connect(channel.lastConnectAddress, channel.lastConnectProtocols ?? undefined);
-            const currentRecord = this._pendingReconnectMap.get(channelId);
-            if (currentRecord !== record || currentRecord?.generation !== record.generation) {
+            const currentGeneration = this._reconnectGenerationMap.get(channelId) ?? 0;
+            if (!this._channelMap.has(channelId) || currentGeneration !== record.generation) {
                 if (result) {
                     channel.close();
                 }
                 return;
             }
             if (result) {
+                this._pendingReconnectMap.delete(channelId);
+                return;
+            }
+            const currentRecord = this._pendingReconnectMap.get(channelId);
+            if (currentRecord !== record) {
                 return;
             }
             currentRecord.isConnecting = false;
             this._scheduleReconnect(channel, currentRecord.attempt + 1);
         }
         catch (error) {
+            const currentGeneration = this._reconnectGenerationMap.get(channelId) ?? 0;
             const currentRecord = this._pendingReconnectMap.get(channelId);
-            if (currentRecord !== record) {
+            if (!this._channelMap.has(channelId) || currentGeneration !== record.generation || currentRecord !== record) {
                 return;
             }
             currentRecord.isConnecting = false;
@@ -13189,6 +17258,11 @@ class NetworkModule extends FLFrameworkModule {
             isConnecting: false,
             remainingDelaySeconds: delay
         });
+        this.traceNetworkEvent("network.reconnect.scheduled", {
+            ...this.createChannelTraceData(channel),
+            attempt: nextAttempt,
+            delaySeconds: delay
+        }, nextAttempt > 1 ? "warning" : "info");
     }
     _createReconnectContext(channel, attempt) {
         const lastError = this._channelErrorMap.get(channel.channelId);
@@ -13202,6 +17276,43 @@ class NetworkModule extends FLFrameworkModule {
             lastErrorMessage: lastError?.errorMsg ?? null,
             protocols: channel.lastConnectProtocols
         };
+    }
+    createPendingReconnectDiagnosticsInfo(channelId, record) {
+        return {
+            attempt: record.attempt,
+            channelId,
+            generation: record.generation,
+            isConnecting: record.isConnecting,
+            remainingDelaySeconds: record.remainingDelaySeconds
+        };
+    }
+    createChannelTraceData(channel) {
+        return {
+            active: channel.active,
+            channelId: channel.channelId,
+            closeSource: channel.lastCloseSource,
+            isConnected: channel.isConnected,
+            isConnecting: channel.isConnecting,
+            pendingSendMsgCount: channel.hasSendMsgCount,
+            receiveMsgCount: channel.receiveMsgCount,
+            sendMsgCount: channel.sendMsgCount,
+            state: channel.state
+        };
+    }
+    traceNetworkEvent(name, data, severity = "info") {
+        if (!hasRuntimeProfilerTraceSinks()) {
+            return;
+        }
+        recordRuntimeProfilerTimelineEvent({
+            category: "network",
+            data,
+            name,
+            ownerId: String(data.channelId ?? name),
+            ownerType: "network-channel",
+            severity,
+            source: "NetworkModule",
+            tags: ["network"]
+        });
     }
 }
 
@@ -13241,13 +17352,15 @@ var netDecorator = /*#__PURE__*/Object.freeze({
     message: message
 });
 
-var index$7 = /*#__PURE__*/Object.freeze({
+var index$c = /*#__PURE__*/Object.freeze({
     __proto__: null,
     get AddressFamily () { return AddressFamily; },
     BaseMessageReceiveBodyHandler: BaseMessageReceiveBodyHandler,
     BaseMessageReceiveHeaderHandler: BaseMessageReceiveHeaderHandler,
     BaseMessageSendHandler: BaseMessageSendHandler,
     IMessage: IMessage,
+    LengthPrefixedPacketFramer: LengthPrefixedPacketFramer,
+    NetChannelBase: NetChannelBase,
     get NetChannelCloseSource () { return NetChannelCloseSource; },
     get NetChannelState () { return NetChannelState; },
     NetMessageCMDHandler: NetMessageCMDHandler,
@@ -13264,21 +17377,130 @@ var index$7 = /*#__PURE__*/Object.freeze({
     NetworkErrorEventArgs: NetworkErrorEventArgs,
     NetworkMissHeartBeatEventArgs: NetworkMissHeartBeatEventArgs,
     NetworkModule: NetworkModule,
-    adapter: index$b,
+    StreamNetChannel: StreamNetChannel,
+    WebNetSocket: WebNetSocket,
+    WebSocketChannel: WebSocketChannel,
+    adapter: index$f,
     cmd: cmd,
-    event: index$8,
-    handler: index$c,
-    helper: index$a,
+    event: index$d,
+    handler: index$g,
+    helper: index$e,
     message: message,
     netDecorator: netDecorator,
-    protobuf: index$9,
     resolveNetMessageSequence: resolveNetMessageSequence,
     resolveNetMessageType: resolveNetMessageType
 });
 
+/** 本地化语言类型枚举。 */
+var LanguageType;
+/*#__PURE__*/ (function (LanguageType) {
+    /** 未指定语言类型。 */
+    LanguageType[LanguageType["Unspecified"] = 0] = "Unspecified";
+    /** 南非荷兰语。 */
+    LanguageType[LanguageType["Afrikaans"] = 1] = "Afrikaans";
+    /** 阿尔巴尼亚语。 */
+    LanguageType[LanguageType["Albanian"] = 2] = "Albanian";
+    /** 阿拉伯语。 */
+    LanguageType[LanguageType["Arabic"] = 3] = "Arabic";
+    /** 巴斯克语。 */
+    LanguageType[LanguageType["Basque"] = 4] = "Basque";
+    /** 白俄罗斯语。 */
+    LanguageType[LanguageType["Belarusian"] = 5] = "Belarusian";
+    /** 保加利亚语。 */
+    LanguageType[LanguageType["Bulgarian"] = 6] = "Bulgarian";
+    /** 加泰罗尼亚语。 */
+    LanguageType[LanguageType["Catalan"] = 7] = "Catalan";
+    /** 简体中文。 */
+    LanguageType[LanguageType["ChineseSimplified"] = 8] = "ChineseSimplified";
+    /** 繁体中文。 */
+    LanguageType[LanguageType["ChineseTraditional"] = 9] = "ChineseTraditional";
+    /** 克罗地亚语。 */
+    LanguageType[LanguageType["Croatian"] = 10] = "Croatian";
+    /** 捷克语。 */
+    LanguageType[LanguageType["Czech"] = 11] = "Czech";
+    /** 丹麦语。 */
+    LanguageType[LanguageType["Danish"] = 12] = "Danish";
+    /** 荷兰语。 */
+    LanguageType[LanguageType["Dutch"] = 13] = "Dutch";
+    /** 英语。 */
+    LanguageType[LanguageType["English"] = 14] = "English";
+    /** 爱沙尼亚语。 */
+    LanguageType[LanguageType["Estonian"] = 15] = "Estonian";
+    /** 法罗语。 */
+    LanguageType[LanguageType["Faroese"] = 16] = "Faroese";
+    /** 芬兰语。 */
+    LanguageType[LanguageType["Finnish"] = 17] = "Finnish";
+    /** 法语。 */
+    LanguageType[LanguageType["French"] = 18] = "French";
+    /** 格鲁吉亚语。 */
+    LanguageType[LanguageType["Georgian"] = 19] = "Georgian";
+    /** 德语。 */
+    LanguageType[LanguageType["German"] = 20] = "German";
+    /** 希腊语。 */
+    LanguageType[LanguageType["Greek"] = 21] = "Greek";
+    /** 希伯来语。 */
+    LanguageType[LanguageType["Hebrew"] = 22] = "Hebrew";
+    /** 匈牙利语。 */
+    LanguageType[LanguageType["Hungarian"] = 23] = "Hungarian";
+    /** 冰岛语。 */
+    LanguageType[LanguageType["Icelandic"] = 24] = "Icelandic";
+    /** 印度尼西亚语。 */
+    LanguageType[LanguageType["Indonesian"] = 25] = "Indonesian";
+    /** 意大利语。 */
+    LanguageType[LanguageType["Italian"] = 26] = "Italian";
+    /** 日语。 */
+    LanguageType[LanguageType["Japanese"] = 27] = "Japanese";
+    /** 韩语。 */
+    LanguageType[LanguageType["Korean"] = 28] = "Korean";
+    /** 拉脱维亚语。 */
+    LanguageType[LanguageType["Latvian"] = 29] = "Latvian";
+    /** 立陶宛语。 */
+    LanguageType[LanguageType["Lithuanian"] = 30] = "Lithuanian";
+    /** 马其顿语。 */
+    LanguageType[LanguageType["Macedonian"] = 31] = "Macedonian";
+    /** 马拉雅拉姆语。 */
+    LanguageType[LanguageType["Malayalam"] = 32] = "Malayalam";
+    /** 挪威语。 */
+    LanguageType[LanguageType["Norwegian"] = 33] = "Norwegian";
+    /** 波斯语。 */
+    LanguageType[LanguageType["Persian"] = 34] = "Persian";
+    /** 波兰语。 */
+    LanguageType[LanguageType["Polish"] = 35] = "Polish";
+    /** 巴西葡萄牙语。 */
+    LanguageType[LanguageType["PortugueseBrazil"] = 36] = "PortugueseBrazil";
+    /** 葡萄牙葡萄牙语。 */
+    LanguageType[LanguageType["PortuguesePortugal"] = 37] = "PortuguesePortugal";
+    /** 罗马尼亚语。 */
+    LanguageType[LanguageType["Romanian"] = 38] = "Romanian";
+    /** 俄语。 */
+    LanguageType[LanguageType["Russian"] = 39] = "Russian";
+    /** 塞尔维亚-克罗地亚语。 */
+    LanguageType[LanguageType["SerboCroatian"] = 40] = "SerboCroatian";
+    /** 塞尔维亚西里尔字母。 */
+    LanguageType[LanguageType["SerbianCyrillic"] = 41] = "SerbianCyrillic";
+    /** 塞尔维亚拉丁字母。 */
+    LanguageType[LanguageType["SerbianLatin"] = 42] = "SerbianLatin";
+    /** 斯洛伐克语。 */
+    LanguageType[LanguageType["Slovak"] = 43] = "Slovak";
+    /** 斯洛文尼亚语。 */
+    LanguageType[LanguageType["Slovenian"] = 44] = "Slovenian";
+    /** 西班牙语。 */
+    LanguageType[LanguageType["Spanish"] = 45] = "Spanish";
+    /** 瑞典语。 */
+    LanguageType[LanguageType["Swedish"] = 46] = "Swedish";
+    /** 泰语。 */
+    LanguageType[LanguageType["Thai"] = 47] = "Thai";
+    /** 土耳其语。 */
+    LanguageType[LanguageType["Turkish"] = 48] = "Turkish";
+    /** 乌克兰语。 */
+    LanguageType[LanguageType["Ukrainian"] = 49] = "Ukrainian";
+    /** 越南语。 */
+    LanguageType[LanguageType["Vietnamese"] = 50] = "Vietnamese";
+})(LanguageType || (LanguageType = {}));
+
 class LocalizationLanguageChangedEventArgs extends FlFrameworkEventArgs {
-    _previousLanguage = 0 /* LanguageType.Unspecified */;
-    _currentLanguage = 0 /* LanguageType.Unspecified */;
+    _previousLanguage = LanguageType.Unspecified;
+    _currentLanguage = LanguageType.Unspecified;
     get previousLanguage() {
         return this._previousLanguage;
     }
@@ -13292,22 +17514,24 @@ class LocalizationLanguageChangedEventArgs extends FlFrameworkEventArgs {
         return eventArgs;
     }
     clear() {
-        this._previousLanguage = 0 /* LanguageType.Unspecified */;
-        this._currentLanguage = 0 /* LanguageType.Unspecified */;
+        this._previousLanguage = LanguageType.Unspecified;
+        this._currentLanguage = LanguageType.Unspecified;
     }
 }
 
+const VALID_LANGUAGE_VALUES = /*#__PURE__*/ new Set(Object.values(LanguageType).filter((value) => typeof value === "number"));
 class LocalizationModule extends FLFrameworkModule {
     _textMap = new Map();
     _languageChangedEventHandler = new FCEventHandler();
     _helper = null;
     _source = null;
     _storage = null;
-    _language = 0 /* LanguageType.Unspecified */;
-    _fallbackLanguage = 14 /* LanguageType.English */;
+    _language = LanguageType.Unspecified;
+    _fallbackLanguage = LanguageType.English;
+    _lifecycleEpoch = 0;
     languageChangedEvent = {
         add: (value) => {
-            this._languageChangedEventHandler.subscribe(value);
+            return this._languageChangedEventHandler.subscribe(value);
         },
         remove: (value) => {
             this._languageChangedEventHandler.unsubscribe(value);
@@ -13322,17 +17546,18 @@ class LocalizationModule extends FLFrameworkModule {
     update(elapseSeconds, realElapseSec) {
     }
     destroy() {
+        this._lifecycleEpoch++;
         this._textMap.clear();
         this._languageChangedEventHandler.clear();
         this._helper = null;
         this._source = null;
         this._storage = null;
-        this._language = 0 /* LanguageType.Unspecified */;
-        this._fallbackLanguage = 14 /* LanguageType.English */;
+        this._language = LanguageType.Unspecified;
+        this._fallbackLanguage = LanguageType.English;
     }
     setLocalizationHelper(helper) {
         this._helper = helper;
-        if (this._language === 0 /* LanguageType.Unspecified */) {
+        if (this._language === LanguageType.Unspecified) {
             this.useSystemLanguage(this._fallbackLanguage);
         }
     }
@@ -13344,21 +17569,21 @@ class LocalizationModule extends FLFrameworkModule {
     }
     useSystemLanguage(defaultLanguage) {
         const previousLanguage = this._language;
-        const systemLanguage = this._helper?.systemLanguageType ?? 0 /* LanguageType.Unspecified */;
-        if (systemLanguage !== 0 /* LanguageType.Unspecified */) {
+        const systemLanguage = this._helper?.systemLanguageType ?? LanguageType.Unspecified;
+        if (systemLanguage !== LanguageType.Unspecified) {
             this._language = systemLanguage;
         }
         else if (defaultLanguage !== undefined) {
             this._language = defaultLanguage;
         }
-        else if (this._language === 0 /* LanguageType.Unspecified */) {
+        else if (this._language === LanguageType.Unspecified) {
             this._language = this._fallbackLanguage;
         }
         this.emitLanguageChanged(previousLanguage, this._language);
         return this._language;
     }
     setLanguage(language) {
-        if (language === 0 /* LanguageType.Unspecified */) {
+        if (language === LanguageType.Unspecified) {
             this.useSystemLanguage(this._fallbackLanguage);
             return;
         }
@@ -13371,7 +17596,7 @@ class LocalizationModule extends FLFrameworkModule {
         this.ensureLanguage(language);
         const previousLanguage = this._language;
         this._fallbackLanguage = language;
-        if (this._language === 0 /* LanguageType.Unspecified */) {
+        if (this._language === LanguageType.Unspecified) {
             this._language = language;
         }
         this.emitLanguageChanged(previousLanguage, this._language);
@@ -13432,21 +17657,28 @@ class LocalizationModule extends FLFrameworkModule {
         if (!this._source) {
             throw new FlFrameworkException("Localization source is invalid.");
         }
+        const epoch = this._lifecycleEpoch;
         const resolvedLanguage = this.resolveLanguage(language);
         const texts = await Promise.resolve(this._source.loadTexts(resolvedLanguage));
         if (texts != null && !this.isLocalizationTextMap(texts)) {
             throw new FlFrameworkException("Localization texts must be a plain object map.");
         }
         const normalizedTexts = texts ?? {};
-        this.addTexts(resolvedLanguage, normalizedTexts, replace);
+        if (epoch === this._lifecycleEpoch) {
+            this.addTexts(resolvedLanguage, normalizedTexts, replace);
+        }
         return normalizedTexts;
     }
     reloadCurrentLanguageTextsAsync(replace = true) {
         return this.loadTextsAsync(this._language, replace);
     }
     async restoreLanguageAsync(defaultLanguage) {
+        const epoch = this._lifecycleEpoch;
         const storedLanguage = await Promise.resolve(this._storage?.loadLanguage() ?? null);
-        if (storedLanguage != null && this.isLanguageValue(storedLanguage) && storedLanguage !== 0 /* LanguageType.Unspecified */) {
+        if (epoch !== this._lifecycleEpoch) {
+            return this._language;
+        }
+        if (storedLanguage != null && this.isLanguageValue(storedLanguage) && storedLanguage !== LanguageType.Unspecified) {
             this.setLanguage(storedLanguage);
             return this._language;
         }
@@ -13454,16 +17686,16 @@ class LocalizationModule extends FLFrameworkModule {
         return this._language;
     }
     async persistLanguageAsync() {
-        if (!this._storage || this._language === 0 /* LanguageType.Unspecified */) {
+        if (!this._storage || this._language === LanguageType.Unspecified) {
             return;
         }
         await Promise.resolve(this._storage.saveLanguage(this._language));
     }
     resolveLanguage(language) {
-        if (language !== undefined && language !== 0 /* LanguageType.Unspecified */) {
+        if (language !== undefined && language !== LanguageType.Unspecified) {
             return language;
         }
-        if (this._language !== 0 /* LanguageType.Unspecified */) {
+        if (this._language !== LanguageType.Unspecified) {
             return this._language;
         }
         return this.useSystemLanguage(this._fallbackLanguage);
@@ -13504,7 +17736,7 @@ class LocalizationModule extends FLFrameworkModule {
         });
     }
     ensureLanguage(language) {
-        if (!this.isLanguageValue(language) || language === 0 /* LanguageType.Unspecified */) {
+        if (!this.isLanguageValue(language) || language === LanguageType.Unspecified) {
             throw new FlFrameworkException("Language type is invalid.");
         }
     }
@@ -13522,7 +17754,7 @@ class LocalizationModule extends FLFrameworkModule {
         ReferencePool.release(eventArgs);
     }
     isLanguageValue(language) {
-        return Number.isInteger(language) && language >= 0 /* LanguageType.Unspecified */ && language <= 50 /* LanguageType.Vietnamese */;
+        return VALID_LANGUAGE_VALUES.has(language);
     }
     isLocalizationTextMap(texts) {
         if (typeof texts !== "object" || texts == null || Array.isArray(texts)) {
@@ -13532,7 +17764,7 @@ class LocalizationModule extends FLFrameworkModule {
     }
 }
 
-var index$6 = /*#__PURE__*/Object.freeze({
+var index$b = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs
 });
@@ -13562,6 +17794,10 @@ class RemoteLocalizationSource {
     _transform;
     _requestInit;
     _fetcher;
+    _httpModule;
+    _httpBackend;
+    _headers;
+    _timeoutMs;
     constructor(options) {
         if (!options?.urlBuilder) {
             throw new FlFrameworkException("Localization remote urlBuilder is invalid.");
@@ -13569,30 +17805,78 @@ class RemoteLocalizationSource {
         this._urlBuilder = options.urlBuilder;
         this._transform = options.transform ?? ((data) => data);
         this._requestInit = options.requestInit;
-        this._fetcher = options.fetcher ?? this.resolveDefaultFetcher();
+        this._httpModule = options.httpModule;
+        this._httpBackend = options.httpBackend;
+        this._headers = options.headers;
+        this._timeoutMs = options.timeoutMs;
+        if (!this._httpModule && !this._httpBackend) {
+            this._fetcher = options.fetcher ?? this.resolveDefaultFetcher();
+        }
+        else {
+            this._fetcher = options.fetcher;
+        }
     }
     async loadTexts(language) {
         const url = this._urlBuilder(language);
-        const response = await this._fetcher(url, this._requestInit);
-        if (!response.ok) {
-            throw new FlFrameworkException(`Localization request failed: ${response.status} ${response.statusText}`);
-        }
-        const data = await response.json();
+        const data = await this.fetchRawData(url);
         const texts = this._transform(data, language) ?? null;
         if (texts != null && (typeof texts !== "object" || Array.isArray(texts))) {
             throw new FlFrameworkException("Localization remote texts are invalid.");
         }
         return texts;
     }
+    async fetchRawData(url) {
+        if (this._httpModule) {
+            const result = await this._httpModule.getResult(url, "json", this._headers, this._timeoutMs);
+            try {
+                if (result.status !== HttpCodeEnum.SUCCESS) {
+                    throw new FlFrameworkException(`Localization request failed: ${result.httpStatus ?? result.status} ${result.statusText}`);
+                }
+                return result.data;
+            }
+            finally {
+                ReferencePool.release(result);
+            }
+        }
+        if (this._httpBackend) {
+            const rawExecution = this._httpBackend.send({
+                url,
+                method: "GET",
+                responseType: "json",
+                headers: this._headers ? { ...this._headers } : {},
+                timeoutMs: this._timeoutMs ?? 0
+            });
+            const response = isExecution(rawExecution)
+                ? await rawExecution.promise
+                : await rawExecution;
+            if (response.status !== HttpCodeEnum.SUCCESS) {
+                throw new FlFrameworkException(`Localization request failed: ${response.httpStatus ?? response.status} ${response.statusText}`);
+            }
+            return response.data;
+        }
+        const fetcher = this._fetcher ?? this.resolveDefaultFetcher();
+        const response = await fetcher(url, this._requestInit);
+        if (!response.ok) {
+            throw new FlFrameworkException(`Localization request failed: ${response.status} ${response.statusText}`);
+        }
+        return response.json();
+    }
     resolveDefaultFetcher() {
-        if (typeof fetch !== "function") {
+        const globalFetch = globalThis.fetch;
+        if (typeof globalFetch !== "function") {
             throw new FlFrameworkException("Localization fetcher is invalid.");
         }
-        return fetch;
+        return globalFetch.bind(globalThis);
     }
 }
+function isExecution(value) {
+    return typeof value === "object"
+        && value !== null
+        && "promise" in value
+        && typeof value.promise?.then === "function";
+}
 
-var index$5 = /*#__PURE__*/Object.freeze({
+var index$a = /*#__PURE__*/Object.freeze({
     __proto__: null,
     JsonLocalizationSource: JsonLocalizationSource,
     RemoteLocalizationSource: RemoteLocalizationSource
@@ -13604,31 +17888,41 @@ class BrowserLocalizationStorage {
         this._storageKey = _storageKey;
     }
     loadLanguage() {
-        if (typeof localStorage === "undefined") {
+        try {
+            if (typeof localStorage === "undefined") {
+                return null;
+            }
+            const rawValue = localStorage.getItem(this._storageKey);
+            if (rawValue == null || rawValue === "") {
+                return null;
+            }
+            const language = Number(rawValue);
+            if (Number.isNaN(language)) {
+                return null;
+            }
+            if (language < LanguageType.Unspecified || language > LanguageType.Vietnamese) {
+                return null;
+            }
+            return language;
+        }
+        catch {
             return null;
         }
-        const rawValue = localStorage.getItem(this._storageKey);
-        if (rawValue == null || rawValue === "") {
-            return null;
-        }
-        const language = Number(rawValue);
-        if (Number.isNaN(language)) {
-            return null;
-        }
-        if (language < 0 /* LanguageType.Unspecified */ || language > 50 /* LanguageType.Vietnamese */) {
-            return null;
-        }
-        return language;
     }
     saveLanguage(language) {
-        if (typeof localStorage === "undefined") {
-            return;
+        try {
+            if (typeof localStorage === "undefined") {
+                return;
+            }
+            localStorage.setItem(this._storageKey, String(language));
         }
-        localStorage.setItem(this._storageKey, String(language));
+        catch {
+            // Ignore storage access errors in restricted/sandboxed environments.
+        }
     }
 }
 
-var index$4 = /*#__PURE__*/Object.freeze({
+var index$9 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage
 });
@@ -13638,16 +17932,5454 @@ var index$4 = /*#__PURE__*/Object.freeze({
  * 包含语言枚举、本地化模块、事件参数以及数据源和存储扩展点。
  */
 
-var index$3 = /*#__PURE__*/Object.freeze({
+var index$8 = /*#__PURE__*/Object.freeze({
     __proto__: null,
     BrowserLocalizationStorage: BrowserLocalizationStorage,
     JsonLocalizationSource: JsonLocalizationSource,
+    get LanguageType () { return LanguageType; },
     LocalizationLanguageChangedEventArgs: LocalizationLanguageChangedEventArgs,
     LocalizationModule: LocalizationModule,
     RemoteLocalizationSource: RemoteLocalizationSource,
-    event: index$6,
-    sources: index$5,
-    storage: index$4
+    event: index$b,
+    sources: index$a,
+    storage: index$9
+});
+
+function createMissingModuleSection(context, id, title, moduleName) {
+    return {
+        capturedAt: context.capturedAt,
+        data: {
+            initialized: false,
+            moduleName
+        },
+        id,
+        metrics: [
+            { label: "已初始化", name: "initialized", value: false }
+        ],
+        title
+    };
+}
+function createSection(context, id, title, metrics, data, issues = []) {
+    return {
+        capturedAt: context.capturedAt,
+        data,
+        id,
+        issues: issues.length > 0 ? issues : undefined,
+        metrics,
+        title
+    };
+}
+function createIssue(context, id, source, severity, message, details) {
+    return {
+        details,
+        id,
+        message,
+        severity,
+        source,
+        timestamp: context.capturedAt
+    };
+}
+function createFrameworkDiagnosticsProvider() {
+    return {
+        id: "framework",
+        title: "Framework",
+        capture(context) {
+            const snapshot = FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot();
+            return createSection(context, "framework", "Framework", [
+                { label: "模块数量", name: "moduleCount", value: snapshot.moduleCount }
+            ], snapshot);
+        }
+    };
+}
+function createAssetDiagnosticsProvider() {
+    return {
+        id: "asset",
+        title: "Asset",
+        capture(context) {
+            const assetModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("asset");
+            if (!assetModule) {
+                return createMissingModuleSection(context, "asset", "Asset", "FLAssetModule");
+            }
+            const snapshot = assetModule.dumpDiagnosticsSnapshot({
+                activeOnly: context.options.activeAssetsOnly,
+                includeHistorySummary: true,
+                includeReleasedHistory: context.options.includeAssetHistory
+            });
+            const issues = [];
+            if (snapshot.backendRetainedIdleAssetKeys.length > 0) {
+                issues.push(createIssue(context, "asset.backend_retained_idle", "Asset", "warning", "Some assets have no logical owners but are still retained by the engine backend.", { assetKeys: snapshot.backendRetainedIdleAssetKeys.slice(0, 16), count: snapshot.backendRetainedIdleAssetKeys.length }));
+            }
+            if (snapshot.unloadBlockedBundleNames.length > 0) {
+                issues.push(createIssue(context, "asset.bundle_unload_blocked", "Asset", "warning", "Some loaded bundles cannot be unloaded because retained asset records still exist.", { bundleNames: snapshot.unloadBlockedBundleNames.slice(0, 16), count: snapshot.unloadBlockedBundleNames.length }));
+            }
+            return createSection(context, "asset", "Asset", [
+                { label: "资源记录", name: "assetCount", value: snapshot.summary.assetCount },
+                { label: "当前记录", name: "currentRecordCount", value: snapshot.summary.currentRecordCount },
+                { label: "历史记录", name: "historyRecordCount", value: snapshot.summary.historyRecordCount },
+                { label: "持有资源", name: "retainedAssetCount", value: snapshot.summary.retainedAssetCount },
+                { label: "空闲资源", name: "idleAssetCount", value: snapshot.summary.idleAssetCount },
+                { label: "Bundle", name: "bundleCount", value: snapshot.summary.bundleCount },
+                { label: "作用域", name: "scopeCount", value: snapshot.summary.scopeCount },
+                { label: "卸载阻塞 Bundle", name: "unloadBlockedBundleCount", value: snapshot.unloadBlockedBundleNames.length }
+            ], snapshot, issues);
+        }
+    };
+}
+function createUIDiagnosticsProvider() {
+    return {
+        id: "ui",
+        title: "UI",
+        capture(context) {
+            const uiModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("ui");
+            if (!uiModule) {
+                return createMissingModuleSection(context, "ui", "UI", "UIModule");
+            }
+            const snapshot = uiModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (snapshot.releaseOnLoadUICtrlCount > 0) {
+                issues.push(createIssue(context, "ui.release_on_load_pending", "UI", "warning", "Some UI controls are queued to close immediately after their async load completes.", { uiIds: snapshot.releaseOnLoadUIIds.slice(0, 16), count: snapshot.releaseOnLoadUICtrlCount }));
+            }
+            return createSection(context, "ui", "UI", [
+                { label: "UI 分组", name: "uiGroupCount", value: snapshot.uiGroupCount },
+                { label: "已加载 UI", name: "loadedUICtrlCount", value: snapshot.loadedUICtrlCount },
+                { label: "加载中 UI", name: "loadingUICtrlCount", value: snapshot.loadingUICtrlCount },
+                { label: "待加载后关闭", name: "releaseOnLoadUICtrlCount", value: snapshot.releaseOnLoadUICtrlCount },
+                { label: "Freeze 后端", name: "freezeBackendReady", value: snapshot.freezeBackendReady }
+            ], snapshot, issues);
+        }
+    };
+}
+function createEntityDiagnosticsProvider() {
+    return {
+        id: "entity",
+        title: "Entity",
+        capture(context) {
+            const entityModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("entity");
+            if (!entityModule) {
+                return createMissingModuleSection(context, "entity", "Entity", "EntityModule");
+            }
+            const snapshot = entityModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (snapshot.releaseOnLoadEntityCount > 0) {
+                issues.push(createIssue(context, "entity.release_on_load_pending", "Entity", "warning", "Some entities are queued to hide immediately after their async load completes.", { entityIds: snapshot.releaseOnLoadEntityIds.slice(0, 16), count: snapshot.releaseOnLoadEntityCount }));
+            }
+            const entityIdSet = new Set(snapshot.entities.map((entity) => entity.entityId));
+            const orphanEntityIds = snapshot.entities
+                .filter((entity) => entity.parentEntityId != null && !entityIdSet.has(entity.parentEntityId))
+                .map((entity) => entity.entityId);
+            const brokenChildEntityIds = snapshot.entities
+                .filter((entity) => entity.childEntityIds.some((childId) => !entityIdSet.has(childId)))
+                .map((entity) => entity.entityId);
+            if (orphanEntityIds.length > 0) {
+                issues.push(createIssue(context, "entity.parent_missing", "Entity", "warning", "Some entities reference a parent entity that is not loaded.", { entityIds: orphanEntityIds.slice(0, 16), count: orphanEntityIds.length }));
+            }
+            if (brokenChildEntityIds.length > 0) {
+                issues.push(createIssue(context, "entity.child_missing", "Entity", "warning", "Some entities reference child entities that are not loaded.", { entityIds: brokenChildEntityIds.slice(0, 16), count: brokenChildEntityIds.length }));
+            }
+            return createSection(context, "entity", "Entity", [
+                { label: "实体分组", name: "entityGroupCount", value: snapshot.entityGroupCount },
+                { label: "已加载实体", name: "entityCount", value: snapshot.entityCount },
+                { label: "加载中实体", name: "loadingEntityCount", value: snapshot.loadingEntityCount },
+                { label: "待加载后隐藏", name: "releaseOnLoadEntityCount", value: snapshot.releaseOnLoadEntityCount }
+            ], snapshot, issues);
+        }
+    };
+}
+function createProcedureDiagnosticsProvider() {
+    return {
+        id: "procedure",
+        title: "Procedure",
+        capture(context) {
+            const procedureModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("procedure");
+            if (!procedureModule) {
+                return createMissingModuleSection(context, "procedure", "Procedure", "ProcedureModule");
+            }
+            const snapshot = procedureModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (!snapshot.initialized) {
+                issues.push(createIssue(context, "procedure.not_initialized", "Procedure", "warning", "ProcedureModule is created but has not been initialized with any procedure states."));
+            }
+            else if (!snapshot.running) {
+                issues.push(createIssue(context, "procedure.not_running", "Procedure", "warning", "ProcedureModule is initialized but the procedure FSM is not running."));
+            }
+            else if (!snapshot.currentProcedureName) {
+                issues.push(createIssue(context, "procedure.current_missing", "Procedure", "error", "ProcedureModule is running but no current procedure is reported."));
+            }
+            return createSection(context, "procedure", "Procedure", [
+                { label: "已初始化", name: "initialized", value: snapshot.initialized },
+                { label: "运行中", name: "running", value: snapshot.running },
+                { label: "流程数量", name: "procedureCount", value: snapshot.procedureCount },
+                { label: "当前流程", name: "currentProcedureName", value: snapshot.currentProcedureName ?? "-" },
+                { label: "停留时间", name: "currentProcedureStayTime", unit: "s", value: Number(snapshot.currentProcedureStayTime.toFixed(2)) }
+            ], snapshot, issues);
+        }
+    };
+}
+function createNetworkDiagnosticsProvider() {
+    return {
+        id: "network",
+        title: "Network",
+        capture(context) {
+            const networkModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("network");
+            if (!networkModule) {
+                return createMissingModuleSection(context, "network", "Network", "NetworkModule");
+            }
+            const snapshot = networkModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            if (snapshot.pendingReconnectCount > 0) {
+                issues.push(createIssue(context, "network.pending_reconnect", "Network", "warning", "Some network channels are waiting for reconnect.", { reconnects: snapshot.pendingReconnects.slice(0, 8), count: snapshot.pendingReconnectCount }));
+            }
+            const erroredChannels = snapshot.channels.filter((channel) => channel.lastErrorCode != null);
+            if (erroredChannels.length > 0) {
+                issues.push(createIssue(context, "network.channel_error", "Network", "warning", "Some network channels have recorded errors.", {
+                    channels: erroredChannels.slice(0, 8).map((channel) => ({
+                        channelId: channel.channelId,
+                        errorCode: channel.lastErrorCode,
+                        errorMessage: channel.lastErrorMessage
+                    })),
+                    count: erroredChannels.length
+                }));
+            }
+            const inactiveActiveChannels = snapshot.channels
+                .filter((channel) => channel.active && !channel.isConnected && !channel.isConnecting && !channel.pendingReconnect)
+                .map((channel) => channel.channelId);
+            if (inactiveActiveChannels.length > 0) {
+                issues.push(createIssue(context, "network.active_channel_disconnected", "Network", "warning", "Some active network channels are disconnected and not currently reconnecting.", { channelIds: inactiveActiveChannels.slice(0, 16), count: inactiveActiveChannels.length }));
+            }
+            return createSection(context, "network", "Network", [
+                { label: "通道数量", name: "channelCount", value: snapshot.channelCount },
+                { label: "待重连", name: "pendingReconnectCount", value: snapshot.pendingReconnectCount },
+                { label: "重连策略", name: "reconnectPolicyEnabled", value: snapshot.reconnectPolicyEnabled }
+            ], snapshot, issues);
+        }
+    };
+}
+function createObjectPoolDiagnosticsProvider() {
+    return {
+        id: "objectPool",
+        title: "Object Pool",
+        capture(context) {
+            const objectPoolModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("objectPool");
+            if (!objectPoolModule) {
+                return createMissingModuleSection(context, "objectPool", "Object Pool", "FLObjectPoolModule");
+            }
+            const snapshot = objectPoolModule.dumpDiagnosticsSnapshot();
+            const issues = [];
+            const overCapacityPools = snapshot.pools.filter((pool) => pool.capacity > 0 && pool.count > pool.capacity);
+            if (overCapacityPools.length > 0) {
+                issues.push(createIssue(context, "object_pool.over_capacity", "ObjectPool", "warning", "Some object pools contain more objects than their configured capacity.", {
+                    pools: overCapacityPools.slice(0, 8).map((pool) => ({
+                        capacity: pool.capacity,
+                        count: pool.count,
+                        fullName: pool.fullName
+                    })),
+                    count: overCapacityPools.length
+                }));
+            }
+            return createSection(context, "objectPool", "Object Pool", [
+                { label: "对象池", name: "poolCount", value: snapshot.poolCount },
+                { label: "对象总数", name: "objectCount", value: snapshot.objectCount },
+                { label: "可释放对象", name: "canReleaseObjectCount", value: snapshot.canReleaseObjectCount }
+            ], snapshot, issues);
+        }
+    };
+}
+function createTimerDiagnosticsProvider() {
+    return {
+        id: "timer",
+        title: "Timer",
+        capture(context) {
+            const timerModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("timer");
+            if (!timerModule) {
+                return createMissingModuleSection(context, "timer", "Timer", "TimerModule");
+            }
+            const snapshot = timerModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "timer", "Timer", [
+                { label: "活动定时器", name: "activeCount", value: snapshot.activeCount },
+                { label: "对象池节点", name: "pooledNodeCount", value: snapshot.pooledNodeCount },
+                { label: "全局暂停", name: "isPaused", value: snapshot.isPaused },
+                { label: "全局倍率", name: "timeScale", value: snapshot.timeScale }
+            ], snapshot);
+        }
+    };
+}
+function createAudioDiagnosticsProvider() {
+    return {
+        id: "audio",
+        title: "Audio",
+        capture(context) {
+            const audioModule = FLFrameworkLaunch.tryGetModuleByDiagnosticId("audio");
+            if (!audioModule) {
+                return createMissingModuleSection(context, "audio", "Audio", "AudioModule");
+            }
+            const snapshot = audioModule.dumpDiagnosticsSnapshot();
+            return createSection(context, "audio", "Audio", [
+                { label: "后端", name: "backendName", value: snapshot.backendName },
+                { label: "活动实例", name: "activeInstanceCount", value: snapshot.activeInstanceCount },
+                { label: "当前 BGM", name: "activeBgmKey", value: snapshot.activeBgmKey ?? "-" },
+                { label: "BGM 栈深", name: "bgmStackDepth", value: snapshot.bgmStackDepth }
+            ], snapshot);
+        }
+    };
+}
+function createDefaultRuntimeDiagnosticsProviders() {
+    return [
+        createFrameworkDiagnosticsProvider(),
+        createAssetDiagnosticsProvider(),
+        createUIDiagnosticsProvider(),
+        createEntityDiagnosticsProvider(),
+        createProcedureDiagnosticsProvider(),
+        createNetworkDiagnosticsProvider(),
+        createObjectPoolDiagnosticsProvider()
+    ];
+}
+
+function captureRuntimeMemorySnapshot() {
+    const performanceWithMemory = globalThis.performance;
+    const browserMemory = performanceWithMemory?.memory;
+    if (browserMemory) {
+        return {
+            jsHeapSizeLimit: browserMemory.jsHeapSizeLimit,
+            source: "performance.memory",
+            supported: true,
+            totalJSHeapSize: browserMemory.totalJSHeapSize,
+            usedJSHeapSize: browserMemory.usedJSHeapSize
+        };
+    }
+    const processLike = globalThis.process;
+    const memoryUsage = processLike?.memoryUsage;
+    if (typeof memoryUsage === "function") {
+        const memory = memoryUsage();
+        return {
+            arrayBuffers: memory.arrayBuffers,
+            external: memory.external,
+            heapTotal: memory.heapTotal,
+            heapUsed: memory.heapUsed,
+            rss: memory.rss,
+            source: "process.memoryUsage",
+            supported: true
+        };
+    }
+    return {
+        source: "unsupported",
+        supported: false
+    };
+}
+
+/**
+ * 运行时诊断模块。
+ * 负责无副作用采集框架、资源、UI、实体、网络、对象池与内存等运行态快照。
+ */
+class RuntimeDiagnosticsModule extends FLFrameworkModule {
+    _providerMap = new Map();
+    _sequence = 0;
+    _startTime = Date.now();
+    get providerCount() {
+        return this._providerMap.size;
+    }
+    init() {
+        this._providerMap.clear();
+        this._sequence = 0;
+        this._startTime = Date.now();
+        for (const provider of createDefaultRuntimeDiagnosticsProviders()) {
+            this.registerProvider(provider);
+        }
+    }
+    destroy() {
+        this._providerMap.clear();
+    }
+    update(_elapseSeconds, _realElapseSec) { }
+    registerProvider(provider) {
+        if (!provider?.id) {
+            throw new FlFrameworkException("Runtime diagnostics provider is invalid.");
+        }
+        if (this._providerMap.has(provider.id)) {
+            return false;
+        }
+        this._providerMap.set(provider.id, provider);
+        return true;
+    }
+    unregisterProvider(providerId) {
+        if (!providerId) {
+            throw new FlFrameworkException("Runtime diagnostics provider id is invalid.");
+        }
+        return this._providerMap.delete(providerId);
+    }
+    getProviderIds(outList) {
+        outList = outList || [];
+        outList.length = 0;
+        outList.push(...this._providerMap.keys());
+        outList.sort((a, b) => a.localeCompare(b));
+        return outList;
+    }
+    captureSnapshot(options) {
+        const capturedAt = Date.now();
+        const sequence = ++this._sequence;
+        const context = {
+            capturedAt,
+            options: {
+                activeAssetsOnly: options?.activeAssetsOnly ?? false,
+                includeAssetHistory: options?.includeAssetHistory ?? true
+            },
+            sequence,
+            uptimeMs: Math.max(0, capturedAt - this._startTime)
+        };
+        const sections = [];
+        const issues = [];
+        for (const provider of this._providerMap.values()) {
+            try {
+                const section = provider.capture(context);
+                if (!section) {
+                    continue;
+                }
+                sections.push(section);
+                if (section.issues?.length) {
+                    issues.push(...section.issues);
+                }
+            }
+            catch (error) {
+                issues.push(this.createProviderErrorIssue(provider.id, capturedAt, error));
+            }
+        }
+        return {
+            capturedAt,
+            framework: FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot(),
+            issues,
+            memory: captureRuntimeMemorySnapshot(),
+            sections,
+            sequence,
+            uptimeMs: context.uptimeMs
+        };
+    }
+    createProviderErrorIssue(providerId, timestamp, error) {
+        return {
+            details: error,
+            id: `diagnostics.provider.${providerId}.capture_failed`,
+            message: error instanceof Error ? error.message : String(error),
+            severity: "error",
+            source: providerId,
+            timestamp
+        };
+    }
+}
+
+var index$7 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    RuntimeDiagnosticsModule: RuntimeDiagnosticsModule,
+    captureRuntimeMemorySnapshot: captureRuntimeMemorySnapshot,
+    createAssetDiagnosticsProvider: createAssetDiagnosticsProvider,
+    createAudioDiagnosticsProvider: createAudioDiagnosticsProvider,
+    createDefaultRuntimeDiagnosticsProviders: createDefaultRuntimeDiagnosticsProviders,
+    createEntityDiagnosticsProvider: createEntityDiagnosticsProvider,
+    createFrameworkDiagnosticsProvider: createFrameworkDiagnosticsProvider,
+    createNetworkDiagnosticsProvider: createNetworkDiagnosticsProvider,
+    createObjectPoolDiagnosticsProvider: createObjectPoolDiagnosticsProvider,
+    createProcedureDiagnosticsProvider: createProcedureDiagnosticsProvider,
+    createTimerDiagnosticsProvider: createTimerDiagnosticsProvider,
+    createUIDiagnosticsProvider: createUIDiagnosticsProvider
+});
+
+/**
+ * 存储层级类型。
+ */
+var StorageScopeType;
+/*#__PURE__*/ (function (StorageScopeType) {
+    /** 全局级，适合设备设置、画质、音量等不绑定账号的数据。 */
+    StorageScopeType["Global"] = "global";
+    /** 账号级，适合登录令牌、账号偏好、服务器列表等数据。 */
+    StorageScopeType["Account"] = "account";
+    /** 角色级，适合角色设置、存档快照、玩法进度等数据。 */
+    StorageScopeType["Character"] = "character";
+    /** 会话级，适合一次运行或一次登录周期内的临时数据。 */
+    StorageScopeType["Session"] = "session";
+    /** 自定义级，适合项目侧扩展分区。 */
+    StorageScopeType["Custom"] = "custom";
+})(StorageScopeType || (StorageScopeType = {}));
+/**
+ * 存储层级便捷工厂。
+ */
+const StorageScopes = /*#__PURE__*/ Object.freeze({
+    /**
+     * 创建全局级上下文。
+     *
+     * @param options 附加层级参数。
+     * @returns 全局级上下文。
+     */
+    global(options = {}) {
+        return { ...options, scope: StorageScopeType.Global };
+    },
+    /**
+     * 创建账号级上下文。
+     *
+     * @param accountId 账号编号。
+     * @param options 附加层级参数。
+     * @returns 账号级上下文。
+     */
+    account(accountId, options = {}) {
+        return { ...options, scope: StorageScopeType.Account, accountId };
+    },
+    /**
+     * 创建角色级上下文。
+     *
+     * @param accountId 账号编号。
+     * @param characterId 角色编号。
+     * @param options 附加层级参数。
+     * @returns 角色级上下文。
+     */
+    character(accountId, characterId, options = {}) {
+        return { ...options, scope: StorageScopeType.Character, accountId, characterId };
+    },
+    /**
+     * 创建角色级上下文，使用 roleId 命名。
+     *
+     * @param accountId 账号编号。
+     * @param roleId 角色编号。
+     * @param options 附加层级参数。
+     * @returns 角色级上下文。
+     */
+    role(accountId, roleId, options = {}) {
+        return { ...options, scope: StorageScopeType.Character, accountId, roleId };
+    },
+    /**
+     * 创建会话级上下文。
+     *
+     * @param sessionId 会话编号。
+     * @param options 附加层级参数。
+     * @returns 会话级上下文。
+     */
+    session(sessionId, options = {}) {
+        return { ...options, scope: StorageScopeType.Session, sessionId };
+    },
+    /**
+     * 创建自定义层级上下文。
+     *
+     * @param segments 自定义层级分段。
+     * @param options 附加层级参数。
+     * @returns 自定义层级上下文。
+     */
+    custom(segments = [], options = {}) {
+        return { ...options, scope: StorageScopeType.Custom, segments };
+    },
+    /**
+     * 创建命名层级上下文。
+     *
+     * @param scope 自定义层级名称。
+     * @param options 附加层级参数。
+     * @returns 命名层级上下文。
+     */
+    named(scope, options = {}) {
+        return { ...options, scope };
+    }
+});
+
+/**
+ * 内存键值存储后端。
+ */
+class MemoryStorageBackend {
+    _items = new Map();
+    getItem(key) {
+        return this._items.get(key) ?? null;
+    }
+    setItem(key, value) {
+        this._items.set(key, value);
+    }
+    removeItem(key) {
+        this._items.delete(key);
+    }
+    clear() {
+        this._items.clear();
+    }
+    getAllKeys() {
+        return Array.from(this._items.keys());
+    }
+}
+
+/**
+ * 浏览器 localStorage 键值存储后端。
+ */
+class BrowserLocalStorageBackend {
+    _options;
+    _memory = new MemoryStorageBackend();
+    constructor(_options = {}) {
+        this._options = _options;
+    }
+    getItem(key) {
+        const storage = this.resolveStorage();
+        return storage ? storage.getItem(key) : this.resolveMemory()?.getItem(key) ?? null;
+    }
+    setItem(key, value) {
+        const storage = this.resolveStorage();
+        if (storage) {
+            storage.setItem(key, value);
+            return;
+        }
+        this.resolveMemory()?.setItem(key, value);
+    }
+    removeItem(key) {
+        const storage = this.resolveStorage();
+        if (storage) {
+            storage.removeItem(key);
+            return;
+        }
+        this.resolveMemory()?.removeItem(key);
+    }
+    clear() {
+        const storage = this.resolveStorage();
+        if (storage) {
+            storage.clear?.();
+            return;
+        }
+        this.resolveMemory()?.clear();
+    }
+    getAllKeys() {
+        const storage = this.resolveStorage();
+        if (!storage) {
+            return this.resolveMemory()?.getAllKeys() ?? [];
+        }
+        const keys = [];
+        if (typeof storage.key === "function") {
+            const length = storage.length ?? 0;
+            for (let i = 0; i < length; i++) {
+                const key = storage.key(i);
+                if (key != null) {
+                    keys.push(key);
+                }
+            }
+            return keys;
+        }
+        const reserved = new Set(["length", "key", "getItem", "setItem", "removeItem", "clear"]);
+        for (const prop of Object.keys(storage)) {
+            if (!reserved.has(prop) && typeof storage[prop] !== "function") {
+                keys.push(prop);
+            }
+        }
+        return keys;
+    }
+    resolveStorage() {
+        if (this._options.storage) {
+            return this._options.storage;
+        }
+        try {
+            const storage = globalThis.localStorage;
+            if (storage) {
+                return storage;
+            }
+        }
+        catch {
+            // Some hosts throw when localStorage is probed.
+        }
+        return null;
+    }
+    resolveMemory() {
+        return this._options.fallbackToMemory === false ? null : this._memory;
+    }
+}
+
+/**
+ * 基于宿主 hook 的键值存储后端。
+ */
+class HookStorageBackend {
+    _hooks;
+    _name;
+    constructor(_hooks, options = {}) {
+        this._hooks = _hooks;
+        this._name = options.name ?? "HookStorageBackend";
+    }
+    getItem(key) {
+        this.ensureHook("getItem", this._hooks.getItem);
+        return this._hooks.getItem(key);
+    }
+    setItem(key, value) {
+        this.ensureHook("setItem", this._hooks.setItem);
+        this._hooks.setItem(key, value);
+    }
+    removeItem(key) {
+        this.ensureHook("removeItem", this._hooks.removeItem);
+        this._hooks.removeItem(key);
+    }
+    clear() {
+        this.ensureHook("clear", this._hooks.clear);
+        this._hooks.clear();
+    }
+    getAllKeys() {
+        this.ensureHook("getAllKeys", this._hooks.getAllKeys);
+        return this._hooks.getAllKeys();
+    }
+    ensureHook(name, hook) {
+        if (typeof hook !== "function") {
+            throw new FlFrameworkException(`${this._name} missing ${name} hook.`);
+        }
+    }
+}
+
+/**
+ * 分级键值存储模块。
+ */
+class StorageModule extends FLFrameworkModule {
+    _backend = new MemoryStorageBackend();
+    _namespace = "fl-framework";
+    _defaultScope = { scope: StorageScopeType.Global };
+    /**
+     * 当前默认命名空间。
+     *
+     * @returns 命名空间。
+     */
+    get namespace() {
+        return this._namespace;
+    }
+    /**
+     * 当前存储后端。
+     *
+     * @returns 存储后端。
+     */
+    get backend() {
+        return this._backend;
+    }
+    /**
+     * 更新存储模块。
+     *
+     * @param _elapseSeconds 逻辑帧间隔。
+     * @param _realElapseSec 真实帧间隔。
+     */
+    update(_elapseSeconds, _realElapseSec) {
+    }
+    /**
+     * 销毁模块并恢复默认内存后端。
+     */
+    destroy() {
+        this._backend = new MemoryStorageBackend();
+        this._namespace = "fl-framework";
+        this._defaultScope = { scope: StorageScopeType.Global };
+    }
+    /**
+     * 设置存储后端。
+     * @param backend 存储后端。
+     */
+    setBackend(backend) {
+        if (!backend) {
+            throw new FlFrameworkException("Storage backend is invalid.");
+        }
+        this._backend = backend;
+    }
+    /**
+     * 设置默认命名空间。
+     * @param namespace 命名空间。
+     */
+    setNamespace(namespace) {
+        this._namespace = this.normalizePart(namespace, "Storage namespace is invalid.");
+    }
+    /**
+     * 设置默认层级上下文。
+     * @param context 默认层级上下文。
+     */
+    setDefaultScope(context) {
+        this._defaultScope = { ...this.toScopeContext(context) };
+    }
+    /**
+     * 解析完整后端键。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @returns 完整后端键信息。
+     */
+    resolveKey(key, context) {
+        const sourceKey = this.normalizePart(key, "Storage key is invalid.");
+        const mergedContext = this.mergeContext(context);
+        const namespace = this.normalizePart(mergedContext.namespace ?? this._namespace, "Storage namespace is invalid.");
+        const scopeParts = this.resolveScopeParts(mergedContext);
+        const scopePrefix = `${namespace}:${scopeParts.map((part) => this.encodePart(part)).join(":")}`;
+        return {
+            fullKey: `${scopePrefix}:${this.encodePart(sourceKey)}`,
+            namespace,
+            scopePrefix: `${scopePrefix}:`,
+            sourceKey,
+            scopeParts
+        };
+    }
+    /**
+     * 读取字符串值。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @returns 字符串值；不存在时返回 null。
+     */
+    getString(key, context) {
+        return this._backend.getItem(this.resolveKey(key, context).fullKey);
+    }
+    /**
+     * 写入字符串值。
+     * @param key 业务键。
+     * @param value 字符串值。
+     * @param context 层级上下文。
+     */
+    setString(key, value, context) {
+        this._backend.setItem(this.resolveKey(key, context).fullKey, String(value));
+    }
+    /**
+     * 读取 JSON 值。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @param defaultValue 默认值。
+     * @returns JSON 值或默认值。
+     */
+    getJson(key, context, defaultValue) {
+        const value = this.getString(key, context);
+        if (value == null) {
+            return defaultValue ?? null;
+        }
+        try {
+            return JSON.parse(value);
+        }
+        catch (error) {
+            throw new FlFrameworkException(`Storage JSON parse failed for ${key}: ${error.message}`);
+        }
+    }
+    /**
+     * 写入 JSON 值。
+     * @param key 业务键。
+     * @param value JSON 值。
+     * @param context 层级上下文。
+     */
+    setJson(key, value, context) {
+        if (value === undefined) {
+            this.removeItem(key, context);
+            return;
+        }
+        const serialized = JSON.stringify(value);
+        if (serialized === undefined) {
+            this.removeItem(key, context);
+            return;
+        }
+        this.setString(key, serialized, context);
+    }
+    /**
+     * 判断键是否存在。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     * @returns 是否存在。
+     */
+    hasItem(key, context) {
+        return this.getString(key, context) != null;
+    }
+    /**
+     * 删除单个键。
+     * @param key 业务键。
+     * @param context 层级上下文。
+     */
+    removeItem(key, context) {
+        this._backend.removeItem(this.resolveKey(key, context).fullKey);
+    }
+    /**
+     * 清空指定层级下的全部键。
+     * @param context 层级上下文。
+     * @returns 删除数量。
+     */
+    clearScope(context) {
+        const prefix = this.resolveScopePrefix(context);
+        return this.removeKeysByPrefix(prefix);
+    }
+    /**
+     * 清空指定命名空间下的全部键。
+     * @param namespace 命名空间；未传时使用默认命名空间。
+     * @returns 删除数量。
+     */
+    clearNamespace(namespace = this._namespace) {
+        const normalizedNamespace = this.normalizePart(namespace, "Storage namespace is invalid.");
+        return this.removeKeysByPrefix(`${normalizedNamespace}:`);
+    }
+    /**
+     * 清空整个后端。
+     */
+    clearAll() {
+        if (!this._backend.clear) {
+            throw new FlFrameworkException("Storage backend does not support clear.");
+        }
+        this._backend.clear();
+    }
+    resolveScopePrefix(context) {
+        const probeKey = "__scope_probe__";
+        return this.resolveKey(probeKey, context).scopePrefix;
+    }
+    removeKeysByPrefix(prefix) {
+        if (!this._backend.getAllKeys) {
+            throw new FlFrameworkException("Storage backend does not support key enumeration.");
+        }
+        const keys = this._backend.getAllKeys();
+        let removed = 0;
+        for (const key of keys) {
+            if (key.startsWith(prefix)) {
+                this._backend.removeItem(key);
+                removed++;
+            }
+        }
+        return removed;
+    }
+    mergeContext(context) {
+        const scopeContext = this.toScopeContext(context);
+        const merged = {
+            ...this._defaultScope,
+            ...scopeContext,
+            segments: scopeContext ? scopeContext.segments : this._defaultScope.segments
+        };
+        if (scopeContext) {
+            if (scopeContext.characterId !== undefined && scopeContext.roleId === undefined) {
+                delete merged.roleId;
+            }
+            else if (scopeContext.roleId !== undefined && scopeContext.characterId === undefined) {
+                delete merged.characterId;
+            }
+        }
+        return merged;
+    }
+    toScopeContext(context) {
+        if (context == null) {
+            return undefined;
+        }
+        if (typeof context === "string") {
+            return { scope: context };
+        }
+        return context;
+    }
+    resolveScopeParts(context) {
+        const scope = context.scope ?? StorageScopeType.Global;
+        const parts = [];
+        switch (scope) {
+            case StorageScopeType.Global:
+                parts.push(StorageScopeType.Global);
+                break;
+            case StorageScopeType.Account:
+                parts.push(StorageScopeType.Account, this.requirePart(context.accountId, "Storage accountId is required for account scope."), "data");
+                break;
+            case StorageScopeType.Character: {
+                const characterId = context.characterId ?? context.roleId;
+                if (context.accountId != null && String(context.accountId).length > 0) {
+                    parts.push(StorageScopeType.Account, this.requirePart(context.accountId, "Storage accountId is invalid for character scope."));
+                }
+                parts.push(StorageScopeType.Character, this.requirePart(characterId, "Storage characterId/roleId is required for character scope."));
+                break;
+            }
+            case StorageScopeType.Session:
+                parts.push(StorageScopeType.Session, this.requirePart(context.sessionId, "Storage sessionId is required for session scope."));
+                break;
+            case StorageScopeType.Custom:
+                parts.push(StorageScopeType.Custom);
+                break;
+            default:
+                parts.push(this.normalizePart(scope, "Storage custom scope is invalid."));
+                break;
+        }
+        for (const segment of context.segments ?? []) {
+            parts.push(this.requirePart(segment, "Storage scope segment is invalid."));
+        }
+        return parts;
+    }
+    requirePart(value, message) {
+        if (value == null) {
+            throw new FlFrameworkException(message);
+        }
+        return this.normalizePart(String(value), message);
+    }
+    normalizePart(value, message) {
+        const text = String(value).trim();
+        if (!text) {
+            throw new FlFrameworkException(message);
+        }
+        return text;
+    }
+    encodePart(value) {
+        return encodeURIComponent(value);
+    }
+}
+
+/**
+ * 分级本地存储模块公共导出。
+ */
+
+var index$6 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    BrowserLocalStorageBackend: BrowserLocalStorageBackend,
+    HookStorageBackend: HookStorageBackend,
+    MemoryStorageBackend: MemoryStorageBackend,
+    StorageModule: StorageModule,
+    get StorageScopeType () { return StorageScopeType; },
+    StorageScopes: StorageScopes
+});
+
+const KEY_FIELDS$1 = new Set(["__redDotKeyBrand", "id", "namespace", "path", "segments"]);
+/**
+ * 创建单个红点 key。
+ *
+ * @param namespace 红点命名空间。
+ * @param path 命名空间内路径。
+ * @returns 红点 key 对象。
+ */
+function defineRedDotKey(namespace, path) {
+    const normalizedNamespace = normalizeRedDotPart(namespace, "RedDot namespace is invalid.");
+    const segments = typeof path === "string"
+        ? normalizeRedDotPath(path)
+        : path.map((segment) => normalizeRedDotPart(segment, "RedDot key segment is invalid."));
+    return createRedDotKey(normalizedNamespace, segments);
+}
+/**
+ * 创建声明式红点树。
+ *
+ * @param namespace 红点命名空间。
+ * @param schema 红点树结构。
+ * @returns 带对象 key 的红点树。
+ */
+function defineRedDotTree(namespace, schema) {
+    const normalizedNamespace = normalizeRedDotPart(namespace, "RedDot namespace is invalid.");
+    return buildTreeNode$1(normalizedNamespace, [], schema);
+}
+/**
+ * 判断值是否为红点 key。
+ *
+ * @param value 待判断值。
+ * @returns 是否为红点 key。
+ */
+function isRedDotKey(value) {
+    const probe = value;
+    return !!probe
+        && typeof probe === "object"
+        && probe.__redDotKeyBrand === "RedDotKey"
+        && typeof probe.id === "string"
+        && typeof probe.namespace === "string"
+        && typeof probe.path === "string"
+        && Array.isArray(probe.segments);
+}
+/**
+ * 遍历红点树中的全部 key。
+ *
+ * @param root 红点树根节点。
+ * @returns 红点 key 列表。
+ */
+function collectRedDotKeys(root) {
+    const result = [];
+    const visited = new Set();
+    collectKeys$1(root, result, visited);
+    return result;
+}
+/**
+ * 获取红点父节点 id。
+ *
+ * @param key 红点 key。
+ * @returns 父节点 id；根节点返回 null。
+ */
+function getRedDotParentId(key) {
+    if (key.segments.length <= 0) {
+        return null;
+    }
+    return buildRedDotId(key.namespace, key.segments.slice(0, key.segments.length - 1));
+}
+/**
+ * 获取红点祖先节点 id 列表。
+ *
+ * @param key 红点 key。
+ * @returns 从父节点到根节点的 id 列表。
+ */
+function getRedDotAncestorIds(key) {
+    const result = [];
+    for (let length = key.segments.length - 1; length >= 0; length--) {
+        result.push(buildRedDotId(key.namespace, key.segments.slice(0, length)));
+    }
+    return result;
+}
+/**
+ * 构建红点 id。
+ *
+ * @param namespace 红点命名空间。
+ * @param segments 路径分段。
+ * @returns 稳定红点 id。
+ */
+function buildRedDotId(namespace, segments) {
+    return segments.length > 0 ? `${namespace}:${segments.join(".")}` : namespace;
+}
+function buildTreeNode$1(namespace, segments, schema) {
+    const node = createRedDotKey(namespace, segments, false);
+    for (const childName of Object.keys(schema)) {
+        validateTreePropertyName$1(childName);
+        const childValue = schema[childName];
+        const childSegments = segments.concat(normalizeRedDotPart(childName, "RedDot tree key is invalid."));
+        Object.defineProperty(node, childName, {
+            enumerable: true,
+            value: childValue && typeof childValue === "object"
+                ? buildTreeNode$1(namespace, childSegments, childValue)
+                : createRedDotKey(namespace, childSegments)
+        });
+    }
+    return /*#__PURE__*/ Object.freeze(node);
+}
+function createRedDotKey(namespace, segments, freeze = true) {
+    const normalizedSegments = segments.map((segment) => normalizeRedDotPart(segment, "RedDot key segment is invalid."));
+    const path = normalizedSegments.join(".");
+    const key = {
+        __redDotKeyBrand: "RedDotKey",
+        id: buildRedDotId(namespace, normalizedSegments),
+        namespace,
+        path,
+        segments: /*#__PURE__*/ Object.freeze(normalizedSegments.slice())
+    };
+    return freeze ? /*#__PURE__*/ Object.freeze(key) : key;
+}
+function collectKeys$1(key, result, visited) {
+    if (visited.has(key.id)) {
+        return;
+    }
+    visited.add(key.id);
+    result.push(key);
+    for (const propertyName of Object.keys(key)) {
+        if (KEY_FIELDS$1.has(propertyName)) {
+            continue;
+        }
+        const child = key[propertyName];
+        if (isRedDotKey(child)) {
+            collectKeys$1(child, result, visited);
+        }
+    }
+}
+function normalizeRedDotPath(path) {
+    const trimmed = path.trim();
+    if (!trimmed) {
+        return [];
+    }
+    return trimmed.split(".").map((part) => normalizeRedDotPart(part, "RedDot key path is invalid."));
+}
+function normalizeRedDotPart(value, message) {
+    const text = String(value).trim();
+    if (!text || text.includes(":") || text.includes(".")) {
+        throw new FlFrameworkException(message);
+    }
+    return text;
+}
+function validateTreePropertyName$1(name) {
+    if (KEY_FIELDS$1.has(name)) {
+        throw new FlFrameworkException(`RedDot tree property ${name} is reserved.`);
+    }
+}
+
+/**
+ * 红点状态运行时模块。
+ */
+class RedDotModule extends FLFrameworkModule {
+    _nodes = new Map();
+    _dirtyNodeIds = new Set();
+    _tagRuleIds = new Map();
+    _loginRuleIds = new Set();
+    _rules = new Map();
+    _schedules = new Map();
+    _version = 0;
+    _autoRuleId = 0;
+    _nowProvider = () => Date.now();
+    /**
+     * 更新红点定时器并刷新脏节点。
+     *
+     * @param elapseSeconds 逻辑帧间隔。
+     * @param realElapseSec 真实帧间隔。
+     */
+    update(elapseSeconds, realElapseSec) {
+        this.updateSchedules(realElapseSec || elapseSeconds);
+        this.flush();
+    }
+    /**
+     * 销毁模块并清空所有红点状态。
+     */
+    destroy() {
+        this._nodes.clear();
+        this._dirtyNodeIds.clear();
+        this._tagRuleIds.clear();
+        this._loginRuleIds.clear();
+        this._rules.clear();
+        this._schedules.clear();
+        this._version = 0;
+        this._autoRuleId = 0;
+        this._nowProvider = () => Date.now();
+    }
+    /**
+     * 设置当前时间提供器。
+     *
+     * @param provider 时间戳提供函数。
+     */
+    setNowProvider(provider) {
+        if (!provider) {
+            throw new FlFrameworkException("RedDot now provider is invalid.");
+        }
+        this._nowProvider = provider;
+        for (const schedule of this._schedules.values()) {
+            if (schedule.dailyAt) {
+                schedule.nextTimestamp = this.resolveNextDailyTimestamp(schedule.dailyAt);
+            }
+        }
+    }
+    /**
+     * 注册一棵红点 key 树。
+     *
+     * @param root 红点树根 key。
+     */
+    registerTree(root) {
+        this.assertRedDotKey(root);
+        for (const key of collectRedDotKeys(root)) {
+            this.registerNode(key);
+        }
+    }
+    /**
+     * 注册单个红点节点。
+     *
+     * @param key 红点 key。
+     * @param options 节点配置。
+     */
+    registerNode(key, options = {}) {
+        const node = this.ensureNode(key, true);
+        node.aggregate = options.aggregate ?? node.aggregate;
+        if (options.initialValue != null) {
+            node.hasManualValue = true;
+            node.manualValue = options.initialValue;
+            this.markDirty(key);
+        }
+    }
+    /**
+     * 注册红点规则。
+     *
+     * @param key 红点 key。
+     * @param rule 红点规则。
+     * @returns 取消注册函数。
+     */
+    registerRule(key, rule) {
+        this.assertRedDotKey(key);
+        if (!rule || typeof rule.evaluate !== "function") {
+            throw new FlFrameworkException("RedDot rule is invalid.");
+        }
+        const node = this.ensureNode(key);
+        const localRuleId = rule.id ? this.normalizeId(rule.id, "RedDot rule id is invalid.") : `auto-${++this._autoRuleId}`;
+        const ruleRecordId = `${node.key.id}#${localRuleId}`;
+        if (node.rules.has(ruleRecordId)) {
+            throw new FlFrameworkException(`RedDot rule ${ruleRecordId} is already registered.`);
+        }
+        const record = { id: ruleRecordId, keyId: node.key.id, rule };
+        node.rules.set(ruleRecordId, record);
+        this._rules.set(ruleRecordId, record);
+        for (const tag of rule.tags ?? []) {
+            const normalizedTag = this.normalizeId(tag, "RedDot rule tag is invalid.");
+            let ruleIds = this._tagRuleIds.get(normalizedTag);
+            if (!ruleIds) {
+                ruleIds = new Set();
+                this._tagRuleIds.set(normalizedTag, ruleIds);
+            }
+            ruleIds.add(ruleRecordId);
+        }
+        if (rule.refreshOnLogin) {
+            this._loginRuleIds.add(ruleRecordId);
+        }
+        this.markDirty(key);
+        return () => this.removeRule(ruleRecordId);
+    }
+    /**
+     * 移除指定规则。
+     *
+     * @param ruleId 规则 id。
+     */
+    removeRule(ruleId) {
+        const record = this._rules.get(ruleId);
+        if (!record) {
+            return;
+        }
+        this._rules.delete(ruleId);
+        this._loginRuleIds.delete(ruleId);
+        for (const ruleIds of this._tagRuleIds.values()) {
+            ruleIds.delete(ruleId);
+        }
+        const node = this._nodes.get(record.keyId);
+        if (node) {
+            node.rules.delete(ruleId);
+            node.ruleValues.delete(ruleId);
+            this.markDirty(node.key);
+        }
+    }
+    /**
+     * 设置红点手动值。
+     *
+     * @param key 红点 key。
+     * @param value 红点值。
+     */
+    setValue(key, value) {
+        const node = this.ensureNode(key);
+        node.hasManualValue = true;
+        node.manualValue = value;
+        this.markDirty(key);
+    }
+    /**
+     * 应用服务端推送的红点状态。
+     *
+     * @param key 红点 key。
+     * @param value 服务端红点值。
+     */
+    applyServerState(key, value) {
+        this.setValue(key, value);
+    }
+    /**
+     * 清除红点手动值。
+     *
+     * @param key 红点 key。
+     */
+    clearValue(key) {
+        const node = this.ensureNode(key);
+        if (!node.hasManualValue) {
+            return;
+        }
+        node.hasManualValue = false;
+        node.manualValue = false;
+        this.markDirty(key);
+    }
+    /**
+     * 标记指定红点节点为脏。
+     *
+     * @param key 红点 key。
+     */
+    markDirty(key) {
+        this._dirtyNodeIds.add(this.ensureNode(key).key.id);
+    }
+    /**
+     * 按数据标签标记相关规则节点为脏。
+     *
+     * @param tag 数据标签。
+     */
+    markDirtyByTag(tag) {
+        const ruleIds = this._tagRuleIds.get(this.normalizeId(tag, "RedDot dirty tag is invalid."));
+        if (!ruleIds) {
+            return;
+        }
+        for (const ruleId of ruleIds) {
+            const record = this._rules.get(ruleId);
+            if (record) {
+                this._dirtyNodeIds.add(record.keyId);
+            }
+        }
+    }
+    /**
+     * 触发登录周期刷新。
+     */
+    notifyLogin() {
+        for (const ruleId of this._loginRuleIds) {
+            const record = this._rules.get(ruleId);
+            if (record) {
+                this._dirtyNodeIds.add(record.keyId);
+            }
+        }
+    }
+    /**
+     * 注册定时刷新规则。
+     *
+     * @param options 定时刷新配置。
+     * @returns 取消定时刷新函数。
+     */
+    registerSchedule(options) {
+        if (!options || !options.id) {
+            throw new FlFrameworkException("RedDot schedule id is invalid.");
+        }
+        if (!options.keys || options.keys.length <= 0) {
+            throw new FlFrameworkException("RedDot schedule keys are invalid.");
+        }
+        const id = this.normalizeId(options.id, "RedDot schedule id is invalid.");
+        if (this._schedules.has(id)) {
+            throw new FlFrameworkException(`RedDot schedule ${id} is already registered.`);
+        }
+        const keys = options.keys.map((key) => {
+            this.ensureNode(key);
+            return key;
+        });
+        const intervalSeconds = options.intervalSeconds ?? 0;
+        if (intervalSeconds < 0) {
+            throw new FlFrameworkException("RedDot schedule interval is invalid.");
+        }
+        const dailyAt = options.dailyAt
+            ? {
+                hour: this.validateTimePart(options.dailyAt.hour, 0, 23, "RedDot daily hour is invalid."),
+                minute: this.validateTimePart(options.dailyAt.minute ?? 0, 0, 59, "RedDot daily minute is invalid."),
+                second: this.validateTimePart(options.dailyAt.second ?? 0, 0, 59, "RedDot daily second is invalid.")
+            }
+            : null;
+        const schedule = {
+            id,
+            keys,
+            intervalSeconds,
+            elapsedSeconds: 0,
+            dailyAt,
+            nextTimestamp: dailyAt ? this.resolveNextDailyTimestamp(dailyAt) : 0
+        };
+        this._schedules.set(id, schedule);
+        return () => {
+            this._schedules.delete(id);
+        };
+    }
+    /**
+     * 注册首次查看红点规则。
+     *
+     * @param key 红点 key。
+     * @param options 首次查看配置。
+     * @returns 首次查看控制句柄。
+     */
+    registerFirstSeen(key, options) {
+        if (!options || typeof options.readSeen !== "function" || typeof options.writeSeen !== "function") {
+            throw new FlFrameworkException("RedDot first seen options are invalid.");
+        }
+        const disposeRule = this.registerRule(key, {
+            id: "first-seen",
+            tags: options.tags,
+            refreshOnLogin: options.refreshOnLogin,
+            evaluate: () => !options.readSeen()
+        });
+        return {
+            markSeen: () => {
+                options.writeSeen(true);
+                this.markDirty(key);
+            },
+            resetSeen: () => {
+                options.writeSeen(false);
+                this.markDirty(key);
+            },
+            dispose: disposeRule
+        };
+    }
+    /**
+     * 订阅红点状态变化。
+     *
+     * @param key 红点 key。
+     * @param listener 状态监听器。
+     * @param emitImmediately 是否立即推送当前状态。
+     * @returns 取消订阅函数。
+     */
+    bind(key, listener, emitImmediately = true) {
+        if (!listener) {
+            throw new FlFrameworkException("RedDot listener is invalid.");
+        }
+        const node = this.ensureNode(key);
+        node.listeners.add(listener);
+        if (emitImmediately) {
+            this.safeNotify(listener, node.state);
+        }
+        return () => {
+            node.listeners.delete(listener);
+        };
+    }
+    /**
+     * 获取红点状态。
+     *
+     * @param key 红点 key。
+     * @returns 红点状态。
+     */
+    getState(key) {
+        return this.ensureNode(key).state;
+    }
+    /**
+     * 根据 id 解析已注册红点 key。
+     *
+     * @param id 红点 id。
+     * @returns 已注册 key；不存在时返回 null。
+     */
+    resolveKey(id) {
+        return this._nodes.get(this.normalizeId(id, "RedDot id is invalid."))?.key ?? null;
+    }
+    /**
+     * 立即刷新所有脏红点节点。
+     */
+    flush() {
+        let guard = 0;
+        while (this._dirtyNodeIds.size > 0) {
+            if (++guard > 10000) {
+                throw new FlFrameworkException("RedDot dirty flush exceeded safety limit.");
+            }
+            const dirtyIds = Array.from(this._dirtyNodeIds);
+            this._dirtyNodeIds.clear();
+            for (const id of dirtyIds) {
+                const node = this._nodes.get(id);
+                if (!node) {
+                    continue;
+                }
+                this.evaluateNodeRules(node);
+                const result = this.recomputeNode(node);
+                if (result.stateChanged) {
+                    this.notifyNode(node);
+                }
+                if (result.semanticChanged && node.parentId) {
+                    this._dirtyNodeIds.add(node.parentId);
+                }
+            }
+        }
+    }
+    ensureNode(key, registerConcreteKey = false) {
+        this.assertRedDotKey(key);
+        let node = this._nodes.get(key.id);
+        if (node) {
+            if (registerConcreteKey && node.registered && node.key !== key) {
+                throw new FlFrameworkException(`RedDot key ${key.id} is already registered by another key object.`);
+            }
+            if (registerConcreteKey && !node.registered) {
+                node.key = key;
+                node.registered = true;
+                node.state = this.createState(key, node.state.value, node.state.count, node.state.source, node.state.error);
+                if (node.children.size > 0 || node.rules.size > 0 || node.hasManualValue) {
+                    this._dirtyNodeIds.add(key.id);
+                }
+            }
+            return node;
+        }
+        const parentId = getRedDotParentId(key);
+        node = {
+            key,
+            registered: registerConcreteKey,
+            aggregate: "sum",
+            parentId,
+            children: new Set(),
+            listeners: new Set(),
+            rules: new Map(),
+            ruleValues: new Map(),
+            hasManualValue: false,
+            manualValue: false,
+            ruleError: null,
+            state: this.createState(key, false, 0, "init", null)
+        };
+        this._nodes.set(key.id, node);
+        if (parentId) {
+            const parentKey = defineRedDotKey(key.namespace, key.segments.slice(0, key.segments.length - 1));
+            const parent = this.ensureNode(parentKey);
+            parent.children.add(key.id);
+        }
+        return node;
+    }
+    evaluateNodeRules(node) {
+        let ruleError = null;
+        for (const record of node.rules.values()) {
+            try {
+                const value = record.rule.evaluate({
+                    key: node.key,
+                    state: node.state,
+                    module: this
+                });
+                node.ruleValues.set(record.id, value);
+            }
+            catch (error) {
+                node.ruleValues.set(record.id, false);
+                ruleError = error;
+            }
+        }
+        node.ruleError = ruleError;
+    }
+    recomputeNode(node) {
+        const sourceCounts = [];
+        if (node.hasManualValue) {
+            sourceCounts.push(this.toCount(node.manualValue));
+        }
+        for (const value of node.ruleValues.values()) {
+            sourceCounts.push(this.toCount(value));
+        }
+        if (node.aggregate !== "self") {
+            for (const childId of node.children) {
+                const child = this._nodes.get(childId);
+                if (child) {
+                    sourceCounts.push(child.state.count);
+                }
+            }
+        }
+        const count = this.aggregateCounts(sourceCounts, node.aggregate);
+        const value = count > 0 ? count : false;
+        const source = node.ruleError ? "rule-error" : this.resolveSource(node, sourceCounts);
+        const semanticChanged = node.state.count !== count
+            || node.state.active !== (count > 0)
+            || node.state.error !== node.ruleError;
+        const stateChanged = semanticChanged
+            || node.state.value !== value
+            || node.state.source !== source;
+        if (stateChanged) {
+            node.state = this.createState(node.key, value, count, source, node.ruleError);
+        }
+        return { stateChanged, semanticChanged };
+    }
+    aggregateCounts(counts, mode) {
+        let result = 0;
+        switch (mode) {
+            case "any":
+                for (const count of counts) {
+                    if (count > 0) {
+                        return count;
+                    }
+                }
+                return 0;
+            case "max":
+                for (const count of counts) {
+                    result = Math.max(result, count);
+                }
+                return result;
+            case "self":
+            case "sum":
+            default:
+                for (const count of counts) {
+                    result += count;
+                }
+                return result;
+        }
+    }
+    resolveSource(node, counts) {
+        if (counts.every((count) => count <= 0)) {
+            return "empty";
+        }
+        if (node.hasManualValue) {
+            return "manual";
+        }
+        if (node.ruleValues.size > 0) {
+            return "rule";
+        }
+        return "children";
+    }
+    notifyNode(node) {
+        for (const listener of Array.from(node.listeners)) {
+            this.safeNotify(listener, node.state);
+        }
+    }
+    safeNotify(listener, state) {
+        try {
+            listener(state);
+        }
+        catch {
+            // Listener errors belong to the view layer; keep red-dot state propagation alive.
+        }
+    }
+    updateSchedules(elapseSeconds) {
+        if (this._schedules.size === 0) {
+            return;
+        }
+        const now = this._nowProvider();
+        for (const schedule of this._schedules.values()) {
+            let triggered = false;
+            if (schedule.intervalSeconds > 0) {
+                schedule.elapsedSeconds += Math.max(0, elapseSeconds);
+                if (schedule.elapsedSeconds >= schedule.intervalSeconds) {
+                    schedule.elapsedSeconds = 0;
+                    triggered = true;
+                }
+            }
+            if (schedule.dailyAt && now >= schedule.nextTimestamp) {
+                schedule.nextTimestamp = this.resolveNextDailyTimestamp(schedule.dailyAt);
+                triggered = true;
+            }
+            if (triggered) {
+                for (const key of schedule.keys) {
+                    this.markDirty(key);
+                }
+            }
+        }
+    }
+    resolveNextDailyTimestamp(dailyAt) {
+        const now = new Date(this._nowProvider());
+        const next = new Date(now.getTime());
+        next.setHours(dailyAt.hour, dailyAt.minute, dailyAt.second, 0);
+        if (next.getTime() <= now.getTime()) {
+            next.setDate(next.getDate() + 1);
+        }
+        return next.getTime();
+    }
+    createState(key, value, count, source, error) {
+        return /*#__PURE__*/ Object.freeze({
+            key,
+            id: key.id,
+            active: count > 0,
+            count,
+            value,
+            version: ++this._version,
+            updatedAt: this._nowProvider(),
+            source,
+            error
+        });
+    }
+    toCount(value) {
+        if (typeof value === "boolean") {
+            return value ? 1 : 0;
+        }
+        if (!Number.isFinite(value) || value <= 0) {
+            return 0;
+        }
+        return value;
+    }
+    assertRedDotKey(key) {
+        if (!isRedDotKey(key)) {
+            throw new FlFrameworkException("RedDot key is invalid.");
+        }
+    }
+    normalizeId(value, message) {
+        const text = String(value).trim();
+        if (!text) {
+            throw new FlFrameworkException(message);
+        }
+        return text;
+    }
+    validateTimePart(value, min, max, message) {
+        if (!Number.isInteger(value) || value < min || value > max) {
+            throw new FlFrameworkException(message);
+        }
+        return value;
+    }
+}
+
+var index$5 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    RedDotModule: RedDotModule,
+    buildRedDotId: buildRedDotId,
+    collectRedDotKeys: collectRedDotKeys,
+    defineRedDotKey: defineRedDotKey,
+    defineRedDotTree: defineRedDotTree,
+    getRedDotAncestorIds: getRedDotAncestorIds,
+    getRedDotParentId: getRedDotParentId,
+    isRedDotKey: isRedDotKey
+});
+
+const KEY_FIELDS = new Set(["__guideKeyBrand", "id", "namespace", "path", "segments"]);
+/**
+ * 创建单个引导 key。
+ *
+ * @param namespace 引导命名空间。
+ * @param path 命名空间内路径。
+ * @returns 引导 key 对象。
+ */
+function defineGuideKey(namespace, path) {
+    const normalizedNamespace = normalizeGuidePart(namespace, "Guide namespace is invalid.");
+    const segments = typeof path === "string"
+        ? normalizeGuidePath(path)
+        : path.map((segment) => normalizeGuidePart(segment, "Guide key segment is invalid."));
+    return createGuideKey(normalizedNamespace, segments);
+}
+/**
+ * 创建声明式引导树。
+ *
+ * @param namespace 引导命名空间。
+ * @param schema 引导树结构。
+ * @returns 带对象 key 的引导树。
+ */
+function defineGuideTree(namespace, schema) {
+    const normalizedNamespace = normalizeGuidePart(namespace, "Guide namespace is invalid.");
+    return buildTreeNode(normalizedNamespace, [], schema);
+}
+/**
+ * 判断值是否为引导 key。
+ *
+ * @param value 待判断值。
+ * @returns 是否为引导 key。
+ */
+function isGuideKey(value) {
+    const probe = value;
+    return !!probe
+        && typeof probe === "object"
+        && probe.__guideKeyBrand === "GuideKey"
+        && typeof probe.id === "string"
+        && typeof probe.namespace === "string"
+        && typeof probe.path === "string"
+        && Array.isArray(probe.segments);
+}
+/**
+ * 遍历引导树中的全部 key。
+ *
+ * @param root 引导树根节点。
+ * @returns 引导 key 列表。
+ */
+function collectGuideKeys(root) {
+    const result = [];
+    const visited = new Set();
+    collectKeys(root, result, visited);
+    return result;
+}
+/**
+ * 构建引导 id。
+ *
+ * @param namespace 引导命名空间。
+ * @param segments 路径分段。
+ * @returns 稳定引导 id。
+ */
+function buildGuideId(namespace, segments) {
+    return segments.length > 0 ? `${namespace}:${segments.join(".")}` : namespace;
+}
+function buildTreeNode(namespace, segments, schema) {
+    const node = createGuideKey(namespace, segments, false);
+    for (const childName of Object.keys(schema)) {
+        validateTreePropertyName(childName);
+        const childValue = schema[childName];
+        const childSegments = segments.concat(normalizeGuidePart(childName, "Guide tree key is invalid."));
+        Object.defineProperty(node, childName, {
+            enumerable: true,
+            value: childValue && typeof childValue === "object"
+                ? buildTreeNode(namespace, childSegments, childValue)
+                : createGuideKey(namespace, childSegments)
+        });
+    }
+    return /*#__PURE__*/ Object.freeze(node);
+}
+function createGuideKey(namespace, segments, freeze = true) {
+    const normalizedSegments = segments.map((segment) => normalizeGuidePart(segment, "Guide key segment is invalid."));
+    const path = normalizedSegments.join(".");
+    const key = {
+        __guideKeyBrand: "GuideKey",
+        id: buildGuideId(namespace, normalizedSegments),
+        namespace,
+        path,
+        segments: /*#__PURE__*/ Object.freeze(normalizedSegments.slice())
+    };
+    return freeze ? /*#__PURE__*/ Object.freeze(key) : key;
+}
+function collectKeys(key, result, visited) {
+    if (visited.has(key.id)) {
+        return;
+    }
+    visited.add(key.id);
+    result.push(key);
+    for (const propertyName of Object.keys(key)) {
+        if (KEY_FIELDS.has(propertyName)) {
+            continue;
+        }
+        const child = key[propertyName];
+        if (isGuideKey(child)) {
+            collectKeys(child, result, visited);
+        }
+    }
+}
+function normalizeGuidePath(path) {
+    const trimmed = path.trim();
+    if (!trimmed) {
+        return [];
+    }
+    return trimmed.split(".").map((part) => normalizeGuidePart(part, "Guide key path is invalid."));
+}
+function normalizeGuidePart(value, message) {
+    const text = String(value).trim();
+    if (!text || text.includes(":") || text.includes(".")) {
+        throw new FlFrameworkException(message);
+    }
+    return text;
+}
+function validateTreePropertyName(name) {
+    if (KEY_FIELDS.has(name)) {
+        throw new FlFrameworkException(`Guide tree property ${name} is reserved.`);
+    }
+}
+
+/**
+ * 引导运行时模块。
+ */
+class GuideModule extends FLFrameworkModule {
+    _registeredKeys = new Map();
+    _flows = new Map();
+    _listeners = new Set();
+    _hostAdapter = null;
+    _progressAdapter = null;
+    _configConditionResolver = null;
+    _sortedFlowCache = [];
+    _eventFlowCache = new Map();
+    _sortedFlowCacheDirty = true;
+    _currentFlow = null;
+    _currentStep = null;
+    _currentStepIndex = -1;
+    _activeLocks = [];
+    _running = false;
+    _activeFlowToken = null;
+    _activeStepCompletionToken = null;
+    _isFinishing = false;
+    _finishResolver = null;
+    _finishPromise = null;
+    _pendingEvents = [];
+    _pendingEventLimit = 32;
+    _drainingPendingEvents = false;
+    _version = 0;
+    _nowProvider = () => Date.now();
+    _state = this.createState("idle", null, null, -1, [], null);
+    /**
+     * 更新引导模块。
+     *
+     * @param _elapseSeconds 逻辑帧间隔。
+     * @param _realElapseSec 真实帧间隔。
+     */
+    update(_elapseSeconds, _realElapseSec) {
+        // GuideModule is event driven; update is reserved for future time-based guide triggers.
+    }
+    /**
+     * 销毁模块并释放所有引导锁。
+     */
+    destroy() {
+        const finishInProgress = this._isFinishing;
+        this.releaseAllLocks();
+        this._registeredKeys.clear();
+        this._flows.clear();
+        this._listeners.clear();
+        this._hostAdapter = null;
+        this._progressAdapter = null;
+        this._configConditionResolver = null;
+        this._sortedFlowCache.length = 0;
+        this._eventFlowCache.clear();
+        this._sortedFlowCacheDirty = true;
+        this._currentFlow = null;
+        this._currentStep = null;
+        this._currentStepIndex = -1;
+        this._running = false;
+        this._activeFlowToken = null;
+        this._activeStepCompletionToken = null;
+        this._pendingEvents.length = 0;
+        this._drainingPendingEvents = false;
+        if (!finishInProgress) {
+            this._isFinishing = false;
+            this._finishPromise = null;
+        }
+        if (!finishInProgress && this._finishResolver && this._state.flowKey) {
+            this._finishResolver({ reason: "cancelled", flowKey: this._state.flowKey });
+        }
+        if (!finishInProgress) {
+            this._finishResolver = null;
+        }
+        this._state = this.createState("idle", null, null, -1, [], null);
+    }
+    /**
+     * 设置当前时间提供器。
+     *
+     * @param provider 时间戳提供函数。
+     */
+    setNowProvider(provider) {
+        if (!provider) {
+            throw new FlFrameworkException("Guide now provider is invalid.");
+        }
+        this._nowProvider = provider;
+        this.emitState(this._state.status, this._currentFlow?.key ?? null, this._currentStep?.key ?? null, this._currentStepIndex, this._state.waitingFor, this._state.error);
+    }
+    /**
+     * 设置宿主表现适配器。
+     *
+     * @param adapter 宿主适配器；传 null 可清除适配器。
+     */
+    setHostAdapter(adapter) {
+        this._hostAdapter = adapter;
+    }
+    /**
+     * 设置引导进度适配器。
+     *
+     * @param adapter 进度适配器；传 null 可清除适配器。
+     */
+    setProgressAdapter(adapter) {
+        this._progressAdapter = adapter;
+    }
+    /**
+     * 设置引导配表条件解析器。
+     *
+     * @param resolver 条件解析器；传 null 可清除解析器。
+     */
+    setConfigConditionResolver(resolver) {
+        this._configConditionResolver = resolver;
+    }
+    /**
+     * 设置运行中事件队列上限。
+     *
+     * @param limit 队列容量；0 表示禁用运行中事件缓存。
+     */
+    setPendingEventLimit(limit) {
+        if (!Number.isInteger(limit) || limit < 0) {
+            throw new FlFrameworkException("Guide pending event limit is invalid.");
+        }
+        this._pendingEventLimit = limit;
+        while (this._pendingEvents.length > this._pendingEventLimit) {
+            this._pendingEvents.shift();
+        }
+    }
+    /**
+     * 获取当前等待重放的事件数量。
+     *
+     * @returns pending event 数量。
+     */
+    getPendingEventCount() {
+        return this._pendingEvents.length;
+    }
+    /**
+     * 清空运行中缓存的待重放事件。
+     */
+    clearPendingEvents() {
+        this._pendingEvents.length = 0;
+    }
+    /**
+     * 注册一棵引导 key 树。
+     *
+     * @param root 引导树根 key。
+     */
+    registerTree(root) {
+        this.assertGuideKey(root);
+        for (const key of collectGuideKeys(root)) {
+            this.registerKey(key);
+        }
+    }
+    /**
+     * 注册单个引导 key。
+     *
+     * @param key 引导 key。
+     */
+    registerKey(key) {
+        this.assertGuideKey(key);
+        const existing = this._registeredKeys.get(key.id);
+        if (existing && existing !== key) {
+            throw new FlFrameworkException(`Guide key ${key.id} is already registered by another key object.`);
+        }
+        this._registeredKeys.set(key.id, key);
+    }
+    /**
+     * 注册引导流程。
+     *
+     * @param flow 引导流程配置。
+     */
+    registerFlow(flow) {
+        this.validateFlow(flow);
+        if (this._flows.has(flow.key.id)) {
+            throw new FlFrameworkException(`Guide flow ${flow.key.id} is already registered.`);
+        }
+        this._flows.set(flow.key.id, { flow });
+        this.invalidateFlowCache();
+    }
+    /**
+     * 从策划配表注册引导流程。
+     *
+     * @param namespace 引导命名空间。
+     * @param config 引导流程配表。
+     * @returns 注册后的流程 key。
+     */
+    registerFlowConfig(namespace, config) {
+        const flow = this.createFlowFromConfig(namespace, config);
+        this.registerFlow(flow);
+        return flow.key;
+    }
+    /**
+     * 校验一条策划配表 flow，不注册、不启动、不执行 condition。
+     *
+     * @param namespace 引导命名空间。
+     * @param config 引导流程配表。
+     * @param options 校验选项。
+     * @returns 校验结果。
+     */
+    validateFlowConfig(namespace, config, options = {}) {
+        const issues = [];
+        let normalizedNamespace = "";
+        try {
+            normalizedNamespace = this.normalizeId(namespace, "Guide config namespace is invalid.");
+        }
+        catch {
+            issues.push({
+                code: "guide-config-namespace-invalid",
+                message: "Guide config namespace is invalid.",
+                severity: "error"
+            });
+        }
+        if (!config || !config.steps || config.steps.length <= 0) {
+            issues.push({
+                code: "guide-flow-steps-invalid",
+                message: "Guide flow config must contain at least one step.",
+                severity: "error"
+            });
+            return this.createValidationResult(issues);
+        }
+        const flowKey = normalizedNamespace ? this.tryResolveConfigKeyId(normalizedNamespace, config.key, issues, "flow") : undefined;
+        this.validateTriggerEvents(config.triggerEvents, flowKey, issues, options);
+        this.validateConfigConditionDescriptor(config.when, flowKey, undefined, "guide-flow-condition-unsupported", issues, options);
+        const seenSteps = new Set();
+        for (const stepConfig of config.steps) {
+            const stepKey = normalizedNamespace ? this.tryResolveConfigKeyId(normalizedNamespace, stepConfig?.key, issues, "step") : undefined;
+            if (stepKey) {
+                if (seenSteps.has(stepKey)) {
+                    issues.push({
+                        code: "guide-step-duplicated",
+                        flowKey,
+                        message: `Guide step ${stepKey} is duplicated.`,
+                        severity: "error",
+                        stepKey
+                    });
+                }
+                seenSteps.add(stepKey);
+            }
+            this.validateConfigConditionDescriptor(stepConfig?.when, flowKey, stepKey, "guide-step-condition-unsupported", issues, options);
+            this.validateConfigConditionDescriptor(stepConfig?.completeWhen, flowKey, stepKey, "guide-step-condition-unsupported", issues, options);
+            this.validateWaitEvents(stepConfig?.waitEvent, flowKey, stepKey, issues, options);
+            this.validateActions(stepConfig?.actions, flowKey, stepKey, issues, options);
+        }
+        return this.createValidationResult(issues);
+    }
+    /**
+     * 校验当前已注册 flow。
+     *
+     * @param options 校验选项。
+     * @returns 校验结果。
+     */
+    validateRegisteredFlows(options = {}) {
+        const issues = [];
+        for (const flow of this._flows.values()) {
+            const flowKey = flow.flow.key.id;
+            this.validateTriggerEvents(flow.flow.triggerEvents, flowKey, issues, options);
+            for (const step of flow.flow.steps) {
+                this.validateWaitEvents(step.waitEvent, flowKey, step.key.id, issues, options);
+                this.validateActions(step.actions, flowKey, step.key.id, issues, options);
+            }
+        }
+        return this.createValidationResult(issues);
+    }
+    /**
+     * 注销引导流程。
+     *
+     * @param key 引导流程 key。
+     */
+    unregisterFlow(key) {
+        this.assertGuideKey(key);
+        if (this._currentFlow?.key.id === key.id) {
+            throw new FlFrameworkException("Cannot unregister running guide flow.");
+        }
+        if (this._flows.delete(key.id)) {
+            this.invalidateFlowCache();
+        }
+    }
+    /**
+     * 根据 id 解析已注册引导 key。
+     *
+     * @param id 引导 id。
+     * @returns 已注册 key；不存在时返回 null。
+     */
+    resolveKey(id) {
+        return this._registeredKeys.get(this.normalizeId(id, "Guide id is invalid.")) ?? null;
+    }
+    /**
+     * 获取当前引导状态。
+     *
+     * @returns 当前状态快照。
+     */
+    getState() {
+        return this._state;
+    }
+    /**
+     * 订阅引导状态变化。
+     *
+     * @param listener 状态监听器。
+     * @param emitImmediately 是否立即推送当前状态。
+     * @returns 取消订阅函数。
+     */
+    bind(listener, emitImmediately = true) {
+        if (!listener) {
+            throw new FlFrameworkException("Guide listener is invalid.");
+        }
+        this._listeners.add(listener);
+        if (emitImmediately) {
+            this.safeNotify(listener, this._state);
+        }
+        return () => {
+            this._listeners.delete(listener);
+        };
+    }
+    /**
+     * 尝试启动指定或当前可用引导流程。
+     *
+     * @param key 可选的引导流程 key。
+     * @param event 可选的触发事件。
+     * @returns 引导结果；没有可启动流程时返回 null。
+     */
+    async tryStart(key, event) {
+        if (key) {
+            const flow = this.getFlow(key);
+            if (!flow) {
+                return null;
+            }
+            return this.startFlowInternal(flow, false, false, event);
+        }
+        const flow = this.findEligibleFlow(event);
+        if (!flow) {
+            return null;
+        }
+        return this.startFlowInternal(flow, false, true, event);
+    }
+    /**
+     * 启动指定引导流程。
+     *
+     * @param key 引导流程 key。
+     * @param force 是否忽略进度和进入条件强制启动。
+     * @param event 可选的触发事件。
+     * @returns 引导执行结果。
+     */
+    async start(key, force = false, event) {
+        const flow = this.getFlowOrThrow(key);
+        return this.startFlowInternal(flow, force, false, event);
+    }
+    async startFlowInternal(flow, force, alreadyVerifiedEligible, event) {
+        if (this._running || this._isFinishing || this._finishPromise) {
+            throw new FlFrameworkException("Guide flow is already running.");
+        }
+        if (!force && !alreadyVerifiedEligible) {
+            if (!flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
+                return { reason: "skipped", flowKey: flow.key };
+            }
+            const initialState = this.createRuntimeContext(flow, null, event);
+            if (flow.when && !flow.when(initialState)) {
+                return { reason: "skipped", flowKey: flow.key };
+            }
+        }
+        this._running = true;
+        this._currentFlow = flow;
+        this._currentStep = null;
+        this._currentStepIndex = -1;
+        this._activeFlowToken = {};
+        const flowToken = this._activeFlowToken;
+        this.emitState("preparing", flow.key, null, -1, [], null);
+        const resultPromise = new Promise((resolve) => {
+            this._finishResolver = resolve;
+        });
+        void (async () => {
+            try {
+                await this.safeCallHost((adapter, context) => adapter.onFlowStart?.(context), this.createRuntimeContext(flow, null, event));
+                if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                    return;
+                }
+                await this.advanceToNextStep(event);
+            }
+            catch (error) {
+                if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                    return;
+                }
+                await this.failCurrentFlow(error);
+            }
+        })();
+        return resultPromise;
+    }
+    /**
+     * 通知业务事件并推进等待中的引导。
+     *
+     * @param type 事件类型。
+     * @param payload 事件负载。
+     * @returns 被推进的引导结果；没有完成流程时返回 null。
+     */
+    async notifyEvent(type, payload) {
+        const event = { type: this.normalizeId(type, "Guide event type is invalid."), payload };
+        if (this._isFinishing) {
+            return null;
+        }
+        if (this._running && (!this._currentFlow || !this._currentStep)) {
+            this.queuePendingEvent(event);
+            return null;
+        }
+        if (!this._running || !this._currentFlow || !this._currentStep) {
+            return this.tryStart(undefined, event);
+        }
+        if (!this.isStepWaitingForEvent(this._currentStep, event.type)) {
+            this.queuePendingEvent(event);
+            return null;
+        }
+        if (this._currentStep.completeWhen && !this._currentStep.completeWhen(this.createRuntimeContext(this._currentFlow, this._currentStep, event))) {
+            this.queuePendingEvent(event);
+            return null;
+        }
+        return this.completeCurrentStep(event);
+    }
+    /**
+     * 手动完成当前步骤。
+     *
+     * @param event 可选的完成事件。
+     * @returns 引导结果；流程未结束时返回 null。
+     */
+    async completeCurrentStep(event) {
+        if (this._isFinishing) {
+            return null;
+        }
+        if (!this._running || !this._currentFlow || !this._currentStep) {
+            return null;
+        }
+        if (this._activeStepCompletionToken) {
+            return null;
+        }
+        const token = {};
+        const flow = this._currentFlow;
+        const step = this._currentStep;
+        const stepIndex = this._currentStepIndex;
+        const flowToken = this._activeFlowToken;
+        this._activeStepCompletionToken = token;
+        try {
+            await this.safeCallHost((adapter, context) => adapter.onStepFinish?.(context), this.createRuntimeContext(flow, step, event));
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return null;
+            }
+            this._activeStepCompletionToken = null;
+            this.releaseAllLocks();
+            return this.advanceToNextStep();
+        }
+        catch (error) {
+            if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+                return null;
+            }
+            return this.failCurrentFlow(error);
+        }
+        finally {
+            if (this._activeStepCompletionToken === token) {
+                this._activeStepCompletionToken = null;
+            }
+        }
+    }
+    /**
+     * 跳过当前引导流程。
+     *
+     * @param markCompleted 是否把流程标记为已完成。
+     * @returns 引导结果；没有运行中流程时返回 null。
+     */
+    async skip(markCompleted = false) {
+        if (this._isFinishing) {
+            return this._finishPromise;
+        }
+        if (!this._running || !this._currentFlow) {
+            return null;
+        }
+        return this.finishCurrentFlow("skipped", markCompleted);
+    }
+    /**
+     * 取消当前引导流程。
+     *
+     * @returns 引导结果；没有运行中流程时返回 null。
+     */
+    async cancel() {
+        if (this._isFinishing) {
+            return this._finishPromise;
+        }
+        if (!this._running || !this._currentFlow) {
+            return null;
+        }
+        return this.finishCurrentFlow("cancelled", false);
+    }
+    /**
+     * 重置指定流程进度。
+     *
+     * @param key 引导流程 key。
+     */
+    resetProgress(key) {
+        this.assertGuideKey(key);
+        this._progressAdapter?.setFlowCompleted(key, false);
+    }
+    async advanceToNextStep(event) {
+        const flow = this._currentFlow;
+        const flowToken = this._activeFlowToken;
+        if (!flow) {
+            return null;
+        }
+        let nextIndex = this._currentStepIndex + 1;
+        while (nextIndex < flow.steps.length) {
+            const step = flow.steps[nextIndex];
+            if (!step.when || step.when(this.createRuntimeContext(flow, step, event))) {
+                this._currentStep = step;
+                this._currentStepIndex = nextIndex;
+                await this.enterStep(flow, step, nextIndex, flowToken, event);
+                return null;
+            }
+            nextIndex++;
+        }
+        if (!this.isCurrentFlowSnapshot(flow, flowToken)) {
+            return null;
+        }
+        return this.finishCurrentFlow("completed", true);
+    }
+    async enterStep(flow, step, stepIndex, flowToken, event) {
+        this.releaseAllLocks();
+        this.emitState("running", flow.key, step.key, stepIndex, [], null);
+        try {
+            this.acquireStepLocks(flow, step, event);
+            await this.safeCallHost((adapter, context) => adapter.onStepStart?.(context), this.createRuntimeContext(flow, step, event));
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return;
+            }
+            for (const action of step.actions ?? []) {
+                try {
+                    await this.executeAction(action, flow, step, event);
+                }
+                catch (error) {
+                    if (!action.continueOnError) {
+                        throw error;
+                    }
+                }
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+            }
+            if (this.shouldWait(step, event)) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+                this.emitState("waiting", flow.key, step.key, stepIndex, this.getWaitingEvents(step), null);
+                return;
+            }
+            if (step.completeWhen && !step.completeWhen(this.createRuntimeContext(flow, step, event))) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+                this.emitState("waiting", flow.key, step.key, stepIndex, this.getWaitingEvents(step), null);
+                return;
+            }
+            const autoComplete = step.autoComplete ?? true;
+            if (autoComplete) {
+                if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                    return;
+                }
+                await this.completeCurrentStep(event);
+            }
+        }
+        catch (error) {
+            if (!this.isCurrentStepSnapshot(flow, step, stepIndex, flowToken)) {
+                return;
+            }
+            await this.failCurrentFlow(error);
+        }
+    }
+    acquireStepLocks(flow, step, event) {
+        for (const lock of step.locks ?? []) {
+            const id = lock.id ? this.normalizeId(lock.id, "Guide lock id is invalid.") : this.normalizeId(lock.type, "Guide lock type is invalid.");
+            let handle = null;
+            if (this._hostAdapter?.acquireLock) {
+                const acquired = this._hostAdapter.acquireLock(lock, this.createRuntimeContext(flow, step, event));
+                if (acquired) {
+                    handle = acquired;
+                }
+            }
+            this._activeLocks.push({ id, handle });
+        }
+    }
+    async executeAction(action, flow, step, event) {
+        if (!action || !action.type) {
+            throw new FlFrameworkException("Guide action is invalid.");
+        }
+        if (!this._hostAdapter?.executeAction) {
+            return;
+        }
+        await this._hostAdapter.executeAction(action, this.createRuntimeContext(flow, step, event));
+    }
+    async failCurrentFlow(error) {
+        if (!this._currentFlow) {
+            return null;
+        }
+        this.emitState("failed", this._currentFlow.key, this._currentStep?.key ?? null, this._currentStepIndex, [], error);
+        return this.finishCurrentFlow("failed", false, error);
+    }
+    async finishCurrentFlow(reason, markCompleted, error) {
+        if (this._finishPromise) {
+            return this._finishPromise;
+        }
+        this._isFinishing = true;
+        let resolveFinish = () => undefined;
+        let rejectFinish = () => undefined;
+        const finishPromise = new Promise((resolve, reject) => {
+            resolveFinish = resolve;
+            rejectFinish = reject;
+        });
+        this._finishPromise = finishPromise;
+        this.finishCurrentFlowOnce(reason, markCompleted, error, finishPromise)
+            .then(resolveFinish, rejectFinish);
+        return finishPromise;
+    }
+    async finishCurrentFlowOnce(reason, markCompleted, error, finishPromise) {
+        const flow = this._currentFlow;
+        if (!flow) {
+            if (finishPromise && this._finishPromise === finishPromise) {
+                this._finishPromise = null;
+            }
+            this._isFinishing = false;
+            throw new FlFrameworkException("Guide flow is not running.");
+        }
+        const step = this._currentStep;
+        this.releaseAllLocks();
+        this._activeFlowToken = null;
+        this._activeStepCompletionToken = null;
+        if (markCompleted) {
+            this._progressAdapter?.setFlowCompleted(flow.key, true);
+        }
+        const result = error ? { reason, flowKey: flow.key, error } : { reason, flowKey: flow.key };
+        const context = this.createRuntimeContext(flow, step, undefined);
+        try {
+            await this.safeCallHost((adapter, runtimeContext) => adapter.onFlowFinish?.(result, runtimeContext), context);
+        }
+        catch {
+            // Finish callbacks belong to the host presentation layer; cleanup and result delivery must continue.
+        }
+        finally {
+            this._running = false;
+            this._currentFlow = null;
+            this._currentStep = null;
+            this._currentStepIndex = -1;
+            if (finishPromise && this._finishPromise === finishPromise) {
+                this._finishPromise = null;
+            }
+            this._isFinishing = false;
+            this.emitState(reason === "completed" ? "completed" : reason === "skipped" ? "skipped" : reason === "failed" ? "failed" : "idle", flow.key, null, -1, [], error ?? null);
+            const resolver = this._finishResolver;
+            this._finishResolver = null;
+            resolver?.(result);
+            if (reason !== "failed" && reason !== "skipped") {
+                this.emitState("idle", null, null, -1, [], null);
+            }
+            this.schedulePendingEventDrain();
+        }
+        return result;
+    }
+    getFlow(key) {
+        this.assertGuideKey(key);
+        return this._flows.get(key.id)?.flow ?? null;
+    }
+    getFlowOrThrow(key) {
+        const flow = this.getFlow(key);
+        if (!flow) {
+            throw new FlFrameworkException(`Guide flow ${key.id} is not registered.`);
+        }
+        return flow;
+    }
+    findEligibleFlow(event) {
+        for (const flow of this.getSortedFlows(event)) {
+            if (!flow.repeatable && this._progressAdapter?.isFlowCompleted(flow.key)) {
+                continue;
+            }
+            if (!flow.when || flow.when(this.createRuntimeContext(flow, null, event))) {
+                return flow;
+            }
+        }
+        return null;
+    }
+    queuePendingEvent(event) {
+        if (this._pendingEventLimit <= 0) {
+            return;
+        }
+        this._pendingEvents.push(event);
+        while (this._pendingEvents.length > this._pendingEventLimit) {
+            this._pendingEvents.shift();
+        }
+    }
+    schedulePendingEventDrain() {
+        if (this._drainingPendingEvents || this._pendingEvents.length <= 0) {
+            return;
+        }
+        this._drainingPendingEvents = true;
+        Promise.resolve()
+            .then(() => this.drainPendingEvents())
+            .catch(() => undefined);
+    }
+    drainPendingEvents() {
+        try {
+            while (!this._running && !this._isFinishing && this._pendingEvents.length > 0) {
+                const event = this._pendingEvents.shift();
+                if (!event) {
+                    continue;
+                }
+                const flow = this.findEligibleFlow(event);
+                if (!flow) {
+                    continue;
+                }
+                const resultPromise = this.startFlowInternal(flow, false, true, event);
+                resultPromise
+                    .catch(() => undefined)
+                    .finally(() => this.schedulePendingEventDrain());
+                return;
+            }
+        }
+        finally {
+            this._drainingPendingEvents = false;
+        }
+    }
+    getSortedFlows(event) {
+        if (this._sortedFlowCacheDirty) {
+            this._sortedFlowCache = Array.from(this._flows.values())
+                .map((record) => record.flow)
+                .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+            this._sortedFlowCacheDirty = false;
+        }
+        if (event) {
+            let eventFlows = this._eventFlowCache.get(event.type);
+            if (!eventFlows) {
+                eventFlows = this._sortedFlowCache.filter((flow) => this.canFlowStartFromEvent(flow, event.type));
+                this._eventFlowCache.set(event.type, eventFlows);
+            }
+            return eventFlows;
+        }
+        return this._sortedFlowCache;
+    }
+    invalidateFlowCache() {
+        this._sortedFlowCacheDirty = true;
+        this._eventFlowCache.clear();
+    }
+    validateFlow(flow) {
+        if (!flow || !isGuideKey(flow.key)) {
+            throw new FlFrameworkException("Guide flow key is invalid.");
+        }
+        this.registerKey(flow.key);
+        if (!flow.steps || flow.steps.length <= 0) {
+            throw new FlFrameworkException("Guide flow steps are invalid.");
+        }
+        const seenSteps = new Set();
+        for (const step of flow.steps) {
+            if (!step || !isGuideKey(step.key)) {
+                throw new FlFrameworkException("Guide step key is invalid.");
+            }
+            this.registerKey(step.key);
+            if (seenSteps.has(step.key.id)) {
+                throw new FlFrameworkException(`Guide step ${step.key.id} is duplicated.`);
+            }
+            seenSteps.add(step.key.id);
+        }
+        this.normalizeTriggerEvents(flow.triggerEvents);
+    }
+    createFlowFromConfig(namespace, config) {
+        const normalizedNamespace = this.normalizeId(namespace, "Guide config namespace is invalid.");
+        if (!config || !config.steps || config.steps.length <= 0) {
+            throw new FlFrameworkException("Guide flow config is invalid.");
+        }
+        return {
+            key: this.resolveConfigKey(normalizedNamespace, config.key),
+            priority: config.priority,
+            repeatable: config.repeatable,
+            triggerEvents: this.normalizeTriggerEvents(config.triggerEvents),
+            steps: config.steps.map((step) => this.createStepFromConfig(normalizedNamespace, step)),
+            when: this.resolveConfigCondition(config.when)
+        };
+    }
+    createStepFromConfig(namespace, config) {
+        if (!config) {
+            throw new FlFrameworkException("Guide step config is invalid.");
+        }
+        return {
+            key: this.resolveConfigKey(namespace, config.key),
+            actions: config.actions?.slice(),
+            autoComplete: config.autoComplete,
+            completeWhen: this.resolveConfigCondition(config.completeWhen),
+            locks: config.locks?.slice(),
+            waitEvent: Array.isArray(config.waitEvent) ? config.waitEvent.slice() : config.waitEvent,
+            when: this.resolveConfigCondition(config.when)
+        };
+    }
+    resolveConfigKey(namespace, key) {
+        if (isGuideKey(key)) {
+            this.registerKey(key);
+            return key;
+        }
+        if (typeof key === "string" || Array.isArray(key)) {
+            const guideKey = defineGuideKey(namespace, key);
+            this.registerKey(guideKey);
+            return guideKey;
+        }
+        throw new FlFrameworkException("Guide config key is invalid.");
+    }
+    resolveConfigCondition(condition) {
+        if (condition == null) {
+            return undefined;
+        }
+        if (typeof condition === "function") {
+            return condition;
+        }
+        return (context) => {
+            if (!this._configConditionResolver) {
+                throw new FlFrameworkException("Guide config condition resolver is invalid.");
+            }
+            return this._configConditionResolver(condition, context);
+        };
+    }
+    canFlowStartFromEvent(flow, eventType) {
+        if (flow.triggerEvents !== undefined) {
+            const triggerEvents = this.normalizeTriggerEvents(flow.triggerEvents);
+            return triggerEvents.includes(eventType);
+        }
+        return Boolean(flow.when);
+    }
+    normalizeTriggerEvents(triggerEvents) {
+        if (!triggerEvents) {
+            return [];
+        }
+        return triggerEvents.map((eventType) => this.normalizeId(eventType, "Guide trigger event type is invalid."));
+    }
+    validateTriggerEvents(triggerEvents, flowKey, issues, options) {
+        const events = triggerEvents ?? [];
+        if (options.requireTriggerEvents && events.length <= 0) {
+            issues.push({
+                code: "guide-flow-missing-trigger",
+                flowKey,
+                message: "Guide flow should declare triggerEvents in large projects.",
+                severity: "warning"
+            });
+        }
+        for (const eventType of events) {
+            this.validateKnownEvent(eventType, flowKey, undefined, issues, options);
+        }
+    }
+    validateWaitEvents(waitEvent, flowKey, stepKey, issues, options) {
+        const events = !waitEvent ? [] : typeof waitEvent === "string" ? [waitEvent] : waitEvent;
+        for (const eventType of events) {
+            this.validateKnownEvent(eventType, flowKey, stepKey, issues, options);
+        }
+    }
+    validateKnownEvent(eventType, flowKey, stepKey, issues, options) {
+        const normalizedEvent = this.tryNormalizeText(eventType);
+        if (!normalizedEvent) {
+            issues.push({
+                code: "guide-event-invalid",
+                flowKey,
+                message: "Guide event type is invalid.",
+                severity: "error",
+                stepKey
+            });
+            return;
+        }
+        if (options.knownEventTypes && !options.knownEventTypes.includes(normalizedEvent)) {
+            issues.push({
+                code: "guide-event-unknown",
+                eventType: normalizedEvent,
+                flowKey,
+                message: `Guide event ${normalizedEvent} is not declared in knownEventTypes.`,
+                severity: "error",
+                stepKey
+            });
+        }
+    }
+    validateActions(actions, flowKey, stepKey, issues, options) {
+        for (const action of actions ?? []) {
+            const actionType = this.tryNormalizeText(action?.type);
+            if (!actionType) {
+                issues.push({
+                    code: "guide-action-invalid",
+                    flowKey,
+                    message: "Guide action type is invalid.",
+                    severity: "error",
+                    stepKey
+                });
+                continue;
+            }
+            if (options.supportedActionTypes && !options.supportedActionTypes.includes(actionType)) {
+                issues.push({
+                    actionType,
+                    code: "guide-action-unsupported",
+                    flowKey,
+                    message: `Guide action ${actionType} is not supported by host adapter.`,
+                    severity: "error",
+                    stepKey
+                });
+            }
+        }
+    }
+    validateConfigConditionDescriptor(condition, flowKey, stepKey, code, issues, options) {
+        if (condition == null || typeof condition === "function") {
+            return;
+        }
+        const conditionId = typeof condition === "string" ? this.tryNormalizeText(condition) : this.tryNormalizeText(condition.id);
+        if (!conditionId) {
+            issues.push({
+                code: "guide-condition-invalid",
+                flowKey,
+                message: "Guide condition id is invalid.",
+                severity: "error",
+                stepKey
+            });
+            return;
+        }
+        if (options.supportedConditionIds && !options.supportedConditionIds.includes(conditionId)) {
+            issues.push({
+                code,
+                conditionId,
+                flowKey,
+                message: `Guide condition ${conditionId} is not supported by condition resolver.`,
+                severity: "error",
+                stepKey
+            });
+        }
+    }
+    tryResolveConfigKeyId(namespace, key, issues, kind) {
+        try {
+            if (isGuideKey(key)) {
+                return key.id;
+            }
+            if (typeof key === "string" || Array.isArray(key)) {
+                return defineGuideKey(namespace, key).id;
+            }
+        }
+        catch {
+            // Fall through to issue below.
+        }
+        issues.push({
+            code: kind === "flow" ? "guide-flow-key-invalid" : "guide-step-key-invalid",
+            message: kind === "flow" ? "Guide flow key is invalid." : "Guide step key is invalid.",
+            severity: "error"
+        });
+        return undefined;
+    }
+    createValidationResult(issues) {
+        return /*#__PURE__*/ Object.freeze({
+            valid: !issues.some((issue) => issue.severity === "error"),
+            issues: /*#__PURE__*/ Object.freeze(issues.slice())
+        });
+    }
+    tryNormalizeText(value) {
+        if (typeof value !== "string") {
+            return null;
+        }
+        const text = value.trim();
+        return text.length > 0 ? text : null;
+    }
+    createRuntimeContext(flow, step, event) {
+        return {
+            module: this,
+            flow,
+            step,
+            state: this._state,
+            event
+        };
+    }
+    shouldWait(step, event) {
+        if (step.waitEvent && (!event || !this.isStepWaitingForEvent(step, event.type))) {
+            return true;
+        }
+        return step.autoComplete === false;
+    }
+    getWaitingEvents(step) {
+        if (!step.waitEvent) {
+            return [];
+        }
+        return typeof step.waitEvent === "string" ? [step.waitEvent] : step.waitEvent.slice();
+    }
+    isStepWaitingForEvent(step, type) {
+        const waitingEvents = this.getWaitingEvents(step);
+        return waitingEvents.length > 0 && waitingEvents.includes(type);
+    }
+    async safeCallHost(callback, context) {
+        if (!this._hostAdapter) {
+            return;
+        }
+        await callback(this._hostAdapter, context);
+    }
+    releaseAllLocks() {
+        const locks = this._activeLocks.splice(0).reverse();
+        for (const lock of locks) {
+            try {
+                lock.handle?.release();
+            }
+            catch {
+                // Lock release belongs to host runtime; keep cleanup progressing.
+            }
+        }
+    }
+    emitState(status, flowKey, stepKey, stepIndex, waitingFor, error) {
+        this._state = this.createState(status, flowKey, stepKey, stepIndex, waitingFor, error);
+        for (const listener of Array.from(this._listeners)) {
+            this.safeNotify(listener, this._state);
+        }
+    }
+    createState(status, flowKey, stepKey, stepIndex, waitingFor, error) {
+        return /*#__PURE__*/ Object.freeze({
+            status,
+            flowKey,
+            stepKey,
+            stepIndex,
+            version: ++this._version,
+            updatedAt: this._nowProvider(),
+            waitingFor: /*#__PURE__*/ Object.freeze(waitingFor.slice()),
+            error
+        });
+    }
+    safeNotify(listener, state) {
+        try {
+            listener(state);
+        }
+        catch {
+            // Listener errors belong to the presentation layer; keep guide state propagation alive.
+        }
+    }
+    isCurrentFlowSnapshot(flow, flowToken = this._activeFlowToken) {
+        return this._running && this._currentFlow === flow && this._activeFlowToken === flowToken;
+    }
+    isCurrentStepSnapshot(flow, step, stepIndex, flowToken = this._activeFlowToken) {
+        return this.isCurrentFlowSnapshot(flow, flowToken)
+            && this._currentStep === step
+            && this._currentStepIndex === stepIndex;
+    }
+    assertGuideKey(key) {
+        if (!isGuideKey(key)) {
+            throw new FlFrameworkException("Guide key is invalid.");
+        }
+    }
+    normalizeId(value, message) {
+        const text = String(value).trim();
+        if (!text) {
+            throw new FlFrameworkException(message);
+        }
+        return text;
+    }
+}
+
+var index$4 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    GuideModule: GuideModule,
+    buildGuideId: buildGuideId,
+    collectGuideKeys: collectGuideKeys,
+    defineGuideKey: defineGuideKey,
+    defineGuideTree: defineGuideTree,
+    isGuideKey: isGuideKey
+});
+
+/**
+ * 定时器取消异常，在 `waitSeconds` 被主动取消或模块销毁时抛出。
+ */
+class TimerCancelledException extends FlFrameworkException {
+    /**
+     * 被取消的定时器唯一编号。
+     */
+    timerId;
+    constructor(timerId, message = `Timer ${timerId} was cancelled.`) {
+        super(message);
+        this.name = "TimerCancelledException";
+        this.timerId = timerId;
+    }
+}
+/**
+ * 定时器运行模式枚举。
+ */
+var TimerMode;
+/*#__PURE__*/ (function (TimerMode) {
+    /** 单次延迟触发。 */
+    TimerMode["Once"] = "once";
+    /** 固定间隔循环触发（无限或有限次数）。 */
+    TimerMode["Interval"] = "interval";
+    /** 每帧触发。 */
+    TimerMode["EveryFrame"] = "every-frame";
+    /** 倒计时步进触发。 */
+    TimerMode["Countdown"] = "countdown";
+})(TimerMode || (TimerMode = {}));
+
+const DEFAULT_GROUP_NAME = "default";
+const DEFAULT_MAX_TICKS_PER_FRAME = 10;
+const MAX_POOLED_TIMER_NODES = 256;
+class MutableTimerTickInfo {
+    id = 0;
+    deltaSeconds = 0;
+    elapsedSeconds = 0;
+    tickCount = 0;
+}
+class TimerNode {
+    id = 0;
+    mode = TimerMode.Once;
+    group = DEFAULT_GROUP_NAME;
+    groupState = null;
+    owner = null;
+    tag = undefined;
+    useUnscaledTime = false;
+    isPaused = false;
+    timeScale = 1;
+    delayOrInterval = 0;
+    durationSeconds = 0;
+    remainingRepeats = 1;
+    maxTicksPerFrame = DEFAULT_MAX_TICKS_PER_FRAME;
+    immediatePending = false;
+    accumulator = 0;
+    elapsedSeconds = 0;
+    tickCount = 0;
+    spawnEpoch = 0;
+    inUse = false;
+    callback = null;
+    countdownTick = null;
+    onComplete = null;
+    onCancelInternal = null;
+    tickInfo = new MutableTimerTickInfo();
+    prev = null;
+    next = null;
+    reset() {
+        this.id = 0;
+        this.mode = TimerMode.Once;
+        this.group = DEFAULT_GROUP_NAME;
+        this.groupState = null;
+        this.owner = null;
+        this.tag = undefined;
+        this.useUnscaledTime = false;
+        this.isPaused = false;
+        this.timeScale = 1;
+        this.delayOrInterval = 0;
+        this.durationSeconds = 0;
+        this.remainingRepeats = 1;
+        this.maxTicksPerFrame = DEFAULT_MAX_TICKS_PER_FRAME;
+        this.immediatePending = false;
+        this.accumulator = 0;
+        this.elapsedSeconds = 0;
+        this.tickCount = 0;
+        this.spawnEpoch = 0;
+        this.inUse = false;
+        this.callback = null;
+        this.countdownTick = null;
+        this.onComplete = null;
+        this.onCancelInternal = null;
+        this.tickInfo.id = 0;
+        this.tickInfo.deltaSeconds = 0;
+        this.tickInfo.elapsedSeconds = 0;
+        this.tickInfo.tickCount = 0;
+        this.prev = null;
+        this.next = null;
+    }
+}
+class TimerHandleImpl {
+    _module;
+    id;
+    constructor(_module, id) {
+        this._module = _module;
+        this.id = id;
+    }
+    get isActive() {
+        return this._module.hasTimer(this.id);
+    }
+    get isPaused() {
+        return this._module.isTimerPaused(this.id);
+    }
+    pause() {
+        this._module.pauseTimer(this.id);
+    }
+    resume() {
+        this._module.resumeTimer(this.id);
+    }
+    cancel() {
+        return this._module.cancel(this.id);
+    }
+}
+const INACTIVE_HANDLE = /*#__PURE__*/ Object.freeze({
+    id: 0,
+    isActive: false,
+    isPaused: false,
+    pause() {
+    },
+    resume() {
+    },
+    cancel() {
+        return false;
+    }
+});
+/**
+ * 受控帧驱动定时器模块。
+ * 挂载在 `FLFrameworkLaunch.update` 下，支持全局与分组级暂停/倍速缩放、真实时钟模式、宿主作用域批量解绑及每帧零临时分配轮询。
+ */
+class TimerModule extends FLFrameworkModule {
+    _activeById = new Map();
+    _groups = new Map();
+    _nodePool = [];
+    _head = null;
+    _tail = null;
+    _cursorNext = null;
+    _nextId = 1;
+    _tickEpoch = 0;
+    _isUpdating = false;
+    _isPaused = false;
+    _timeScale = 1;
+    /**
+     * 模块轮询优先级（高于 UIModule/EntityModule/ProcedureModule，保证帧定时回调先于同帧 UI 刷新，且在 shutdown 时晚于业务层销毁）。
+     * @returns 模块优先级数值。
+     */
+    get priority() {
+        return 30;
+    }
+    /**
+     * 模块诊断标识，供诊断系统松耦合发现。
+     * @returns 诊断标识字符串。
+     */
+    get diagnosticModuleId() {
+        return "timer";
+    }
+    /**
+     * 当前活动定时器总数。
+     * @returns 活动定时器数量。
+     */
+    get activeCount() {
+        return this._activeById.size;
+    }
+    /**
+     * 全局缩放时钟是否处于暂停状态。
+     * @returns 暂停时返回 `true`。
+     */
+    get isPaused() {
+        return this._isPaused;
+    }
+    /**
+     * 获取全局时间缩放倍率。
+     * @returns 当前全局时间倍率。
+     */
+    get timeScale() {
+        return this._timeScale;
+    }
+    /**
+     * 设置全局时间缩放倍率（`>= 0`）。
+     * @param value 目标时间倍率。
+     */
+    set timeScale(value) {
+        this._timeScale = this.sanitizeScale(value, "Global timer timeScale must be a finite number >= 0.");
+    }
+    /**
+     * 初始化定时器模块。
+     */
+    init() {
+        super.init();
+        this._isPaused = false;
+        this._timeScale = 1;
+        this.ensureGroup(DEFAULT_GROUP_NAME);
+    }
+    /**
+     * 每帧推进全部活动定时器（空队列或常规推进零临时对象分配）。
+     * @param elapseSeconds 逻辑流逝时间（秒）。
+     * @param realElapseSeconds 真实流逝时间（秒）。
+     */
+    update(elapseSeconds, realElapseSeconds) {
+        if (this._head === null) {
+            return;
+        }
+        const safeScaledBase = elapseSeconds > 0 && Number.isFinite(elapseSeconds) ? elapseSeconds : 0;
+        const safeRealBase = realElapseSeconds > 0 && Number.isFinite(realElapseSeconds) ? realElapseSeconds : 0;
+        const currentEpoch = ++this._tickEpoch;
+        const prevUpdating = this._isUpdating;
+        const prevCursorNext = this._cursorNext;
+        this._isUpdating = true;
+        let firstError = null;
+        try {
+            let current = this._head;
+            while (current !== null) {
+                this._cursorNext = current.next;
+                if (current.inUse && current.spawnEpoch !== currentEpoch && !current.isPaused) {
+                    try {
+                        this.stepNode(current, safeScaledBase, safeRealBase);
+                    }
+                    catch (error) {
+                        firstError ??= error;
+                    }
+                }
+                current = this._cursorNext;
+            }
+        }
+        finally {
+            this._cursorNext = prevCursorNext;
+            this._isUpdating = prevUpdating;
+        }
+        if (firstError !== null) {
+            throw firstError;
+        }
+    }
+    /**
+     * 销毁模块并取消全部未完成定时器。
+     */
+    destroy() {
+        this.cancelAll();
+        this._groups.clear();
+        this._nodePool.length = 0;
+        this._isPaused = false;
+        this._timeScale = 1;
+        this._isUpdating = false;
+        this._cursorNext = null;
+    }
+    /**
+     * 暂停全局缩放时钟定时器（不影响 `useUnscaledTime: true` 的定时器）。
+     */
+    pause() {
+        this._isPaused = true;
+    }
+    /**
+     * 恢复全局缩放时钟定时器。
+     */
+    resume() {
+        this._isPaused = false;
+    }
+    /**
+     * 判断指定编号的定时器是否仍处于活动状态。
+     * @param timerId 定时器编号。
+     * @returns 活动时返回 `true`。
+     */
+    hasTimer(timerId) {
+        return this._activeById.has(timerId);
+    }
+    /**
+     * 判断指定编号的定时器自身是否暂停。
+     * @param timerId 定时器编号。
+     * @returns 暂停时返回 `true`。
+     */
+    isTimerPaused(timerId) {
+        return this._activeById.get(timerId)?.isPaused ?? false;
+    }
+    /**
+     * 暂停指定编号的定时器。
+     * @param timerId 定时器编号。
+     * @returns 若找到活动定时器则返回 `true`。
+     */
+    pauseTimer(timerId) {
+        const node = this._activeById.get(timerId);
+        if (!node) {
+            return false;
+        }
+        node.isPaused = true;
+        return true;
+    }
+    /**
+     * 恢复指定编号的定时器。
+     * @param timerId 定时器编号。
+     * @returns 若找到活动定时器则返回 `true`。
+     */
+    resumeTimer(timerId) {
+        const node = this._activeById.get(timerId);
+        if (!node) {
+            return false;
+        }
+        node.isPaused = false;
+        return true;
+    }
+    /**
+     * 注册单次延迟定时器。
+     * @param delaySeconds 延迟秒数（`<= 0` 时在下一帧触发）。
+     * @param callback 到期回调。
+     * @param options 调度选项。
+     * @returns 定时器控制句柄。
+     */
+    once(delaySeconds, callback, options) {
+        this.assertCallback(callback);
+        const node = this.acquireNode(TimerMode.Once, options);
+        node.delayOrInterval = this.sanitizeNonNegative(delaySeconds);
+        node.remainingRepeats = 1;
+        node.callback = callback;
+        this.linkNode(node);
+        return new TimerHandleImpl(this, node.id);
+    }
+    /**
+     * 注册无限循环间隔定时器。
+     * @param intervalSeconds 间隔秒数（`<= 0` 时每帧触发一次）。
+     * @param callback 触发回调。
+     * @param options 循环调度选项。
+     * @returns 定时器控制句柄。
+     */
+    loop(intervalSeconds, callback, options) {
+        return this.repeat(intervalSeconds, Number.POSITIVE_INFINITY, callback, options);
+    }
+    /**
+     * 注册指定次数的循环间隔定时器。
+     * @param intervalSeconds 间隔秒数（`<= 0` 时每帧触发一次）。
+     * @param repeatCount 总触发次数（`<= 0` 时直接返回非活动句柄）。
+     * @param callback 触发回调。
+     * @param options 循环调度选项。
+     * @returns 定时器控制句柄。
+     */
+    repeat(intervalSeconds, repeatCount, callback, options) {
+        this.assertCallback(callback);
+        if (Number.isNaN(repeatCount) || repeatCount <= 0) {
+            return INACTIVE_HANDLE;
+        }
+        const totalRepeats = repeatCount === Number.POSITIVE_INFINITY
+            ? Number.POSITIVE_INFINITY
+            : Math.floor(repeatCount);
+        if (totalRepeats <= 0) {
+            return INACTIVE_HANDLE;
+        }
+        const node = this.acquireNode(TimerMode.Interval, options);
+        node.delayOrInterval = this.sanitizeNonNegative(intervalSeconds);
+        node.remainingRepeats = totalRepeats;
+        node.maxTicksPerFrame = this.sanitizeMaxTicks(options?.maxTicksPerFrame);
+        node.immediatePending = Boolean(options?.immediate);
+        node.callback = callback;
+        this.linkNode(node);
+        return new TimerHandleImpl(this, node.id);
+    }
+    /**
+     * 注册每帧回调定时器。
+     * @param callback 每帧触发回调。
+     * @param options 每帧调度选项。
+     * @returns 定时器控制句柄。
+     */
+    everyFrame(callback, options) {
+        this.assertCallback(callback);
+        const node = this.acquireNode(TimerMode.EveryFrame, options);
+        node.durationSeconds = options?.durationSeconds !== undefined && options.durationSeconds > 0 && Number.isFinite(options.durationSeconds)
+            ? options.durationSeconds
+            : 0;
+        node.callback = callback;
+        node.onComplete = options?.onComplete ?? null;
+        this.linkNode(node);
+        return new TimerHandleImpl(this, node.id);
+    }
+    /**
+     * 注册倒计时定时器。
+     * @param durationSeconds 倒计时总时长（秒）。
+     * @param stepSeconds 每次步进回调间隔（秒，`<= 0` 表示每帧回调）。
+     * @param onTick 步进回调，传入剩余秒数与 `[0, 1]` 进度。
+     * @param onComplete 倒计时归零完成回调。
+     * @param options 倒计时调度选项。
+     * @returns 定时器控制句柄。
+     */
+    countdown(durationSeconds, stepSeconds, onTick, onComplete, options) {
+        this.assertCallback(onTick);
+        const safeDuration = this.sanitizeNonNegative(durationSeconds);
+        if (safeDuration <= 0) {
+            const immediateInfo = {
+                id: 0,
+                deltaSeconds: 0,
+                elapsedSeconds: 0,
+                tickCount: 1
+            };
+            onTick(0, 1, immediateInfo);
+            onComplete?.();
+            return INACTIVE_HANDLE;
+        }
+        const node = this.acquireNode(TimerMode.Countdown, options);
+        node.durationSeconds = safeDuration;
+        node.delayOrInterval = this.sanitizeNonNegative(stepSeconds);
+        node.maxTicksPerFrame = this.sanitizeMaxTicks(options?.maxTicksPerFrame);
+        node.countdownTick = onTick;
+        node.onComplete = onComplete ?? null;
+        this.linkNode(node);
+        if (options?.emitInitial ?? true) {
+            node.tickInfo.id = node.id;
+            node.tickInfo.deltaSeconds = 0;
+            node.tickInfo.elapsedSeconds = 0;
+            node.tickInfo.tickCount = 0;
+            onTick(safeDuration, 0, node.tickInfo);
+            if (!node.inUse) {
+                return INACTIVE_HANDLE;
+            }
+        }
+        return new TimerHandleImpl(this, node.id);
+    }
+    /**
+     * 基于受控帧时钟异步等待指定秒数。
+     * @param delaySeconds 等待秒数。
+     * @param options 等待与取消配置。
+     * @returns 正常到期时返回 `true`；配置 `resolveOnCancel: true` 且被取消时返回 `false`。
+     */
+    waitSeconds(delaySeconds, options) {
+        const signal = options?.signal;
+        const resolveOnCancel = Boolean(options?.resolveOnCancel);
+        if (signal?.aborted) {
+            return resolveOnCancel
+                ? Promise.resolve(false)
+                : Promise.reject(new TimerCancelledException(0, "Timer wait aborted before start."));
+        }
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            let handle = null;
+            const cleanupAbort = () => {
+                if (signal?.removeEventListener) {
+                    signal.removeEventListener("abort", onAbort);
+                }
+            };
+            const settleCancelled = (timerId) => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                cleanupAbort();
+                if (resolveOnCancel) {
+                    resolve(false);
+                }
+                else {
+                    reject(new TimerCancelledException(timerId));
+                }
+            };
+            const onAbort = () => {
+                if (handle) {
+                    handle.cancel();
+                }
+                else {
+                    settleCancelled(0);
+                }
+            };
+            const node = this.acquireNode(TimerMode.Once, options);
+            node.delayOrInterval = this.sanitizeNonNegative(delaySeconds);
+            node.remainingRepeats = 1;
+            node.callback = () => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                cleanupAbort();
+                resolve(true);
+            };
+            node.onCancelInternal = settleCancelled;
+            this.linkNode(node);
+            handle = new TimerHandleImpl(this, node.id);
+            if (signal?.addEventListener) {
+                signal.addEventListener("abort", onAbort, { once: true });
+            }
+        });
+    }
+    /**
+     * 按编号取消定时器。
+     * @param timerId 定时器编号。
+     * @returns 成功取消活动定时器时返回 `true`。
+     */
+    cancel(timerId) {
+        const node = this._activeById.get(timerId);
+        if (!node) {
+            return false;
+        }
+        this.unlinkAndRecycle(node, true);
+        return true;
+    }
+    /**
+     * 取消绑定到指定宿主对象或业务标识的全部定时器。
+     * @param owner 宿主对象或标识。
+     * @returns 实际取消的定时器数量。
+     */
+    cancelByOwner(owner) {
+        if (owner == null || this._head === null) {
+            return 0;
+        }
+        let cancelled = 0;
+        let current = this._head;
+        while (current !== null) {
+            const nextNode = current.next;
+            if (current.inUse && current.owner === owner) {
+                this.unlinkAndRecycle(current, true);
+                cancelled += 1;
+            }
+            current = nextNode;
+        }
+        return cancelled;
+    }
+    /**
+     * 取消指定分组内的全部定时器。
+     * @param group 分组名称。
+     * @returns 实际取消的定时器数量。
+     */
+    cancelGroup(group) {
+        const groupName = this.normalizeGroupName(group);
+        if (this._head === null) {
+            return 0;
+        }
+        let cancelled = 0;
+        let current = this._head;
+        while (current !== null) {
+            const nextNode = current.next;
+            if (current.inUse && current.group === groupName) {
+                this.unlinkAndRecycle(current, true);
+                cancelled += 1;
+            }
+            current = nextNode;
+        }
+        return cancelled;
+    }
+    /**
+     * 取消当前全部活动定时器。
+     * @returns 实际取消的定时器数量。
+     */
+    cancelAll() {
+        let cancelled = 0;
+        let current = this._head;
+        while (current !== null) {
+            const next = current.next;
+            if (current.inUse) {
+                this.unlinkAndRecycle(current, true);
+                cancelled += 1;
+            }
+            current = next;
+        }
+        return cancelled;
+    }
+    /**
+     * 暂停指定分组。
+     * @param group 分组名称。
+     */
+    pauseGroup(group) {
+        this.ensureGroup(this.normalizeGroupName(group)).isPaused = true;
+    }
+    /**
+     * 恢复指定分组。
+     * @param group 分组名称。
+     */
+    resumeGroup(group) {
+        this.ensureGroup(this.normalizeGroupName(group)).isPaused = false;
+    }
+    /**
+     * 设置指定分组的时间缩放倍率（`>= 0`）。
+     * @param group 分组名称。
+     * @param timeScale 分组时间倍率。
+     */
+    setGroupTimeScale(group, timeScale) {
+        const safeScale = this.sanitizeScale(timeScale, `Timer group "${group}" timeScale must be a finite number >= 0.`);
+        this.ensureGroup(this.normalizeGroupName(group)).timeScale = safeScale;
+    }
+    /**
+     * 获取指定分组的时间缩放倍率。
+     * @param group 分组名称。
+     * @returns 分组时间倍率。
+     */
+    getGroupTimeScale(group) {
+        return this._groups.get(this.normalizeGroupName(group))?.timeScale ?? 1;
+    }
+    /**
+     * 判断指定分组是否处于暂停状态。
+     * @param group 分组名称。
+     * @returns 分组暂停时返回 `true`。
+     */
+    isGroupPaused(group) {
+        return this._groups.get(this.normalizeGroupName(group))?.isPaused ?? false;
+    }
+    /**
+     * 导出定时器模块运行时诊断快照。
+     * @param maxSampleCount 最大采样活动定时器条数，默认 `16`。
+     * @returns 只读诊断快照。
+     */
+    dumpDiagnosticsSnapshot(maxSampleCount = 16) {
+        const groups = [];
+        for (const group of this._groups.values()) {
+            groups.push({
+                name: group.name,
+                isPaused: group.isPaused,
+                timeScale: group.timeScale,
+                activeCount: group.activeCount
+            });
+        }
+        const limit = Math.max(0, Math.floor(maxSampleCount));
+        const sampleTimers = [];
+        let current = this._head;
+        while (current !== null && sampleTimers.length < limit) {
+            if (current.inUse) {
+                sampleTimers.push({
+                    id: current.id,
+                    mode: current.mode,
+                    group: current.group,
+                    useUnscaledTime: current.useUnscaledTime,
+                    isPaused: current.isPaused,
+                    elapsedSeconds: current.elapsedSeconds,
+                    tickCount: current.tickCount,
+                    tag: current.tag
+                });
+            }
+            current = current.next;
+        }
+        return {
+            activeCount: this._activeById.size,
+            pooledNodeCount: this._nodePool.length,
+            isPaused: this._isPaused,
+            timeScale: this._timeScale,
+            groups,
+            sampleTimers
+        };
+    }
+    stepNode(node, scaledBase, realBase) {
+        const groupState = node.groupState;
+        let delta;
+        if (node.useUnscaledTime) {
+            if (groupState?.isPaused) {
+                return;
+            }
+            delta = realBase * node.timeScale;
+        }
+        else {
+            if (this._isPaused || groupState?.isPaused) {
+                return;
+            }
+            const groupScale = groupState ? groupState.timeScale : 1;
+            delta = scaledBase * this._timeScale * groupScale * node.timeScale;
+        }
+        if (node.mode === TimerMode.Once) {
+            node.elapsedSeconds += delta;
+            node.accumulator += delta;
+            if (node.accumulator >= node.delayOrInterval) {
+                const cb = node.callback;
+                node.tickCount = 1;
+                node.tickInfo.id = node.id;
+                node.tickInfo.deltaSeconds = node.elapsedSeconds;
+                node.tickInfo.elapsedSeconds = node.elapsedSeconds;
+                node.tickInfo.tickCount = 1;
+                this.unlinkAndRecycle(node, false);
+                cb?.(node.tickInfo);
+            }
+            return;
+        }
+        if (node.mode === TimerMode.EveryFrame) {
+            if (delta <= 0 && node.durationSeconds > 0) {
+                return;
+            }
+            let effectiveDelta = delta;
+            let reachedDuration = false;
+            if (node.durationSeconds > 0 && node.elapsedSeconds + delta >= node.durationSeconds) {
+                effectiveDelta = Math.max(0, node.durationSeconds - node.elapsedSeconds);
+                node.elapsedSeconds = node.durationSeconds;
+                reachedDuration = true;
+            }
+            else {
+                node.elapsedSeconds += delta;
+            }
+            node.tickCount += 1;
+            node.tickInfo.id = node.id;
+            node.tickInfo.deltaSeconds = effectiveDelta;
+            node.tickInfo.elapsedSeconds = node.elapsedSeconds;
+            node.tickInfo.tickCount = node.tickCount;
+            const cb = node.callback;
+            const onComplete = node.onComplete;
+            if (reachedDuration) {
+                this.unlinkAndRecycle(node, false);
+                cb?.(node.tickInfo);
+                onComplete?.();
+            }
+            else {
+                cb?.(node.tickInfo);
+            }
+            return;
+        }
+        if (node.mode === TimerMode.Interval) {
+            if (node.immediatePending) {
+                node.immediatePending = false;
+                this.fireIntervalTick(node, 0);
+                if (!node.inUse) {
+                    return;
+                }
+            }
+            if (delta <= 0 && node.delayOrInterval > 0) {
+                return;
+            }
+            node.elapsedSeconds += delta;
+            if (node.delayOrInterval <= 0) {
+                this.fireIntervalTick(node, delta);
+                return;
+            }
+            node.accumulator += delta;
+            let ticksThisFrame = 0;
+            while (node.inUse && node.accumulator >= node.delayOrInterval && ticksThisFrame < node.maxTicksPerFrame) {
+                node.accumulator -= node.delayOrInterval;
+                ticksThisFrame += 1;
+                this.fireIntervalTick(node, node.delayOrInterval);
+            }
+            if (node.inUse && node.accumulator >= node.delayOrInterval) {
+                node.accumulator %= node.delayOrInterval;
+            }
+            return;
+        }
+        if (node.mode === TimerMode.Countdown) {
+            if (delta <= 0) {
+                return;
+            }
+            const prevElapsed = node.elapsedSeconds;
+            const targetElapsed = Math.min(node.durationSeconds, prevElapsed + delta);
+            const actualDelta = targetElapsed - prevElapsed;
+            const completed = targetElapsed >= node.durationSeconds;
+            if (node.delayOrInterval <= 0) {
+                node.elapsedSeconds = targetElapsed;
+                this.fireCountdownTick(node, actualDelta, completed);
+                return;
+            }
+            const stepBase = prevElapsed - node.accumulator;
+            node.accumulator += actualDelta;
+            let stepsThisFrame = 0;
+            let steppedElapsed = stepBase;
+            while (node.inUse && node.accumulator >= node.delayOrInterval && stepsThisFrame < node.maxTicksPerFrame) {
+                node.accumulator -= node.delayOrInterval;
+                stepsThisFrame += 1;
+                steppedElapsed = Math.min(node.durationSeconds, steppedElapsed + node.delayOrInterval);
+                node.elapsedSeconds = steppedElapsed;
+                const isFinalStep = completed && node.accumulator <= 1e-9 && steppedElapsed >= node.durationSeconds;
+                this.fireCountdownTick(node, node.delayOrInterval, isFinalStep);
+            }
+            if (node.inUse) {
+                node.elapsedSeconds = targetElapsed;
+                if (completed) {
+                    const tailDelta = node.accumulator;
+                    node.accumulator = 0;
+                    this.fireCountdownTick(node, tailDelta, true);
+                }
+                else if (node.accumulator >= node.delayOrInterval) {
+                    node.accumulator %= node.delayOrInterval;
+                }
+            }
+        }
+    }
+    fireIntervalTick(node, stepDelta) {
+        node.tickCount += 1;
+        if (node.remainingRepeats !== Number.POSITIVE_INFINITY) {
+            node.remainingRepeats -= 1;
+        }
+        const finished = node.remainingRepeats <= 0;
+        const cb = node.callback;
+        node.tickInfo.id = node.id;
+        node.tickInfo.deltaSeconds = stepDelta;
+        node.tickInfo.elapsedSeconds = node.elapsedSeconds;
+        node.tickInfo.tickCount = node.tickCount;
+        if (finished) {
+            this.unlinkAndRecycle(node, false);
+        }
+        cb?.(node.tickInfo);
+    }
+    fireCountdownTick(node, stepDelta, completed) {
+        const remaining = completed ? 0 : Math.max(0, node.durationSeconds - node.elapsedSeconds);
+        const progress = completed ? 1 : Math.min(1, Math.max(0, node.elapsedSeconds / node.durationSeconds));
+        node.tickCount += 1;
+        node.tickInfo.id = node.id;
+        node.tickInfo.deltaSeconds = stepDelta;
+        node.tickInfo.elapsedSeconds = node.elapsedSeconds;
+        node.tickInfo.tickCount = node.tickCount;
+        const onTick = node.countdownTick;
+        const onComplete = node.onComplete;
+        if (completed) {
+            this.unlinkAndRecycle(node, false);
+            onTick?.(0, 1, node.tickInfo);
+            onComplete?.();
+        }
+        else {
+            onTick?.(remaining, progress, node.tickInfo);
+        }
+    }
+    acquireNode(mode, options) {
+        const node = this._nodePool.pop() ?? new TimerNode();
+        const id = this.allocateTimerId();
+        const groupName = this.normalizeGroupName(options?.group);
+        const groupState = this.ensureGroup(groupName);
+        node.id = id;
+        node.mode = mode;
+        node.group = groupName;
+        node.groupState = groupState;
+        node.owner = options?.owner ?? null;
+        node.tag = options?.tag;
+        node.useUnscaledTime = Boolean(options?.useUnscaledTime);
+        node.timeScale = options?.timeScale !== undefined
+            ? this.sanitizeScale(options.timeScale, "Timer option timeScale must be a finite number >= 0.")
+            : 1;
+        node.spawnEpoch = this._isUpdating ? this._tickEpoch : 0;
+        node.inUse = true;
+        return node;
+    }
+    linkNode(node) {
+        if (this._tail === null) {
+            this._head = node;
+            this._tail = node;
+        }
+        else {
+            node.prev = this._tail;
+            this._tail.next = node;
+            this._tail = node;
+        }
+        this._activeById.set(node.id, node);
+        if (node.groupState) {
+            node.groupState.activeCount += 1;
+        }
+    }
+    unlinkAndRecycle(node, notifyCancel) {
+        if (!node.inUse) {
+            return;
+        }
+        const timerId = node.id;
+        const cancelHook = notifyCancel ? node.onCancelInternal : null;
+        if (this._cursorNext === node) {
+            this._cursorNext = node.next;
+        }
+        if (node.prev !== null) {
+            node.prev.next = node.next;
+        }
+        else {
+            this._head = node.next;
+        }
+        if (node.next !== null) {
+            node.next.prev = node.prev;
+        }
+        else {
+            this._tail = node.prev;
+        }
+        this._activeById.delete(timerId);
+        if (node.groupState && node.groupState.activeCount > 0) {
+            node.groupState.activeCount -= 1;
+        }
+        node.reset();
+        if (this._nodePool.length < MAX_POOLED_TIMER_NODES) {
+            this._nodePool.push(node);
+        }
+        cancelHook?.(timerId);
+    }
+    allocateTimerId() {
+        let id = this._nextId;
+        this._nextId = id >= 0x7fffffff ? 1 : id + 1;
+        while (this._activeById.has(id)) {
+            id = this._nextId;
+            this._nextId = id >= 0x7fffffff ? 1 : id + 1;
+        }
+        return id;
+    }
+    ensureGroup(groupName) {
+        let state = this._groups.get(groupName);
+        if (!state) {
+            state = {
+                name: groupName,
+                isPaused: false,
+                timeScale: 1,
+                activeCount: 0
+            };
+            this._groups.set(groupName, state);
+        }
+        return state;
+    }
+    normalizeGroupName(group) {
+        if (group === undefined) {
+            return DEFAULT_GROUP_NAME;
+        }
+        const trimmed = String(group).trim();
+        if (!trimmed) {
+            throw new FlFrameworkException("Timer group name cannot be empty.");
+        }
+        return trimmed;
+    }
+    sanitizeNonNegative(value) {
+        if (typeof value !== "number" || Number.isNaN(value) || value <= 0) {
+            return 0;
+        }
+        return value;
+    }
+    sanitizeScale(value, errorMessage) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+            throw new FlFrameworkException(errorMessage);
+        }
+        return value;
+    }
+    sanitizeMaxTicks(value) {
+        if (value === undefined) {
+            return DEFAULT_MAX_TICKS_PER_FRAME;
+        }
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 1) {
+            return 1;
+        }
+        return Math.floor(value);
+    }
+    assertCallback(callback) {
+        if (typeof callback !== "function") {
+            throw new FlFrameworkException("Timer callback must be a function.");
+        }
+    }
+}
+
+var index$3 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    TimerCancelledException: TimerCancelledException,
+    get TimerMode () { return TimerMode; },
+    TimerModule: TimerModule
+});
+
+/**
+ * 标准音频混音通道枚举。
+ */
+var AudioChannel;
+/*#__PURE__*/ (function (AudioChannel) {
+    /** 全局主音量总线（控制所有子通道的最终乘算音量与静音）。 */
+    AudioChannel["Master"] = "master";
+    /** 背景音乐通道。 */
+    AudioChannel["BGM"] = "bgm";
+    /** 游戏音效通道。 */
+    AudioChannel["SFX"] = "sfx";
+    /** 角色语音/配音通道。 */
+    AudioChannel["Voice"] = "voice";
+    /** 界面交互音效通道。 */
+    AudioChannel["UI"] = "ui";
+})(AudioChannel || (AudioChannel = {}));
+
+/**
+ * 默认无宿主空音频后端（用于单元测试、无头构建与未绑定引擎音频前的安全回退）。
+ */
+class NullAudioBackend {
+    _voices = new Map();
+    /**
+     * 当前模拟存活的底层发声通道数量。
+     * @returns 存活通道数量。
+     */
+    get activeVoiceCount() {
+        return this._voices.size;
+    }
+    /**
+     * 启动模拟播放。
+     * @param params 播放请求参数。
+     * @returns 模拟句柄记录。
+     */
+    play(params) {
+        const record = {
+            params,
+            volume: params.volume,
+            pitch: params.pitch,
+            pan: params.pan,
+            position: params.startTimeSeconds,
+            paused: false
+        };
+        this._voices.set(params.playId, record);
+        return record;
+    }
+    /**
+     * 停止模拟播放。
+     * @param playId 播放实例编号。
+     */
+    stop(playId) {
+        this._voices.delete(playId);
+    }
+    /**
+     * 暂停模拟播放。
+     * @param playId 播放实例编号。
+     */
+    pause(playId) {
+        const voice = this._voices.get(playId);
+        if (voice) {
+            voice.paused = true;
+        }
+    }
+    /**
+     * 恢复模拟播放。
+     * @param playId 播放实例编号。
+     */
+    resume(playId) {
+        const voice = this._voices.get(playId);
+        if (voice) {
+            voice.paused = false;
+        }
+    }
+    /**
+     * 更新模拟实例音量。
+     * @param playId 播放实例编号。
+     * @param volume 合成音量 `[0, 1]`。
+     */
+    setVolume(playId, volume) {
+        const voice = this._voices.get(playId);
+        if (voice) {
+            voice.volume = volume;
+        }
+    }
+    /**
+     * 更新模拟实例音高。
+     * @param playId 播放实例编号。
+     * @param pitch 音高倍率。
+     */
+    setPitch(playId, pitch) {
+        const voice = this._voices.get(playId);
+        if (voice) {
+            voice.pitch = pitch;
+        }
+    }
+    /**
+     * 更新模拟实例声像。
+     * @param playId 播放实例编号。
+     * @param pan 声像 `[-1, 1]`。
+     */
+    setPan(playId, pan) {
+        const voice = this._voices.get(playId);
+        if (voice) {
+            voice.pan = pan;
+        }
+    }
+    /**
+     * 更新模拟播放位置。
+     * @param playId 播放实例编号。
+     * @param timeSeconds 目标秒数。
+     */
+    seek(playId, timeSeconds) {
+        const voice = this._voices.get(playId);
+        if (voice) {
+            voice.position = Math.max(0, timeSeconds);
+        }
+    }
+    /**
+     * 读取模拟实例当前位置。
+     * @param playId 播放实例编号。
+     * @returns 当前秒数。
+     */
+    getPosition(playId) {
+        return this._voices.get(playId)?.position ?? 0;
+    }
+    /**
+     * 读取模拟实例当前实时音量（便于测试断言混音与渐变结果）。
+     * @param playId 播放实例编号。
+     * @returns 实时合成音量；不存在时返回 `-1`。
+     */
+    getVoiceVolume(playId) {
+        return this._voices.get(playId)?.volume ?? -1;
+    }
+    /**
+     * 手动触发指定非循环模拟实例自然播放结束（便于测试验证语音 Ducking 恢复与 `onComplete`）。
+     * @param playId 播放实例编号。
+     * @returns 成功触发时返回 `true`。
+     */
+    simulateEnded(playId) {
+        const voice = this._voices.get(playId);
+        if (!voice) {
+            return false;
+        }
+        this._voices.delete(playId);
+        voice.params.onEnded();
+        return true;
+    }
+    /**
+     * 清空全部模拟实例。
+     */
+    destroy() {
+        this._voices.clear();
+    }
+}
+
+/**
+ * 基于宿主回调函数的通用跨平台音频后端。
+ */
+class HookAudioBackend {
+    _hooks;
+    /**
+     * 后端诊断名称。
+     */
+    name;
+    constructor(_hooks, options = {}) {
+        this._hooks = _hooks;
+        if (!_hooks || typeof _hooks.play !== "function" || typeof _hooks.stop !== "function" || typeof _hooks.setVolume !== "function") {
+            throw new FlFrameworkException("HookAudioBackend requires play, stop, and setVolume hooks.");
+        }
+        this.name = options.name ?? "HookAudioBackend";
+    }
+    /**
+     * 调用宿主 `play` hook。
+     * @param params 播放参数。
+     * @returns 宿主句柄。
+     */
+    play(params) {
+        return this._hooks.play(params);
+    }
+    /**
+     * 调用宿主 `stop` hook。
+     * @param playId 播放编号。
+     * @param token 宿主句柄。
+     */
+    stop(playId, token) {
+        this._hooks.stop(playId, token);
+    }
+    /**
+     * 调用宿主 `pause` hook。
+     * @param playId 播放编号。
+     * @param token 宿主句柄。
+     */
+    pause(playId, token) {
+        this._hooks.pause?.(playId, token);
+    }
+    /**
+     * 调用宿主 `resume` hook。
+     * @param playId 播放编号。
+     * @param token 宿主句柄。
+     */
+    resume(playId, token) {
+        this._hooks.resume?.(playId, token);
+    }
+    /**
+     * 调用宿主 `setVolume` hook。
+     * @param playId 播放编号。
+     * @param volume 合成音量 `[0, 1]`。
+     * @param token 宿主句柄。
+     */
+    setVolume(playId, volume, token) {
+        this._hooks.setVolume(playId, volume, token);
+    }
+    /**
+     * 调用宿主 `setPitch` hook。
+     * @param playId 播放编号。
+     * @param pitch 音高倍率。
+     * @param token 宿主句柄。
+     */
+    setPitch(playId, pitch, token) {
+        this._hooks.setPitch?.(playId, pitch, token);
+    }
+    /**
+     * 调用宿主 `setPan` hook。
+     * @param playId 播放编号。
+     * @param pan 声像 `[-1, 1]`。
+     * @param token 宿主句柄。
+     */
+    setPan(playId, pan, token) {
+        this._hooks.setPan?.(playId, pan, token);
+    }
+    /**
+     * 调用宿主 `seek` hook。
+     * @param playId 播放编号。
+     * @param timeSeconds 目标秒数。
+     * @param token 宿主句柄。
+     */
+    seek(playId, timeSeconds, token) {
+        this._hooks.seek?.(playId, timeSeconds, token);
+    }
+    /**
+     * 调用宿主 `getPosition` hook。
+     * @param playId 播放编号。
+     * @param token 宿主句柄。
+     * @returns 播放位置秒数。
+     */
+    getPosition(playId, token) {
+        return this._hooks.getPosition ? this._hooks.getPosition(playId, token) : 0;
+    }
+    /**
+     * 调用宿主 `destroy` hook。
+     */
+    destroy() {
+        this._hooks.destroy?.();
+    }
+}
+
+const DEFAULT_STORAGE_KEY = "audio.settings";
+const DEFAULT_AUDIO_BUNDLE = "audio";
+const DEFAULT_SFX_COOLDOWN_SECONDS = 0.03;
+const DEFAULT_DUCK_TARGET_VOLUME = 0.35;
+const DEFAULT_DUCK_ATTACK_SECONDS = 0.12;
+const DEFAULT_DUCK_RELEASE_SECONDS = 0.25;
+class AudioHandleImpl {
+    _module;
+    playId;
+    assetKey;
+    channel;
+    constructor(_module, playId, assetKey, channel) {
+        this._module = _module;
+        this.playId = playId;
+        this.assetKey = assetKey;
+        this.channel = channel;
+    }
+    get isPlaying() {
+        return this._module.isPlaying(this.playId);
+    }
+    get isPaused() {
+        return this._module.isInstancePaused(this.playId);
+    }
+    stop(fadeOutSeconds = 0) {
+        this._module.stop(this.playId, fadeOutSeconds);
+    }
+    pause() {
+        this._module.pause(this.playId);
+    }
+    resume() {
+        this._module.resume(this.playId);
+    }
+    setVolume(volume) {
+        this._module.setInstanceVolume(this.playId, volume);
+    }
+    setPitch(pitch) {
+        this._module.setInstancePitch(this.playId, pitch);
+    }
+}
+function createDroppedHandle(assetKey, channel) {
+    return {
+        playId: 0,
+        assetKey,
+        channel,
+        isPlaying: false,
+        isPaused: false,
+        stop() {
+        },
+        pause() {
+        },
+        resume() {
+        },
+        setVolume() {
+        },
+        setPitch() {
+        }
+    };
+}
+function isDirectClipDescriptor(source) {
+    return typeof source === "object" && source !== null && "clip" in source && source.clip != null;
+}
+function isBundleAssetDescriptor(source) {
+    return typeof source === "object" && source !== null && "assetPath" in source;
+}
+/**
+ * 跨引擎通用音频管理模块。
+ * 提供五路标准混音总线、BGM 交叉淡入淡出与栈恢复、语音自动压低 BGM（Ducking）、SFX 节流与并发淘汰、以及与 `FLAssetModule` / `StorageModule` 的自动协同。
+ */
+class AudioModule extends FLFrameworkModule {
+    _backend = new NullAudioBackend();
+    _assetModule = null;
+    _assetScope = null;
+    _defaultBundle = DEFAULT_AUDIO_BUNDLE;
+    _defaultAssetType = Object;
+    _useAssetModuleForStringSource = false;
+    _clipLoader = null;
+    _storageModule = null;
+    _storageKey = DEFAULT_STORAGE_KEY;
+    _storageScope = StorageScopes.global();
+    _channels = new Map();
+    _activeInstances = new Map();
+    _lastSfxTriggerTime = new Map();
+    _bgmStack = [];
+    _activeBgm = null;
+    _nextPlayId = 1;
+    _lifecycleEpoch = 0;
+    _clockSeconds = 0;
+    _fadingCount = 0;
+    _duckingVoiceCount = 0;
+    _bgmDuckingFactor = 1;
+    _appFocused = true;
+    _pauseOnBlur = true;
+    _defaultSfxCooldownSeconds = DEFAULT_SFX_COOLDOWN_SECONDS;
+    _bgmDuckTargetVolume = DEFAULT_DUCK_TARGET_VOLUME;
+    _bgmDuckAttackSeconds = DEFAULT_DUCK_ATTACK_SECONDS;
+    _bgmDuckReleaseSeconds = DEFAULT_DUCK_RELEASE_SECONDS;
+    /**
+     * 模块轮询优先级（晚于 UI/Entity 销毁并早于 FLAssetModule 销毁，确保销毁时可安全释放持有的音频资源句柄）。
+     * @returns 模块优先级数值。
+     */
+    get priority() {
+        return 25;
+    }
+    /**
+     * 模块诊断标识，供诊断系统松耦合发现。
+     * @returns 诊断标识字符串。
+     */
+    get diagnosticModuleId() {
+        return "audio";
+    }
+    /**
+     * 当前底层音频播放后端。
+     * @returns 音频后端实例。
+     */
+    get backend() {
+        return this._backend;
+    }
+    /**
+     * 当前活动音频实例总数。
+     * @returns 活动实例数。
+     */
+    get activeInstanceCount() {
+        return this._activeInstances.size;
+    }
+    /**
+     * 当前主背景音乐逻辑键名（未播放时为 `null`）。
+     * @returns 当前 BGM 键名或 `null`。
+     */
+    get currentBgmKey() {
+        return this._activeBgm && !this._activeBgm.disposed ? this._activeBgm.assetKey : null;
+    }
+    /**
+     * 获取切入后台时是否自动暂停全部活动音频。
+     * @returns 开启时返回 `true`。
+     */
+    get pauseOnBlur() {
+        return this._pauseOnBlur;
+    }
+    /**
+     * 设置切入后台时是否自动暂停全部活动音频。
+     * @param value 是否自动暂停。
+     */
+    set pauseOnBlur(value) {
+        this._pauseOnBlur = Boolean(value);
+    }
+    /**
+     * 获取同键名音效的默认触发冷却时间（秒）。
+     * @returns 冷却秒数。
+     */
+    get defaultSfxCooldownSeconds() {
+        return this._defaultSfxCooldownSeconds;
+    }
+    /**
+     * 设置同键名音效的默认触发冷却时间（秒，`>= 0`）。
+     * @param value 冷却秒数。
+     */
+    set defaultSfxCooldownSeconds(value) {
+        this._defaultSfxCooldownSeconds = this.clampNonNegative(value);
+    }
+    /**
+     * 获取语音播放期间压低 BGM 的目标倍率 `[0, 1]`。
+     * @returns Ducking 目标音量倍率。
+     */
+    get bgmDuckTargetVolume() {
+        return this._bgmDuckTargetVolume;
+    }
+    /**
+     * 设置语音播放期间压低 BGM 的目标倍率 `[0, 1]`。
+     * @param value 目标音量倍率 `[0, 1]`。
+     */
+    set bgmDuckTargetVolume(value) {
+        this._bgmDuckTargetVolume = this.clamp01(value);
+    }
+    /**
+     * 初始化音频模块与五路默认混音总线。
+     */
+    init() {
+        super.init();
+        this._lifecycleEpoch += 1;
+        this._appFocused = true;
+        this._bgmDuckingFactor = 1;
+        this._duckingVoiceCount = 0;
+        this._fadingCount = 0;
+        this.initDefaultChannels();
+    }
+    /**
+     * 每帧推进音频渐入渐出与语音 Ducking 包络（无渐变活动时零遍历零分配返回）。
+     * @param _elapseSeconds 逻辑帧流逝秒数。
+     * @param realElapseSeconds 真实帧流逝秒数（音频渐变默认按真实秒数推进，不受战斗暂停冻结）。
+     */
+    update(_elapseSeconds, realElapseSeconds) {
+        const dt = realElapseSeconds > 0 && Number.isFinite(realElapseSeconds) ? realElapseSeconds : 0;
+        this._clockSeconds += dt;
+        if (dt <= 0) {
+            return;
+        }
+        const targetDuck = this._duckingVoiceCount > 0 ? this._bgmDuckTargetVolume : 1;
+        const needsDuckStep = Math.abs(this._bgmDuckingFactor - targetDuck) > 1e-5;
+        if (!needsDuckStep && this._fadingCount === 0) {
+            return;
+        }
+        if (needsDuckStep) {
+            const duration = targetDuck < this._bgmDuckingFactor
+                ? this._bgmDuckAttackSeconds
+                : this._bgmDuckReleaseSeconds;
+            if (duration <= 0) {
+                this._bgmDuckingFactor = targetDuck;
+            }
+            else {
+                const maxDelta = dt / duration;
+                const diff = targetDuck - this._bgmDuckingFactor;
+                if (Math.abs(diff) <= maxDelta) {
+                    this._bgmDuckingFactor = targetDuck;
+                }
+                else {
+                    this._bgmDuckingFactor += Math.sign(diff) * maxDelta;
+                }
+            }
+        }
+        for (const instance of this._activeInstances.values()) {
+            if (instance.disposed) {
+                continue;
+            }
+            let volumeDirty = needsDuckStep && instance.channel === AudioChannel.BGM;
+            if (instance.isFading && instance.backendStarted && !instance.userPaused && !instance.focusPaused) {
+                instance.fadeElapsed += dt;
+                if (instance.fadeDuration <= 0 || instance.fadeElapsed >= instance.fadeDuration) {
+                    instance.fadeFactor = instance.fadeTargetFactor;
+                    instance.isFading = false;
+                    if (this._fadingCount > 0) {
+                        this._fadingCount -= 1;
+                    }
+                    if (instance.stopAfterFade) {
+                        this.stopInstanceImmediate(instance, false);
+                        continue;
+                    }
+                }
+                else {
+                    const t = instance.fadeElapsed / instance.fadeDuration;
+                    instance.fadeFactor = instance.fadeStartFactor + (instance.fadeTargetFactor - instance.fadeStartFactor) * t;
+                }
+                volumeDirty = true;
+            }
+            if (volumeDirty && instance.backendStarted) {
+                this.applyInstanceVolume(instance);
+            }
+        }
+    }
+    /**
+     * 销毁音频模块，停止全部音频并归还底层与资源模块引用。
+     */
+    destroy() {
+        this._lifecycleEpoch += 1;
+        this.stopAll();
+        try {
+            this._backend.destroy?.();
+        }
+        catch (error) {
+            FLLogger.warn("[framework][audio] backend destroy failed", error);
+        }
+        this._backend = new NullAudioBackend();
+        if (this._assetModule && this._assetScope && !this._assetScope.isDisposed) {
+            try {
+                this._assetModule.disposeAssetScope(this._assetScope);
+            }
+            catch {
+                // Ignore if assetModule was already reset.
+            }
+        }
+        this._assetScope = null;
+        this._assetModule = null;
+        this._clipLoader = null;
+        this._storageModule = null;
+        this._lastSfxTriggerTime.clear();
+        this._bgmStack.length = 0;
+        this._channels.clear();
+        this.initDefaultChannels();
+        this._appFocused = true;
+        this._bgmDuckingFactor = 1;
+        this._duckingVoiceCount = 0;
+        this._fadingCount = 0;
+    }
+    /**
+     * 注入底层音频播放后端（切换前自动停止旧后端上的活动实例）。
+     * @param backend 音频后端实现。
+     */
+    setBackend(backend) {
+        if (!backend) {
+            throw new FlFrameworkException("Audio backend is invalid.");
+        }
+        if (this._backend === backend) {
+            return;
+        }
+        this._lifecycleEpoch += 1;
+        this.stopAll();
+        this._backend.destroy?.();
+        this._backend = backend;
+    }
+    /**
+     * 绑定 `FLAssetModule` 以自动加载与释放音频剪辑资源。
+     * @param assetModule 资源模块实例（传 `null` 解绑）。
+     * @param defaultBundle 字符串源省略包名时使用的默认 Bundle，默认 `"audio"`。
+     * @param defaultAssetType 默认音频剪辑构造函数，默认 `Object`。
+     * @param useForStringSource 当播放参数为纯字符串（如 `"bgm/login"` 或 `"audio:bgm/login"`）时是否走 `FLAssetModule` 加载，默认 `true`。
+     */
+    setAssetModule(assetModule, defaultBundle = DEFAULT_AUDIO_BUNDLE, defaultAssetType = Object, useForStringSource = true) {
+        if (this._assetModule && this._assetModule !== assetModule && this._assetScope && !this._assetScope.isDisposed) {
+            this._assetModule.disposeAssetScope(this._assetScope);
+            this._assetScope = null;
+        }
+        this._assetModule = assetModule;
+        this._defaultBundle = defaultBundle.trim() || DEFAULT_AUDIO_BUNDLE;
+        this._defaultAssetType = defaultAssetType;
+        this._useAssetModuleForStringSource = assetModule !== null && useForStringSource;
+    }
+    /**
+     * 设置自定义异步剪辑加载器（优先级高于默认 `FLAssetModule` 加载）。
+     * @param loader 自定义加载器（传 `null` 清除）。
+     */
+    setClipLoader(loader) {
+        this._clipLoader = loader;
+    }
+    /**
+     * 绑定 `StorageModule` 实现各混音通道音量与静音开关自动持久化。
+     * @param storageModule 存储模块实例。
+     * @param options 存储键与作用域配置。
+     */
+    bindStorage(storageModule, options) {
+        if (!storageModule) {
+            throw new FlFrameworkException("StorageModule for AudioModule.bindStorage is invalid.");
+        }
+        this._storageModule = storageModule;
+        this._storageKey = options?.storageKey?.trim() || DEFAULT_STORAGE_KEY;
+        this._storageScope = options?.scope ?? StorageScopes.global();
+        if (options?.loadImmediately ?? true) {
+            this.loadSettingsFromStorage();
+        }
+    }
+    /**
+     * 解除与 `StorageModule` 的持久化绑定。
+     */
+    unbindStorage() {
+        this._storageModule = null;
+    }
+    /**
+     * 设置指定通道的最大并发发声实例上限。
+     * @param channel 通道名称。
+     * @param maxInstances 最大并发数（`>= 1`）。
+     */
+    setChannelMaxInstances(channel, maxInstances) {
+        if (typeof maxInstances !== "number" || (!Number.isFinite(maxInstances) && maxInstances !== Number.POSITIVE_INFINITY) || maxInstances < 1) {
+            throw new FlFrameworkException(`Invalid maxInstances ${maxInstances} for audio channel "${channel}".`);
+        }
+        const state = this.ensureChannel(channel);
+        state.maxInstances = maxInstances === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : Math.floor(maxInstances);
+    }
+    /**
+     * 获取指定通道的最大并发发声实例上限。
+     * @param channel 通道名称。
+     * @returns 最大并发数。
+     */
+    getChannelMaxInstances(channel) {
+        return this.ensureChannel(channel).maxInstances;
+    }
+    /**
+     * 设置指定混音通道音量 `[0, 1]` 并实时同步活动实例与持久化。
+     * @param channel 混音通道名称。
+     * @param volume 音量值 `[0, 1]`。
+     */
+    setVolume(channel, volume) {
+        const state = this.ensureChannel(channel);
+        const clamped = this.clamp01(volume);
+        if (state.volume === clamped) {
+            return;
+        }
+        state.volume = clamped;
+        this.refreshChannelVolumes(state.name === AudioChannel.Master ? null : state.name);
+        this.persistSettingsToStorage();
+    }
+    /**
+     * 获取指定混音通道设置音量 `[0, 1]`。
+     * @param channel 混音通道名称。
+     * @returns 通道音量。
+     */
+    getVolume(channel) {
+        return this.ensureChannel(channel).volume;
+    }
+    /**
+     * 设置指定混音通道静音状态并实时同步活动实例与持久化。
+     * @param channel 混音通道名称。
+     * @param muted 是否静音。
+     */
+    setMuted(channel, muted) {
+        const state = this.ensureChannel(channel);
+        const nextMuted = Boolean(muted);
+        if (state.muted === nextMuted) {
+            return;
+        }
+        state.muted = nextMuted;
+        this.refreshChannelVolumes(state.name === AudioChannel.Master ? null : state.name);
+        this.persistSettingsToStorage();
+    }
+    /**
+     * 获取指定混音通道自身是否静音。
+     * @param channel 混音通道名称。
+     * @returns 静音时返回 `true`。
+     */
+    isMuted(channel) {
+        return this.ensureChannel(channel).muted;
+    }
+    /**
+     * 获取指定混音通道叠加 Master 与前后台焦点后的有效总线音量 `[0, 1]`。
+     * @param channel 混音通道名称。
+     * @returns 有效总线音量。
+     */
+    getEffectiveVolume(channel) {
+        const master = this.ensureChannel(AudioChannel.Master);
+        if (master.muted || (!this._appFocused && this._pauseOnBlur)) {
+            return 0;
+        }
+        const state = this.ensureChannel(channel);
+        if (state.muted) {
+            return 0;
+        }
+        if (state.name === AudioChannel.Master) {
+            return master.volume;
+        }
+        return this.clamp01(master.volume * state.volume);
+    }
+    /**
+     * 播放或交叉淡入切换背景音乐（BGM）。
+     * @param source 音频源。
+     * @param options BGM 播放配置。
+     * @returns 音频控制句柄。
+     */
+    playBgm(source, options) {
+        const assetKey = this.resolveAssetKey(source);
+        const crossfade = this.clampNonNegative(options?.crossfadeSeconds ?? 0);
+        const fadeIn = this.clampNonNegative(options?.fadeInSeconds ?? crossfade);
+        const fadeOut = this.clampNonNegative(options?.fadeOutSeconds ?? crossfade);
+        if (!options?.restartIfSame && this._activeBgm && !this._activeBgm.disposed && this._activeBgm.assetKey === assetKey) {
+            const current = this._activeBgm;
+            if (options?.volume !== undefined) {
+                current.instanceVolume = this.clamp01(options.volume);
+            }
+            if (options?.pitch !== undefined && options.pitch > 0 && Number.isFinite(options.pitch)) {
+                current.pitch = options.pitch;
+                if (current.backendStarted) {
+                    this._backend.setPitch?.(current.playId, current.pitch, current.backendToken);
+                }
+            }
+            current.stopAfterFade = false;
+            this.startFade(current, 1, fadeIn, false);
+            if (current.backendStarted) {
+                this.applyInstanceVolume(current);
+            }
+            return new AudioHandleImpl(this, current.playId, current.assetKey, current.channel);
+        }
+        if (this._activeBgm && !this._activeBgm.disposed) {
+            const previousBgm = this._activeBgm;
+            this._activeBgm = null;
+            if (fadeOut > 0 && previousBgm.backendStarted && !previousBgm.userPaused) {
+                this.startFade(previousBgm, 0, fadeOut, true);
+            }
+            else {
+                this.stopInstanceImmediate(previousBgm, false);
+            }
+        }
+        const instance = this.spawnInstance(AudioChannel.BGM, source, assetKey, {
+            ...options,
+            loop: options?.loop ?? true,
+            fadeInSeconds: fadeIn,
+            priority: options?.priority ?? 100
+        }, false);
+        if (!instance) {
+            return createDroppedHandle(assetKey, AudioChannel.BGM);
+        }
+        this._activeBgm = instance;
+        return new AudioHandleImpl(this, instance.playId, instance.assetKey, instance.channel);
+    }
+    /**
+     * 压入临时背景音乐（保存当前 BGM 入栈，后续可通过 `popBgm` 恢复）。
+     * @param source 临时 BGM 源。
+     * @param options BGM 播放配置。
+     * @returns 临时 BGM 控制句柄。
+     */
+    pushBgm(source, options) {
+        if (this._activeBgm && !this._activeBgm.disposed) {
+            this._bgmStack.push({
+                source: this._activeBgm.source,
+                options: {
+                    volume: this._activeBgm.instanceVolume,
+                    pitch: this._activeBgm.pitch,
+                    pan: this._activeBgm.pan,
+                    loop: this._activeBgm.loop
+                }
+            });
+        }
+        return this.playBgm(source, options);
+    }
+    /**
+     * 弹出当前临时 BGM 并恢复栈顶上一首 BGM；若历史栈为空则停止当前 BGM。
+     * @param crossfadeSeconds 恢复切换时的交叉淡入淡出秒数，默认 `0`。
+     * @returns 恢复后的 BGM 控制句柄；栈为空时返回 `null`。
+     */
+    popBgm(crossfadeSeconds = 0) {
+        const previous = this._bgmStack.pop();
+        if (!previous) {
+            this.stopBgm(crossfadeSeconds);
+            return null;
+        }
+        return this.playBgm(previous.source, {
+            ...previous.options,
+            crossfadeSeconds
+        });
+    }
+    /**
+     * 停止当前背景音乐并清空 BGM 压栈历史。
+     * @param fadeOutSeconds 可选淡出秒数，默认 `0`。
+     */
+    stopBgm(fadeOutSeconds = 0) {
+        this._bgmStack.length = 0;
+        if (!this._activeBgm || this._activeBgm.disposed) {
+            this._activeBgm = null;
+            return;
+        }
+        const bgm = this._activeBgm;
+        this._activeBgm = null;
+        const safeFade = this.clampNonNegative(fadeOutSeconds);
+        if (safeFade > 0 && bgm.backendStarted && !bgm.userPaused) {
+            this.startFade(bgm, 0, safeFade, true);
+        }
+        else {
+            this.stopInstanceImmediate(bgm, false);
+        }
+    }
+    /**
+     * 暂停当前背景音乐。
+     */
+    pauseBgm() {
+        if (this._activeBgm && !this._activeBgm.disposed) {
+            this.pause(this._activeBgm.playId);
+        }
+    }
+    /**
+     * 恢复当前背景音乐。
+     */
+    resumeBgm() {
+        if (this._activeBgm && !this._activeBgm.disposed) {
+            this.resume(this._activeBgm.playId);
+        }
+    }
+    /**
+     * 播放游戏音效（支持同音效冷却节流、单音效并发上限与通道优先级淘汰）。
+     * @param source 音频源。
+     * @param options 音效配置。
+     * @returns 音频控制句柄。
+     */
+    playSfx(source, options) {
+        return this.playThrottledSound(AudioChannel.SFX, source, options);
+    }
+    /**
+     * 播放界面交互音效（独立 `UI` 通道，支持同音效冷却节流与并发淘汰）。
+     * @param source 音频源。
+     * @param options 音效配置。
+     * @returns 音频控制句柄。
+     */
+    playUiSound(source, options) {
+        return this.playThrottledSound(AudioChannel.UI, source, options);
+    }
+    /**
+     * 播放角色语音/配音（默认打断上一条语音并自动压低 BGM）。
+     * @param source 音频源。
+     * @param options 语音配置。
+     * @returns 音频控制句柄。
+     */
+    playVoice(source, options) {
+        const assetKey = this.resolveAssetKey(source);
+        if (options?.interruptPreviousVoice ?? true) {
+            this.stopChannel(AudioChannel.Voice, 0);
+        }
+        const duckBgm = options?.duckBgm ?? true;
+        const instance = this.spawnInstance(AudioChannel.Voice, source, assetKey, {
+            ...options,
+            loop: options?.loop ?? false,
+            priority: options?.priority ?? 50
+        }, duckBgm);
+        if (!instance) {
+            return createDroppedHandle(assetKey, AudioChannel.Voice);
+        }
+        return new AudioHandleImpl(this, instance.playId, instance.assetKey, instance.channel);
+    }
+    /**
+     * 在任意自定义或标准通道播放音频。
+     * @param channel 目标混音通道。
+     * @param source 音频源。
+     * @param options 播放配置。
+     * @returns 音频控制句柄。
+     */
+    play(channel, source, options) {
+        const normalizedChannel = this.normalizeChannelName(channel);
+        const assetKey = this.resolveAssetKey(source);
+        const instance = this.spawnInstance(normalizedChannel, source, assetKey, options, false);
+        if (!instance) {
+            return createDroppedHandle(assetKey, normalizedChannel);
+        }
+        return new AudioHandleImpl(this, instance.playId, instance.assetKey, instance.channel);
+    }
+    /**
+     * 判断指定播放编号是否仍处于活动状态。
+     * @param playId 播放实例编号。
+     * @returns 活动时返回 `true`。
+     */
+    isPlaying(playId) {
+        const instance = this._activeInstances.get(playId);
+        return Boolean(instance && !instance.disposed);
+    }
+    /**
+     * 判断指定播放编号是否处于暂停状态。
+     * @param playId 播放实例编号。
+     * @returns 暂停时返回 `true`。
+     */
+    isInstancePaused(playId) {
+        const instance = this._activeInstances.get(playId);
+        return Boolean(instance && (instance.userPaused || instance.focusPaused));
+    }
+    /**
+     * 停止指定播放编号的音频实例。
+     * @param playId 播放实例编号。
+     * @param fadeOutSeconds 可选淡出秒数，默认 `0`。
+     * @returns 命中活动实例时返回 `true`。
+     */
+    stop(playId, fadeOutSeconds = 0) {
+        const instance = this._activeInstances.get(playId);
+        if (!instance || instance.disposed) {
+            return false;
+        }
+        if (this._activeBgm === instance) {
+            this._activeBgm = null;
+        }
+        const safeFade = this.clampNonNegative(fadeOutSeconds);
+        if (safeFade > 0 && instance.backendStarted && !instance.userPaused) {
+            this.startFade(instance, 0, safeFade, true);
+        }
+        else {
+            this.stopInstanceImmediate(instance, false);
+        }
+        return true;
+    }
+    /**
+     * 暂停指定播放编号的音频实例。
+     * @param playId 播放实例编号。
+     * @returns 命中活动实例时返回 `true`。
+     */
+    pause(playId) {
+        const instance = this._activeInstances.get(playId);
+        if (!instance || instance.disposed) {
+            return false;
+        }
+        if (!instance.userPaused) {
+            instance.userPaused = true;
+            if (instance.backendStarted && !instance.focusPaused) {
+                this._backend.pause(instance.playId, instance.backendToken);
+            }
+        }
+        return true;
+    }
+    /**
+     * 恢复指定播放编号的音频实例。
+     * @param playId 播放实例编号。
+     * @returns 命中活动实例时返回 `true`。
+     */
+    resume(playId) {
+        const instance = this._activeInstances.get(playId);
+        if (!instance || instance.disposed) {
+            return false;
+        }
+        if (instance.userPaused) {
+            instance.userPaused = false;
+            if (instance.backendStarted && !instance.focusPaused) {
+                this._backend.resume(instance.playId, instance.backendToken);
+                this.applyInstanceVolume(instance);
+            }
+        }
+        return true;
+    }
+    /**
+     * 动态修改指定播放实例的自身相对音量 `[0, 1]`。
+     * @param playId 播放实例编号。
+     * @param volume 相对音量 `[0, 1]`。
+     * @returns 命中活动实例时返回 `true`。
+     */
+    setInstanceVolume(playId, volume) {
+        const instance = this._activeInstances.get(playId);
+        if (!instance || instance.disposed) {
+            return false;
+        }
+        instance.instanceVolume = this.clamp01(volume);
+        if (instance.backendStarted) {
+            this.applyInstanceVolume(instance);
+        }
+        return true;
+    }
+    /**
+     * 动态修改指定播放实例的音高倍率。
+     * @param playId 播放实例编号。
+     * @param pitch 音高倍率（`> 0`）。
+     * @returns 命中活动实例时返回 `true`。
+     */
+    setInstancePitch(playId, pitch) {
+        const instance = this._activeInstances.get(playId);
+        if (!instance || instance.disposed || typeof pitch !== "number" || !Number.isFinite(pitch) || pitch <= 0) {
+            return false;
+        }
+        instance.pitch = pitch;
+        if (instance.backendStarted) {
+            this._backend.setPitch?.(instance.playId, pitch, instance.backendToken);
+        }
+        return true;
+    }
+    /**
+     * 停止绑定到指定业务宿主对象的全部音频实例。
+     * @param owner 业务宿主对象或标识。
+     * @returns 停止的实例数量。
+     */
+    stopByOwner(owner) {
+        if (owner == null || this._activeInstances.size === 0) {
+            return 0;
+        }
+        let stopped = 0;
+        for (const instance of this._activeInstances.values()) {
+            if (!instance.disposed && instance.owner === owner) {
+                if (this._activeBgm === instance) {
+                    this._activeBgm = null;
+                }
+                this.stopInstanceImmediate(instance, false);
+                stopped += 1;
+            }
+        }
+        return stopped;
+    }
+    /**
+     * 停止指定通道的全部活动音频实例。
+     * @param channel 混音通道名称。
+     * @param fadeOutSeconds 可选淡出秒数，默认 `0`。
+     * @returns 受影响的实例数量。
+     */
+    stopChannel(channel, fadeOutSeconds = 0) {
+        const channelName = this.normalizeChannelName(channel);
+        const safeFade = this.clampNonNegative(fadeOutSeconds);
+        let count = 0;
+        for (const instance of this._activeInstances.values()) {
+            if (!instance.disposed && instance.channel === channelName) {
+                if (this._activeBgm === instance) {
+                    this._activeBgm = null;
+                }
+                if (safeFade > 0 && instance.backendStarted && !instance.userPaused) {
+                    this.startFade(instance, 0, safeFade, true);
+                }
+                else {
+                    this.stopInstanceImmediate(instance, false);
+                }
+                count += 1;
+            }
+        }
+        return count;
+    }
+    /**
+     * 立即停止所有通道的全部音频实例并清空 BGM 栈。
+     */
+    stopAll() {
+        this._bgmStack.length = 0;
+        this._activeBgm = null;
+        for (const instance of this._activeInstances.values()) {
+            if (!instance.disposed) {
+                this.stopInstanceImmediate(instance, false);
+            }
+        }
+        this._activeInstances.clear();
+        this._fadingCount = 0;
+        this._duckingVoiceCount = 0;
+        this._bgmDuckingFactor = 1;
+    }
+    /**
+     * 通知应用前后台焦点状态（失焦时自动暂停活动实例，恢复焦点时仅恢复因失焦被暂停的实例，不误恢复用户手动暂停的音频）。
+     * @param focused 是否处于前台焦点。
+     */
+    setAppFocused(focused) {
+        const nextFocused = Boolean(focused);
+        if (this._appFocused === nextFocused) {
+            return;
+        }
+        this._appFocused = nextFocused;
+        if (!this._pauseOnBlur) {
+            return;
+        }
+        for (const instance of this._activeInstances.values()) {
+            if (instance.disposed) {
+                continue;
+            }
+            if (!nextFocused) {
+                if (!instance.userPaused && !instance.focusPaused) {
+                    instance.focusPaused = true;
+                    if (instance.backendStarted) {
+                        this._backend.pause(instance.playId, instance.backendToken);
+                    }
+                }
+            }
+            else if (instance.focusPaused) {
+                instance.focusPaused = false;
+                if (!instance.userPaused && instance.backendStarted) {
+                    this._backend.resume(instance.playId, instance.backendToken);
+                    this.applyInstanceVolume(instance);
+                }
+            }
+        }
+    }
+    /**
+     * 导出音频模块运行时诊断快照。
+     * @returns 诊断快照。
+     */
+    dumpDiagnosticsSnapshot() {
+        const channels = [];
+        for (const state of this._channels.values()) {
+            channels.push({
+                channel: state.name,
+                volume: state.volume,
+                muted: state.muted,
+                effectiveVolume: this.getEffectiveVolume(state.name),
+                activeCount: state.activeCount,
+                maxInstances: state.maxInstances
+            });
+        }
+        const activeInstances = [];
+        for (const inst of this._activeInstances.values()) {
+            if (!inst.disposed) {
+                activeInstances.push({
+                    playId: inst.playId,
+                    channel: inst.channel,
+                    assetKey: inst.assetKey,
+                    isLoading: inst.isLoading,
+                    isPaused: inst.userPaused || inst.focusPaused,
+                    loop: inst.loop,
+                    finalVolume: inst.lastAppliedVolume
+                });
+            }
+        }
+        const backendCtorName = this._backend.name ?? this._backend.constructor?.name ?? "UnknownAudioBackend";
+        return {
+            backendName: backendCtorName,
+            activeInstanceCount: this._activeInstances.size,
+            activeBgmKey: this.currentBgmKey,
+            bgmStackDepth: this._bgmStack.length,
+            appFocused: this._appFocused,
+            bgmDuckingFactor: this._bgmDuckingFactor,
+            channels,
+            activeInstances
+        };
+    }
+    playThrottledSound(channel, source, options) {
+        const assetKey = this.resolveAssetKey(source);
+        const cooldown = options?.minIntervalSeconds !== undefined
+            ? this.clampNonNegative(options.minIntervalSeconds)
+            : this._defaultSfxCooldownSeconds;
+        if (cooldown > 0) {
+            const lastTime = this._lastSfxTriggerTime.get(assetKey);
+            if (lastTime !== undefined && this._clockSeconds - lastTime < cooldown) {
+                return createDroppedHandle(assetKey, channel);
+            }
+        }
+        const maxSame = options?.maxSameSoundInstances;
+        if (maxSame !== undefined && maxSame >= 1) {
+            const cap = Math.floor(maxSame);
+            let sameCount = 0;
+            let lowestSame = null;
+            for (const inst of this._activeInstances.values()) {
+                if (!inst.disposed && inst.channel === channel && inst.assetKey === assetKey) {
+                    sameCount += 1;
+                    if (!lowestSame || inst.priority < lowestSame.priority) {
+                        lowestSame = inst;
+                    }
+                }
+            }
+            if (sameCount >= cap) {
+                const incomingPriority = options?.priority ?? 0;
+                if (!lowestSame || incomingPriority < lowestSame.priority) {
+                    return createDroppedHandle(assetKey, channel);
+                }
+                this.stopInstanceImmediate(lowestSame, false);
+            }
+        }
+        const instance = this.spawnInstance(channel, source, assetKey, options, false);
+        if (!instance) {
+            return createDroppedHandle(assetKey, channel);
+        }
+        if (cooldown > 0) {
+            this._lastSfxTriggerTime.set(assetKey, this._clockSeconds);
+            if (this._lastSfxTriggerTime.size > 512) {
+                const oldestKey = this._lastSfxTriggerTime.keys().next().value;
+                if (oldestKey !== undefined) {
+                    this._lastSfxTriggerTime.delete(oldestKey);
+                }
+            }
+        }
+        return new AudioHandleImpl(this, instance.playId, instance.assetKey, instance.channel);
+    }
+    spawnInstance(channelName, source, assetKey, options, duckBgm) {
+        const channelState = this.ensureChannel(channelName);
+        const incomingPriority = options?.priority ?? 0;
+        if (channelState.activeCount >= channelState.maxInstances) {
+            const victim = this.selectEvictionVictim(channelName, incomingPriority);
+            if (!victim) {
+                return null;
+            }
+            if (this._activeBgm === victim) {
+                this._activeBgm = null;
+            }
+            this.stopInstanceImmediate(victim, false);
+        }
+        const playId = this.allocatePlayId();
+        const fadeIn = this.clampNonNegative(options?.fadeInSeconds ?? 0);
+        const instance = {
+            playId,
+            channel: channelName,
+            source,
+            assetKey,
+            owner: options?.owner ?? null,
+            priority: incomingPriority,
+            instanceVolume: options?.volume !== undefined ? this.clamp01(options.volume) : 1,
+            pitch: options?.pitch !== undefined && options.pitch > 0 && Number.isFinite(options.pitch) ? options.pitch : 1,
+            pan: options?.pan !== undefined && Number.isFinite(options.pan) ? Math.max(-1, Math.min(1, options.pan)) : 0,
+            loop: Boolean(options?.loop),
+            startTimeSeconds: this.clampNonNegative(options?.startTimeSeconds ?? 0),
+            duckBgm,
+            userPaused: false,
+            focusPaused: !this._appFocused && this._pauseOnBlur,
+            isLoading: false,
+            backendStarted: false,
+            backendToken: undefined,
+            disposed: false,
+            fadeFactor: fadeIn > 0 ? 0 : 1,
+            fadeStartFactor: fadeIn > 0 ? 0 : 1,
+            fadeTargetFactor: 1,
+            fadeDuration: fadeIn,
+            fadeElapsed: 0,
+            isFading: fadeIn > 0,
+            stopAfterFade: false,
+            lastAppliedVolume: 0,
+            assetRelease: null,
+            onComplete: options?.onComplete ?? null
+        };
+        if (instance.isFading) {
+            this._fadingCount += 1;
+        }
+        if (instance.duckBgm) {
+            this._duckingVoiceCount += 1;
+        }
+        this._activeInstances.set(playId, instance);
+        channelState.activeCount += 1;
+        if (isDirectClipDescriptor(source)) {
+            this.startBackendPlayback(instance, source.clip);
+        }
+        else if (this._clipLoader) {
+            this.loadClipAsync(instance, source);
+        }
+        else if (this._assetModule && (isBundleAssetDescriptor(source) || this._useAssetModuleForStringSource)) {
+            this.loadFromAssetModuleAsync(instance, source);
+        }
+        else {
+            this.startBackendPlayback(instance, undefined);
+        }
+        return instance;
+    }
+    loadClipAsync(instance, source) {
+        const loader = this._clipLoader;
+        if (!loader) {
+            this.startBackendPlayback(instance, undefined);
+            return;
+        }
+        const epoch = this._lifecycleEpoch;
+        instance.isLoading = true;
+        loader(source, instance.assetKey).then((result) => {
+            instance.isLoading = false;
+            const hasReleaseWrapper = result != null && typeof result === "object" && ("clip" in result || "release" in result);
+            const clip = hasReleaseWrapper ? result.clip : result;
+            const releaseFn = hasReleaseWrapper ? result.release ?? null : null;
+            if (epoch !== this._lifecycleEpoch || instance.disposed) {
+                releaseFn?.();
+                return;
+            }
+            instance.assetRelease = releaseFn;
+            this.startBackendPlayback(instance, clip);
+        }).catch((error) => {
+            instance.isLoading = false;
+            if (epoch === this._lifecycleEpoch && !instance.disposed) {
+                FLLogger.warn(`[framework][audio] clip loader failed for "${instance.assetKey}"`, error);
+                if (this._activeBgm === instance) {
+                    this._activeBgm = null;
+                }
+                this.stopInstanceImmediate(instance, false);
+            }
+        });
+    }
+    loadFromAssetModuleAsync(instance, source) {
+        const assetModule = this._assetModule;
+        if (!assetModule) {
+            this.startBackendPlayback(instance, undefined);
+            return;
+        }
+        const resolved = this.resolveBundleAndPath(source);
+        const epoch = this._lifecycleEpoch;
+        instance.isLoading = true;
+        assetModule.loadAssetAsync(resolved.bundle, resolved.assetPath, resolved.assetType).then((handle) => {
+            instance.isLoading = false;
+            const loadedClip = handle?.asset ?? undefined;
+            const loadError = handle?.error ?? null;
+            if (handle) {
+                try {
+                    ReferencePool.release(handle);
+                }
+                catch {
+                    // Custom test helpers may return plain non-pooled handles.
+                }
+            }
+            if (epoch !== this._lifecycleEpoch || instance.disposed) {
+                return;
+            }
+            if (loadError || !loadedClip) {
+                FLLogger.warn(`[framework][audio] audio asset load returned empty/error for "${instance.assetKey}"`, loadError);
+                if (this._activeBgm === instance) {
+                    this._activeBgm = null;
+                }
+                this.stopInstanceImmediate(instance, false);
+                return;
+            }
+            if (!this._assetScope || this._assetScope.isDisposed) {
+                this._assetScope = assetModule.createAssetScope("AudioModule");
+            }
+            const lease = assetModule.retainLoadedAsset(loadedClip, this._assetScope);
+            instance.assetRelease = lease
+                ? () => {
+                    assetModule.releaseAsset(lease);
+                }
+                : null;
+            this.startBackendPlayback(instance, loadedClip);
+        }).catch((error) => {
+            instance.isLoading = false;
+            if (epoch === this._lifecycleEpoch && !instance.disposed) {
+                FLLogger.warn(`[framework][audio] failed to load audio asset "${instance.assetKey}"`, error);
+                if (this._activeBgm === instance) {
+                    this._activeBgm = null;
+                }
+                this.stopInstanceImmediate(instance, false);
+            }
+        });
+    }
+    startBackendPlayback(instance, clip) {
+        if (instance.disposed) {
+            return;
+        }
+        const initialVolume = this.computeInstanceFinalVolume(instance);
+        instance.lastAppliedVolume = initialVolume;
+        try {
+            const token = this._backend.play({
+                playId: instance.playId,
+                channel: instance.channel,
+                assetKey: instance.assetKey,
+                clip,
+                volume: initialVolume,
+                pitch: instance.pitch,
+                pan: instance.pan,
+                loop: instance.loop,
+                startTimeSeconds: instance.startTimeSeconds,
+                onEnded: () => {
+                    if (instance.disposed) {
+                        return;
+                    }
+                    if (this._activeBgm === instance) {
+                        this._activeBgm = null;
+                    }
+                    this.finalizeInstance(instance, true, false);
+                },
+                onError: (error) => {
+                    if (instance.disposed) {
+                        return;
+                    }
+                    FLLogger.warn(`[framework][audio] backend playback error for "${instance.assetKey}"`, error);
+                    if (this._activeBgm === instance) {
+                        this._activeBgm = null;
+                    }
+                    this.finalizeInstance(instance, false, true);
+                }
+            });
+            instance.backendToken = token;
+            instance.backendStarted = true;
+            if (instance.userPaused || instance.focusPaused) {
+                this._backend.pause(instance.playId, token);
+            }
+        }
+        catch (error) {
+            FLLogger.warn(`[framework][audio] backend.play threw for "${instance.assetKey}"`, error);
+            if (this._activeBgm === instance) {
+                this._activeBgm = null;
+            }
+            this.finalizeInstance(instance, false, false);
+        }
+    }
+    startFade(instance, targetFactor, durationSeconds, stopAfterFade) {
+        const clampedTarget = this.clamp01(targetFactor);
+        if (durationSeconds <= 0) {
+            if (instance.isFading) {
+                instance.isFading = false;
+                if (this._fadingCount > 0) {
+                    this._fadingCount -= 1;
+                }
+            }
+            instance.fadeFactor = clampedTarget;
+            instance.stopAfterFade = false;
+            if (stopAfterFade) {
+                this.stopInstanceImmediate(instance, false);
+            }
+            else if (instance.backendStarted) {
+                this.applyInstanceVolume(instance);
+            }
+            return;
+        }
+        if (!instance.isFading) {
+            instance.isFading = true;
+            this._fadingCount += 1;
+        }
+        instance.fadeStartFactor = instance.fadeFactor;
+        instance.fadeTargetFactor = clampedTarget;
+        instance.fadeDuration = durationSeconds;
+        instance.fadeElapsed = 0;
+        instance.stopAfterFade = stopAfterFade;
+    }
+    stopInstanceImmediate(instance, completedNormally) {
+        this.finalizeInstance(instance, completedNormally, instance.backendStarted);
+    }
+    finalizeInstance(instance, completedNormally, invokeBackendStop) {
+        if (instance.disposed) {
+            return;
+        }
+        instance.disposed = true;
+        if (instance.isFading) {
+            instance.isFading = false;
+            if (this._fadingCount > 0) {
+                this._fadingCount -= 1;
+            }
+        }
+        if (instance.duckBgm && this._duckingVoiceCount > 0) {
+            this._duckingVoiceCount -= 1;
+        }
+        this._activeInstances.delete(instance.playId);
+        const channelState = this._channels.get(instance.channel);
+        if (channelState && channelState.activeCount > 0) {
+            channelState.activeCount -= 1;
+        }
+        if (invokeBackendStop) {
+            try {
+                this._backend.stop(instance.playId, instance.backendToken);
+            }
+            catch (error) {
+                FLLogger.warn("[framework][audio] backend.stop failed", error);
+            }
+        }
+        const releaseAsset = instance.assetRelease;
+        instance.assetRelease = null;
+        if (releaseAsset) {
+            try {
+                releaseAsset();
+            }
+            catch (error) {
+                FLLogger.warn("[framework][audio] asset release failed", error);
+            }
+        }
+        const onComplete = instance.onComplete;
+        instance.onComplete = null;
+        instance.owner = null;
+        instance.backendToken = undefined;
+        onComplete?.(completedNormally);
+    }
+    selectEvictionVictim(channelName, incomingPriority) {
+        let candidate = null;
+        for (const inst of this._activeInstances.values()) {
+            if (inst.disposed || inst.channel !== channelName) {
+                continue;
+            }
+            if (!candidate || inst.priority < candidate.priority) {
+                candidate = inst;
+            }
+        }
+        if (!candidate || incomingPriority < candidate.priority) {
+            return null;
+        }
+        return candidate;
+    }
+    computeInstanceFinalVolume(instance) {
+        const busVolume = this.getEffectiveVolume(instance.channel);
+        if (busVolume <= 0) {
+            return 0;
+        }
+        const duckFactor = instance.channel === AudioChannel.BGM ? this._bgmDuckingFactor : 1;
+        return this.clamp01(busVolume * duckFactor * instance.fadeFactor * instance.instanceVolume);
+    }
+    applyInstanceVolume(instance) {
+        const finalVolume = this.computeInstanceFinalVolume(instance);
+        instance.lastAppliedVolume = finalVolume;
+        this._backend.setVolume(instance.playId, finalVolume, instance.backendToken);
+    }
+    refreshChannelVolumes(targetChannel) {
+        for (const instance of this._activeInstances.values()) {
+            if (!instance.disposed && instance.backendStarted) {
+                if (targetChannel === null || instance.channel === targetChannel) {
+                    this.applyInstanceVolume(instance);
+                }
+            }
+        }
+    }
+    loadSettingsFromStorage() {
+        if (!this._storageModule) {
+            return;
+        }
+        try {
+            const saved = this._storageModule.getJson(this._storageKey, this._storageScope);
+            if (!saved || typeof saved !== "object") {
+                return;
+            }
+            if (saved.volumes && typeof saved.volumes === "object") {
+                for (const [channel, vol] of Object.entries(saved.volumes)) {
+                    if (typeof vol === "number" && Number.isFinite(vol)) {
+                        this.ensureChannel(channel).volume = this.clamp01(vol);
+                    }
+                }
+            }
+            if (saved.muted && typeof saved.muted === "object") {
+                for (const [channel, isMuted] of Object.entries(saved.muted)) {
+                    if (typeof isMuted === "boolean") {
+                        this.ensureChannel(channel).muted = isMuted;
+                    }
+                }
+            }
+            this.refreshChannelVolumes(null);
+        }
+        catch (error) {
+            FLLogger.warn("[framework][audio] failed to load persisted audio settings, using defaults", error);
+        }
+    }
+    persistSettingsToStorage() {
+        if (!this._storageModule) {
+            return;
+        }
+        const volumes = {};
+        const muted = {};
+        for (const state of this._channels.values()) {
+            volumes[state.name] = state.volume;
+            muted[state.name] = state.muted;
+        }
+        try {
+            this._storageModule.setJson(this._storageKey, { volumes, muted }, this._storageScope);
+        }
+        catch (error) {
+            FLLogger.warn("[framework][audio] failed to persist audio settings", error);
+        }
+    }
+    resolveAssetKey(source) {
+        if (typeof source === "string") {
+            const key = source.trim();
+            if (!key) {
+                throw new FlFrameworkException("Audio asset source string cannot be empty.");
+            }
+            return key;
+        }
+        if (isDirectClipDescriptor(source)) {
+            const key = String(source.assetKey ?? "").trim();
+            if (!key) {
+                throw new FlFrameworkException("Audio direct clip descriptor requires a non-empty assetKey.");
+            }
+            return key;
+        }
+        if (isBundleAssetDescriptor(source)) {
+            if (source.assetKey && source.assetKey.trim()) {
+                return source.assetKey.trim();
+            }
+            const pathPart = String(source.assetPath ?? "").trim();
+            if (!pathPart) {
+                throw new FlFrameworkException("Audio bundle descriptor requires a non-empty assetPath.");
+            }
+            const bundlePart = (source.bundle ?? this._defaultBundle).trim();
+            return bundlePart ? `${bundlePart}:${pathPart}` : pathPart;
+        }
+        throw new FlFrameworkException("Unsupported audio asset source.");
+    }
+    resolveBundleAndPath(source) {
+        if (isBundleAssetDescriptor(source)) {
+            return {
+                bundle: (source.bundle ?? this._defaultBundle).trim() || DEFAULT_AUDIO_BUNDLE,
+                assetPath: source.assetPath.trim(),
+                assetType: source.assetType ?? this._defaultAssetType
+            };
+        }
+        const text = String(source).trim();
+        const colonIndex = text.indexOf(":");
+        if (colonIndex > 0 && !text.startsWith("res://") && !text.startsWith("http://") && !text.startsWith("https://")) {
+            return {
+                bundle: text.slice(0, colonIndex),
+                assetPath: text.slice(colonIndex + 1),
+                assetType: this._defaultAssetType
+            };
+        }
+        return {
+            bundle: this._defaultBundle,
+            assetPath: text,
+            assetType: this._defaultAssetType
+        };
+    }
+    initDefaultChannels() {
+        this.registerDefaultChannel(AudioChannel.Master, Number.POSITIVE_INFINITY);
+        this.registerDefaultChannel(AudioChannel.BGM, 4);
+        this.registerDefaultChannel(AudioChannel.SFX, 16);
+        this.registerDefaultChannel(AudioChannel.Voice, 2);
+        this.registerDefaultChannel(AudioChannel.UI, 8);
+    }
+    registerDefaultChannel(name, maxInstances) {
+        if (!this._channels.has(name)) {
+            this._channels.set(name, {
+                name,
+                volume: 1,
+                muted: false,
+                maxInstances,
+                activeCount: 0
+            });
+        }
+    }
+    ensureChannel(channel) {
+        const name = this.normalizeChannelName(channel);
+        let state = this._channels.get(name);
+        if (!state) {
+            state = {
+                name,
+                volume: 1,
+                muted: false,
+                maxInstances: 16,
+                activeCount: 0
+            };
+            this._channels.set(name, state);
+        }
+        return state;
+    }
+    normalizeChannelName(channel) {
+        const name = String(channel ?? "").trim();
+        if (!name) {
+            throw new FlFrameworkException("Audio channel name cannot be empty.");
+        }
+        return name;
+    }
+    allocatePlayId() {
+        let id = this._nextPlayId;
+        this._nextPlayId = id >= 0x7fffffff ? 1 : id + 1;
+        while (this._activeInstances.has(id)) {
+            id = this._nextPlayId;
+            this._nextPlayId = id >= 0x7fffffff ? 1 : id + 1;
+        }
+        return id;
+    }
+    clamp01(value) {
+        if (typeof value !== "number" || Number.isNaN(value)) {
+            return 0;
+        }
+        if (value <= 0) {
+            return 0;
+        }
+        if (value >= 1) {
+            return 1;
+        }
+        return value;
+    }
+    clampNonNegative(value) {
+        if (typeof value !== "number" || Number.isNaN(value) || value <= 0) {
+            return 0;
+        }
+        return value;
+    }
+}
+
+var index$2 = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    get AudioChannel () { return AudioChannel; },
+    AudioModule: AudioModule,
+    HookAudioBackend: HookAudioBackend,
+    NullAudioBackend: NullAudioBackend
 });
 
 /*
@@ -13687,5735 +23419,9 @@ class FLZip {
  * @Description:
 */
 
-var index$2 = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    FLZip: FLZip
-});
-
-var NODE_ENV = "production";
-function die(error) {
-    for (var _len = arguments.length, args = new Array(_len > 1 ? _len - 1 : 0), _key = 1; _key < _len; _key++) {
-        args[_key - 1] = arguments[_key];
-    }
-    throw new Error(typeof error === "number" ? "[MobX] minified error nr: " + error + (args.length ? " " + args.map(String).join(",") : "") + ". Find the full error at: https://github.com/mobxjs/mobx/blob/main/packages/mobx/src/errors.ts" : "[MobX] " + error);
-}
-var mockGlobal = {};
-function getGlobal() {
-    if (typeof globalThis !== "undefined") {
-        return globalThis;
-    }
-    if (typeof window !== "undefined") {
-        return window;
-    }
-    if (typeof global !== "undefined") {
-        return global;
-    }
-    if (typeof self !== "undefined") {
-        return self;
-    }
-    return mockGlobal;
-}
-// We shorten anything used > 5 times
-var assign = Object.assign;
-var getDescriptor = Object.getOwnPropertyDescriptor;
-var defineProperty = Object.defineProperty;
-var objectPrototype = Object.prototype;
-var EMPTY_ARRAY = [];
-Object.freeze(EMPTY_ARRAY);
-var EMPTY_OBJECT = {};
-Object.freeze(EMPTY_OBJECT);
-var hasProxy = typeof Proxy !== "undefined";
-var plainObjectString = /*#__PURE__*/ Object.toString();
-function assertProxies() {
-    if (!hasProxy) {
-        die("Proxy not available");
-    }
-}
-/**
- * Makes sure that the provided function is invoked at most once.
- */
-function once(func) {
-    var invoked = false;
-    return function () {
-        if (invoked) {
-            return;
-        }
-        invoked = true;
-        return func.apply(this, arguments);
-    };
-}
-var noop = function noop() { };
-function isFunction(fn) {
-    return typeof fn === "function";
-}
-function isStringish(value) {
-    var t = typeof value;
-    switch (t) {
-        case "string":
-        case "symbol":
-        case "number":
-            return true;
-    }
-    return false;
-}
-function isObject(value) {
-    return value !== null && typeof value === "object";
-}
-function isPlainObject(value) {
-    if (!isObject(value)) {
-        return false;
-    }
-    var proto = Object.getPrototypeOf(value);
-    if (proto == null) {
-        return true;
-    }
-    var protoConstructor = Object.hasOwnProperty.call(proto, "constructor") && proto.constructor;
-    return typeof protoConstructor === "function" && protoConstructor.toString() === plainObjectString;
-}
-// https://stackoverflow.com/a/37865170
-function isGenerator(obj) {
-    var constructor = obj == null ? void 0 : obj.constructor;
-    if (!constructor) {
-        return false;
-    }
-    if ("GeneratorFunction" === constructor.name || "GeneratorFunction" === constructor.displayName) {
-        return true;
-    }
-    return false;
-}
-function addHiddenProp(object, propName, value) {
-    defineProperty(object, propName, {
-        enumerable: false,
-        writable: true,
-        configurable: true,
-        value: value
-    });
-}
-function addHiddenFinalProp(object, propName, value) {
-    defineProperty(object, propName, {
-        enumerable: false,
-        writable: false,
-        configurable: true,
-        value: value
-    });
-}
-function createInstanceofPredicate(name, theClass) {
-    var propName = "isMobX" + name;
-    theClass.prototype[propName] = true;
-    return function (x) {
-        return isObject(x) && x[propName] === true;
-    };
-}
-/**
- * Yields true for both native and observable Map, even across different windows.
- */
-function isES6Map(thing) {
-    return thing != null && Object.prototype.toString.call(thing) === "[object Map]";
-}
-/**
- * Makes sure a Map is an instance of non-inherited native or observable Map.
- */
-function isPlainES6Map(thing) {
-    var mapProto = Object.getPrototypeOf(thing);
-    var objectProto = Object.getPrototypeOf(mapProto);
-    var nullProto = Object.getPrototypeOf(objectProto);
-    return nullProto === null;
-}
-/**
- * Yields true for both native and observable Set, even across different windows.
- */
-function isES6Set(thing) {
-    return thing != null && Object.prototype.toString.call(thing) === "[object Set]";
-}
-var hasGetOwnPropertySymbols = typeof Object.getOwnPropertySymbols !== "undefined";
-/**
- * Returns the following: own enumerable keys and symbols.
- */
-function getPlainObjectKeys(object) {
-    var keys = Object.keys(object);
-    // Not supported in IE, so there are not going to be symbol props anyway...
-    if (!hasGetOwnPropertySymbols) {
-        return keys;
-    }
-    var symbols = Object.getOwnPropertySymbols(object);
-    if (!symbols.length) {
-        return keys;
-    }
-    return [].concat(keys, symbols.filter(function (s) {
-        return objectPrototype.propertyIsEnumerable.call(object, s);
-    }));
-}
-// From Immer utils
-// Returns all own keys, including non-enumerable and symbolic
-var ownKeys = typeof Reflect !== "undefined" && Reflect.ownKeys ? Reflect.ownKeys : hasGetOwnPropertySymbols ? function (obj) {
-    return Object.getOwnPropertyNames(obj).concat(Object.getOwnPropertySymbols(obj));
-} : /* istanbul ignore next */ Object.getOwnPropertyNames;
-function toPrimitive(value) {
-    return value === null ? null : typeof value === "object" ? "" + value : value;
-}
-function hasProp(target, prop) {
-    return objectPrototype.hasOwnProperty.call(target, prop);
-}
-// From Immer utils
-var getOwnPropertyDescriptors = Object.getOwnPropertyDescriptors || function getOwnPropertyDescriptors(target) {
-    // Polyfill needed for Hermes and IE, see https://github.com/facebook/hermes/issues/274
-    var res = {};
-    // Note: without polyfill for ownKeys, symbols won't be picked up
-    ownKeys(target).forEach(function (key) {
-        res[key] = getDescriptor(target, key);
-    });
-    return res;
-};
-function getFlag(flags, mask) {
-    return !!(flags & mask);
-}
-function setFlag(flags, mask, newValue) {
-    if (newValue) {
-        flags |= mask;
-    }
-    else {
-        flags &= ~mask;
-    }
-    return flags;
-}
-function _arrayLikeToArray(r, a) {
-    (null == a || a > r.length) && (a = r.length);
-    for (var e = 0, n = Array(a); e < a; e++)
-        n[e] = r[e];
-    return n;
-}
-function _defineProperties(e, r) {
-    for (var t = 0; t < r.length; t++) {
-        var o = r[t];
-        o.enumerable = o.enumerable || false, o.configurable = true, "value" in o && (o.writable = true), Object.defineProperty(e, _toPropertyKey(o.key), o);
-    }
-}
-function _createClass(e, r, t) {
-    return r && _defineProperties(e.prototype, r), Object.defineProperty(e, "prototype", {
-        writable: false
-    }), e;
-}
-function _createForOfIteratorHelperLoose(r, e) {
-    var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
-    if (t)
-        return (t = t.call(r)).next.bind(t);
-    if (Array.isArray(r) || (t = _unsupportedIterableToArray(r)) || e) {
-        t && (r = t);
-        var o = 0;
-        return function () {
-            return o >= r.length ? {
-                done: true
-            } : {
-                done: false,
-                value: r[o++]
-            };
-        };
-    }
-    throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
-}
-function _extends() {
-    return _extends = Object.assign ? Object.assign.bind() : function (n) {
-        for (var e = 1; e < arguments.length; e++) {
-            var t = arguments[e];
-            for (var r in t)
-                ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]);
-        }
-        return n;
-    }, _extends.apply(null, arguments);
-}
-function _inheritsLoose(t, o) {
-    t.prototype = Object.create(o.prototype), t.prototype.constructor = t, _setPrototypeOf(t, o);
-}
-function _setPrototypeOf(t, e) {
-    return _setPrototypeOf = Object.setPrototypeOf ? Object.setPrototypeOf.bind() : function (t, e) {
-        return t.__proto__ = e, t;
-    }, _setPrototypeOf(t, e);
-}
-function _toPrimitive(t, r) {
-    if ("object" != typeof t || !t)
-        return t;
-    var e = t[Symbol.toPrimitive];
-    if (void 0 !== e) {
-        var i = e.call(t, r);
-        if ("object" != typeof i)
-            return i;
-        throw new TypeError("@@toPrimitive must return a primitive value.");
-    }
-    return (String )(t);
-}
-function _toPropertyKey(t) {
-    var i = _toPrimitive(t, "string");
-    return "symbol" == typeof i ? i : i + "";
-}
-function _unsupportedIterableToArray(r, a) {
-    if (r) {
-        if ("string" == typeof r)
-            return _arrayLikeToArray(r, a);
-        var t = {}.toString.call(r).slice(8, -1);
-        return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0;
-    }
-}
-var storedAnnotationsSymbol = /*#__PURE__*/ Symbol("mobx-stored-annotations");
-/**
- * Creates a function that acts as
- * - decorator
- * - annotation object
- */
-function createDecoratorAnnotation(annotation) {
-    function decorator(target, property) {
-        if (is20223Decorator(property)) {
-            return annotation.decorate_20223_(target, property);
-        }
-        else {
-            storeAnnotation(target, property, annotation);
-        }
-    }
-    return Object.assign(decorator, annotation);
-}
-/**
- * Stores annotation to prototype,
- * so it can be inspected later by `makeObservable` called from constructor
- */
-function storeAnnotation(prototype, key, annotation) {
-    if (!hasProp(prototype, storedAnnotationsSymbol)) {
-        addHiddenProp(prototype, storedAnnotationsSymbol, _extends({}, prototype[storedAnnotationsSymbol]));
-    }
-    // Ignore override
-    if (!isOverride(annotation)) {
-        prototype[storedAnnotationsSymbol][key] = annotation;
-    }
-}
-/**
- * Collects annotations from prototypes and stores them on target (instance)
- */
-function collectStoredAnnotations(target) {
-    if (!hasProp(target, storedAnnotationsSymbol)) {
-        // if (__DEV__ && !target[storedAnnotationsSymbol]) {
-        //     die(
-        //         `No annotations were passed to makeObservable, but no decorated members have been found either`
-        //     )
-        // }
-        // We need a copy as we will remove annotation from the list once it's applied.
-        addHiddenProp(target, storedAnnotationsSymbol, _extends({}, target[storedAnnotationsSymbol]));
-    }
-    return target[storedAnnotationsSymbol];
-}
-function is20223Decorator(context) {
-    return typeof context == "object" && typeof context["kind"] == "string";
-}
-var $mobx = /*#__PURE__*/ Symbol("mobx administration");
-var Atom = /*#__PURE__*/ function () {
-    /**
-     * Create a new atom. For debugging purposes it is recommended to give it a name.
-     * The onBecomeObserved and onBecomeUnobserved callbacks can be used for resource management.
-     */
-    function Atom(name_) {
-        if (name_ === void 0) {
-            name_ = "Atom";
-        }
-        this.name_ = void 0;
-        this.flags_ = 0;
-        this.observers_ = new Set();
-        this.lastAccessedBy_ = 0;
-        this.lowestObserverState_ = IDerivationState_.NOT_TRACKING_;
-        // onBecomeObservedListeners
-        this.onBOL = void 0;
-        // onBecomeUnobservedListeners
-        this.onBUOL = void 0;
-        this.name_ = name_;
-    }
-    // for effective unobserving. BaseAtom has true, for extra optimization, so its onBecomeUnobserved never gets called, because it's not needed
-    var _proto = Atom.prototype;
-    _proto.onBO = function onBO() {
-        if (this.onBOL) {
-            this.onBOL.forEach(function (listener) {
-                return listener();
-            });
-        }
-    };
-    _proto.onBUO = function onBUO() {
-        if (this.onBUOL) {
-            this.onBUOL.forEach(function (listener) {
-                return listener();
-            });
-        }
-    };
-    _proto.reportObserved = function reportObserved$1() {
-        return reportObserved(this);
-    };
-    _proto.reportChanged = function reportChanged() {
-        startBatch();
-        propagateChanged(this);
-        endBatch();
-    };
-    _proto.toString = function toString() {
-        return this.name_;
-    };
-    return _createClass(Atom, [{
-            key: "isBeingObserved",
-            get: function get() {
-                return getFlag(this.flags_, Atom.isBeingObservedMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Atom.isBeingObservedMask_, newValue);
-            }
-        }, {
-            key: "isPendingUnobservation",
-            get: function get() {
-                return getFlag(this.flags_, Atom.isPendingUnobservationMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Atom.isPendingUnobservationMask_, newValue);
-            }
-        }, {
-            key: "diffValue",
-            get: function get() {
-                return getFlag(this.flags_, Atom.diffValueMask_) ? 1 : 0;
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Atom.diffValueMask_, newValue === 1 ? true : false);
-            }
-        }]);
-}();
-Atom.isBeingObservedMask_ = 1;
-Atom.isPendingUnobservationMask_ = 2;
-Atom.diffValueMask_ = 4;
-var isAtom = /*#__PURE__*/ createInstanceofPredicate("Atom", Atom);
-function createAtom(name, onBecomeObservedHandler, onBecomeUnobservedHandler) {
-    if (onBecomeObservedHandler === void 0) {
-        onBecomeObservedHandler = noop;
-    }
-    if (onBecomeUnobservedHandler === void 0) {
-        onBecomeUnobservedHandler = noop;
-    }
-    var atom = new Atom(name);
-    // default `noop` listener will not initialize the hook Set
-    if (onBecomeObservedHandler !== noop) {
-        onBecomeObserved(atom, onBecomeObservedHandler);
-    }
-    if (onBecomeUnobservedHandler !== noop) {
-        onBecomeUnobserved(atom, onBecomeUnobservedHandler);
-    }
-    return atom;
-}
-function structuralComparer(a, b) {
-    return deepEqual(a, b);
-}
-function defaultComparer(a, b) {
-    if (Object.is) {
-        return Object.is(a, b);
-    }
-    return a === b ? a !== 0 || 1 / a === 1 / b : a !== a && b !== b;
-}
-var comparer = {
-    structural: structuralComparer,
-    "default": defaultComparer};
-function deepEnhancer(v, _, name) {
-    // it is an observable already, done
-    if (isObservable(v)) {
-        return v;
-    }
-    // something that can be converted and mutated?
-    if (Array.isArray(v)) {
-        return observable.array(v, {
-            name: name
-        });
-    }
-    if (isPlainObject(v)) {
-        return observable.object(v, undefined, {
-            name: name
-        });
-    }
-    if (isES6Map(v)) {
-        return observable.map(v, {
-            name: name
-        });
-    }
-    if (isES6Set(v)) {
-        return observable.set(v, {
-            name: name
-        });
-    }
-    if (typeof v === "function" && !isAction(v) && !isFlow(v)) {
-        if (isGenerator(v)) {
-            return flow(v);
-        }
-        else {
-            return autoAction(name, v);
-        }
-    }
-    return v;
-}
-function shallowEnhancer(v, _, name) {
-    if (v === undefined || v === null) {
-        return v;
-    }
-    if (isObservableObject$1(v) || isObservableArray(v) || isObservableMap(v) || isObservableSet(v)) {
-        return v;
-    }
-    if (Array.isArray(v)) {
-        return observable.array(v, {
-            name: name,
-            deep: false
-        });
-    }
-    if (isPlainObject(v)) {
-        return observable.object(v, undefined, {
-            name: name,
-            deep: false
-        });
-    }
-    if (isES6Map(v)) {
-        return observable.map(v, {
-            name: name,
-            deep: false
-        });
-    }
-    if (isES6Set(v)) {
-        return observable.set(v, {
-            name: name,
-            deep: false
-        });
-    }
-}
-function referenceEnhancer(newValue) {
-    // never turn into an observable
-    return newValue;
-}
-function refStructEnhancer(v, oldValue) {
-    if (deepEqual(v, oldValue)) {
-        return oldValue;
-    }
-    return v;
-}
-var OVERRIDE = "override";
-function isOverride(annotation) {
-    return annotation.annotationType_ === OVERRIDE;
-}
-function createActionAnnotation(name, options) {
-    return {
-        annotationType_: name,
-        options_: options,
-        make_: make_$1,
-        extend_: extend_$1,
-        decorate_20223_: decorate_20223_$1
-    };
-}
-function make_$1(adm, key, descriptor, source) {
-    var _this$options_;
-    // bound
-    if ((_this$options_ = this.options_) != null && _this$options_.bound) {
-        return this.extend_(adm, key, descriptor, false) === null ? 0 /* MakeResult.Cancel */ : 1 /* MakeResult.Break */;
-    }
-    // own
-    if (source === adm.target_) {
-        return this.extend_(adm, key, descriptor, false) === null ? 0 /* MakeResult.Cancel */ : 2 /* MakeResult.Continue */;
-    }
-    // prototype
-    if (isAction(descriptor.value)) {
-        // A prototype could have been annotated already by other constructor,
-        // rest of the proto chain must be annotated already
-        return 1 /* MakeResult.Break */;
-    }
-    var actionDescriptor = createActionDescriptor(adm, this, key, descriptor, false);
-    defineProperty(source, key, actionDescriptor);
-    return 2 /* MakeResult.Continue */;
-}
-function extend_$1(adm, key, descriptor, proxyTrap) {
-    var actionDescriptor = createActionDescriptor(adm, this, key, descriptor);
-    return adm.defineProperty_(key, actionDescriptor, proxyTrap);
-}
-function decorate_20223_$1(mthd, context) {
-    var kind = context.kind, name = context.name, addInitializer = context.addInitializer;
-    var ann = this;
-    var _createAction = function _createAction(m) {
-        var _ann$options_$name, _ann$options_, _ann$options_$autoAct, _ann$options_2;
-        return createAction((_ann$options_$name = (_ann$options_ = ann.options_) == null ? void 0 : _ann$options_.name) != null ? _ann$options_$name : name.toString(), m, (_ann$options_$autoAct = (_ann$options_2 = ann.options_) == null ? void 0 : _ann$options_2.autoAction) != null ? _ann$options_$autoAct : false);
-    };
-    if (kind == "field") {
-        return function (initMthd) {
-            var _ann$options_3;
-            var mthd = initMthd;
-            if (!isAction(mthd)) {
-                mthd = _createAction(mthd);
-            }
-            if ((_ann$options_3 = ann.options_) != null && _ann$options_3.bound) {
-                mthd = mthd.bind(this);
-                mthd.isMobxAction = true;
-            }
-            return mthd;
-        };
-    }
-    if (kind == "method") {
-        var _this$options_2;
-        if (!isAction(mthd)) {
-            mthd = _createAction(mthd);
-        }
-        if ((_this$options_2 = this.options_) != null && _this$options_2.bound) {
-            addInitializer(function () {
-                var self = this;
-                var bound = self[name].bind(self);
-                bound.isMobxAction = true;
-                self[name] = bound;
-            });
-        }
-        return mthd;
-    }
-    die("Cannot apply '" + ann.annotationType_ + "' to '" + String(name) + "' (kind: " + kind + "):" + ("\n'" + ann.annotationType_ + "' can only be used on properties with a function value."));
-}
-function assertActionDescriptor(adm, _ref, key, _ref2) {
-    _ref.annotationType_;
-    _ref2.value;
-}
-function createActionDescriptor(adm, annotation, key, descriptor, 
-// provides ability to disable safeDescriptors for prototypes
-safeDescriptors) {
-    var _annotation$options_, _annotation$options_$, _annotation$options_2, _annotation$options_$2, _annotation$options_3, _annotation$options_4, _adm$proxy_2;
-    if (safeDescriptors === void 0) {
-        safeDescriptors = globalState.safeDescriptors;
-    }
-    assertActionDescriptor(adm, annotation, key, descriptor);
-    var value = descriptor.value;
-    if ((_annotation$options_ = annotation.options_) != null && _annotation$options_.bound) {
-        var _adm$proxy_;
-        value = value.bind((_adm$proxy_ = adm.proxy_) != null ? _adm$proxy_ : adm.target_);
-    }
-    return {
-        value: createAction((_annotation$options_$ = (_annotation$options_2 = annotation.options_) == null ? void 0 : _annotation$options_2.name) != null ? _annotation$options_$ : key.toString(), value, (_annotation$options_$2 = (_annotation$options_3 = annotation.options_) == null ? void 0 : _annotation$options_3.autoAction) != null ? _annotation$options_$2 : false, 
-        // https://github.com/mobxjs/mobx/discussions/3140
-        (_annotation$options_4 = annotation.options_) != null && _annotation$options_4.bound ? (_adm$proxy_2 = adm.proxy_) != null ? _adm$proxy_2 : adm.target_ : undefined),
-        // Non-configurable for classes
-        // prevents accidental field redefinition in subclass
-        configurable: safeDescriptors ? adm.isPlainObject_ : true,
-        // https://github.com/mobxjs/mobx/pull/2641#issuecomment-737292058
-        enumerable: false,
-        // Non-obsevable, therefore non-writable
-        // Also prevents rewriting in subclass constructor
-        writable: safeDescriptors ? false : true
-    };
-}
-function createFlowAnnotation(name, options) {
-    return {
-        annotationType_: name,
-        options_: options,
-        make_: make_$2,
-        extend_: extend_$2,
-        decorate_20223_: decorate_20223_$2
-    };
-}
-function make_$2(adm, key, descriptor, source) {
-    var _this$options_;
-    // own
-    if (source === adm.target_) {
-        return this.extend_(adm, key, descriptor, false) === null ? 0 /* MakeResult.Cancel */ : 2 /* MakeResult.Continue */;
-    }
-    // prototype
-    // bound - must annotate protos to support super.flow()
-    if ((_this$options_ = this.options_) != null && _this$options_.bound && (!hasProp(adm.target_, key) || !isFlow(adm.target_[key]))) {
-        if (this.extend_(adm, key, descriptor, false) === null) {
-            return 0 /* MakeResult.Cancel */;
-        }
-    }
-    if (isFlow(descriptor.value)) {
-        // A prototype could have been annotated already by other constructor,
-        // rest of the proto chain must be annotated already
-        return 1 /* MakeResult.Break */;
-    }
-    var flowDescriptor = createFlowDescriptor(adm, this, key, descriptor, false, false);
-    defineProperty(source, key, flowDescriptor);
-    return 2 /* MakeResult.Continue */;
-}
-function extend_$2(adm, key, descriptor, proxyTrap) {
-    var _this$options_2;
-    var flowDescriptor = createFlowDescriptor(adm, this, key, descriptor, (_this$options_2 = this.options_) == null ? void 0 : _this$options_2.bound);
-    return adm.defineProperty_(key, flowDescriptor, proxyTrap);
-}
-function decorate_20223_$2(mthd, context) {
-    var _this$options_3;
-    var name = context.name, addInitializer = context.addInitializer;
-    if (!isFlow(mthd)) {
-        mthd = flow(mthd);
-    }
-    if ((_this$options_3 = this.options_) != null && _this$options_3.bound) {
-        addInitializer(function () {
-            var self = this;
-            var bound = self[name].bind(self);
-            bound.isMobXFlow = true;
-            self[name] = bound;
-        });
-    }
-    return mthd;
-}
-function assertFlowDescriptor(adm, _ref, key, _ref2) {
-    _ref.annotationType_;
-    _ref2.value;
-}
-function createFlowDescriptor(adm, annotation, key, descriptor, bound, 
-// provides ability to disable safeDescriptors for prototypes
-safeDescriptors) {
-    if (safeDescriptors === void 0) {
-        safeDescriptors = globalState.safeDescriptors;
-    }
-    assertFlowDescriptor(adm, annotation, key, descriptor);
-    var value = descriptor.value;
-    // In case of flow.bound, the descriptor can be from already annotated prototype
-    if (!isFlow(value)) {
-        value = flow(value);
-    }
-    if (bound) {
-        var _adm$proxy_;
-        // We do not keep original function around, so we bind the existing flow
-        value = value.bind((_adm$proxy_ = adm.proxy_) != null ? _adm$proxy_ : adm.target_);
-        // This is normally set by `flow`, but `bind` returns new function...
-        value.isMobXFlow = true;
-    }
-    return {
-        value: value,
-        // Non-configurable for classes
-        // prevents accidental field redefinition in subclass
-        configurable: safeDescriptors ? adm.isPlainObject_ : true,
-        // https://github.com/mobxjs/mobx/pull/2641#issuecomment-737292058
-        enumerable: false,
-        // Non-obsevable, therefore non-writable
-        // Also prevents rewriting in subclass constructor
-        writable: safeDescriptors ? false : true
-    };
-}
-function createComputedAnnotation(name, options) {
-    return {
-        annotationType_: name,
-        options_: options,
-        make_: make_$3,
-        extend_: extend_$3,
-        decorate_20223_: decorate_20223_$3
-    };
-}
-function make_$3(adm, key, descriptor) {
-    return this.extend_(adm, key, descriptor, false) === null ? 0 /* MakeResult.Cancel */ : 1 /* MakeResult.Break */;
-}
-function extend_$3(adm, key, descriptor, proxyTrap) {
-    assertComputedDescriptor(adm, this, key, descriptor);
-    return adm.defineComputedProperty_(key, _extends({}, this.options_, {
-        get: descriptor.get,
-        set: descriptor.set
-    }), proxyTrap);
-}
-function decorate_20223_$3(get, context) {
-    var ann = this;
-    var key = context.name, addInitializer = context.addInitializer;
-    addInitializer(function () {
-        var adm = asObservableObject(this)[$mobx];
-        var options = _extends({}, ann.options_, {
-            get: get,
-            context: this
-        });
-        options.name || (options.name = "ObservableObject." + key.toString());
-        adm.values_.set(key, new ComputedValue(options));
-    });
-    return function () {
-        return this[$mobx].getObservablePropValue_(key);
-    };
-}
-function assertComputedDescriptor(adm, _ref, key, _ref2) {
-    _ref.annotationType_;
-    _ref2.get;
-}
-function createObservableAnnotation(name, options) {
-    return {
-        annotationType_: name,
-        options_: options,
-        make_: make_$4,
-        extend_: extend_$4,
-        decorate_20223_: decorate_20223_$4
-    };
-}
-function make_$4(adm, key, descriptor) {
-    return this.extend_(adm, key, descriptor, false) === null ? 0 /* MakeResult.Cancel */ : 1 /* MakeResult.Break */;
-}
-function extend_$4(adm, key, descriptor, proxyTrap) {
-    var _this$options_$enhanc, _this$options_;
-    assertObservableDescriptor(adm, this);
-    return adm.defineObservableProperty_(key, descriptor.value, (_this$options_$enhanc = (_this$options_ = this.options_) == null ? void 0 : _this$options_.enhancer) != null ? _this$options_$enhanc : deepEnhancer, proxyTrap);
-}
-function decorate_20223_$4(desc, context) {
-    var ann = this;
-    var kind = context.kind, name = context.name;
-    // The laziness here is not ideal... It's a workaround to how 2022.3 Decorators are implemented:
-    //   `addInitializer` callbacks are executed _before_ any accessors are defined (instead of the ideal-for-us right after each).
-    //   This means that, if we were to do our stuff in an `addInitializer`, we'd attempt to read a private slot
-    //   before it has been initialized. The runtime doesn't like that and throws a `Cannot read private member
-    //   from an object whose class did not declare it` error.
-    // TODO: it seems that this will not be required anymore in the final version of the spec
-    // See TODO: link
-    var initializedObjects = new WeakSet();
-    function initializeObservable(target, value) {
-        var _ann$options_$enhance, _ann$options_;
-        var adm = asObservableObject(target)[$mobx];
-        var observable = new ObservableValue(value, (_ann$options_$enhance = (_ann$options_ = ann.options_) == null ? void 0 : _ann$options_.enhancer) != null ? _ann$options_$enhance : deepEnhancer, "ObservableObject." + name.toString(), false);
-        adm.values_.set(name, observable);
-        initializedObjects.add(target);
-    }
-    if (kind == "accessor") {
-        return {
-            get: function get() {
-                if (!initializedObjects.has(this)) {
-                    initializeObservable(this, desc.get.call(this));
-                }
-                return this[$mobx].getObservablePropValue_(name);
-            },
-            set: function set(value) {
-                if (!initializedObjects.has(this)) {
-                    initializeObservable(this, value);
-                }
-                return this[$mobx].setObservablePropValue_(name, value);
-            },
-            init: function init(value) {
-                if (!initializedObjects.has(this)) {
-                    initializeObservable(this, value);
-                }
-                return value;
-            }
-        };
-    }
-    return;
-}
-function assertObservableDescriptor(adm, _ref, key, descriptor) {
-    _ref.annotationType_;
-}
-var AUTO = "true";
-var autoAnnotation = /*#__PURE__*/ createAutoAnnotation();
-function createAutoAnnotation(options) {
-    return {
-        annotationType_: AUTO,
-        options_: options,
-        make_: make_$5,
-        extend_: extend_$5,
-        decorate_20223_: decorate_20223_$5
-    };
-}
-function make_$5(adm, key, descriptor, source) {
-    var _this$options_3, _this$options_4;
-    // getter -> computed
-    if (descriptor.get) {
-        return computed.make_(adm, key, descriptor, source);
-    }
-    // lone setter -> action setter
-    if (descriptor.set) {
-        // TODO make action applicable to setter and delegate to action.make_
-        var set = createAction(key.toString(), descriptor.set);
-        // own
-        if (source === adm.target_) {
-            return adm.defineProperty_(key, {
-                configurable: globalState.safeDescriptors ? adm.isPlainObject_ : true,
-                set: set
-            }) === null ? 0 /* MakeResult.Cancel */ : 2 /* MakeResult.Continue */;
-        }
-        // proto
-        defineProperty(source, key, {
-            configurable: true,
-            set: set
-        });
-        return 2 /* MakeResult.Continue */;
-    }
-    // function on proto -> autoAction/flow
-    if (source !== adm.target_ && typeof descriptor.value === "function") {
-        var _this$options_2;
-        if (isGenerator(descriptor.value)) {
-            var _this$options_;
-            var flowAnnotation = (_this$options_ = this.options_) != null && _this$options_.autoBind ? flow.bound : flow;
-            return flowAnnotation.make_(adm, key, descriptor, source);
-        }
-        var actionAnnotation = (_this$options_2 = this.options_) != null && _this$options_2.autoBind ? autoAction.bound : autoAction;
-        return actionAnnotation.make_(adm, key, descriptor, source);
-    }
-    // other -> observable
-    // Copy props from proto as well, see test:
-    // "decorate should work with Object.create"
-    var observableAnnotation = ((_this$options_3 = this.options_) == null ? void 0 : _this$options_3.deep) === false ? observable.ref : observable;
-    // if function respect autoBind option
-    if (typeof descriptor.value === "function" && (_this$options_4 = this.options_) != null && _this$options_4.autoBind) {
-        var _adm$proxy_;
-        descriptor.value = descriptor.value.bind((_adm$proxy_ = adm.proxy_) != null ? _adm$proxy_ : adm.target_);
-    }
-    return observableAnnotation.make_(adm, key, descriptor, source);
-}
-function extend_$5(adm, key, descriptor, proxyTrap) {
-    var _this$options_5, _this$options_6;
-    // getter -> computed
-    if (descriptor.get) {
-        return computed.extend_(adm, key, descriptor, proxyTrap);
-    }
-    // lone setter -> action setter
-    if (descriptor.set) {
-        // TODO make action applicable to setter and delegate to action.extend_
-        return adm.defineProperty_(key, {
-            configurable: globalState.safeDescriptors ? adm.isPlainObject_ : true,
-            set: createAction(key.toString(), descriptor.set)
-        }, proxyTrap);
-    }
-    // other -> observable
-    // if function respect autoBind option
-    if (typeof descriptor.value === "function" && (_this$options_5 = this.options_) != null && _this$options_5.autoBind) {
-        var _adm$proxy_2;
-        descriptor.value = descriptor.value.bind((_adm$proxy_2 = adm.proxy_) != null ? _adm$proxy_2 : adm.target_);
-    }
-    var observableAnnotation = ((_this$options_6 = this.options_) == null ? void 0 : _this$options_6.deep) === false ? observable.ref : observable;
-    return observableAnnotation.extend_(adm, key, descriptor, proxyTrap);
-}
-function decorate_20223_$5(desc, context) {
-    die("'" + this.annotationType_ + "' cannot be used as a decorator");
-}
-var OBSERVABLE = "observable";
-var OBSERVABLE_REF = "observable.ref";
-var OBSERVABLE_SHALLOW = "observable.shallow";
-var OBSERVABLE_STRUCT = "observable.struct";
-// Predefined bags of create observable options, to avoid allocating temporarily option objects
-// in the majority of cases
-var defaultCreateObservableOptions = {
-    deep: true,
-    name: undefined,
-    defaultDecorator: undefined,
-    proxy: true
-};
-Object.freeze(defaultCreateObservableOptions);
-function asCreateObservableOptions(thing) {
-    return thing || defaultCreateObservableOptions;
-}
-var observableAnnotation = /*#__PURE__*/ createObservableAnnotation(OBSERVABLE);
-var observableRefAnnotation = /*#__PURE__*/ createObservableAnnotation(OBSERVABLE_REF, {
-    enhancer: referenceEnhancer
-});
-var observableShallowAnnotation = /*#__PURE__*/ createObservableAnnotation(OBSERVABLE_SHALLOW, {
-    enhancer: shallowEnhancer
-});
-var observableStructAnnotation = /*#__PURE__*/ createObservableAnnotation(OBSERVABLE_STRUCT, {
-    enhancer: refStructEnhancer
-});
-var observableDecoratorAnnotation = /*#__PURE__*/ createDecoratorAnnotation(observableAnnotation);
-function getEnhancerFromOptions(options) {
-    return options.deep === true ? deepEnhancer : options.deep === false ? referenceEnhancer : getEnhancerFromAnnotation(options.defaultDecorator);
-}
-function getAnnotationFromOptions(options) {
-    var _options$defaultDecor;
-    return options ? (_options$defaultDecor = options.defaultDecorator) != null ? _options$defaultDecor : createAutoAnnotation(options) : undefined;
-}
-function getEnhancerFromAnnotation(annotation) {
-    var _annotation$options_$, _annotation$options_;
-    return !annotation ? deepEnhancer : (_annotation$options_$ = (_annotation$options_ = annotation.options_) == null ? void 0 : _annotation$options_.enhancer) != null ? _annotation$options_$ : deepEnhancer;
-}
-/**
- * Turns an object, array or function into a reactive structure.
- * @param v the value which should become observable.
- */
-function createObservable(v, arg2, arg3) {
-    // @observable someProp; (2022.3 Decorators)
-    if (is20223Decorator(arg2)) {
-        return observableAnnotation.decorate_20223_(v, arg2);
-    }
-    // @observable someProp;
-    if (isStringish(arg2)) {
-        storeAnnotation(v, arg2, observableAnnotation);
-        return;
-    }
-    // already observable - ignore
-    if (isObservable(v)) {
-        return v;
-    }
-    // plain object
-    if (isPlainObject(v)) {
-        return observable.object(v, arg2, arg3);
-    }
-    // Array
-    if (Array.isArray(v)) {
-        return observable.array(v, arg2);
-    }
-    // Map
-    if (isES6Map(v)) {
-        return observable.map(v, arg2);
-    }
-    // Set
-    if (isES6Set(v)) {
-        return observable.set(v, arg2);
-    }
-    // other object - ignore
-    if (typeof v === "object" && v !== null) {
-        return v;
-    }
-    // anything else
-    return observable.box(v, arg2);
-}
-assign(createObservable, observableDecoratorAnnotation);
-var observableFactories = {
-    box: function box(value, options) {
-        var o = asCreateObservableOptions(options);
-        return new ObservableValue(value, getEnhancerFromOptions(o), o.name, true, o.equals);
-    },
-    array: function array(initialValues, options) {
-        var o = asCreateObservableOptions(options);
-        return (globalState.useProxies === false || o.proxy === false ? createLegacyArray : createObservableArray)(initialValues, getEnhancerFromOptions(o), o.name);
-    },
-    map: function map(initialValues, options) {
-        var o = asCreateObservableOptions(options);
-        return new ObservableMap(initialValues, getEnhancerFromOptions(o), o.name);
-    },
-    set: function set(initialValues, options) {
-        var o = asCreateObservableOptions(options);
-        return new ObservableSet(initialValues, getEnhancerFromOptions(o), o.name);
-    },
-    object: function object(props, decorators, options) {
-        return initObservable(function () {
-            return extendObservable(globalState.useProxies === false || (options == null ? void 0 : options.proxy) === false ? asObservableObject({}, options) : asDynamicObservableObject({}, options), props, decorators);
-        });
-    },
-    ref: /*#__PURE__*/ createDecoratorAnnotation(observableRefAnnotation),
-    shallow: /*#__PURE__*/ createDecoratorAnnotation(observableShallowAnnotation),
-    deep: observableDecoratorAnnotation,
-    struct: /*#__PURE__*/ createDecoratorAnnotation(observableStructAnnotation)
-};
-// eslint-disable-next-line
-var observable = /*#__PURE__*/ assign(createObservable, observableFactories);
-var COMPUTED = "computed";
-var COMPUTED_STRUCT = "computed.struct";
-var computedAnnotation = /*#__PURE__*/ createComputedAnnotation(COMPUTED);
-var computedStructAnnotation = /*#__PURE__*/ createComputedAnnotation(COMPUTED_STRUCT, {
-    equals: comparer.structural
-});
-/**
- * Decorator for class properties: @computed get value() { return expr; }.
- * For legacy purposes also invokable as ES5 observable created: `computed(() => expr)`;
- */
-var computed = function computed(arg1, arg2) {
-    if (is20223Decorator(arg2)) {
-        // @computed (2022.3 Decorators)
-        return computedAnnotation.decorate_20223_(arg1, arg2);
-    }
-    if (isStringish(arg2)) {
-        // @computed
-        return storeAnnotation(arg1, arg2, computedAnnotation);
-    }
-    if (isPlainObject(arg1)) {
-        // @computed({ options })
-        return createDecoratorAnnotation(createComputedAnnotation(COMPUTED, arg1));
-    }
-    var opts = isPlainObject(arg2) ? arg2 : {};
-    opts.get = arg1;
-    opts.name || (opts.name = arg1.name || ""); /* for generated name */
-    return new ComputedValue(opts);
-};
-Object.assign(computed, computedAnnotation);
-computed.struct = /*#__PURE__*/ createDecoratorAnnotation(computedStructAnnotation);
-var _getDescriptor$config, _getDescriptor;
-// we don't use globalState for these in order to avoid possible issues with multiple
-// mobx versions
-var currentActionId = 0;
-var nextActionId = 1;
-var isFunctionNameConfigurable = (_getDescriptor$config = (_getDescriptor = /*#__PURE__*/ getDescriptor(function () { }, "name")) == null ? void 0 : _getDescriptor.configurable) != null ? _getDescriptor$config : false;
-// we can safely recycle this object
-var tmpNameDescriptor = {
-    value: "action",
-    configurable: true,
-    writable: false,
-    enumerable: false
-};
-function createAction(actionName, fn, autoAction, ref) {
-    if (autoAction === void 0) {
-        autoAction = false;
-    }
-    function res() {
-        return executeAction(actionName, autoAction, fn, ref || this, arguments);
-    }
-    res.isMobxAction = true;
-    res.toString = function () {
-        return fn.toString();
-    };
-    if (isFunctionNameConfigurable) {
-        tmpNameDescriptor.value = actionName;
-        defineProperty(res, "name", tmpNameDescriptor);
-    }
-    return res;
-}
-function executeAction(actionName, canRunAsDerivation, fn, scope, args) {
-    var runInfo = _startAction(actionName, canRunAsDerivation);
-    try {
-        return fn.apply(scope, args);
-    }
-    catch (err) {
-        runInfo.error_ = err;
-        throw err;
-    }
-    finally {
-        _endAction(runInfo);
-    }
-}
-function _startAction(actionName, canRunAsDerivation, 
-// true for autoAction
-scope, args) {
-    var notifySpy_ = NODE_ENV !== "production";
-    var startTime_ = 0;
-    var prevDerivation_ = globalState.trackingDerivation;
-    var runAsAction = !canRunAsDerivation || !prevDerivation_;
-    startBatch();
-    var prevAllowStateChanges_ = globalState.allowStateChanges; // by default preserve previous allow
-    if (runAsAction) {
-        untrackedStart();
-        prevAllowStateChanges_ = allowStateChangesStart(true);
-    }
-    var prevAllowStateReads_ = allowStateReadsStart(true);
-    var runInfo = {
-        runAsAction_: runAsAction,
-        prevDerivation_: prevDerivation_,
-        prevAllowStateChanges_: prevAllowStateChanges_,
-        prevAllowStateReads_: prevAllowStateReads_,
-        notifySpy_: notifySpy_,
-        startTime_: startTime_,
-        actionId_: nextActionId++,
-        parentActionId_: currentActionId
-    };
-    currentActionId = runInfo.actionId_;
-    return runInfo;
-}
-function _endAction(runInfo) {
-    if (currentActionId !== runInfo.actionId_) {
-        die(30);
-    }
-    currentActionId = runInfo.parentActionId_;
-    if (runInfo.error_ !== undefined) {
-        globalState.suppressReactionErrors = true;
-    }
-    allowStateChangesEnd(runInfo.prevAllowStateChanges_);
-    allowStateReadsEnd(runInfo.prevAllowStateReads_);
-    endBatch();
-    if (runInfo.runAsAction_) {
-        untrackedEnd(runInfo.prevDerivation_);
-    }
-    globalState.suppressReactionErrors = false;
-}
-function allowStateChanges(allowStateChanges, func) {
-    var prev = allowStateChangesStart(allowStateChanges);
-    try {
-        return func();
-    }
-    finally {
-        allowStateChangesEnd(prev);
-    }
-}
-function allowStateChangesStart(allowStateChanges) {
-    var prev = globalState.allowStateChanges;
-    globalState.allowStateChanges = allowStateChanges;
-    return prev;
-}
-function allowStateChangesEnd(prev) {
-    globalState.allowStateChanges = prev;
-}
-var ObservableValue = /*#__PURE__*/ function (_Atom) {
-    function ObservableValue(value, enhancer, name_, notifySpy, equals) {
-        var _this;
-        if (name_ === void 0) {
-            name_ = "ObservableValue";
-        }
-        if (equals === void 0) {
-            equals = comparer["default"];
-        }
-        _this = _Atom.call(this, name_) || this;
-        _this.enhancer = void 0;
-        _this.name_ = void 0;
-        _this.equals = void 0;
-        _this.hasUnreportedChange_ = false;
-        _this.interceptors_ = void 0;
-        _this.changeListeners_ = void 0;
-        _this.value_ = void 0;
-        _this.dehancer = void 0;
-        _this.enhancer = enhancer;
-        _this.name_ = name_;
-        _this.equals = equals;
-        _this.value_ = enhancer(value, undefined, name_);
-        return _this;
-    }
-    _inheritsLoose(ObservableValue, _Atom);
-    var _proto = ObservableValue.prototype;
-    _proto.dehanceValue = function dehanceValue(value) {
-        if (this.dehancer !== undefined) {
-            return this.dehancer(value);
-        }
-        return value;
-    };
-    _proto.set = function set(newValue) {
-        this.value_;
-        newValue = this.prepareNewValue_(newValue);
-        if (newValue !== globalState.UNCHANGED) {
-            this.setNewValue_(newValue);
-        }
-    };
-    _proto.prepareNewValue_ = function prepareNewValue_(newValue) {
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                object: this,
-                type: UPDATE,
-                newValue: newValue
-            });
-            if (!change) {
-                return globalState.UNCHANGED;
-            }
-            newValue = change.newValue;
-        }
-        // apply modifier
-        newValue = this.enhancer(newValue, this.value_, this.name_);
-        return this.equals(this.value_, newValue) ? globalState.UNCHANGED : newValue;
-    };
-    _proto.setNewValue_ = function setNewValue_(newValue) {
-        var oldValue = this.value_;
-        this.value_ = newValue;
-        this.reportChanged();
-        if (hasListeners(this)) {
-            notifyListeners(this, {
-                type: UPDATE,
-                object: this,
-                newValue: newValue,
-                oldValue: oldValue
-            });
-        }
-    };
-    _proto.get = function get() {
-        this.reportObserved();
-        return this.dehanceValue(this.value_);
-    };
-    _proto.intercept_ = function intercept_(handler) {
-        return registerInterceptor(this, handler);
-    };
-    _proto.observe_ = function observe_(listener, fireImmediately) {
-        if (fireImmediately) {
-            listener({
-                observableKind: "value",
-                debugObjectName: this.name_,
-                object: this,
-                type: UPDATE,
-                newValue: this.value_,
-                oldValue: undefined
-            });
-        }
-        return registerListener(this, listener);
-    };
-    _proto.raw = function raw() {
-        // used by MST ot get undehanced value
-        return this.value_;
-    };
-    _proto.toJSON = function toJSON() {
-        return this.get();
-    };
-    _proto.toString = function toString() {
-        return this.name_ + "[" + this.value_ + "]";
-    };
-    _proto.valueOf = function valueOf() {
-        return toPrimitive(this.get());
-    };
-    _proto[Symbol.toPrimitive] = function () {
-        return this.valueOf();
-    };
-    return ObservableValue;
-}(Atom);
-var isObservableValue = /*#__PURE__*/ createInstanceofPredicate("ObservableValue", ObservableValue);
-/**
- * A node in the state dependency root that observes other nodes, and can be observed itself.
- *
- * ComputedValue will remember the result of the computation for the duration of the batch, or
- * while being observed.
- *
- * During this time it will recompute only when one of its direct dependencies changed,
- * but only when it is being accessed with `ComputedValue.get()`.
- *
- * Implementation description:
- * 1. First time it's being accessed it will compute and remember result
- *    give back remembered result until 2. happens
- * 2. First time any deep dependency change, propagate POSSIBLY_STALE to all observers, wait for 3.
- * 3. When it's being accessed, recompute if any shallow dependency changed.
- *    if result changed: propagate STALE to all observers, that were POSSIBLY_STALE from the last step.
- *    go to step 2. either way
- *
- * If at any point it's outside batch and it isn't observed: reset everything and go to 1.
- */
-var ComputedValue = /*#__PURE__*/ function () {
-    /**
-     * Create a new computed value based on a function expression.
-     *
-     * The `name` property is for debug purposes only.
-     *
-     * The `equals` property specifies the comparer function to use to determine if a newly produced
-     * value differs from the previous value. Two comparers are provided in the library; `defaultComparer`
-     * compares based on identity comparison (===), and `structuralComparer` deeply compares the structure.
-     * Structural comparison can be convenient if you always produce a new aggregated object and
-     * don't want to notify observers if it is structurally the same.
-     * This is useful for working with vectors, mouse coordinates etc.
-     */
-    function ComputedValue(options) {
-        this.dependenciesState_ = IDerivationState_.NOT_TRACKING_;
-        this.observing_ = [];
-        // nodes we are looking at. Our value depends on these nodes
-        this.newObserving_ = null;
-        // during tracking it's an array with new observed observers
-        this.observers_ = new Set();
-        this.runId_ = 0;
-        this.lastAccessedBy_ = 0;
-        this.lowestObserverState_ = IDerivationState_.UP_TO_DATE_;
-        this.unboundDepsCount_ = 0;
-        this.value_ = new CaughtException(null);
-        this.name_ = void 0;
-        this.triggeredBy_ = void 0;
-        this.flags_ = 0;
-        this.derivation = void 0;
-        // N.B: unminified as it is used by MST
-        this.setter_ = void 0;
-        this.isTracing_ = TraceMode.NONE;
-        this.scope_ = void 0;
-        this.equals_ = void 0;
-        this.requiresReaction_ = void 0;
-        this.keepAlive_ = void 0;
-        this.onBOL = void 0;
-        this.onBUOL = void 0;
-        if (!options.get) {
-            die(31);
-        }
-        this.derivation = options.get;
-        this.name_ = options.name || ("ComputedValue");
-        if (options.set) {
-            this.setter_ = createAction("ComputedValue-setter", options.set);
-        }
-        this.equals_ = options.equals || (options.compareStructural || options.struct ? comparer.structural : comparer["default"]);
-        this.scope_ = options.context;
-        this.requiresReaction_ = options.requiresReaction;
-        this.keepAlive_ = !!options.keepAlive;
-    }
-    var _proto = ComputedValue.prototype;
-    _proto.onBecomeStale_ = function onBecomeStale_() {
-        propagateMaybeChanged(this);
-    };
-    _proto.onBO = function onBO() {
-        if (this.onBOL) {
-            this.onBOL.forEach(function (listener) {
-                return listener();
-            });
-        }
-    };
-    _proto.onBUO = function onBUO() {
-        if (this.onBUOL) {
-            this.onBUOL.forEach(function (listener) {
-                return listener();
-            });
-        }
-    };
-    /**
-     * Returns the current value of this computed value.
-     * Will evaluate its computation first if needed.
-     */
-    _proto.get = function get() {
-        if (this.isComputing) {
-            die(32, this.name_, this.derivation);
-        }
-        if (globalState.inBatch === 0 &&
-            // !globalState.trackingDerivatpion &&
-            this.observers_.size === 0 && !this.keepAlive_) {
-            if (shouldCompute(this)) {
-                this.warnAboutUntrackedRead_();
-                startBatch(); // See perf test 'computed memoization'
-                this.value_ = this.computeValue_(false);
-                endBatch();
-            }
-        }
-        else {
-            reportObserved(this);
-            if (shouldCompute(this)) {
-                var prevTrackingContext = globalState.trackingContext;
-                if (this.keepAlive_ && !prevTrackingContext) {
-                    globalState.trackingContext = this;
-                }
-                if (this.trackAndCompute()) {
-                    propagateChangeConfirmed(this);
-                }
-                globalState.trackingContext = prevTrackingContext;
-            }
-        }
-        var result = this.value_;
-        if (isCaughtException(result)) {
-            throw result.cause;
-        }
-        return result;
-    };
-    _proto.set = function set(value) {
-        if (this.setter_) {
-            if (this.isRunningSetter) {
-                die(33, this.name_);
-            }
-            this.isRunningSetter = true;
-            try {
-                this.setter_.call(this.scope_, value);
-            }
-            finally {
-                this.isRunningSetter = false;
-            }
-        }
-        else {
-            die(34, this.name_);
-        }
-    };
-    _proto.trackAndCompute = function trackAndCompute() {
-        // N.B: unminified as it is used by MST
-        var oldValue = this.value_;
-        var wasSuspended = /* see #1208 */ this.dependenciesState_ === IDerivationState_.NOT_TRACKING_;
-        var newValue = this.computeValue_(true);
-        var changed = wasSuspended || isCaughtException(oldValue) || isCaughtException(newValue) || !this.equals_(oldValue, newValue);
-        if (changed) {
-            this.value_ = newValue;
-        }
-        return changed;
-    };
-    _proto.computeValue_ = function computeValue_(track) {
-        this.isComputing = true;
-        // don't allow state changes during computation
-        var prev = allowStateChangesStart(false);
-        var res;
-        if (track) {
-            res = trackDerivedFunction(this, this.derivation, this.scope_);
-        }
-        else {
-            if (globalState.disableErrorBoundaries === true) {
-                res = this.derivation.call(this.scope_);
-            }
-            else {
-                try {
-                    res = this.derivation.call(this.scope_);
-                }
-                catch (e) {
-                    res = new CaughtException(e);
-                }
-            }
-        }
-        allowStateChangesEnd(prev);
-        this.isComputing = false;
-        return res;
-    };
-    _proto.suspend_ = function suspend_() {
-        if (!this.keepAlive_) {
-            clearObserving(this);
-            this.value_ = undefined; // don't hold on to computed value!
-        }
-    };
-    _proto.observe_ = function observe_(listener, fireImmediately) {
-        var _this = this;
-        var firstTime = true;
-        var prevValue = undefined;
-        return autorun(function () {
-            // TODO: why is this in a different place than the spyReport() function? in all other observables it's called in the same place
-            var newValue = _this.get();
-            if (!firstTime || fireImmediately) {
-                var prevU = untrackedStart();
-                listener({
-                    observableKind: "computed",
-                    debugObjectName: _this.name_,
-                    type: UPDATE,
-                    object: _this,
-                    newValue: newValue,
-                    oldValue: prevValue
-                });
-                untrackedEnd(prevU);
-            }
-            firstTime = false;
-            prevValue = newValue;
-        });
-    };
-    _proto.warnAboutUntrackedRead_ = function warnAboutUntrackedRead_() {
-        {
-            return;
-        }
-    };
-    _proto.toString = function toString() {
-        return this.name_ + "[" + this.derivation.toString() + "]";
-    };
-    _proto.valueOf = function valueOf() {
-        return toPrimitive(this.get());
-    };
-    _proto[Symbol.toPrimitive] = function () {
-        return this.valueOf();
-    };
-    return _createClass(ComputedValue, [{
-            key: "isComputing",
-            get: function get() {
-                return getFlag(this.flags_, ComputedValue.isComputingMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, ComputedValue.isComputingMask_, newValue);
-            }
-        }, {
-            key: "isRunningSetter",
-            get: function get() {
-                return getFlag(this.flags_, ComputedValue.isRunningSetterMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, ComputedValue.isRunningSetterMask_, newValue);
-            }
-        }, {
-            key: "isBeingObserved",
-            get: function get() {
-                return getFlag(this.flags_, ComputedValue.isBeingObservedMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, ComputedValue.isBeingObservedMask_, newValue);
-            }
-        }, {
-            key: "isPendingUnobservation",
-            get: function get() {
-                return getFlag(this.flags_, ComputedValue.isPendingUnobservationMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, ComputedValue.isPendingUnobservationMask_, newValue);
-            }
-        }, {
-            key: "diffValue",
-            get: function get() {
-                return getFlag(this.flags_, ComputedValue.diffValueMask_) ? 1 : 0;
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, ComputedValue.diffValueMask_, newValue === 1 ? true : false);
-            }
-        }]);
-}();
-ComputedValue.isComputingMask_ = 1;
-ComputedValue.isRunningSetterMask_ = 2;
-ComputedValue.isBeingObservedMask_ = 4;
-ComputedValue.isPendingUnobservationMask_ = 8;
-ComputedValue.diffValueMask_ = 16;
-var isComputedValue = /*#__PURE__*/ createInstanceofPredicate("ComputedValue", ComputedValue);
-var IDerivationState_;
-(function (IDerivationState_) {
-    // before being run or (outside batch and not being observed)
-    // at this point derivation is not holding any data about dependency tree
-    IDerivationState_[IDerivationState_["NOT_TRACKING_"] = -1] = "NOT_TRACKING_";
-    // no shallow dependency changed since last computation
-    // won't recalculate derivation
-    // this is what makes mobx fast
-    IDerivationState_[IDerivationState_["UP_TO_DATE_"] = 0] = "UP_TO_DATE_";
-    // some deep dependency changed, but don't know if shallow dependency changed
-    // will require to check first if UP_TO_DATE or POSSIBLY_STALE
-    // currently only ComputedValue will propagate POSSIBLY_STALE
-    //
-    // having this state is second big optimization:
-    // don't have to recompute on every dependency change, but only when it's needed
-    IDerivationState_[IDerivationState_["POSSIBLY_STALE_"] = 1] = "POSSIBLY_STALE_";
-    // A shallow dependency has changed since last computation and the derivation
-    // will need to recompute when it's needed next.
-    IDerivationState_[IDerivationState_["STALE_"] = 2] = "STALE_";
-})(IDerivationState_ || (IDerivationState_ = {}));
-var TraceMode;
-(function (TraceMode) {
-    TraceMode[TraceMode["NONE"] = 0] = "NONE";
-    TraceMode[TraceMode["LOG"] = 1] = "LOG";
-    TraceMode[TraceMode["BREAK"] = 2] = "BREAK";
-})(TraceMode || (TraceMode = {}));
-var CaughtException = function CaughtException(cause) {
-    this.cause = void 0;
-    this.cause = cause;
-    // Empty
-};
-function isCaughtException(e) {
-    return e instanceof CaughtException;
-}
-/**
- * Finds out whether any dependency of the derivation has actually changed.
- * If dependenciesState is 1 then it will recalculate dependencies,
- * if any dependency changed it will propagate it by changing dependenciesState to 2.
- *
- * By iterating over the dependencies in the same order that they were reported and
- * stopping on the first change, all the recalculations are only called for ComputedValues
- * that will be tracked by derivation. That is because we assume that if the first x
- * dependencies of the derivation doesn't change then the derivation should run the same way
- * up until accessing x-th dependency.
- */
-function shouldCompute(derivation) {
-    switch (derivation.dependenciesState_) {
-        case IDerivationState_.UP_TO_DATE_:
-            return false;
-        case IDerivationState_.NOT_TRACKING_:
-        case IDerivationState_.STALE_:
-            return true;
-        case IDerivationState_.POSSIBLY_STALE_:
-            {
-                // state propagation can occur outside of action/reactive context #2195
-                var prevAllowStateReads = allowStateReadsStart(true);
-                var prevUntracked = untrackedStart(); // no need for those computeds to be reported, they will be picked up in trackDerivedFunction.
-                var obs = derivation.observing_, l = obs.length;
-                for (var i = 0; i < l; i++) {
-                    var obj = obs[i];
-                    if (isComputedValue(obj)) {
-                        if (globalState.disableErrorBoundaries) {
-                            obj.get();
-                        }
-                        else {
-                            try {
-                                obj.get();
-                            }
-                            catch (e) {
-                                // we are not interested in the value *or* exception at this moment, but if there is one, notify all
-                                untrackedEnd(prevUntracked);
-                                allowStateReadsEnd(prevAllowStateReads);
-                                return true;
-                            }
-                        }
-                        // if ComputedValue `obj` actually changed it will be computed and propagated to its observers.
-                        // and `derivation` is an observer of `obj`
-                        // invariantShouldCompute(derivation)
-                        if (derivation.dependenciesState_ === IDerivationState_.STALE_) {
-                            untrackedEnd(prevUntracked);
-                            allowStateReadsEnd(prevAllowStateReads);
-                            return true;
-                        }
-                    }
-                }
-                changeDependenciesStateTo0(derivation);
-                untrackedEnd(prevUntracked);
-                allowStateReadsEnd(prevAllowStateReads);
-                return false;
-            }
-    }
-}
-function checkIfStateModificationsAreAllowed(atom) {
-    {
-        return;
-    }
-}
-/**
- * Executes the provided function `f` and tracks which observables are being accessed.
- * The tracking information is stored on the `derivation` object and the derivation is registered
- * as observer of any of the accessed observables.
- */
-function trackDerivedFunction(derivation, f, context) {
-    var prevAllowStateReads = allowStateReadsStart(true);
-    changeDependenciesStateTo0(derivation);
-    // Preallocate array; will be trimmed by bindDependencies.
-    derivation.newObserving_ = new Array(
-    // Reserve constant space for initial dependencies, dynamic space otherwise.
-    // See https://github.com/mobxjs/mobx/pull/3833
-    derivation.runId_ === 0 ? 100 : derivation.observing_.length);
-    derivation.unboundDepsCount_ = 0;
-    derivation.runId_ = ++globalState.runId;
-    var prevTracking = globalState.trackingDerivation;
-    globalState.trackingDerivation = derivation;
-    globalState.inBatch++;
-    var result;
-    if (globalState.disableErrorBoundaries === true) {
-        result = f.call(context);
-    }
-    else {
-        try {
-            result = f.call(context);
-        }
-        catch (e) {
-            result = new CaughtException(e);
-        }
-    }
-    globalState.inBatch--;
-    globalState.trackingDerivation = prevTracking;
-    bindDependencies(derivation);
-    allowStateReadsEnd(prevAllowStateReads);
-    return result;
-}
-/**
- * diffs newObserving with observing.
- * update observing to be newObserving with unique observables
- * notify observers that become observed/unobserved
- */
-function bindDependencies(derivation) {
-    // invariant(derivation.dependenciesState !== IDerivationState.NOT_TRACKING, "INTERNAL ERROR bindDependencies expects derivation.dependenciesState !== -1");
-    var prevObserving = derivation.observing_;
-    var observing = derivation.observing_ = derivation.newObserving_;
-    var lowestNewObservingDerivationState = IDerivationState_.UP_TO_DATE_;
-    // Go through all new observables and check diffValue: (this list can contain duplicates):
-    //   0: first occurrence, change to 1 and keep it
-    //   1: extra occurrence, drop it
-    var i0 = 0, l = derivation.unboundDepsCount_;
-    for (var i = 0; i < l; i++) {
-        var dep = observing[i];
-        if (dep.diffValue === 0) {
-            dep.diffValue = 1;
-            if (i0 !== i) {
-                observing[i0] = dep;
-            }
-            i0++;
-        }
-        // Upcast is 'safe' here, because if dep is IObservable, `dependenciesState` will be undefined,
-        // not hitting the condition
-        if (dep.dependenciesState_ > lowestNewObservingDerivationState) {
-            lowestNewObservingDerivationState = dep.dependenciesState_;
-        }
-    }
-    observing.length = i0;
-    derivation.newObserving_ = null; // newObserving shouldn't be needed outside tracking (statement moved down to work around FF bug, see #614)
-    // Go through all old observables and check diffValue: (it is unique after last bindDependencies)
-    //   0: it's not in new observables, unobserve it
-    //   1: it keeps being observed, don't want to notify it. change to 0
-    l = prevObserving.length;
-    while (l--) {
-        var _dep = prevObserving[l];
-        if (_dep.diffValue === 0) {
-            removeObserver(_dep, derivation);
-        }
-        _dep.diffValue = 0;
-    }
-    // Go through all new observables and check diffValue: (now it should be unique)
-    //   0: it was set to 0 in last loop. don't need to do anything.
-    //   1: it wasn't observed, let's observe it. set back to 0
-    while (i0--) {
-        var _dep2 = observing[i0];
-        if (_dep2.diffValue === 1) {
-            _dep2.diffValue = 0;
-            addObserver(_dep2, derivation);
-        }
-    }
-    // Some new observed derivations may become stale during this derivation computation
-    // so they have had no chance to propagate staleness (#916)
-    if (lowestNewObservingDerivationState !== IDerivationState_.UP_TO_DATE_) {
-        derivation.dependenciesState_ = lowestNewObservingDerivationState;
-        derivation.onBecomeStale_();
-    }
-}
-function clearObserving(derivation) {
-    // invariant(globalState.inBatch > 0, "INTERNAL ERROR clearObserving should be called only inside batch");
-    var obs = derivation.observing_;
-    derivation.observing_ = [];
-    var i = obs.length;
-    while (i--) {
-        removeObserver(obs[i], derivation);
-    }
-    derivation.dependenciesState_ = IDerivationState_.NOT_TRACKING_;
-}
-function untracked(action) {
-    var prev = untrackedStart();
-    try {
-        return action();
-    }
-    finally {
-        untrackedEnd(prev);
-    }
-}
-function untrackedStart() {
-    var prev = globalState.trackingDerivation;
-    globalState.trackingDerivation = null;
-    return prev;
-}
-function untrackedEnd(prev) {
-    globalState.trackingDerivation = prev;
-}
-function allowStateReadsStart(allowStateReads) {
-    var prev = globalState.allowStateReads;
-    globalState.allowStateReads = allowStateReads;
-    return prev;
-}
-function allowStateReadsEnd(prev) {
-    globalState.allowStateReads = prev;
-}
-/**
- * needed to keep `lowestObserverState` correct. when changing from (2 or 1) to 0
- *
- */
-function changeDependenciesStateTo0(derivation) {
-    if (derivation.dependenciesState_ === IDerivationState_.UP_TO_DATE_) {
-        return;
-    }
-    derivation.dependenciesState_ = IDerivationState_.UP_TO_DATE_;
-    var obs = derivation.observing_;
-    var i = obs.length;
-    while (i--) {
-        obs[i].lowestObserverState_ = IDerivationState_.UP_TO_DATE_;
-    }
-}
-var MobXGlobals = function MobXGlobals() {
-    /**
-     * MobXGlobals version.
-     * MobX compatiblity with other versions loaded in memory as long as this version matches.
-     * It indicates that the global state still stores similar information
-     *
-     * N.B: this version is unrelated to the package version of MobX, and is only the version of the
-     * internal state storage of MobX, and can be the same across many different package versions
-     */
-    this.version = 6;
-    /**
-     * globally unique token to signal unchanged
-     */
-    this.UNCHANGED = {};
-    /**
-     * Currently running derivation
-     */
-    this.trackingDerivation = null;
-    /**
-     * Currently running reaction. This determines if we currently have a reactive context.
-     * (Tracking derivation is also set for temporal tracking of computed values inside actions,
-     * but trackingReaction can only be set by a form of Reaction)
-     */
-    this.trackingContext = null;
-    /**
-     * Each time a derivation is tracked, it is assigned a unique run-id
-     */
-    this.runId = 0;
-    /**
-     * 'guid' for general purpose. Will be persisted amongst resets.
-     */
-    this.mobxGuid = 0;
-    /**
-     * Are we in a batch block? (and how many of them)
-     */
-    this.inBatch = 0;
-    /**
-     * Observables that don't have observers anymore, and are about to be
-     * suspended, unless somebody else accesses it in the same batch
-     *
-     * @type {IObservable[]}
-     */
-    this.pendingUnobservations = [];
-    /**
-     * List of scheduled, not yet executed, reactions.
-     */
-    this.pendingReactions = [];
-    /**
-     * Are we currently processing reactions?
-     */
-    this.isRunningReactions = false;
-    /**
-     * Is it allowed to change observables at this point?
-     * In general, MobX doesn't allow that when running computations and React.render.
-     * To ensure that those functions stay pure.
-     */
-    this.allowStateChanges = false;
-    /**
-     * Is it allowed to read observables at this point?
-     * Used to hold the state needed for `observableRequiresReaction`
-     */
-    this.allowStateReads = true;
-    /**
-     * If strict mode is enabled, state changes are by default not allowed
-     */
-    this.enforceActions = true;
-    /**
-     * Spy callbacks
-     */
-    this.spyListeners = [];
-    /**
-     * Globally attached error handlers that react specifically to errors in reactions
-     */
-    this.globalReactionErrorHandlers = [];
-    /**
-     * Warn if computed values are accessed outside a reactive context
-     */
-    this.computedRequiresReaction = false;
-    /**
-     * (Experimental)
-     * Warn if you try to create to derivation / reactive context without accessing any observable.
-     */
-    this.reactionRequiresObservable = false;
-    /**
-     * (Experimental)
-     * Warn if observables are accessed outside a reactive context
-     */
-    this.observableRequiresReaction = false;
-    /*
-     * Don't catch and rethrow exceptions. This is useful for inspecting the state of
-     * the stack when an exception occurs while debugging.
-     */
-    this.disableErrorBoundaries = false;
-    /*
-     * If true, we are already handling an exception in an action. Any errors in reactions should be suppressed, as
-     * they are not the cause, see: https://github.com/mobxjs/mobx/issues/1836
-     */
-    this.suppressReactionErrors = false;
-    this.useProxies = true;
-    /*
-     * print warnings about code that would fail if proxies weren't available
-     */
-    this.verifyProxies = false;
-    /**
-     * False forces all object's descriptors to
-     * writable: true
-     * configurable: true
-     */
-    this.safeDescriptors = true;
-};
-var canMergeGlobalState = true;
-var globalState = /*#__PURE__*/ function () {
-    var global = /*#__PURE__*/ getGlobal();
-    if (global.__mobxInstanceCount > 0 && !global.__mobxGlobals) {
-        canMergeGlobalState = false;
-    }
-    if (global.__mobxGlobals && global.__mobxGlobals.version !== new MobXGlobals().version) {
-        canMergeGlobalState = false;
-    }
-    if (!canMergeGlobalState) {
-        // Because this is a IIFE we need to let isolateCalled a chance to change
-        // so we run it after the event loop completed at least 1 iteration
-        setTimeout(function () {
-            {
-                die(35);
-            }
-        }, 1);
-        return new MobXGlobals();
-    }
-    else if (global.__mobxGlobals) {
-        global.__mobxInstanceCount += 1;
-        if (!global.__mobxGlobals.UNCHANGED) {
-            global.__mobxGlobals.UNCHANGED = {};
-        } // make merge backward compatible
-        return global.__mobxGlobals;
-    }
-    else {
-        global.__mobxInstanceCount = 1;
-        return global.__mobxGlobals = /*#__PURE__*/ new MobXGlobals();
-    }
-}();
-// function invariantObservers(observable: IObservable) {
-//     const list = observable.observers
-//     const map = observable.observersIndexes
-//     const l = list.length
-//     for (let i = 0; i < l; i++) {
-//         const id = list[i].__mapid
-//         if (i) {
-//             invariant(map[id] === i, "INTERNAL ERROR maps derivation.__mapid to index in list") // for performance
-//         } else {
-//             invariant(!(id in map), "INTERNAL ERROR observer on index 0 shouldn't be held in map.") // for performance
-//         }
-//     }
-//     invariant(
-//         list.length === 0 || Object.keys(map).length === list.length - 1,
-//         "INTERNAL ERROR there is no junk in map"
-//     )
-// }
-function addObserver(observable, node) {
-    // invariant(node.dependenciesState !== -1, "INTERNAL ERROR, can add only dependenciesState !== -1");
-    // invariant(observable._observers.indexOf(node) === -1, "INTERNAL ERROR add already added node");
-    // invariantObservers(observable);
-    observable.observers_.add(node);
-    if (observable.lowestObserverState_ > node.dependenciesState_) {
-        observable.lowestObserverState_ = node.dependenciesState_;
-    }
-    // invariantObservers(observable);
-    // invariant(observable._observers.indexOf(node) !== -1, "INTERNAL ERROR didn't add node");
-}
-function removeObserver(observable, node) {
-    // invariant(globalState.inBatch > 0, "INTERNAL ERROR, remove should be called only inside batch");
-    // invariant(observable._observers.indexOf(node) !== -1, "INTERNAL ERROR remove already removed node");
-    // invariantObservers(observable);
-    observable.observers_["delete"](node);
-    if (observable.observers_.size === 0) {
-        // deleting last observer
-        queueForUnobservation(observable);
-    }
-    // invariantObservers(observable);
-    // invariant(observable._observers.indexOf(node) === -1, "INTERNAL ERROR remove already removed node2");
-}
-function queueForUnobservation(observable) {
-    if (observable.isPendingUnobservation === false) {
-        // invariant(observable._observers.length === 0, "INTERNAL ERROR, should only queue for unobservation unobserved observables");
-        observable.isPendingUnobservation = true;
-        globalState.pendingUnobservations.push(observable);
-    }
-}
-/**
- * Batch starts a transaction, at least for purposes of memoizing ComputedValues when nothing else does.
- * During a batch `onBecomeUnobserved` will be called at most once per observable.
- * Avoids unnecessary recalculations.
- */
-function startBatch() {
-    globalState.inBatch++;
-}
-function endBatch() {
-    if (--globalState.inBatch === 0) {
-        runReactions();
-        // the batch is actually about to finish, all unobserving should happen here.
-        var list = globalState.pendingUnobservations;
-        for (var i = 0; i < list.length; i++) {
-            var observable = list[i];
-            observable.isPendingUnobservation = false;
-            if (observable.observers_.size === 0) {
-                if (observable.isBeingObserved) {
-                    // if this observable had reactive observers, trigger the hooks
-                    observable.isBeingObserved = false;
-                    observable.onBUO();
-                }
-                if (observable instanceof ComputedValue) {
-                    // computed values are automatically teared down when the last observer leaves
-                    // this process happens recursively, this computed might be the last observabe of another, etc..
-                    observable.suspend_();
-                }
-            }
-        }
-        globalState.pendingUnobservations = [];
-    }
-}
-function reportObserved(observable) {
-    var derivation = globalState.trackingDerivation;
-    if (derivation !== null) {
-        /**
-         * Simple optimization, give each derivation run an unique id (runId)
-         * Check if last time this observable was accessed the same runId is used
-         * if this is the case, the relation is already known
-         */
-        if (derivation.runId_ !== observable.lastAccessedBy_) {
-            observable.lastAccessedBy_ = derivation.runId_;
-            // Tried storing newObserving, or observing, or both as Set, but performance didn't come close...
-            derivation.newObserving_[derivation.unboundDepsCount_++] = observable;
-            if (!observable.isBeingObserved && globalState.trackingContext) {
-                observable.isBeingObserved = true;
-                observable.onBO();
-            }
-        }
-        return observable.isBeingObserved;
-    }
-    else if (observable.observers_.size === 0 && globalState.inBatch > 0) {
-        queueForUnobservation(observable);
-    }
-    return false;
-}
-// function invariantLOS(observable: IObservable, msg: string) {
-//     // it's expensive so better not run it in produciton. but temporarily helpful for testing
-//     const min = getObservers(observable).reduce((a, b) => Math.min(a, b.dependenciesState), 2)
-//     if (min >= observable.lowestObserverState) return // <- the only assumption about `lowestObserverState`
-//     throw new Error(
-//         "lowestObserverState is wrong for " +
-//             msg +
-//             " because " +
-//             min +
-//             " < " +
-//             observable.lowestObserverState
-//     )
-// }
-/**
- * NOTE: current propagation mechanism will in case of self reruning autoruns behave unexpectedly
- * It will propagate changes to observers from previous run
- * It's hard or maybe impossible (with reasonable perf) to get it right with current approach
- * Hopefully self reruning autoruns aren't a feature people should depend on
- * Also most basic use cases should be ok
- */
-// Called by Atom when its value changes
-function propagateChanged(observable) {
-    // invariantLOS(observable, "changed start");
-    if (observable.lowestObserverState_ === IDerivationState_.STALE_) {
-        return;
-    }
-    observable.lowestObserverState_ = IDerivationState_.STALE_;
-    // Ideally we use for..of here, but the downcompiled version is really slow...
-    observable.observers_.forEach(function (d) {
-        if (d.dependenciesState_ === IDerivationState_.UP_TO_DATE_) {
-            d.onBecomeStale_();
-        }
-        d.dependenciesState_ = IDerivationState_.STALE_;
-    });
-    // invariantLOS(observable, "changed end");
-}
-// Called by ComputedValue when it recalculate and its value changed
-function propagateChangeConfirmed(observable) {
-    // invariantLOS(observable, "confirmed start");
-    if (observable.lowestObserverState_ === IDerivationState_.STALE_) {
-        return;
-    }
-    observable.lowestObserverState_ = IDerivationState_.STALE_;
-    observable.observers_.forEach(function (d) {
-        if (d.dependenciesState_ === IDerivationState_.POSSIBLY_STALE_) {
-            d.dependenciesState_ = IDerivationState_.STALE_;
-        }
-        else if (d.dependenciesState_ === IDerivationState_.UP_TO_DATE_ // this happens during computing of `d`, just keep lowestObserverState up to date.
-        ) {
-            observable.lowestObserverState_ = IDerivationState_.UP_TO_DATE_;
-        }
-    });
-    // invariantLOS(observable, "confirmed end");
-}
-// Used by computed when its dependency changed, but we don't wan't to immediately recompute.
-function propagateMaybeChanged(observable) {
-    // invariantLOS(observable, "maybe start");
-    if (observable.lowestObserverState_ !== IDerivationState_.UP_TO_DATE_) {
-        return;
-    }
-    observable.lowestObserverState_ = IDerivationState_.POSSIBLY_STALE_;
-    observable.observers_.forEach(function (d) {
-        if (d.dependenciesState_ === IDerivationState_.UP_TO_DATE_) {
-            d.dependenciesState_ = IDerivationState_.POSSIBLY_STALE_;
-            d.onBecomeStale_();
-        }
-    });
-    // invariantLOS(observable, "maybe end");
-}
-var Reaction = /*#__PURE__*/ function () {
-    function Reaction(name_, onInvalidate_, errorHandler_, requiresObservable_) {
-        if (name_ === void 0) {
-            name_ = "Reaction";
-        }
-        this.name_ = void 0;
-        this.onInvalidate_ = void 0;
-        this.errorHandler_ = void 0;
-        this.requiresObservable_ = void 0;
-        this.observing_ = [];
-        // nodes we are looking at. Our value depends on these nodes
-        this.newObserving_ = [];
-        this.dependenciesState_ = IDerivationState_.NOT_TRACKING_;
-        this.runId_ = 0;
-        this.unboundDepsCount_ = 0;
-        this.flags_ = 0;
-        this.isTracing_ = TraceMode.NONE;
-        this.name_ = name_;
-        this.onInvalidate_ = onInvalidate_;
-        this.errorHandler_ = errorHandler_;
-        this.requiresObservable_ = requiresObservable_;
-    }
-    var _proto = Reaction.prototype;
-    _proto.onBecomeStale_ = function onBecomeStale_() {
-        this.schedule_();
-    };
-    _proto.schedule_ = function schedule_() {
-        if (!this.isScheduled) {
-            this.isScheduled = true;
-            globalState.pendingReactions.push(this);
-            runReactions();
-        }
-    };
-    _proto.runReaction_ = function runReaction_() {
-        if (!this.isDisposed) {
-            startBatch();
-            this.isScheduled = false;
-            var prev = globalState.trackingContext;
-            globalState.trackingContext = this;
-            if (shouldCompute(this)) {
-                this.isTrackPending = true;
-                try {
-                    this.onInvalidate_();
-                    if (NODE_ENV !== "production" && this.isTrackPending && isSpyEnabled()) ;
-                }
-                catch (e) {
-                    this.reportExceptionInDerivation_(e);
-                }
-            }
-            globalState.trackingContext = prev;
-            endBatch();
-        }
-    };
-    _proto.track = function track(fn) {
-        if (this.isDisposed) {
-            return;
-            // console.warn("Reaction already disposed") // Note: Not a warning / error in mobx 4 either
-        }
-        startBatch();
-        this.isRunning = true;
-        var prevReaction = globalState.trackingContext; // reactions could create reactions...
-        globalState.trackingContext = this;
-        var result = trackDerivedFunction(this, fn, undefined);
-        globalState.trackingContext = prevReaction;
-        this.isRunning = false;
-        this.isTrackPending = false;
-        if (this.isDisposed) {
-            // disposed during last run. Clean up everything that was bound after the dispose call.
-            clearObserving(this);
-        }
-        if (isCaughtException(result)) {
-            this.reportExceptionInDerivation_(result.cause);
-        }
-        endBatch();
-    };
-    _proto.reportExceptionInDerivation_ = function reportExceptionInDerivation_(error) {
-        var _this = this;
-        if (this.errorHandler_) {
-            this.errorHandler_(error, this);
-            return;
-        }
-        if (globalState.disableErrorBoundaries) {
-            throw error;
-        }
-        var message = "[mobx] uncaught error in '" + this + "'";
-        if (!globalState.suppressReactionErrors) {
-            console.error(message, error);
-            /** If debugging brought you here, please, read the above message :-). Tnx! */
-        } // prettier-ignore
-        globalState.globalReactionErrorHandlers.forEach(function (f) {
-            return f(error, _this);
-        });
-    };
-    _proto.dispose = function dispose() {
-        if (!this.isDisposed) {
-            this.isDisposed = true;
-            if (!this.isRunning) {
-                // if disposed while running, clean up later. Maybe not optimal, but rare case
-                startBatch();
-                clearObserving(this);
-                endBatch();
-            }
-        }
-    };
-    _proto.getDisposer_ = function getDisposer_(abortSignal) {
-        var _this2 = this;
-        var dispose = function dispose() {
-            _this2.dispose();
-            abortSignal == null || abortSignal.removeEventListener == null || abortSignal.removeEventListener("abort", dispose);
-        };
-        abortSignal == null || abortSignal.addEventListener == null || abortSignal.addEventListener("abort", dispose);
-        dispose[$mobx] = this;
-        return dispose;
-    };
-    _proto.toString = function toString() {
-        return "Reaction[" + this.name_ + "]";
-    };
-    _proto.trace = function trace$1(enterBreakPoint) {
-    };
-    return _createClass(Reaction, [{
-            key: "isDisposed",
-            get: function get() {
-                return getFlag(this.flags_, Reaction.isDisposedMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Reaction.isDisposedMask_, newValue);
-            }
-        }, {
-            key: "isScheduled",
-            get: function get() {
-                return getFlag(this.flags_, Reaction.isScheduledMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Reaction.isScheduledMask_, newValue);
-            }
-        }, {
-            key: "isTrackPending",
-            get: function get() {
-                return getFlag(this.flags_, Reaction.isTrackPendingMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Reaction.isTrackPendingMask_, newValue);
-            }
-        }, {
-            key: "isRunning",
-            get: function get() {
-                return getFlag(this.flags_, Reaction.isRunningMask_);
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Reaction.isRunningMask_, newValue);
-            }
-        }, {
-            key: "diffValue",
-            get: function get() {
-                return getFlag(this.flags_, Reaction.diffValueMask_) ? 1 : 0;
-            },
-            set: function set(newValue) {
-                this.flags_ = setFlag(this.flags_, Reaction.diffValueMask_, newValue === 1 ? true : false);
-            }
-        }]);
-}();
-Reaction.isDisposedMask_ = 1;
-Reaction.isScheduledMask_ = 2;
-Reaction.isTrackPendingMask_ = 4;
-Reaction.isRunningMask_ = 8;
-Reaction.diffValueMask_ = 16;
-/**
- * Magic number alert!
- * Defines within how many times a reaction is allowed to re-trigger itself
- * until it is assumed that this is gonna be a never ending loop...
- */
-var MAX_REACTION_ITERATIONS = 100;
-var reactionScheduler = function reactionScheduler(f) {
-    return f();
-};
-function runReactions() {
-    // Trampolining, if runReactions are already running, new reactions will be picked up
-    if (globalState.inBatch > 0 || globalState.isRunningReactions) {
-        return;
-    }
-    reactionScheduler(runReactionsHelper);
-}
-function runReactionsHelper() {
-    globalState.isRunningReactions = true;
-    var allReactions = globalState.pendingReactions;
-    var iterations = 0;
-    // While running reactions, new reactions might be triggered.
-    // Hence we work with two variables and check whether
-    // we converge to no remaining reactions after a while.
-    while (allReactions.length > 0) {
-        if (++iterations === MAX_REACTION_ITERATIONS) {
-            console.error("[mobx] cycle in reaction: " + allReactions[0]);
-            allReactions.splice(0); // clear reactions
-        }
-        var remainingReactions = allReactions.splice(0);
-        for (var i = 0, l = remainingReactions.length; i < l; i++) {
-            remainingReactions[i].runReaction_();
-        }
-    }
-    globalState.isRunningReactions = false;
-}
-var isReaction = /*#__PURE__*/ createInstanceofPredicate("Reaction", Reaction);
-function isSpyEnabled() {
-    return NODE_ENV !== "production";
-}
-function spyReport(event) {
-    {
-        return;
-    } // dead code elimination can do the rest
-}
-function spyReportStart(event) {
-    {
-        return;
-    }
-}
-function spyReportEnd(change) {
-    {
-        return;
-    }
-}
-function spy(listener) {
-    {
-        console.warn("[mobx.spy] Is a no-op in production builds");
-        return function () { };
-    }
-}
-var ACTION = "action";
-var ACTION_BOUND = "action.bound";
-var AUTOACTION = "autoAction";
-var AUTOACTION_BOUND = "autoAction.bound";
-var DEFAULT_ACTION_NAME = "<unnamed action>";
-var actionAnnotation = /*#__PURE__*/ createActionAnnotation(ACTION);
-var actionBoundAnnotation = /*#__PURE__*/ createActionAnnotation(ACTION_BOUND, {
-    bound: true
-});
-var autoActionAnnotation = /*#__PURE__*/ createActionAnnotation(AUTOACTION, {
-    autoAction: true
-});
-var autoActionBoundAnnotation = /*#__PURE__*/ createActionAnnotation(AUTOACTION_BOUND, {
-    autoAction: true,
-    bound: true
-});
-function createActionFactory(autoAction) {
-    var res = function action(arg1, arg2) {
-        // action(fn() {})
-        if (isFunction(arg1)) {
-            return createAction(arg1.name || DEFAULT_ACTION_NAME, arg1, autoAction);
-        }
-        // action("name", fn() {})
-        if (isFunction(arg2)) {
-            return createAction(arg1, arg2, autoAction);
-        }
-        // @action (2022.3 Decorators)
-        if (is20223Decorator(arg2)) {
-            return (autoAction ? autoActionAnnotation : actionAnnotation).decorate_20223_(arg1, arg2);
-        }
-        // @action
-        if (isStringish(arg2)) {
-            return storeAnnotation(arg1, arg2, autoAction ? autoActionAnnotation : actionAnnotation);
-        }
-        // action("name") & @action("name")
-        if (isStringish(arg1)) {
-            return createDecoratorAnnotation(createActionAnnotation(autoAction ? AUTOACTION : ACTION, {
-                name: arg1,
-                autoAction: autoAction
-            }));
-        }
-    };
-    return res;
-}
-var action = /*#__PURE__*/ createActionFactory(false);
-Object.assign(action, actionAnnotation);
-var autoAction = /*#__PURE__*/ createActionFactory(true);
-Object.assign(autoAction, autoActionAnnotation);
-action.bound = /*#__PURE__*/ createDecoratorAnnotation(actionBoundAnnotation);
-autoAction.bound = /*#__PURE__*/ createDecoratorAnnotation(autoActionBoundAnnotation);
-function runInAction(fn) {
-    return executeAction(fn.name || DEFAULT_ACTION_NAME, false, fn, this, undefined);
-}
-function isAction(thing) {
-    return isFunction(thing) && thing.isMobxAction === true;
-}
-/**
- * Creates a named reactive view and keeps it alive, so that the view is always
- * updated if one of the dependencies changes, even when the view is not further used by something else.
- * @param view The reactive view
- * @returns disposer function, which can be used to stop the view from being updated in the future.
- */
-function autorun(view, opts) {
-    var _opts$name, _opts, _opts2, _opts3;
-    if (opts === void 0) {
-        opts = EMPTY_OBJECT;
-    }
-    var name = (_opts$name = (_opts = opts) == null ? void 0 : _opts.name) != null ? _opts$name : "Autorun";
-    var runSync = !opts.scheduler && !opts.delay;
-    var reaction;
-    if (runSync) {
-        // normal autorun
-        reaction = new Reaction(name, function () {
-            this.track(reactionRunner);
-        }, opts.onError, opts.requiresObservable);
-    }
-    else {
-        var scheduler = createSchedulerFromOptions(opts);
-        // debounced autorun
-        var isScheduled = false;
-        reaction = new Reaction(name, function () {
-            if (!isScheduled) {
-                isScheduled = true;
-                scheduler(function () {
-                    isScheduled = false;
-                    if (!reaction.isDisposed) {
-                        reaction.track(reactionRunner);
-                    }
-                });
-            }
-        }, opts.onError, opts.requiresObservable);
-    }
-    function reactionRunner() {
-        view(reaction);
-    }
-    if (!((_opts2 = opts) != null && (_opts2 = _opts2.signal) != null && _opts2.aborted)) {
-        reaction.schedule_();
-    }
-    return reaction.getDisposer_((_opts3 = opts) == null ? void 0 : _opts3.signal);
-}
-var run = function run(f) {
-    return f();
-};
-function createSchedulerFromOptions(opts) {
-    return opts.scheduler ? opts.scheduler : opts.delay ? function (f) {
-        return setTimeout(f, opts.delay);
-    } : run;
-}
-function reaction(expression, effect, opts) {
-    var _opts$name2, _opts4, _opts5;
-    if (opts === void 0) {
-        opts = EMPTY_OBJECT;
-    }
-    var name = (_opts$name2 = opts.name) != null ? _opts$name2 : "Reaction";
-    var effectAction = action(name, opts.onError ? wrapErrorHandler(opts.onError, effect) : effect);
-    var runSync = !opts.scheduler && !opts.delay;
-    var scheduler = createSchedulerFromOptions(opts);
-    var firstTime = true;
-    var isScheduled = false;
-    var value;
-    var equals = opts.compareStructural ? comparer.structural : opts.equals || comparer["default"];
-    var r = new Reaction(name, function () {
-        if (firstTime || runSync) {
-            reactionRunner();
-        }
-        else if (!isScheduled) {
-            isScheduled = true;
-            scheduler(reactionRunner);
-        }
-    }, opts.onError, opts.requiresObservable);
-    function reactionRunner() {
-        isScheduled = false;
-        if (r.isDisposed) {
-            return;
-        }
-        var changed = false;
-        var oldValue = value;
-        r.track(function () {
-            var nextValue = allowStateChanges(false, function () {
-                return expression(r);
-            });
-            changed = firstTime || !equals(value, nextValue);
-            value = nextValue;
-        });
-        if (firstTime && opts.fireImmediately) {
-            effectAction(value, oldValue, r);
-        }
-        else if (!firstTime && changed) {
-            effectAction(value, oldValue, r);
-        }
-        firstTime = false;
-    }
-    if (!((_opts4 = opts) != null && (_opts4 = _opts4.signal) != null && _opts4.aborted)) {
-        r.schedule_();
-    }
-    return r.getDisposer_((_opts5 = opts) == null ? void 0 : _opts5.signal);
-}
-function wrapErrorHandler(errorHandler, baseFn) {
-    return function () {
-        try {
-            return baseFn.apply(this, arguments);
-        }
-        catch (e) {
-            errorHandler.call(this, e);
-        }
-    };
-}
-var ON_BECOME_OBSERVED = "onBO";
-var ON_BECOME_UNOBSERVED = "onBUO";
-function onBecomeObserved(thing, arg2, arg3) {
-    return interceptHook(ON_BECOME_OBSERVED, thing, arg2, arg3);
-}
-function onBecomeUnobserved(thing, arg2, arg3) {
-    return interceptHook(ON_BECOME_UNOBSERVED, thing, arg2, arg3);
-}
-function interceptHook(hook, thing, arg2, arg3) {
-    var atom = getAtom(thing);
-    var cb = isFunction(arg3) ? arg3 : arg2;
-    var listenersKey = hook + "L";
-    if (atom[listenersKey]) {
-        atom[listenersKey].add(cb);
-    }
-    else {
-        atom[listenersKey] = new Set([cb]);
-    }
-    return function () {
-        var hookListeners = atom[listenersKey];
-        if (hookListeners) {
-            hookListeners["delete"](cb);
-            if (hookListeners.size === 0) {
-                delete atom[listenersKey];
-            }
-        }
-    };
-}
-function extendObservable(target, properties, annotations, options) {
-    // Pull descriptors first, so we don't have to deal with props added by administration ($mobx)
-    var descriptors = getOwnPropertyDescriptors(properties);
-    initObservable(function () {
-        var adm = asObservableObject(target, options)[$mobx];
-        ownKeys(descriptors).forEach(function (key) {
-            adm.extend_(key, descriptors[key], 
-            // must pass "undefined" for { key: undefined }
-            !annotations ? true : key in annotations ? annotations[key] : true);
-        });
-    });
-    return target;
-}
-var generatorId = 0;
-function FlowCancellationError() {
-    this.message = "FLOW_CANCELLED";
-}
-FlowCancellationError.prototype = /*#__PURE__*/ Object.create(Error.prototype);
-var flowAnnotation = /*#__PURE__*/ createFlowAnnotation("flow");
-var flowBoundAnnotation = /*#__PURE__*/ createFlowAnnotation("flow.bound", {
-    bound: true
-});
-var flow = /*#__PURE__*/ Object.assign(function flow(arg1, arg2) {
-    // @flow (2022.3 Decorators)
-    if (is20223Decorator(arg2)) {
-        return flowAnnotation.decorate_20223_(arg1, arg2);
-    }
-    // @flow
-    if (isStringish(arg2)) {
-        return storeAnnotation(arg1, arg2, flowAnnotation);
-    }
-    var generator = arg1;
-    var name = generator.name || "<unnamed flow>";
-    // Implementation based on https://github.com/tj/co/blob/master/index.js
-    var res = function res() {
-        var ctx = this;
-        var args = arguments;
-        var runId = ++generatorId;
-        var gen = action(name + " - runid: " + runId + " - init", generator).apply(ctx, args);
-        var rejector;
-        var pendingPromise = undefined;
-        var promise = new Promise(function (resolve, reject) {
-            var stepId = 0;
-            rejector = reject;
-            function onFulfilled(res) {
-                pendingPromise = undefined;
-                var ret;
-                try {
-                    ret = action(name + " - runid: " + runId + " - yield " + stepId++, gen.next).call(gen, res);
-                }
-                catch (e) {
-                    return reject(e);
-                }
-                next(ret);
-            }
-            function onRejected(err) {
-                pendingPromise = undefined;
-                var ret;
-                try {
-                    ret = action(name + " - runid: " + runId + " - yield " + stepId++, gen["throw"]).call(gen, err);
-                }
-                catch (e) {
-                    return reject(e);
-                }
-                next(ret);
-            }
-            function next(ret) {
-                if (isFunction(ret == null ? void 0 : ret.then)) {
-                    // an async iterator
-                    ret.then(next, reject);
-                    return;
-                }
-                if (ret.done) {
-                    return resolve(ret.value);
-                }
-                pendingPromise = Promise.resolve(ret.value);
-                return pendingPromise.then(onFulfilled, onRejected);
-            }
-            onFulfilled(undefined); // kick off the process
-        });
-        promise.cancel = action(name + " - runid: " + runId + " - cancel", function () {
-            try {
-                if (pendingPromise) {
-                    cancelPromise(pendingPromise);
-                }
-                // Finally block can return (or yield) stuff..
-                var _res = gen["return"](undefined);
-                // eat anything that promise would do, it's cancelled!
-                var yieldedPromise = Promise.resolve(_res.value);
-                yieldedPromise.then(noop, noop);
-                cancelPromise(yieldedPromise); // maybe it can be cancelled :)
-                // reject our original promise
-                rejector(new FlowCancellationError());
-            }
-            catch (e) {
-                rejector(e); // there could be a throwing finally block
-            }
-        });
-        return promise;
-    };
-    res.isMobXFlow = true;
-    return res;
-}, flowAnnotation);
-flow.bound = /*#__PURE__*/ createDecoratorAnnotation(flowBoundAnnotation);
-function cancelPromise(promise) {
-    if (isFunction(promise.cancel)) {
-        promise.cancel();
-    }
-}
-function isFlow(fn) {
-    return (fn == null ? void 0 : fn.isMobXFlow) === true;
-}
-function _isComputed(value, property) {
-    {
-        return isComputedValue(value);
-    }
-}
-function isComputed(value) {
-    return _isComputed(value);
-}
-function _isObservable(value, property) {
-    if (!value) {
-        return false;
-    }
-    // For first check, see #701
-    return isObservableObject$1(value) || !!value[$mobx] || isAtom(value) || isReaction(value) || isComputedValue(value);
-}
-function isObservable(value) {
-    return _isObservable(value);
-}
-function apiOwnKeys(obj) {
-    if (isObservableObject$1(obj)) {
-        return obj[$mobx].ownKeys_();
-    }
-    die(38);
-}
-function observe(thing, propOrCb, cbOrFire, fireImmediately) {
-    if (isFunction(cbOrFire)) {
-        return observeObservableProperty(thing, propOrCb, cbOrFire, fireImmediately);
-    }
-    else {
-        return observeObservable(thing, propOrCb, cbOrFire);
-    }
-}
-function observeObservable(thing, listener, fireImmediately) {
-    return getAdministration(thing).observe_(listener, fireImmediately);
-}
-function observeObservableProperty(thing, property, listener, fireImmediately) {
-    return getAdministration(thing, property).observe_(listener, fireImmediately);
-}
-function cache(map, key, value) {
-    map.set(key, value);
-    return value;
-}
-function toJSHelper(source, __alreadySeen) {
-    if (source == null || typeof source !== "object" || source instanceof Date || !isObservable(source)) {
-        return source;
-    }
-    if (isObservableValue(source) || isComputedValue(source)) {
-        return toJSHelper(source.get(), __alreadySeen);
-    }
-    if (__alreadySeen.has(source)) {
-        return __alreadySeen.get(source);
-    }
-    if (isObservableArray(source)) {
-        var res = cache(__alreadySeen, source, new Array(source.length));
-        source.forEach(function (value, idx) {
-            res[idx] = toJSHelper(value, __alreadySeen);
-        });
-        return res;
-    }
-    if (isObservableSet(source)) {
-        var _res = cache(__alreadySeen, source, new Set());
-        source.forEach(function (value) {
-            _res.add(toJSHelper(value, __alreadySeen));
-        });
-        return _res;
-    }
-    if (isObservableMap(source)) {
-        var _res2 = cache(__alreadySeen, source, new Map());
-        source.forEach(function (value, key) {
-            _res2.set(key, toJSHelper(value, __alreadySeen));
-        });
-        return _res2;
-    }
-    else {
-        // must be observable object
-        var _res3 = cache(__alreadySeen, source, {});
-        apiOwnKeys(source).forEach(function (key) {
-            if (objectPrototype.propertyIsEnumerable.call(source, key)) {
-                _res3[key] = toJSHelper(source[key], __alreadySeen);
-            }
-        });
-        return _res3;
-    }
-}
-/**
- * Recursively converts an observable to it's non-observable native counterpart.
- * It does NOT recurse into non-observables, these are left as they are, even if they contain observables.
- * Computed and other non-enumerable properties are completely ignored.
- * Complex scenarios require custom solution, eg implementing `toJSON` or using `serializr` lib.
- */
-function toJS(source, options) {
-    return toJSHelper(source, new Map());
-}
-/**
- * During a transaction no views are updated until the end of the transaction.
- * The transaction will be run synchronously nonetheless.
- *
- * @param action a function that updates some reactive state
- * @returns any value that was returned by the 'action' parameter.
- */
-function transaction(action, thisArg) {
-    if (thisArg === void 0) {
-        thisArg = undefined;
-    }
-    startBatch();
-    try {
-        return action.apply(thisArg);
-    }
-    finally {
-        endBatch();
-    }
-}
-function getAdm(target) {
-    return target[$mobx];
-}
-// Optimization: we don't need the intermediate objects and could have a completely custom administration for DynamicObjects,
-// and skip either the internal values map, or the base object with its property descriptors!
-var objectProxyTraps = {
-    has: function has(target, name) {
-        return getAdm(target).has_(name);
-    },
-    get: function get(target, name) {
-        return getAdm(target).get_(name);
-    },
-    set: function set(target, name, value) {
-        var _getAdm$set_;
-        if (!isStringish(name)) {
-            return false;
-        }
-        // null (intercepted) -> true (success)
-        return (_getAdm$set_ = getAdm(target).set_(name, value, true)) != null ? _getAdm$set_ : true;
-    },
-    deleteProperty: function deleteProperty(target, name) {
-        var _getAdm$delete_;
-        if (!isStringish(name)) {
-            return false;
-        }
-        // null (intercepted) -> true (success)
-        return (_getAdm$delete_ = getAdm(target).delete_(name, true)) != null ? _getAdm$delete_ : true;
-    },
-    defineProperty: function defineProperty(target, name, descriptor) {
-        var _getAdm$definePropert;
-        // null (intercepted) -> true (success)
-        return (_getAdm$definePropert = getAdm(target).defineProperty_(name, descriptor)) != null ? _getAdm$definePropert : true;
-    },
-    ownKeys: function ownKeys(target) {
-        return getAdm(target).ownKeys_();
-    },
-    preventExtensions: function preventExtensions(target) {
-        die(13);
-    }
-};
-function asDynamicObservableObject(target, options) {
-    var _target$$mobx, _target$$mobx$proxy_;
-    assertProxies();
-    target = asObservableObject(target, options);
-    return (_target$$mobx$proxy_ = (_target$$mobx = target[$mobx]).proxy_) != null ? _target$$mobx$proxy_ : _target$$mobx.proxy_ = new Proxy(target, objectProxyTraps);
-}
-function hasInterceptors(interceptable) {
-    return interceptable.interceptors_ !== undefined && interceptable.interceptors_.length > 0;
-}
-function registerInterceptor(interceptable, handler) {
-    var interceptors = interceptable.interceptors_ || (interceptable.interceptors_ = []);
-    interceptors.push(handler);
-    return once(function () {
-        var idx = interceptors.indexOf(handler);
-        if (idx !== -1) {
-            interceptors.splice(idx, 1);
-        }
-    });
-}
-function interceptChange(interceptable, change) {
-    var prevU = untrackedStart();
-    try {
-        // Interceptor can modify the array, copy it to avoid concurrent modification, see #1950
-        var interceptors = [].concat(interceptable.interceptors_ || []);
-        for (var i = 0, l = interceptors.length; i < l; i++) {
-            change = interceptors[i](change);
-            if (change && !change.type) {
-                die(14);
-            }
-            if (!change) {
-                break;
-            }
-        }
-        return change;
-    }
-    finally {
-        untrackedEnd(prevU);
-    }
-}
-function hasListeners(listenable) {
-    return listenable.changeListeners_ !== undefined && listenable.changeListeners_.length > 0;
-}
-function registerListener(listenable, handler) {
-    var listeners = listenable.changeListeners_ || (listenable.changeListeners_ = []);
-    listeners.push(handler);
-    return once(function () {
-        var idx = listeners.indexOf(handler);
-        if (idx !== -1) {
-            listeners.splice(idx, 1);
-        }
-    });
-}
-function notifyListeners(listenable, change) {
-    var prevU = untrackedStart();
-    var listeners = listenable.changeListeners_;
-    if (!listeners) {
-        return;
-    }
-    listeners = listeners.slice();
-    for (var i = 0, l = listeners.length; i < l; i++) {
-        listeners[i](change);
-    }
-    untrackedEnd(prevU);
-}
-function makeObservable(target, annotations, options) {
-    initObservable(function () {
-        var _annotations;
-        var adm = asObservableObject(target, options)[$mobx];
-        if (NODE_ENV !== "production" && annotations && target[storedAnnotationsSymbol]) ;
-        // Default to decorators
-        (_annotations = annotations) != null ? _annotations : annotations = collectStoredAnnotations(target);
-        // Annotate
-        ownKeys(annotations).forEach(function (key) {
-            return adm.make_(key, annotations[key]);
-        });
-    });
-    return target;
-}
-var SPLICE = "splice";
-var UPDATE = "update";
-var MAX_SPLICE_SIZE = 10000; // See e.g. https://github.com/mobxjs/mobx/issues/859
-var arrayTraps = {
-    get: function get(target, name) {
-        var adm = target[$mobx];
-        if (name === $mobx) {
-            return adm;
-        }
-        if (name === "length") {
-            return adm.getArrayLength_();
-        }
-        if (typeof name === "string" && !isNaN(name)) {
-            return adm.get_(parseInt(name));
-        }
-        if (hasProp(arrayExtensions, name)) {
-            return arrayExtensions[name];
-        }
-        return target[name];
-    },
-    set: function set(target, name, value) {
-        var adm = target[$mobx];
-        if (name === "length") {
-            adm.setArrayLength_(value);
-        }
-        if (typeof name === "symbol" || isNaN(name)) {
-            target[name] = value;
-        }
-        else {
-            // numeric string
-            adm.set_(parseInt(name), value);
-        }
-        return true;
-    },
-    preventExtensions: function preventExtensions() {
-        die(15);
-    }
-};
-var ObservableArrayAdministration = /*#__PURE__*/ function () {
-    function ObservableArrayAdministration(name, enhancer, owned_, legacyMode_) {
-        if (name === void 0) {
-            name = "ObservableArray";
-        }
-        this.owned_ = void 0;
-        this.legacyMode_ = void 0;
-        this.atom_ = void 0;
-        this.values_ = [];
-        // this is the prop that gets proxied, so can't replace it!
-        this.interceptors_ = void 0;
-        this.changeListeners_ = void 0;
-        this.enhancer_ = void 0;
-        this.dehancer = void 0;
-        this.proxy_ = void 0;
-        this.lastKnownLength_ = 0;
-        this.owned_ = owned_;
-        this.legacyMode_ = legacyMode_;
-        this.atom_ = new Atom(name);
-        this.enhancer_ = function (newV, oldV) {
-            return enhancer(newV, oldV, "ObservableArray[..]");
-        };
-    }
-    var _proto = ObservableArrayAdministration.prototype;
-    _proto.dehanceValue_ = function dehanceValue_(value) {
-        if (this.dehancer !== undefined) {
-            return this.dehancer(value);
-        }
-        return value;
-    };
-    _proto.dehanceValues_ = function dehanceValues_(values) {
-        if (this.dehancer !== undefined && values.length > 0) {
-            return values.map(this.dehancer);
-        }
-        return values;
-    };
-    _proto.intercept_ = function intercept_(handler) {
-        return registerInterceptor(this, handler);
-    };
-    _proto.observe_ = function observe_(listener, fireImmediately) {
-        if (fireImmediately === void 0) {
-            fireImmediately = false;
-        }
-        if (fireImmediately) {
-            listener({
-                observableKind: "array",
-                object: this.proxy_,
-                debugObjectName: this.atom_.name_,
-                type: "splice",
-                index: 0,
-                added: this.values_.slice(),
-                addedCount: this.values_.length,
-                removed: [],
-                removedCount: 0
-            });
-        }
-        return registerListener(this, listener);
-    };
-    _proto.getArrayLength_ = function getArrayLength_() {
-        this.atom_.reportObserved();
-        return this.values_.length;
-    };
-    _proto.setArrayLength_ = function setArrayLength_(newLength) {
-        if (typeof newLength !== "number" || isNaN(newLength) || newLength < 0) {
-            die("Out of range: " + newLength);
-        }
-        var currentLength = this.values_.length;
-        if (newLength === currentLength) {
-            return;
-        }
-        else if (newLength > currentLength) {
-            var newItems = new Array(newLength - currentLength);
-            for (var i = 0; i < newLength - currentLength; i++) {
-                newItems[i] = undefined;
-            } // No Array.fill everywhere...
-            this.spliceWithArray_(currentLength, 0, newItems);
-        }
-        else {
-            this.spliceWithArray_(newLength, currentLength - newLength);
-        }
-    };
-    _proto.updateArrayLength_ = function updateArrayLength_(oldLength, delta) {
-        if (oldLength !== this.lastKnownLength_) {
-            die(16);
-        }
-        this.lastKnownLength_ += delta;
-        if (this.legacyMode_ && delta > 0) {
-            reserveArrayBuffer(oldLength + delta + 1);
-        }
-    };
-    _proto.spliceWithArray_ = function spliceWithArray_(index, deleteCount, newItems) {
-        var _this = this;
-        checkIfStateModificationsAreAllowed(this.atom_);
-        var length = this.values_.length;
-        if (index === undefined) {
-            index = 0;
-        }
-        else if (index > length) {
-            index = length;
-        }
-        else if (index < 0) {
-            index = Math.max(0, length + index);
-        }
-        if (arguments.length === 1) {
-            deleteCount = length - index;
-        }
-        else if (deleteCount === undefined || deleteCount === null) {
-            deleteCount = 0;
-        }
-        else {
-            deleteCount = Math.max(0, Math.min(deleteCount, length - index));
-        }
-        if (newItems === undefined) {
-            newItems = EMPTY_ARRAY;
-        }
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                object: this.proxy_,
-                type: SPLICE,
-                index: index,
-                removedCount: deleteCount,
-                added: newItems
-            });
-            if (!change) {
-                return EMPTY_ARRAY;
-            }
-            deleteCount = change.removedCount;
-            newItems = change.added;
-        }
-        newItems = newItems.length === 0 ? newItems : newItems.map(function (v) {
-            return _this.enhancer_(v, undefined);
-        });
-        if (this.legacyMode_ || NODE_ENV !== "production") {
-            var lengthDelta = newItems.length - deleteCount;
-            this.updateArrayLength_(length, lengthDelta); // checks if internal array wasn't modified
-        }
-        var res = this.spliceItemsIntoValues_(index, deleteCount, newItems);
-        if (deleteCount !== 0 || newItems.length !== 0) {
-            this.notifyArraySplice_(index, newItems, res);
-        }
-        return this.dehanceValues_(res);
-    };
-    _proto.spliceItemsIntoValues_ = function spliceItemsIntoValues_(index, deleteCount, newItems) {
-        if (newItems.length < MAX_SPLICE_SIZE) {
-            var _this$values_;
-            return (_this$values_ = this.values_).splice.apply(_this$values_, [index, deleteCount].concat(newItems));
-        }
-        else {
-            // The items removed by the splice
-            var res = this.values_.slice(index, index + deleteCount);
-            // The items that that should remain at the end of the array
-            var oldItems = this.values_.slice(index + deleteCount);
-            // New length is the previous length + addition count - deletion count
-            this.values_.length += newItems.length - deleteCount;
-            for (var i = 0; i < newItems.length; i++) {
-                this.values_[index + i] = newItems[i];
-            }
-            for (var _i = 0; _i < oldItems.length; _i++) {
-                this.values_[index + newItems.length + _i] = oldItems[_i];
-            }
-            return res;
-        }
-    };
-    _proto.notifyArrayChildUpdate_ = function notifyArrayChildUpdate_(index, newValue, oldValue) {
-        var notifySpy = !this.owned_ && isSpyEnabled();
-        var notify = hasListeners(this);
-        var change = notify || notifySpy ? {
-            observableKind: "array",
-            object: this.proxy_,
-            type: UPDATE,
-            debugObjectName: this.atom_.name_,
-            index: index,
-            newValue: newValue,
-            oldValue: oldValue
-        } : null;
-        this.atom_.reportChanged();
-        if (notify) {
-            notifyListeners(this, change);
-        }
-    };
-    _proto.notifyArraySplice_ = function notifyArraySplice_(index, added, removed) {
-        var notifySpy = !this.owned_ && isSpyEnabled();
-        var notify = hasListeners(this);
-        var change = notify || notifySpy ? {
-            observableKind: "array",
-            object: this.proxy_,
-            debugObjectName: this.atom_.name_,
-            type: SPLICE,
-            index: index,
-            removed: removed,
-            added: added,
-            removedCount: removed.length,
-            addedCount: added.length
-        } : null;
-        this.atom_.reportChanged();
-        // conform: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/observe
-        if (notify) {
-            notifyListeners(this, change);
-        }
-    };
-    _proto.get_ = function get_(index) {
-        if (this.legacyMode_ && index >= this.values_.length) {
-            console.warn("[mobx] Out of bounds read: " + index);
-            return undefined;
-        }
-        this.atom_.reportObserved();
-        return this.dehanceValue_(this.values_[index]);
-    };
-    _proto.set_ = function set_(index, newValue) {
-        var values = this.values_;
-        if (this.legacyMode_ && index > values.length) {
-            // out of bounds
-            die(17, index, values.length);
-        }
-        if (index < values.length) {
-            // update at index in range
-            checkIfStateModificationsAreAllowed(this.atom_);
-            var oldValue = values[index];
-            if (hasInterceptors(this)) {
-                var change = interceptChange(this, {
-                    type: UPDATE,
-                    object: this.proxy_,
-                    // since "this" is the real array we need to pass its proxy
-                    index: index,
-                    newValue: newValue
-                });
-                if (!change) {
-                    return;
-                }
-                newValue = change.newValue;
-            }
-            newValue = this.enhancer_(newValue, oldValue);
-            var changed = newValue !== oldValue;
-            if (changed) {
-                values[index] = newValue;
-                this.notifyArrayChildUpdate_(index, newValue, oldValue);
-            }
-        }
-        else {
-            // For out of bound index, we don't create an actual sparse array,
-            // but rather fill the holes with undefined (same as setArrayLength_).
-            // This could be considered a bug.
-            var newItems = new Array(index + 1 - values.length);
-            for (var i = 0; i < newItems.length - 1; i++) {
-                newItems[i] = undefined;
-            } // No Array.fill everywhere...
-            newItems[newItems.length - 1] = newValue;
-            this.spliceWithArray_(values.length, 0, newItems);
-        }
-    };
-    return ObservableArrayAdministration;
-}();
-function createObservableArray(initialValues, enhancer, name, owned) {
-    if (name === void 0) {
-        name = "ObservableArray";
-    }
-    if (owned === void 0) {
-        owned = false;
-    }
-    assertProxies();
-    return initObservable(function () {
-        var adm = new ObservableArrayAdministration(name, enhancer, owned, false);
-        addHiddenFinalProp(adm.values_, $mobx, adm);
-        var proxy = new Proxy(adm.values_, arrayTraps);
-        adm.proxy_ = proxy;
-        if (initialValues && initialValues.length) {
-            adm.spliceWithArray_(0, 0, initialValues);
-        }
-        return proxy;
-    });
-}
-// eslint-disable-next-line
-var arrayExtensions = {
-    clear: function clear() {
-        return this.splice(0);
-    },
-    replace: function replace(newItems) {
-        var adm = this[$mobx];
-        return adm.spliceWithArray_(0, adm.values_.length, newItems);
-    },
-    // Used by JSON.stringify
-    toJSON: function toJSON() {
-        return this.slice();
-    },
-    /*
-     * functions that do alter the internal structure of the array, (based on lib.es6.d.ts)
-     * since these functions alter the inner structure of the array, the have side effects.
-     * Because the have side effects, they should not be used in computed function,
-     * and for that reason the do not call dependencyState.notifyObserved
-     */
-    splice: function splice(index, deleteCount) {
-        for (var _len = arguments.length, newItems = new Array(_len > 2 ? _len - 2 : 0), _key = 2; _key < _len; _key++) {
-            newItems[_key - 2] = arguments[_key];
-        }
-        var adm = this[$mobx];
-        switch (arguments.length) {
-            case 0:
-                return [];
-            case 1:
-                return adm.spliceWithArray_(index);
-            case 2:
-                return adm.spliceWithArray_(index, deleteCount);
-        }
-        return adm.spliceWithArray_(index, deleteCount, newItems);
-    },
-    spliceWithArray: function spliceWithArray(index, deleteCount, newItems) {
-        return this[$mobx].spliceWithArray_(index, deleteCount, newItems);
-    },
-    push: function push() {
-        var adm = this[$mobx];
-        for (var _len2 = arguments.length, items = new Array(_len2), _key2 = 0; _key2 < _len2; _key2++) {
-            items[_key2] = arguments[_key2];
-        }
-        adm.spliceWithArray_(adm.values_.length, 0, items);
-        return adm.values_.length;
-    },
-    pop: function pop() {
-        return this.splice(Math.max(this[$mobx].values_.length - 1, 0), 1)[0];
-    },
-    shift: function shift() {
-        return this.splice(0, 1)[0];
-    },
-    unshift: function unshift() {
-        var adm = this[$mobx];
-        for (var _len3 = arguments.length, items = new Array(_len3), _key3 = 0; _key3 < _len3; _key3++) {
-            items[_key3] = arguments[_key3];
-        }
-        adm.spliceWithArray_(0, 0, items);
-        return adm.values_.length;
-    },
-    reverse: function reverse() {
-        // reverse by default mutates in place before returning the result
-        // which makes it both a 'derivation' and a 'mutation'.
-        if (globalState.trackingDerivation) {
-            die(37, "reverse");
-        }
-        this.replace(this.slice().reverse());
-        return this;
-    },
-    sort: function sort() {
-        // sort by default mutates in place before returning the result
-        // which goes against all good practices. Let's not change the array in place!
-        if (globalState.trackingDerivation) {
-            die(37, "sort");
-        }
-        var copy = this.slice();
-        copy.sort.apply(copy, arguments);
-        this.replace(copy);
-        return this;
-    },
-    remove: function remove(value) {
-        var adm = this[$mobx];
-        var idx = adm.dehanceValues_(adm.values_).indexOf(value);
-        if (idx > -1) {
-            this.splice(idx, 1);
-            return true;
-        }
-        return false;
-    }
-};
-/**
- * Wrap function from prototype
- * Without this, everything works as well, but this works
- * faster as everything works on unproxied values
- */
-addArrayExtension("at", simpleFunc);
-addArrayExtension("concat", simpleFunc);
-addArrayExtension("flat", simpleFunc);
-addArrayExtension("includes", simpleFunc);
-addArrayExtension("indexOf", simpleFunc);
-addArrayExtension("join", simpleFunc);
-addArrayExtension("lastIndexOf", simpleFunc);
-addArrayExtension("slice", simpleFunc);
-addArrayExtension("toString", simpleFunc);
-addArrayExtension("toLocaleString", simpleFunc);
-addArrayExtension("toSorted", simpleFunc);
-addArrayExtension("toSpliced", simpleFunc);
-addArrayExtension("with", simpleFunc);
-// map
-addArrayExtension("every", mapLikeFunc);
-addArrayExtension("filter", mapLikeFunc);
-addArrayExtension("find", mapLikeFunc);
-addArrayExtension("findIndex", mapLikeFunc);
-addArrayExtension("findLast", mapLikeFunc);
-addArrayExtension("findLastIndex", mapLikeFunc);
-addArrayExtension("flatMap", mapLikeFunc);
-addArrayExtension("forEach", mapLikeFunc);
-addArrayExtension("map", mapLikeFunc);
-addArrayExtension("some", mapLikeFunc);
-addArrayExtension("toReversed", mapLikeFunc);
-// reduce
-addArrayExtension("reduce", reduceLikeFunc);
-addArrayExtension("reduceRight", reduceLikeFunc);
-function addArrayExtension(funcName, funcFactory) {
-    if (typeof Array.prototype[funcName] === "function") {
-        arrayExtensions[funcName] = funcFactory(funcName);
-    }
-}
-// Report and delegate to dehanced array
-function simpleFunc(funcName) {
-    return function () {
-        var adm = this[$mobx];
-        adm.atom_.reportObserved();
-        var dehancedValues = adm.dehanceValues_(adm.values_);
-        return dehancedValues[funcName].apply(dehancedValues, arguments);
-    };
-}
-// Make sure callbacks receive correct array arg #2326
-function mapLikeFunc(funcName) {
-    return function (callback, thisArg) {
-        var _this2 = this;
-        var adm = this[$mobx];
-        adm.atom_.reportObserved();
-        var dehancedValues = adm.dehanceValues_(adm.values_);
-        return dehancedValues[funcName](function (element, index) {
-            return callback.call(thisArg, element, index, _this2);
-        });
-    };
-}
-// Make sure callbacks receive correct array arg #2326
-function reduceLikeFunc(funcName) {
-    return function () {
-        var _this3 = this;
-        var adm = this[$mobx];
-        adm.atom_.reportObserved();
-        var dehancedValues = adm.dehanceValues_(adm.values_);
-        // #2432 - reduce behavior depends on arguments.length
-        var callback = arguments[0];
-        arguments[0] = function (accumulator, currentValue, index) {
-            return callback(accumulator, currentValue, index, _this3);
-        };
-        return dehancedValues[funcName].apply(dehancedValues, arguments);
-    };
-}
-var isObservableArrayAdministration = /*#__PURE__*/ createInstanceofPredicate("ObservableArrayAdministration", ObservableArrayAdministration);
-function isObservableArray(thing) {
-    return isObject(thing) && isObservableArrayAdministration(thing[$mobx]);
-}
-var ObservableMapMarker = {};
-var ADD = "add";
-var DELETE = "delete";
-// just extend Map? See also https://gist.github.com/nestharus/13b4d74f2ef4a2f4357dbd3fc23c1e54
-// But: https://github.com/mobxjs/mobx/issues/1556
-var ObservableMap = /*#__PURE__*/ function () {
-    function ObservableMap(initialData, enhancer_, name_) {
-        var _this = this;
-        if (enhancer_ === void 0) {
-            enhancer_ = deepEnhancer;
-        }
-        if (name_ === void 0) {
-            name_ = "ObservableMap";
-        }
-        this.enhancer_ = void 0;
-        this.name_ = void 0;
-        this[$mobx] = ObservableMapMarker;
-        this.data_ = void 0;
-        this.hasMap_ = void 0;
-        // hasMap, not hashMap >-).
-        this.keysAtom_ = void 0;
-        this.interceptors_ = void 0;
-        this.changeListeners_ = void 0;
-        this.dehancer = void 0;
-        this.enhancer_ = enhancer_;
-        this.name_ = name_;
-        if (!isFunction(Map)) {
-            die(18);
-        }
-        initObservable(function () {
-            _this.keysAtom_ = createAtom(NODE_ENV !== "production" ? _this.name_ + ".keys()" : "ObservableMap.keys()");
-            _this.data_ = new Map();
-            _this.hasMap_ = new Map();
-            if (initialData) {
-                _this.merge(initialData);
-            }
-        });
-    }
-    var _proto = ObservableMap.prototype;
-    _proto.has_ = function has_(key) {
-        return this.data_.has(key);
-    };
-    _proto.has = function has(key) {
-        var _this2 = this;
-        if (!globalState.trackingDerivation) {
-            return this.has_(key);
-        }
-        var entry = this.hasMap_.get(key);
-        if (!entry) {
-            var newEntry = entry = new ObservableValue(this.has_(key), referenceEnhancer, "ObservableMap.key?", false);
-            this.hasMap_.set(key, newEntry);
-            onBecomeUnobserved(newEntry, function () {
-                return _this2.hasMap_["delete"](key);
-            });
-        }
-        return entry.get();
-    };
-    _proto.set = function set(key, value) {
-        var hasKey = this.has_(key);
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                type: hasKey ? UPDATE : ADD,
-                object: this,
-                newValue: value,
-                name: key
-            });
-            if (!change) {
-                return this;
-            }
-            value = change.newValue;
-        }
-        if (hasKey) {
-            this.updateValue_(key, value);
-        }
-        else {
-            this.addValue_(key, value);
-        }
-        return this;
-    };
-    _proto["delete"] = function _delete(key) {
-        var _this3 = this;
-        checkIfStateModificationsAreAllowed(this.keysAtom_);
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                type: DELETE,
-                object: this,
-                name: key
-            });
-            if (!change) {
-                return false;
-            }
-        }
-        if (this.has_(key)) {
-            var notifySpy = isSpyEnabled();
-            var notify = hasListeners(this);
-            var _change = notify || notifySpy ? {
-                observableKind: "map",
-                debugObjectName: this.name_,
-                type: DELETE,
-                object: this,
-                oldValue: this.data_.get(key).value_,
-                name: key
-            } : null;
-            transaction(function () {
-                var _this3$hasMap_$get;
-                _this3.keysAtom_.reportChanged();
-                (_this3$hasMap_$get = _this3.hasMap_.get(key)) == null || _this3$hasMap_$get.setNewValue_(false);
-                var observable = _this3.data_.get(key);
-                observable.setNewValue_(undefined);
-                _this3.data_["delete"](key);
-            });
-            if (notify) {
-                notifyListeners(this, _change);
-            }
-            return true;
-        }
-        return false;
-    };
-    _proto.updateValue_ = function updateValue_(key, newValue) {
-        var observable = this.data_.get(key);
-        newValue = observable.prepareNewValue_(newValue);
-        if (newValue !== globalState.UNCHANGED) {
-            var notifySpy = isSpyEnabled();
-            var notify = hasListeners(this);
-            var change = notify || notifySpy ? {
-                observableKind: "map",
-                debugObjectName: this.name_,
-                type: UPDATE,
-                object: this,
-                oldValue: observable.value_,
-                name: key,
-                newValue: newValue
-            } : null;
-            observable.setNewValue_(newValue);
-            if (notify) {
-                notifyListeners(this, change);
-            }
-        }
-    };
-    _proto.addValue_ = function addValue_(key, newValue) {
-        var _this4 = this;
-        checkIfStateModificationsAreAllowed(this.keysAtom_);
-        transaction(function () {
-            var _this4$hasMap_$get;
-            var observable = new ObservableValue(newValue, _this4.enhancer_, "ObservableMap.key", false);
-            _this4.data_.set(key, observable);
-            newValue = observable.value_; // value might have been changed
-            (_this4$hasMap_$get = _this4.hasMap_.get(key)) == null || _this4$hasMap_$get.setNewValue_(true);
-            _this4.keysAtom_.reportChanged();
-        });
-        var notifySpy = isSpyEnabled();
-        var notify = hasListeners(this);
-        var change = notify || notifySpy ? {
-            observableKind: "map",
-            debugObjectName: this.name_,
-            type: ADD,
-            object: this,
-            name: key,
-            newValue: newValue
-        } : null;
-        if (notify) {
-            notifyListeners(this, change);
-        }
-    };
-    _proto.get = function get(key) {
-        if (this.has(key)) {
-            return this.dehanceValue_(this.data_.get(key).get());
-        }
-        return this.dehanceValue_(undefined);
-    };
-    _proto.dehanceValue_ = function dehanceValue_(value) {
-        if (this.dehancer !== undefined) {
-            return this.dehancer(value);
-        }
-        return value;
-    };
-    _proto.keys = function keys() {
-        this.keysAtom_.reportObserved();
-        return this.data_.keys();
-    };
-    _proto.values = function values() {
-        var self = this;
-        var keys = this.keys();
-        return makeIterableForMap({
-            next: function next() {
-                var _keys$next = keys.next(), done = _keys$next.done, value = _keys$next.value;
-                return {
-                    done: done,
-                    value: done ? undefined : self.get(value)
-                };
-            }
-        });
-    };
-    _proto.entries = function entries() {
-        var self = this;
-        var keys = this.keys();
-        return makeIterableForMap({
-            next: function next() {
-                var _keys$next2 = keys.next(), done = _keys$next2.done, value = _keys$next2.value;
-                return {
-                    done: done,
-                    value: done ? undefined : [value, self.get(value)]
-                };
-            }
-        });
-    };
-    _proto[Symbol.iterator] = function () {
-        return this.entries();
-    };
-    _proto.forEach = function forEach(callback, thisArg) {
-        for (var _iterator = _createForOfIteratorHelperLoose(this), _step; !(_step = _iterator()).done;) {
-            var _step$value = _step.value, key = _step$value[0], value = _step$value[1];
-            callback.call(thisArg, value, key, this);
-        }
-    };
-    _proto.merge = function merge(other) {
-        var _this5 = this;
-        if (isObservableMap(other)) {
-            other = new Map(other);
-        }
-        transaction(function () {
-            if (isPlainObject(other)) {
-                getPlainObjectKeys(other).forEach(function (key) {
-                    return _this5.set(key, other[key]);
-                });
-            }
-            else if (Array.isArray(other)) {
-                other.forEach(function (_ref) {
-                    var key = _ref[0], value = _ref[1];
-                    return _this5.set(key, value);
-                });
-            }
-            else if (isES6Map(other)) {
-                if (!isPlainES6Map(other)) {
-                    die(19, other);
-                }
-                other.forEach(function (value, key) {
-                    return _this5.set(key, value);
-                });
-            }
-            else if (other !== null && other !== undefined) {
-                die(20, other);
-            }
-        });
-        return this;
-    };
-    _proto.clear = function clear() {
-        var _this6 = this;
-        transaction(function () {
-            untracked(function () {
-                for (var _iterator2 = _createForOfIteratorHelperLoose(_this6.keys()), _step2; !(_step2 = _iterator2()).done;) {
-                    var key = _step2.value;
-                    _this6["delete"](key);
-                }
-            });
-        });
-    };
-    _proto.replace = function replace(values) {
-        var _this7 = this;
-        // Implementation requirements:
-        // - respect ordering of replacement map
-        // - allow interceptors to run and potentially prevent individual operations
-        // - don't recreate observables that already exist in original map (so we don't destroy existing subscriptions)
-        // - don't _keysAtom.reportChanged if the keys of resulting map are indentical (order matters!)
-        // - note that result map may differ from replacement map due to the interceptors
-        transaction(function () {
-            // Convert to map so we can do quick key lookups
-            var replacementMap = convertToMap(values);
-            var orderedData = new Map();
-            // Used for optimization
-            var keysReportChangedCalled = false;
-            // Delete keys that don't exist in replacement map
-            // if the key deletion is prevented by interceptor
-            // add entry at the beginning of the result map
-            for (var _iterator3 = _createForOfIteratorHelperLoose(_this7.data_.keys()), _step3; !(_step3 = _iterator3()).done;) {
-                var key = _step3.value;
-                // Concurrently iterating/deleting keys
-                // iterator should handle this correctly
-                if (!replacementMap.has(key)) {
-                    var deleted = _this7["delete"](key);
-                    // Was the key removed?
-                    if (deleted) {
-                        // _keysAtom.reportChanged() was already called
-                        keysReportChangedCalled = true;
-                    }
-                    else {
-                        // Delete prevented by interceptor
-                        var value = _this7.data_.get(key);
-                        orderedData.set(key, value);
-                    }
-                }
-            }
-            // Merge entries
-            for (var _iterator4 = _createForOfIteratorHelperLoose(replacementMap.entries()), _step4; !(_step4 = _iterator4()).done;) {
-                var _step4$value = _step4.value, _key = _step4$value[0], _value = _step4$value[1];
-                // We will want to know whether a new key is added
-                var keyExisted = _this7.data_.has(_key);
-                // Add or update value
-                _this7.set(_key, _value);
-                // The addition could have been prevent by interceptor
-                if (_this7.data_.has(_key)) {
-                    // The update could have been prevented by interceptor
-                    // and also we want to preserve existing values
-                    // so use value from _data map (instead of replacement map)
-                    var _value2 = _this7.data_.get(_key);
-                    orderedData.set(_key, _value2);
-                    // Was a new key added?
-                    if (!keyExisted) {
-                        // _keysAtom.reportChanged() was already called
-                        keysReportChangedCalled = true;
-                    }
-                }
-            }
-            // Check for possible key order change
-            if (!keysReportChangedCalled) {
-                if (_this7.data_.size !== orderedData.size) {
-                    // If size differs, keys are definitely modified
-                    _this7.keysAtom_.reportChanged();
-                }
-                else {
-                    var iter1 = _this7.data_.keys();
-                    var iter2 = orderedData.keys();
-                    var next1 = iter1.next();
-                    var next2 = iter2.next();
-                    while (!next1.done) {
-                        if (next1.value !== next2.value) {
-                            _this7.keysAtom_.reportChanged();
-                            break;
-                        }
-                        next1 = iter1.next();
-                        next2 = iter2.next();
-                    }
-                }
-            }
-            // Use correctly ordered map
-            _this7.data_ = orderedData;
-        });
-        return this;
-    };
-    _proto.toString = function toString() {
-        return "[object ObservableMap]";
-    };
-    _proto.toJSON = function toJSON() {
-        return Array.from(this);
-    };
-    /**
-     * Observes this object. Triggers for the events 'add', 'update' and 'delete'.
-     * See: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/observe
-     * for callback details
-     */
-    _proto.observe_ = function observe_(listener, fireImmediately) {
-        return registerListener(this, listener);
-    };
-    _proto.intercept_ = function intercept_(handler) {
-        return registerInterceptor(this, handler);
-    };
-    return _createClass(ObservableMap, [{
-            key: "size",
-            get: function get() {
-                this.keysAtom_.reportObserved();
-                return this.data_.size;
-            }
-        }, {
-            key: Symbol.toStringTag,
-            get: function get() {
-                return "Map";
-            }
-        }]);
-}();
-// eslint-disable-next-line
-var isObservableMap = /*#__PURE__*/ createInstanceofPredicate("ObservableMap", ObservableMap);
-function makeIterableForMap(iterator) {
-    iterator[Symbol.toStringTag] = "MapIterator";
-    return makeIterable(iterator);
-}
-function convertToMap(dataStructure) {
-    if (isES6Map(dataStructure) || isObservableMap(dataStructure)) {
-        return dataStructure;
-    }
-    else if (Array.isArray(dataStructure)) {
-        return new Map(dataStructure);
-    }
-    else if (isPlainObject(dataStructure)) {
-        var map = new Map();
-        for (var key in dataStructure) {
-            map.set(key, dataStructure[key]);
-        }
-        return map;
-    }
-    else {
-        return die(21, dataStructure);
-    }
-}
-var ObservableSetMarker = {};
-var ObservableSet = /*#__PURE__*/ function () {
-    function ObservableSet(initialData, enhancer, name_) {
-        var _this = this;
-        if (enhancer === void 0) {
-            enhancer = deepEnhancer;
-        }
-        if (name_ === void 0) {
-            name_ = "ObservableSet";
-        }
-        this.name_ = void 0;
-        this[$mobx] = ObservableSetMarker;
-        this.data_ = new Set();
-        this.atom_ = void 0;
-        this.changeListeners_ = void 0;
-        this.interceptors_ = void 0;
-        this.dehancer = void 0;
-        this.enhancer_ = void 0;
-        this.name_ = name_;
-        if (!isFunction(Set)) {
-            die(22);
-        }
-        this.enhancer_ = function (newV, oldV) {
-            return enhancer(newV, oldV, name_);
-        };
-        initObservable(function () {
-            _this.atom_ = createAtom(_this.name_);
-            if (initialData) {
-                _this.replace(initialData);
-            }
-        });
-    }
-    var _proto = ObservableSet.prototype;
-    _proto.dehanceValue_ = function dehanceValue_(value) {
-        if (this.dehancer !== undefined) {
-            return this.dehancer(value);
-        }
-        return value;
-    };
-    _proto.clear = function clear() {
-        var _this2 = this;
-        transaction(function () {
-            untracked(function () {
-                for (var _iterator = _createForOfIteratorHelperLoose(_this2.data_.values()), _step; !(_step = _iterator()).done;) {
-                    var value = _step.value;
-                    _this2["delete"](value);
-                }
-            });
-        });
-    };
-    _proto.forEach = function forEach(callbackFn, thisArg) {
-        for (var _iterator2 = _createForOfIteratorHelperLoose(this), _step2; !(_step2 = _iterator2()).done;) {
-            var value = _step2.value;
-            callbackFn.call(thisArg, value, value, this);
-        }
-    };
-    _proto.add = function add(value) {
-        var _this3 = this;
-        checkIfStateModificationsAreAllowed(this.atom_);
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                type: ADD,
-                object: this,
-                newValue: value
-            });
-            if (!change) {
-                return this;
-            }
-            // implemented reassignment same as it's done for ObservableMap
-            value = change.newValue;
-        }
-        if (!this.has(value)) {
-            transaction(function () {
-                _this3.data_.add(_this3.enhancer_(value, undefined));
-                _this3.atom_.reportChanged();
-            });
-            var notifySpy = NODE_ENV !== "production";
-            var notify = hasListeners(this);
-            var _change = notify || notifySpy ? {
-                observableKind: "set",
-                debugObjectName: this.name_,
-                type: ADD,
-                object: this,
-                newValue: value
-            } : null;
-            if (notify) {
-                notifyListeners(this, _change);
-            }
-        }
-        return this;
-    };
-    _proto["delete"] = function _delete(value) {
-        var _this4 = this;
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                type: DELETE,
-                object: this,
-                oldValue: value
-            });
-            if (!change) {
-                return false;
-            }
-        }
-        if (this.has(value)) {
-            var notifySpy = NODE_ENV !== "production";
-            var notify = hasListeners(this);
-            var _change2 = notify || notifySpy ? {
-                observableKind: "set",
-                debugObjectName: this.name_,
-                type: DELETE,
-                object: this,
-                oldValue: value
-            } : null;
-            transaction(function () {
-                _this4.atom_.reportChanged();
-                _this4.data_["delete"](value);
-            });
-            if (notify) {
-                notifyListeners(this, _change2);
-            }
-            return true;
-        }
-        return false;
-    };
-    _proto.has = function has(value) {
-        this.atom_.reportObserved();
-        return this.data_.has(this.dehanceValue_(value));
-    };
-    _proto.entries = function entries() {
-        var values = this.values();
-        return makeIterableForSet({
-            next: function next() {
-                var _values$next = values.next(), value = _values$next.value, done = _values$next.done;
-                return !done ? {
-                    value: [value, value],
-                    done: done
-                } : {
-                    value: undefined,
-                    done: done
-                };
-            }
-        });
-    };
-    _proto.keys = function keys() {
-        return this.values();
-    };
-    _proto.values = function values() {
-        this.atom_.reportObserved();
-        var self = this;
-        var values = this.data_.values();
-        return makeIterableForSet({
-            next: function next() {
-                var _values$next2 = values.next(), value = _values$next2.value, done = _values$next2.done;
-                return !done ? {
-                    value: self.dehanceValue_(value),
-                    done: done
-                } : {
-                    value: undefined,
-                    done: done
-                };
-            }
-        });
-    };
-    _proto.intersection = function intersection(otherSet) {
-        if (isES6Set(otherSet) && !isObservableSet(otherSet)) {
-            return otherSet.intersection(this);
-        }
-        else {
-            var dehancedSet = new Set(this);
-            return dehancedSet.intersection(otherSet);
-        }
-    };
-    _proto.union = function union(otherSet) {
-        if (isES6Set(otherSet) && !isObservableSet(otherSet)) {
-            return otherSet.union(this);
-        }
-        else {
-            var dehancedSet = new Set(this);
-            return dehancedSet.union(otherSet);
-        }
-    };
-    _proto.difference = function difference(otherSet) {
-        return new Set(this).difference(otherSet);
-    };
-    _proto.symmetricDifference = function symmetricDifference(otherSet) {
-        if (isES6Set(otherSet) && !isObservableSet(otherSet)) {
-            return otherSet.symmetricDifference(this);
-        }
-        else {
-            var dehancedSet = new Set(this);
-            return dehancedSet.symmetricDifference(otherSet);
-        }
-    };
-    _proto.isSubsetOf = function isSubsetOf(otherSet) {
-        return new Set(this).isSubsetOf(otherSet);
-    };
-    _proto.isSupersetOf = function isSupersetOf(otherSet) {
-        return new Set(this).isSupersetOf(otherSet);
-    };
-    _proto.isDisjointFrom = function isDisjointFrom(otherSet) {
-        if (isES6Set(otherSet) && !isObservableSet(otherSet)) {
-            return otherSet.isDisjointFrom(this);
-        }
-        else {
-            var dehancedSet = new Set(this);
-            return dehancedSet.isDisjointFrom(otherSet);
-        }
-    };
-    _proto.replace = function replace(other) {
-        var _this5 = this;
-        if (isObservableSet(other)) {
-            other = new Set(other);
-        }
-        transaction(function () {
-            if (Array.isArray(other)) {
-                _this5.clear();
-                other.forEach(function (value) {
-                    return _this5.add(value);
-                });
-            }
-            else if (isES6Set(other)) {
-                _this5.clear();
-                other.forEach(function (value) {
-                    return _this5.add(value);
-                });
-            }
-            else if (other !== null && other !== undefined) {
-                die("Cannot initialize set from " + other);
-            }
-        });
-        return this;
-    };
-    _proto.observe_ = function observe_(listener, fireImmediately) {
-        return registerListener(this, listener);
-    };
-    _proto.intercept_ = function intercept_(handler) {
-        return registerInterceptor(this, handler);
-    };
-    _proto.toJSON = function toJSON() {
-        return Array.from(this);
-    };
-    _proto.toString = function toString() {
-        return "[object ObservableSet]";
-    };
-    _proto[Symbol.iterator] = function () {
-        return this.values();
-    };
-    return _createClass(ObservableSet, [{
-            key: "size",
-            get: function get() {
-                this.atom_.reportObserved();
-                return this.data_.size;
-            }
-        }, {
-            key: Symbol.toStringTag,
-            get: function get() {
-                return "Set";
-            }
-        }]);
-}();
-// eslint-disable-next-line
-var isObservableSet = /*#__PURE__*/ createInstanceofPredicate("ObservableSet", ObservableSet);
-function makeIterableForSet(iterator) {
-    iterator[Symbol.toStringTag] = "SetIterator";
-    return makeIterable(iterator);
-}
-var descriptorCache = /*#__PURE__*/ Object.create(null);
-var REMOVE = "remove";
-var ObservableObjectAdministration = /*#__PURE__*/ function () {
-    function ObservableObjectAdministration(target_, values_, name_, 
-    // Used anytime annotation is not explicitely provided
-    defaultAnnotation_) {
-        if (values_ === void 0) {
-            values_ = new Map();
-        }
-        if (defaultAnnotation_ === void 0) {
-            defaultAnnotation_ = autoAnnotation;
-        }
-        this.target_ = void 0;
-        this.values_ = void 0;
-        this.name_ = void 0;
-        this.defaultAnnotation_ = void 0;
-        this.keysAtom_ = void 0;
-        this.changeListeners_ = void 0;
-        this.interceptors_ = void 0;
-        this.proxy_ = void 0;
-        this.isPlainObject_ = void 0;
-        this.appliedAnnotations_ = void 0;
-        this.pendingKeys_ = void 0;
-        this.target_ = target_;
-        this.values_ = values_;
-        this.name_ = name_;
-        this.defaultAnnotation_ = defaultAnnotation_;
-        this.keysAtom_ = new Atom("ObservableObject.keys");
-        // Optimization: we use this frequently
-        this.isPlainObject_ = isPlainObject(this.target_);
-    }
-    var _proto = ObservableObjectAdministration.prototype;
-    _proto.getObservablePropValue_ = function getObservablePropValue_(key) {
-        return this.values_.get(key).get();
-    };
-    _proto.setObservablePropValue_ = function setObservablePropValue_(key, newValue) {
-        var observable = this.values_.get(key);
-        if (observable instanceof ComputedValue) {
-            observable.set(newValue);
-            return true;
-        }
-        // intercept
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                type: UPDATE,
-                object: this.proxy_ || this.target_,
-                name: key,
-                newValue: newValue
-            });
-            if (!change) {
-                return null;
-            }
-            newValue = change.newValue;
-        }
-        newValue = observable.prepareNewValue_(newValue);
-        // notify spy & observers
-        if (newValue !== globalState.UNCHANGED) {
-            var notify = hasListeners(this);
-            var notifySpy = NODE_ENV !== "production";
-            var _change = notify || notifySpy ? {
-                type: UPDATE,
-                observableKind: "object",
-                debugObjectName: this.name_,
-                object: this.proxy_ || this.target_,
-                oldValue: observable.value_,
-                name: key,
-                newValue: newValue
-            } : null;
-            observable.setNewValue_(newValue);
-            if (notify) {
-                notifyListeners(this, _change);
-            }
-        }
-        return true;
-    };
-    _proto.get_ = function get_(key) {
-        if (globalState.trackingDerivation && !hasProp(this.target_, key)) {
-            // Key doesn't exist yet, subscribe for it in case it's added later
-            this.has_(key);
-        }
-        return this.target_[key];
-    };
-    _proto.set_ = function set_(key, value, proxyTrap) {
-        if (proxyTrap === void 0) {
-            proxyTrap = false;
-        }
-        // Don't use .has(key) - we care about own
-        if (hasProp(this.target_, key)) {
-            // Existing prop
-            if (this.values_.has(key)) {
-                // Observable (can be intercepted)
-                return this.setObservablePropValue_(key, value);
-            }
-            else if (proxyTrap) {
-                // Non-observable - proxy
-                return Reflect.set(this.target_, key, value);
-            }
-            else {
-                // Non-observable
-                this.target_[key] = value;
-                return true;
-            }
-        }
-        else {
-            // New prop
-            return this.extend_(key, {
-                value: value,
-                enumerable: true,
-                writable: true,
-                configurable: true
-            }, this.defaultAnnotation_, proxyTrap);
-        }
-    };
-    _proto.has_ = function has_(key) {
-        if (!globalState.trackingDerivation) {
-            // Skip key subscription outside derivation
-            return key in this.target_;
-        }
-        this.pendingKeys_ || (this.pendingKeys_ = new Map());
-        var entry = this.pendingKeys_.get(key);
-        if (!entry) {
-            entry = new ObservableValue(key in this.target_, referenceEnhancer, "ObservableObject.key?", false);
-            this.pendingKeys_.set(key, entry);
-        }
-        return entry.get();
-    };
-    _proto.make_ = function make_(key, annotation) {
-        if (annotation === true) {
-            annotation = this.defaultAnnotation_;
-        }
-        if (annotation === false) {
-            return;
-        }
-        if (!(key in this.target_)) {
-            var _this$target_$storedA;
-            // Throw on missing key, except for decorators:
-            // Decorator annotations are collected from whole prototype chain.
-            // When called from super() some props may not exist yet.
-            // However we don't have to worry about missing prop,
-            // because the decorator must have been applied to something.
-            if ((_this$target_$storedA = this.target_[storedAnnotationsSymbol]) != null && _this$target_$storedA[key]) {
-                return; // will be annotated by subclass constructor
-            }
-            else {
-                die(1, annotation.annotationType_, this.name_ + "." + key.toString());
-            }
-        }
-        var source = this.target_;
-        while (source && source !== objectPrototype) {
-            var descriptor = getDescriptor(source, key);
-            if (descriptor) {
-                var outcome = annotation.make_(this, key, descriptor, source);
-                if (outcome === 0 /* MakeResult.Cancel */) {
-                    return;
-                }
-                if (outcome === 1 /* MakeResult.Break */) {
-                    break;
-                }
-            }
-            source = Object.getPrototypeOf(source);
-        }
-        recordAnnotationApplied(this, annotation, key);
-    };
-    _proto.extend_ = function extend_(key, descriptor, annotation, proxyTrap) {
-        if (proxyTrap === void 0) {
-            proxyTrap = false;
-        }
-        if (annotation === true) {
-            annotation = this.defaultAnnotation_;
-        }
-        if (annotation === false) {
-            return this.defineProperty_(key, descriptor, proxyTrap);
-        }
-        var outcome = annotation.extend_(this, key, descriptor, proxyTrap);
-        if (outcome) {
-            recordAnnotationApplied(this, annotation, key);
-        }
-        return outcome;
-    };
-    _proto.defineProperty_ = function defineProperty_(key, descriptor, proxyTrap) {
-        if (proxyTrap === void 0) {
-            proxyTrap = false;
-        }
-        checkIfStateModificationsAreAllowed(this.keysAtom_);
-        try {
-            startBatch();
-            // Delete
-            var deleteOutcome = this.delete_(key);
-            if (!deleteOutcome) {
-                // Failure or intercepted
-                return deleteOutcome;
-            }
-            // ADD interceptor
-            if (hasInterceptors(this)) {
-                var change = interceptChange(this, {
-                    object: this.proxy_ || this.target_,
-                    name: key,
-                    type: ADD,
-                    newValue: descriptor.value
-                });
-                if (!change) {
-                    return null;
-                }
-                var newValue = change.newValue;
-                if (descriptor.value !== newValue) {
-                    descriptor = _extends({}, descriptor, {
-                        value: newValue
-                    });
-                }
-            }
-            // Define
-            if (proxyTrap) {
-                if (!Reflect.defineProperty(this.target_, key, descriptor)) {
-                    return false;
-                }
-            }
-            else {
-                defineProperty(this.target_, key, descriptor);
-            }
-            // Notify
-            this.notifyPropertyAddition_(key, descriptor.value);
-        }
-        finally {
-            endBatch();
-        }
-        return true;
-    };
-    _proto.defineObservableProperty_ = function defineObservableProperty_(key, value, enhancer, proxyTrap) {
-        if (proxyTrap === void 0) {
-            proxyTrap = false;
-        }
-        checkIfStateModificationsAreAllowed(this.keysAtom_);
-        try {
-            startBatch();
-            // Delete
-            var deleteOutcome = this.delete_(key);
-            if (!deleteOutcome) {
-                // Failure or intercepted
-                return deleteOutcome;
-            }
-            // ADD interceptor
-            if (hasInterceptors(this)) {
-                var change = interceptChange(this, {
-                    object: this.proxy_ || this.target_,
-                    name: key,
-                    type: ADD,
-                    newValue: value
-                });
-                if (!change) {
-                    return null;
-                }
-                value = change.newValue;
-            }
-            var cachedDescriptor = getCachedObservablePropDescriptor(key);
-            var descriptor = {
-                configurable: globalState.safeDescriptors ? this.isPlainObject_ : true,
-                enumerable: true,
-                get: cachedDescriptor.get,
-                set: cachedDescriptor.set
-            };
-            // Define
-            if (proxyTrap) {
-                if (!Reflect.defineProperty(this.target_, key, descriptor)) {
-                    return false;
-                }
-            }
-            else {
-                defineProperty(this.target_, key, descriptor);
-            }
-            var observable = new ObservableValue(value, enhancer, NODE_ENV !== "production" ? this.name_ + "." + key.toString() : "ObservableObject.key", false);
-            this.values_.set(key, observable);
-            // Notify (value possibly changed by ObservableValue)
-            this.notifyPropertyAddition_(key, observable.value_);
-        }
-        finally {
-            endBatch();
-        }
-        return true;
-    };
-    _proto.defineComputedProperty_ = function defineComputedProperty_(key, options, proxyTrap) {
-        if (proxyTrap === void 0) {
-            proxyTrap = false;
-        }
-        checkIfStateModificationsAreAllowed(this.keysAtom_);
-        try {
-            startBatch();
-            // Delete
-            var deleteOutcome = this.delete_(key);
-            if (!deleteOutcome) {
-                // Failure or intercepted
-                return deleteOutcome;
-            }
-            // ADD interceptor
-            if (hasInterceptors(this)) {
-                var change = interceptChange(this, {
-                    object: this.proxy_ || this.target_,
-                    name: key,
-                    type: ADD,
-                    newValue: undefined
-                });
-                if (!change) {
-                    return null;
-                }
-            }
-            options.name || (options.name = NODE_ENV !== "production" ? this.name_ + "." + key.toString() : "ObservableObject.key");
-            options.context = this.proxy_ || this.target_;
-            var cachedDescriptor = getCachedObservablePropDescriptor(key);
-            var descriptor = {
-                configurable: globalState.safeDescriptors ? this.isPlainObject_ : true,
-                enumerable: false,
-                get: cachedDescriptor.get,
-                set: cachedDescriptor.set
-            };
-            // Define
-            if (proxyTrap) {
-                if (!Reflect.defineProperty(this.target_, key, descriptor)) {
-                    return false;
-                }
-            }
-            else {
-                defineProperty(this.target_, key, descriptor);
-            }
-            this.values_.set(key, new ComputedValue(options));
-            // Notify
-            this.notifyPropertyAddition_(key, undefined);
-        }
-        finally {
-            endBatch();
-        }
-        return true;
-    };
-    _proto.delete_ = function delete_(key, proxyTrap) {
-        if (proxyTrap === void 0) {
-            proxyTrap = false;
-        }
-        checkIfStateModificationsAreAllowed(this.keysAtom_);
-        // No such prop
-        if (!hasProp(this.target_, key)) {
-            return true;
-        }
-        // Intercept
-        if (hasInterceptors(this)) {
-            var change = interceptChange(this, {
-                object: this.proxy_ || this.target_,
-                name: key,
-                type: REMOVE
-            });
-            // Cancelled
-            if (!change) {
-                return null;
-            }
-        }
-        // Delete
-        try {
-            var _this$pendingKeys_;
-            startBatch();
-            var notify = hasListeners(this);
-            var notifySpy = NODE_ENV !== "production" && isSpyEnabled();
-            var observable = this.values_.get(key);
-            // Value needed for spies/listeners
-            var value = undefined;
-            // Optimization: don't pull the value unless we will need it
-            if (!observable && (notify || notifySpy)) {
-                var _getDescriptor;
-                value = (_getDescriptor = getDescriptor(this.target_, key)) == null ? void 0 : _getDescriptor.value;
-            }
-            // delete prop (do first, may fail)
-            if (proxyTrap) {
-                if (!Reflect.deleteProperty(this.target_, key)) {
-                    return false;
-                }
-            }
-            else {
-                delete this.target_[key];
-            }
-            // Allow re-annotating this field
-            if (NODE_ENV !== "production") ;
-            // Clear observable
-            if (observable) {
-                this.values_["delete"](key);
-                // for computed, value is undefined
-                if (observable instanceof ObservableValue) {
-                    value = observable.value_;
-                }
-                // Notify: autorun(() => obj[key]), see #1796
-                propagateChanged(observable);
-            }
-            // Notify "keys/entries/values" observers
-            this.keysAtom_.reportChanged();
-            // Notify "has" observers
-            // "in" as it may still exist in proto
-            (_this$pendingKeys_ = this.pendingKeys_) == null || (_this$pendingKeys_ = _this$pendingKeys_.get(key)) == null || _this$pendingKeys_.set(key in this.target_);
-            // Notify spies/listeners
-            if (notify || notifySpy) {
-                var _change2 = {
-                    type: REMOVE,
-                    observableKind: "object",
-                    object: this.proxy_ || this.target_,
-                    debugObjectName: this.name_,
-                    oldValue: value,
-                    name: key
-                };
-                if (NODE_ENV !== "production" && notifySpy) ;
-                if (notify) {
-                    notifyListeners(this, _change2);
-                }
-                if (NODE_ENV !== "production" && notifySpy) ;
-            }
-        }
-        finally {
-            endBatch();
-        }
-        return true;
-    };
-    _proto.observe_ = function observe_(callback, fireImmediately) {
-        return registerListener(this, callback);
-    };
-    _proto.intercept_ = function intercept_(handler) {
-        return registerInterceptor(this, handler);
-    };
-    _proto.notifyPropertyAddition_ = function notifyPropertyAddition_(key, value) {
-        var _this$pendingKeys_2;
-        var notify = hasListeners(this);
-        var notifySpy = NODE_ENV !== "production";
-        if (notify || notifySpy) {
-            var change = notify || notifySpy ? {
-                type: ADD,
-                observableKind: "object",
-                debugObjectName: this.name_,
-                object: this.proxy_ || this.target_,
-                name: key,
-                newValue: value
-            } : null;
-            if (notify) {
-                notifyListeners(this, change);
-            }
-        }
-        (_this$pendingKeys_2 = this.pendingKeys_) == null || (_this$pendingKeys_2 = _this$pendingKeys_2.get(key)) == null || _this$pendingKeys_2.set(true);
-        // Notify "keys/entries/values" observers
-        this.keysAtom_.reportChanged();
-    };
-    _proto.ownKeys_ = function ownKeys_() {
-        this.keysAtom_.reportObserved();
-        return ownKeys(this.target_);
-    };
-    _proto.keys_ = function keys_() {
-        // Returns enumerable && own, but unfortunately keysAtom will report on ANY key change.
-        // There is no way to distinguish between Object.keys(object) and Reflect.ownKeys(object) - both are handled by ownKeys trap.
-        // We can either over-report in Object.keys(object) or under-report in Reflect.ownKeys(object)
-        // We choose to over-report in Object.keys(object), because:
-        // - typically it's used with simple data objects
-        // - when symbolic/non-enumerable keys are relevant Reflect.ownKeys works as expected
-        this.keysAtom_.reportObserved();
-        return Object.keys(this.target_);
-    };
-    return ObservableObjectAdministration;
-}();
-function asObservableObject(target, options) {
-    var _options$name;
-    if (hasProp(target, $mobx)) {
-        return target;
-    }
-    var name = (_options$name = options == null ? void 0 : options.name) != null ? _options$name : "ObservableObject";
-    var adm = new ObservableObjectAdministration(target, new Map(), String(name), getAnnotationFromOptions(options));
-    addHiddenProp(target, $mobx, adm);
-    return target;
-}
-var isObservableObjectAdministration = /*#__PURE__*/ createInstanceofPredicate("ObservableObjectAdministration", ObservableObjectAdministration);
-function getCachedObservablePropDescriptor(key) {
-    return descriptorCache[key] || (descriptorCache[key] = {
-        get: function get() {
-            return this[$mobx].getObservablePropValue_(key);
-        },
-        set: function set(value) {
-            return this[$mobx].setObservablePropValue_(key, value);
-        }
-    });
-}
-function isObservableObject$1(thing) {
-    if (isObject(thing)) {
-        return isObservableObjectAdministration(thing[$mobx]);
-    }
-    return false;
-}
-function recordAnnotationApplied(adm, annotation, key) {
-    var _adm$target_$storedAn;
-    // Remove applied decorator annotation so we don't try to apply it again in subclass constructor
-    (_adm$target_$storedAn = adm.target_[storedAnnotationsSymbol]) == null || delete _adm$target_$storedAn[key];
-}
-// Bug in safari 9.* (or iOS 9 safari mobile). See #364
-var ENTRY_0 = /*#__PURE__*/ createArrayEntryDescriptor(0);
-var safariPrototypeSetterInheritanceBug = /*#__PURE__*/ function () {
-    var v = false;
-    var p = {};
-    Object.defineProperty(p, "0", {
-        set: function set() {
-            v = true;
-        }
-    });
-    /*#__PURE__*/ Object.create(p)["0"] = 1;
-    return v === false;
-}();
-/**
- * This array buffer contains two lists of properties, so that all arrays
- * can recycle their property definitions, which significantly improves performance of creating
- * properties on the fly.
- */
-var OBSERVABLE_ARRAY_BUFFER_SIZE = 0;
-// Typescript workaround to make sure ObservableArray extends Array
-var StubArray = function StubArray() { };
-function inherit(ctor, proto) {
-    if (Object.setPrototypeOf) {
-        Object.setPrototypeOf(ctor.prototype, proto);
-    }
-    else if (ctor.prototype.__proto__ !== undefined) {
-        ctor.prototype.__proto__ = proto;
-    }
-    else {
-        ctor.prototype = proto;
-    }
-}
-inherit(StubArray, Array.prototype);
-// Weex proto freeze protection was here,
-// but it is unclear why the hack is need as MobX never changed the prototype
-// anyway, so removed it in V6
-var LegacyObservableArray = /*#__PURE__*/ function (_StubArray) {
-    function LegacyObservableArray(initialValues, enhancer, name, owned) {
-        var _this;
-        if (name === void 0) {
-            name = "ObservableArray";
-        }
-        if (owned === void 0) {
-            owned = false;
-        }
-        _this = _StubArray.call(this) || this;
-        initObservable(function () {
-            var adm = new ObservableArrayAdministration(name, enhancer, owned, true);
-            adm.proxy_ = _this;
-            addHiddenFinalProp(_this, $mobx, adm);
-            if (initialValues && initialValues.length) {
-                // @ts-ignore
-                _this.spliceWithArray(0, 0, initialValues);
-            }
-            if (safariPrototypeSetterInheritanceBug) {
-                // Seems that Safari won't use numeric prototype setter until any * numeric property is
-                // defined on the instance. After that it works fine, even if this property is deleted.
-                Object.defineProperty(_this, "0", ENTRY_0);
-            }
-        });
-        return _this;
-    }
-    _inheritsLoose(LegacyObservableArray, _StubArray);
-    var _proto = LegacyObservableArray.prototype;
-    _proto.concat = function concat() {
-        this[$mobx].atom_.reportObserved();
-        for (var _len = arguments.length, arrays = new Array(_len), _key = 0; _key < _len; _key++) {
-            arrays[_key] = arguments[_key];
-        }
-        return Array.prototype.concat.apply(this.slice(), 
-        //@ts-ignore
-        arrays.map(function (a) {
-            return isObservableArray(a) ? a.slice() : a;
-        }));
-    };
-    _proto[Symbol.iterator] = function () {
-        var self = this;
-        var nextIndex = 0;
-        return makeIterable({
-            next: function next() {
-                return nextIndex < self.length ? {
-                    value: self[nextIndex++],
-                    done: false
-                } : {
-                    done: true,
-                    value: undefined
-                };
-            }
-        });
-    };
-    return _createClass(LegacyObservableArray, [{
-            key: "length",
-            get: function get() {
-                return this[$mobx].getArrayLength_();
-            },
-            set: function set(newLength) {
-                this[$mobx].setArrayLength_(newLength);
-            }
-        }, {
-            key: Symbol.toStringTag,
-            get: function get() {
-                return "Array";
-            }
-        }]);
-}(StubArray);
-Object.entries(arrayExtensions).forEach(function (_ref) {
-    var prop = _ref[0], fn = _ref[1];
-    if (prop !== "concat") {
-        addHiddenProp(LegacyObservableArray.prototype, prop, fn);
-    }
-});
-function createArrayEntryDescriptor(index) {
-    return {
-        enumerable: false,
-        configurable: true,
-        get: function get() {
-            return this[$mobx].get_(index);
-        },
-        set: function set(value) {
-            this[$mobx].set_(index, value);
-        }
-    };
-}
-function createArrayBufferItem(index) {
-    defineProperty(LegacyObservableArray.prototype, "" + index, createArrayEntryDescriptor(index));
-}
-function reserveArrayBuffer(max) {
-    if (max > OBSERVABLE_ARRAY_BUFFER_SIZE) {
-        for (var index = OBSERVABLE_ARRAY_BUFFER_SIZE; index < max + 100; index++) {
-            createArrayBufferItem(index);
-        }
-        OBSERVABLE_ARRAY_BUFFER_SIZE = max;
-    }
-}
-reserveArrayBuffer(1000);
-function createLegacyArray(initialValues, enhancer, name) {
-    return new LegacyObservableArray(initialValues, enhancer, name);
-}
-function getAtom(thing, property) {
-    if (typeof thing === "object" && thing !== null) {
-        if (isObservableArray(thing)) {
-            if (property !== undefined) {
-                die(23);
-            }
-            return thing[$mobx].atom_;
-        }
-        if (isObservableSet(thing)) {
-            return thing.atom_;
-        }
-        if (isObservableMap(thing)) {
-            if (property === undefined) {
-                return thing.keysAtom_;
-            }
-            var observable = thing.data_.get(property) || thing.hasMap_.get(property);
-            if (!observable) {
-                die(25, property, getDebugName(thing));
-            }
-            return observable;
-        }
-        if (isObservableObject$1(thing)) {
-            if (!property) {
-                return die(26);
-            }
-            var _observable = thing[$mobx].values_.get(property);
-            if (!_observable) {
-                die(27, property, getDebugName(thing));
-            }
-            return _observable;
-        }
-        if (isAtom(thing) || isComputedValue(thing) || isReaction(thing)) {
-            return thing;
-        }
-    }
-    else if (isFunction(thing)) {
-        if (isReaction(thing[$mobx])) {
-            // disposer function
-            return thing[$mobx];
-        }
-    }
-    die(28);
-}
-function getAdministration(thing, property) {
-    if (!thing) {
-        die(29);
-    }
-    if (property !== undefined) {
-        return getAdministration(getAtom(thing, property));
-    }
-    if (isAtom(thing) || isComputedValue(thing) || isReaction(thing)) {
-        return thing;
-    }
-    if (isObservableMap(thing) || isObservableSet(thing)) {
-        return thing;
-    }
-    if (thing[$mobx]) {
-        return thing[$mobx];
-    }
-    die(24, thing);
-}
-function getDebugName(thing, property) {
-    var named;
-    if (property !== undefined) {
-        named = getAtom(thing, property);
-    }
-    else if (isAction(thing)) {
-        return thing.name;
-    }
-    else if (isObservableObject$1(thing) || isObservableMap(thing) || isObservableSet(thing)) {
-        named = getAdministration(thing);
-    }
-    else {
-        // valid for arrays as well
-        named = getAtom(thing);
-    }
-    return named.name_;
-}
-/**
- * Helper function for initializing observable structures, it applies:
- * 1. allowStateChanges so we don't violate enforceActions.
- * 2. untracked so we don't accidentaly subscribe to anything observable accessed during init in case the observable is created inside derivation.
- * 3. batch to avoid state version updates
- */
-function initObservable(cb) {
-    var derivation = untrackedStart();
-    var allowStateChanges = allowStateChangesStart(true);
-    startBatch();
-    try {
-        return cb();
-    }
-    finally {
-        endBatch();
-        allowStateChangesEnd(allowStateChanges);
-        untrackedEnd(derivation);
-    }
-}
-var toString = objectPrototype.toString;
-function deepEqual(a, b, depth) {
-    if (depth === void 0) {
-        depth = -1;
-    }
-    return eq(a, b, depth);
-}
-// Copied from https://github.com/jashkenas/underscore/blob/5c237a7c682fb68fd5378203f0bf22dce1624854/underscore.js#L1186-L1289
-// Modified: "Deep compare objects" part to iterate over keys in forward order instead of reverse order.
-//
-// Internal recursive comparison function for `isEqual`.
-function eq(a, b, depth, aStack, bStack) {
-    // Identical objects are equal. `0 === -0`, but they aren't identical.
-    // See the [Harmony `egal` proposal](http://wiki.ecmascript.org/doku.php?id=harmony:egal).
-    if (a === b) {
-        return a !== 0 || 1 / a === 1 / b;
-    }
-    // `null` or `undefined` only equal to itself (strict comparison).
-    if (a == null || b == null) {
-        return false;
-    }
-    // `NaN`s are equivalent, but non-reflexive.
-    if (a !== a) {
-        return b !== b;
-    }
-    // Exhaust primitive checks
-    var type = typeof a;
-    if (type !== "function" && type !== "object" && typeof b != "object") {
-        return false;
-    }
-    // Compare `[[Class]]` names.
-    var className = toString.call(a);
-    if (className !== toString.call(b)) {
-        return false;
-    }
-    switch (className) {
-        // Strings, numbers, regular expressions, dates, and booleans are compared by value.
-        case "[object RegExp]":
-        // RegExps are coerced to strings for comparison (Note: '' + /a/i === '/a/i')
-        case "[object String]":
-            // Primitives and their corresponding object wrappers are equivalent; thus, `"5"` is
-            // equivalent to `new String("5")`.
-            return "" + a === "" + b;
-        case "[object Number]":
-            // `NaN`s are equivalent, but non-reflexive.
-            // Object(NaN) is equivalent to NaN.
-            if (+a !== +a) {
-                return +b !== +b;
-            }
-            // An `egal` comparison is performed for other numeric values.
-            return +a === 0 ? 1 / +a === 1 / b : +a === +b;
-        case "[object Date]":
-        case "[object Boolean]":
-            // Coerce dates and booleans to numeric primitive values. Dates are compared by their
-            // millisecond representations. Note that invalid dates with millisecond representations
-            // of `NaN` are not equivalent.
-            return +a === +b;
-        case "[object Symbol]":
-            return typeof Symbol !== "undefined" && Symbol.valueOf.call(a) === Symbol.valueOf.call(b);
-        case "[object Map]":
-        case "[object Set]":
-            // Maps and Sets are unwrapped to arrays of entry-pairs, adding an incidental level.
-            // Hide this extra level by increasing the depth.
-            if (depth >= 0) {
-                depth++;
-            }
-            break;
-    }
-    // Unwrap any wrapped objects.
-    a = unwrap(a);
-    b = unwrap(b);
-    var areArrays = className === "[object Array]";
-    if (!areArrays) {
-        if (typeof a != "object" || typeof b != "object") {
-            return false;
-        }
-        // Objects with different constructors are not equivalent, but `Object`s or `Array`s
-        // from different frames are.
-        var aCtor = a.constructor, bCtor = b.constructor;
-        if (aCtor !== bCtor && !(isFunction(aCtor) && aCtor instanceof aCtor && isFunction(bCtor) && bCtor instanceof bCtor) && "constructor" in a && "constructor" in b) {
-            return false;
-        }
-    }
-    if (depth === 0) {
-        return false;
-    }
-    else if (depth < 0) {
-        depth = -1;
-    }
-    // Assume equality for cyclic structures. The algorithm for detecting cyclic
-    // structures is adapted from ES 5.1 section 15.12.3, abstract operation `JO`.
-    // Initializing stack of traversed objects.
-    // It's done here since we only need them for objects and arrays comparison.
-    aStack = aStack || [];
-    bStack = bStack || [];
-    var length = aStack.length;
-    while (length--) {
-        // Linear search. Performance is inversely proportional to the number of
-        // unique nested structures.
-        if (aStack[length] === a) {
-            return bStack[length] === b;
-        }
-    }
-    // Add the first object to the stack of traversed objects.
-    aStack.push(a);
-    bStack.push(b);
-    // Recursively compare objects and arrays.
-    if (areArrays) {
-        // Compare array lengths to determine if a deep comparison is necessary.
-        length = a.length;
-        if (length !== b.length) {
-            return false;
-        }
-        // Deep compare the contents, ignoring non-numeric properties.
-        while (length--) {
-            if (!eq(a[length], b[length], depth - 1, aStack, bStack)) {
-                return false;
-            }
-        }
-    }
-    else {
-        // Deep compare objects.
-        var keys = Object.keys(a);
-        var _length = keys.length;
-        // Ensure that both objects contain the same number of properties before comparing deep equality.
-        if (Object.keys(b).length !== _length) {
-            return false;
-        }
-        for (var i = 0; i < _length; i++) {
-            // Deep compare each member
-            var key = keys[i];
-            if (!(hasProp(b, key) && eq(a[key], b[key], depth - 1, aStack, bStack))) {
-                return false;
-            }
-        }
-    }
-    // Remove the first object from the stack of traversed objects.
-    aStack.pop();
-    bStack.pop();
-    return true;
-}
-function unwrap(a) {
-    if (isObservableArray(a)) {
-        return a.slice();
-    }
-    if (isES6Map(a) || isObservableMap(a)) {
-        return Array.from(a.entries());
-    }
-    if (isES6Set(a) || isObservableSet(a)) {
-        return Array.from(a.entries());
-    }
-    return a;
-}
-var _getGlobal$Iterator;
-// safely get iterator prototype if available
-var maybeIteratorPrototype = ((_getGlobal$Iterator = /*#__PURE__*/ getGlobal().Iterator) == null ? void 0 : _getGlobal$Iterator.prototype) || {};
-function makeIterable(iterator) {
-    iterator[Symbol.iterator] = getSelf;
-    return Object.assign(Object.create(maybeIteratorPrototype), iterator);
-}
-function getSelf() {
-    return this;
-}
-/**
- * (c) Michel Weststrate 2015 - 2020
- * MIT Licensed
- *
- * Welcome to the mobx sources! To get a global overview of how MobX internally works,
- * this is a good place to start:
- * https://medium.com/@mweststrate/becoming-fully-reactive-an-in-depth-explanation-of-mobservable-55995262a254#.xvbh6qd74
- *
- * Source folders:
- * ===============
- *
- * - api/     Most of the public static methods exposed by the module can be found here.
- * - core/    Implementation of the MobX algorithm; atoms, derivations, reactions, dependency trees, optimizations. Cool stuff can be found here.
- * - types/   All the magic that is need to have observable objects, arrays and values is in this folder. Including the modifiers like `asFlat`.
- * - utils/   Utility stuff.
- *
- */
-["Symbol", "Map", "Set"].forEach(function (m) {
-    var g = getGlobal();
-    if (typeof g[m] === "undefined") {
-        die("MobX requires global '" + m + "' to be available or polyfilled");
-    }
-});
-if (typeof __MOBX_DEVTOOLS_GLOBAL_HOOK__ === "object") {
-    // See: https://github.com/andykog/mobx-devtools/
-    __MOBX_DEVTOOLS_GLOBAL_HOOK__.injectMobx({
-        spy: spy,
-        extras: {
-            getDebugName: getDebugName
-        },
-        $mobx: $mobx
-    });
-}
-
-/**
- * MVVM 核心类
- * @template M 模型类型
- * @template T 被追踪的属性集合
- */
-class MVVM {
-    config;
-    _trackedModel;
-    _disposers = new Set();
-    _batchQueue = new Map();
-    _batchTimeout = null;
-    _contextSubscriptions = new Map();
-    _propertySubscriptions = new Map();
-    _arrayElementObservers = new Map();
-    _valueCache = new WeakMap();
-    /**
-     * 记录订阅与上下文/属性索引的映射关系。
-     * @param key 订阅键。
-     * @param disposer 订阅释放函数。
-     * @param context 可选上下文。
-     */
-    _trackSubscription(key, disposer, context) {
-        if (!context) {
-            return;
-        }
-        if (!this._propertySubscriptions.has(key)) {
-            this._propertySubscriptions.set(key, new Map());
-        }
-        const contextMap = this._propertySubscriptions.get(key);
-        if (!contextMap.has(context)) {
-            contextMap.set(context, new Set());
-        }
-        contextMap.get(context).add(disposer);
-        if (!this._contextSubscriptions.has(context)) {
-            this._contextSubscriptions.set(context, new Map());
-        }
-        const propertyMap = this._contextSubscriptions.get(context);
-        if (!propertyMap.has(key)) {
-            propertyMap.set(key, new Set());
-        }
-        propertyMap.get(key).add(disposer);
-    }
-    /**
-     * 释放单个订阅并清理对应索引。
-     * @param disposer 订阅释放函数。
-     * @param key 订阅键。
-     * @param context 可选上下文。
-     */
-    _disposeSubscription(disposer, key, context) {
-        if (!this._disposers.has(disposer)) {
-            return;
-        }
-        this._disposers.delete(disposer);
-        disposer();
-        if (!key || !context) {
-            return;
-        }
-        const contextMap = this._propertySubscriptions.get(key);
-        if (contextMap?.has(context)) {
-            const disposers = contextMap.get(context);
-            disposers.delete(disposer);
-            if (disposers.size === 0) {
-                contextMap.delete(context);
-            }
-            if (contextMap.size === 0) {
-                this._propertySubscriptions.delete(key);
-            }
-        }
-        const propertyMap = this._contextSubscriptions.get(context);
-        if (propertyMap?.has(key)) {
-            const disposers = propertyMap.get(key);
-            disposers.delete(disposer);
-            if (disposers.size === 0) {
-                propertyMap.delete(key);
-            }
-            if (propertyMap.size === 0) {
-                this._contextSubscriptions.delete(context);
-            }
-        }
-    }
-    /**
-     * 创建一个 MVVM 实例
-     * @param model 数据模型
-     * @param config 配置选项
-     */
-    constructor(model, config = {}) {
-        this.config = config;
-        // 应用默认配置
-        this.config = {
-            shallow: false,
-            batchUpdates: true,
-            observeArrayElements: false,
-            optimizePropertyTracking: true,
-            enableIntelliSense: true,
-            debugMode: false,
-            debugDepth: 3,
-            rawValueCaching: true,
-            ...config
-        };
-        // 创建追踪模型
-        this._trackedModel = this._createTrackedModel(model);
-        // 自动观察数组元素
-        this._autoObserveArrayElements();
-        // 开发环境集成
-        if (this.config.debugMode) {
-            this.integrateDevTools();
-        }
-    }
-    /**
-     * 获取追踪模型实例
-     */
-    get trackedModel() {
-        return this._trackedModel;
-    }
-    /**
-     * 创建追踪模型
-     * @private
-     * @param model 原始模型
-     * @returns 追踪模型
-     */
-    _createTrackedModel(model) {
-        // 如果没有启用属性追踪优化，返回完整模型
-        if (!this.config.optimizePropertyTracking) {
-            return this._makeObservable(model);
-        }
-        // 使用 pickProperties 选择属性
-        if (this.config.pickProperties) {
-            const picked = this.config.pickProperties(model);
-            return this._makeObservable(picked);
-        }
-        // 使用 filterProperty 过滤属性
-        if (this.config.filterProperty) {
-            const filtered = {};
-            for (const key in model) {
-                if (this.config.filterProperty(key, model[key])) {
-                    filtered[key] = model[key];
-                }
-            }
-            return this._makeObservable(filtered);
-        }
-        // 默认返回完整模型
-        return this._makeObservable(model);
-    }
-    /**
-     * 使模型对象可观察
-     * @private
-     * @template T 对象类型
-     * @param obj 要观察的对象
-     * @returns 可观察对象
-     */
-    _makeObservable(obj) {
-        if (this.config.shallow) {
-            return observable(obj, undefined, { deep: false });
-        }
-        return observable(obj);
-    }
-    /**
-     * 自动观察数组元素
-     * @private
-     */
-    _autoObserveArrayElements() {
-        if (!this.config.observeArrayElements)
-            return;
-        // 遍历追踪模型的所有属性
-        for (const key in this._trackedModel) {
-            const value = this._trackedModel[key];
-            // 如果是数组，观察其元素
-            if (Array.isArray(value) && isObservable(value)) {
-                this._observeArrayElements(key, value);
-            }
-        }
-    }
-    /**
-     * 观察数组元素
-     * @private
-     * @param arrayKey 数组属性名
-     * @param array 数组实例
-     */
-    _observeArrayElements(arrayKey, array) {
-        const disposers = new Set();
-        // 观察整个数组的变化（添加/删除元素）
-        disposers.add(observe(array, (change) => {
-            if (change.type === 'splice') {
-                // 新元素添加时观察它们
-                change.added.forEach((item, index) => {
-                    const itemIndex = change.index + index;
-                    this._observeArrayElement(arrayKey, itemIndex, item);
-                });
-                // 移除元素时清理观察器
-                change.removed.forEach((_, index) => {
-                    const itemIndex = change.index + index;
-                    this._cleanupArrayElementObserver(arrayKey, itemIndex);
-                });
-            }
-        }));
-        // 观察现有元素
-        array.forEach((item, index) => {
-            this._observeArrayElement(arrayKey, index, item);
-        });
-        this._arrayElementObservers.set(arrayKey, disposers);
-    }
-    /**
-     * 观察单个数组元素
-     * @private
-     * @param arrayKey 数组属性名
-     * @param index 元素索引
-     * @param item 元素值
-    */
-    _observeArrayElement(arrayKey, index, item) {
-        if (!isObservable(item) && typeof item === 'object' && item !== null) {
-            // 如果元素不是可观察的，但它是对象，则使其可观察
-            this._trackedModel[arrayKey][index] = observable(item);
-        }
-    }
-    /**
-     * 清理数组元素的观察器
-     * @private
-     * @param arrayKey
-     * @param index
-     */
-    _cleanupArrayElementObserver(arrayKey, index) {
-        const key = `${arrayKey}[${index}]`;
-        const elementDisposers = this._arrayElementObservers.get(key);
-        if (elementDisposers) {
-            elementDisposers.forEach(disposer => disposer());
-            this._arrayElementObservers.delete(key);
-        }
-    }
-    /**
-     * 更新模型数据（只允许更新被追踪的属性）
-     * @param updates 要更新的属性（只包含被追踪的属性）
-    */
-    updateModel(updates) {
-        // 开发环境类型检查
-        if (this.config.enableUpdateTypeCheck) {
-            this._checkUpdateProperties(updates);
-        }
-        if (this.config.batchUpdates) {
-            this._batchUpdate(() => {
-                Object.assign(this._trackedModel, updates);
-            }, 'updateModel');
-        }
-        else {
-            runInAction(() => {
-                Object.assign(this._trackedModel, updates);
-            });
-        }
-    }
-    /**
-     * 更新单个模型属性（高效方式）
-     * @template K 属性类型
-     * @param property 要更新的属性名
-     * @param value 新的属性值
-     */
-    updateProperty(property, value) {
-        // 开发环境类型检查
-        if (this.config.enableUpdateTypeCheck) {
-            this._checkSingleProperty(property, value);
-        }
-        if (this.config.batchUpdates) {
-            this._batchUpdate(() => {
-                this._trackedModel[property] = value;
-            }, `updateProperty-${String(property)}`);
-        }
-        else {
-            runInAction(() => {
-                this._trackedModel[property] = value;
-            });
-        }
-    }
-    /**
-     * 检查单个更新属性是否有效
-     * @private
-     * @template K 属性类型
-     * @param property 属性名
-     * @param value 属性值
-     */
-    _checkSingleProperty(property, value) {
-        const trackedKeys = Object.keys(this._trackedModel);
-        // 检查属性是否被追踪
-        if (!trackedKeys.includes(property)) {
-            FLLogger.warn(`[MVVM] Attempting to update non-tracked property "${String(property)}". This property is not being tracked and will be ignored.`);
-        }
-        // 检查属性类型是否匹配
-        const trackedValue = this._trackedModel[property];
-        if (trackedValue !== undefined && value !== undefined) {
-            const trackedType = typeof trackedValue;
-            const updateType = typeof value;
-            if (trackedType !== updateType) {
-                FLLogger.warn(`[MVVM] Type mismatch for property "${String(property)}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
-            }
-        }
-    }
-    /**
-     * 检查更新属性是否有效
-     * @private
-     * @param updates 要更新的属性
-     */
-    _checkUpdateProperties(updates) {
-        const trackedKeys = Object.keys(this._trackedModel);
-        for (const key in updates) {
-            if (updates.hasOwnProperty(key)) {
-                // 检查属性是否被追踪
-                if (!trackedKeys.includes(key)) {
-                    FLLogger.warn(`[MVVM] Attempting to update non-tracked property "${key}". This property is not being tracked and will be ignored.`);
-                }
-                // 检查属性类型是否匹配
-                const trackedValue = this._trackedModel[key];
-                const updateValue = updates[key];
-                if (trackedValue !== undefined && updateValue !== undefined) {
-                    const trackedType = typeof trackedValue;
-                    const updateType = typeof updateValue;
-                    if (trackedType !== updateType) {
-                        FLLogger.warn(`[MVVM] Type mismatch for property "${key}". Tracked type: ${trackedType}, Update type: ${updateType}.`);
-                    }
-                }
-            }
-        }
-    }
-    /**
-     * 批量更新处理
-     * @private
-     * @param updateFn 更新函数
-     * @param key 更新键值
-     */
-    _batchUpdate(updateFn, key) {
-        this._batchQueue.set(key, updateFn);
-        if (!this._batchTimeout) {
-            this._batchTimeout = setTimeout(() => {
-                runInAction(() => {
-                    this._batchQueue.forEach(fn => fn());
-                    this._batchQueue.clear();
-                });
-                this._batchTimeout = null;
-            }, 0);
-        }
-    }
-    /**
-     * 将响应式值转换为原始值（深度转换）
-     * @template V 值类型
-     * @param value 响应式值
-     * @returns 原始值
-     */
-    toRaw(value) {
-        if (!this.config.rawValueCaching || typeof value !== 'object' || value === null) {
-            return toJS(value);
-        }
-        if (this._valueCache.has(value)) {
-            return this._valueCache.get(value);
-        }
-        const rawValue = toJS(value);
-        this._valueCache.set(value, rawValue);
-        return rawValue;
-    }
-    /**
-     * 将响应式值转换为原始值（浅转换）
-     * @template V 值类型
-     * @param value 响应式值
-     * @returns 原始值（仅转换第一层）
-     */
-    toRawShallow(value) {
-        if (value === null || typeof value !== 'object') {
-            return value;
-        }
-        if (Array.isArray(value)) {
-            return [...value];
-        }
-        const result = {};
-        for (const key in value) {
-            if (Object.prototype.hasOwnProperty.call(value, key)) {
-                result[key] = value[key];
-            }
-        }
-        return result;
-    }
-    /**
-     * 获取属性的原始值（深度转换）
-     * @template K 属性类型
-     * @param property 属性名
-     * @returns 属性的原始值
-     */
-    getRawValue(property) {
-        return this.toRaw(this._trackedModel[property]);
-    }
-    /**
-     * 获取属性的原始值（浅转换）
-     * @template K 属性类型
-     * @param property 属性名
-     * @returns 属性的原始值（仅转换第一层）
-     */
-    getRawValueShallow(property) {
-        return this.toRawShallow(this._trackedModel[property]);
-    }
-    /**
-     * 获取整个模型的原始值（深度转换）
-     * @returns 模型的原始值
-     */
-    getRawModel() {
-        return this.toRaw(this._trackedModel);
-    }
-    /**
-     * 获取整个模型的原始值（浅转换）
-     * @returns 模型的原始值（仅转换第一层）
-     */
-    getRawModelShallow() {
-        return this.toRawShallow(this._trackedModel);
-    }
-    /**
-     * 订阅模型数据属性变化
-     * @param property 要订阅的属性
-     * @param callback 变化回调
-     * @param context 上下文对象（用于分组订阅）
-     * @param options 订阅选项
-     * @returns 取消订阅函数
-     */
-    subscribe(property, callback, context, options = {}) {
-        const { fireImmediately = true, throttle, compare } = options;
-        // 智能提示检查
-        if (this.config.enableIntelliSense) {
-            this._intelliSenseCheck(property);
-        }
-        const disposer = reaction(() => this._trackedModel[property], (newValue, oldValue) => callback(newValue, oldValue), {
-            fireImmediately,
-            delay: throttle,
-            equals: compare
-        });
-        this._disposers.add(disposer);
-        // 存储上下文关联
-        const key = String(property);
-        this._trackSubscription(key, disposer, context);
-        return () => {
-            this._disposeSubscription(disposer, key, context);
-        };
-    }
-    /**
-     * 智能提示检查（开发环境）
-     * @private
-     * @param property 属性名
-     */
-    _intelliSenseCheck(property) {
-        // 检查属性是否在追踪模型中
-        if (!this._trackedModel.hasOwnProperty(property)) {
-            FLLogger.warn(`[MVVM IntelliSense] Property "${String(property)}" is not being tracked.`);
-            return;
-        }
-        const value = this._trackedModel[property];
-        // 检查属性是否可订阅
-        if (typeof value === 'function') {
-            FLLogger.warn(`[MVVM IntelliSense] Property "${String(property)}" is a function and may not be subscribable.`);
-        }
-    }
-    /**
-     * 订阅数组元素变化
-     * @param arrayKey 数组属性名
-     * @param index 元素索引
-     * @param callback 变化回调
-     * @param context 上下文对象（用于分组订阅）
-     * @param options 订阅选项
-     * @returns 取消订阅函数
-     */
-    subscribeArrayElement(arrayKey, index, callback, context, options = {}) {
-        const { fireImmediately = true, throttle, compare } = options;
-        const array = this._trackedModel[arrayKey];
-        if (!Array.isArray(array)) {
-            throw new FlFrameworkException(`Property ${String(arrayKey)} is not an array`);
-        }
-        const disposer = reaction(() => array[index], (newValue, oldValue) => callback(newValue, oldValue), {
-            fireImmediately,
-            delay: throttle,
-            equals: compare
-        });
-        this._disposers.add(disposer);
-        // 存储上下文关联
-        const key = `${String(arrayKey)}[${index}]`;
-        this._trackSubscription(key, disposer, context);
-        return () => {
-            this._disposeSubscription(disposer, key, context);
-        };
-    }
-    /**
-     * 订阅计算属性
-     * @param computedFn 计算函数
-     * @param callback 变化回调
-     * @param context 上下文对象（用于分组订阅）
-     * @param options 订阅选项
-     * @returns 取消订阅函数
-     */
-    subscribeComputed(computedFn, callback, context, options = {}) {
-        const { fireImmediately = true, throttle, compare } = options;
-        const disposer = reaction(computedFn, (newValue, oldValue) => callback(newValue, oldValue), {
-            fireImmediately,
-            delay: throttle,
-            equals: compare
-        });
-        this._disposers.add(disposer);
-        // 存储上下文关联
-        const key = computedFn.toString();
-        this._trackSubscription(key, disposer, context);
-        return () => {
-            this._disposeSubscription(disposer, key, context);
-        };
-    }
-    /**
-     * 取消特定上下文的所有订阅
-     * @param context 上下文对象
-     */
-    unSubscribeByContext(context) {
-        if (this._contextSubscriptions.has(context)) {
-            const propertyMap = this._contextSubscriptions.get(context);
-            propertyMap.forEach((disposers, propertyKey) => {
-                // 实际取消订阅
-                disposers.forEach(disposer => {
-                    if (this._disposers.has(disposer)) {
-                        this._disposers.delete(disposer);
-                        disposer(); // 调用 disposer 取消订阅
-                    }
-                });
-                // 清理属性映射
-                if (this._propertySubscriptions.has(propertyKey)) {
-                    const contextMap = this._propertySubscriptions.get(propertyKey);
-                    contextMap.delete(context);
-                    if (contextMap.size === 0) {
-                        this._propertySubscriptions.delete(propertyKey);
-                    }
-                }
-            });
-            this._contextSubscriptions.delete(context);
-        }
-    }
-    /**
-     * 取消特定属性的所有订阅
-     * @template K 属性类型
-     * @param property 属性名
-     */
-    unSubscribeByProperty(property) {
-        const key = String(property);
-        if (this._propertySubscriptions.has(key)) {
-            const contextMap = this._propertySubscriptions.get(key);
-            contextMap.forEach((disposers, context) => {
-                disposers.forEach(disposer => {
-                    if (this._disposers.has(disposer)) {
-                        this._disposers.delete(disposer);
-                        disposer();
-                    }
-                });
-                // 清理上下文映射
-                if (this._contextSubscriptions.has(context)) {
-                    const propertyMap = this._contextSubscriptions.get(context);
-                    propertyMap.delete(key);
-                    if (propertyMap.size === 0) {
-                        this._contextSubscriptions.delete(context);
-                    }
-                }
-            });
-            this._propertySubscriptions.delete(key);
-        }
-    }
-    /**
-     * 取消特定上下文和属性的订阅
-     * @param context 上下文对象
-     * @param property 属性名
-     */
-    unSubscribeByContextAndProperty(context, property) {
-        const key = String(property);
-        // 从属性映射中移除
-        if (this._propertySubscriptions.has(key)) {
-            const contextMap = this._propertySubscriptions.get(key);
-            if (contextMap.has(context)) {
-                const disposers = contextMap.get(context);
-                // 实际取消订阅
-                disposers.forEach(disposer => {
-                    if (this._disposers.has(disposer)) {
-                        this._disposers.delete(disposer);
-                        disposer(); // 调用 disposer 取消订阅
-                    }
-                });
-                contextMap.delete(context);
-                if (contextMap.size === 0) {
-                    this._propertySubscriptions.delete(key);
-                }
-            }
-        }
-        // 从上下文映射中移除
-        if (this._contextSubscriptions.has(context)) {
-            const propertyMap = this._contextSubscriptions.get(context);
-            if (propertyMap.has(key)) {
-                propertyMap.delete(key);
-                if (propertyMap.size === 0) {
-                    this._contextSubscriptions.delete(context);
-                }
-            }
-        }
-    }
-    /**
-     * 取消所有订阅
-     */
-    unSubscribeAll() {
-        // 清理所有订阅
-        this._disposers.forEach(disposer => disposer());
-        this._disposers.clear();
-        // 清理数组元素观察器
-        this._arrayElementObservers.forEach(disposers => {
-            disposers.forEach(disposer => disposer());
-        });
-        this._arrayElementObservers.clear();
-        // 清理批量更新定时器
-        if (this._batchTimeout) {
-            clearTimeout(this._batchTimeout);
-            this._batchTimeout = null;
-        }
-        this._batchQueue.clear();
-        // 清理订阅映射
-        this._contextSubscriptions.clear();
-        this._propertySubscriptions.clear();
-        // 清理值缓存
-        this._valueCache = new WeakMap();
-    }
-    /**
-     * 销毁 MVVM 实例，清理所有资源
-     */
-    destroy() {
-        this.unSubscribeAll();
-    }
-    /**
-     * 调试日志方法
-     * @private
-     * @param value 要记录的值
-     * @param depth 递归深度
-     * @returns 调试友好的值
-     */
-    _debugLog(value, depth = 0) {
-        if (!this.config.debugMode)
-            return value;
-        const maxDepth = this.config.debugDepth || 3;
-        if (depth > maxDepth)
-            return '[Max Depth]';
-        // 基本类型直接返回
-        if (value === null || typeof value !== 'object') {
-            return value;
-        }
-        // 处理数组
-        if (Array.isArray(value)) {
-            return value.map(item => this._debugLog(item, depth + 1));
-        }
-        // 处理对象
-        const result = {};
-        for (const key in value) {
-            if (Object.prototype.hasOwnProperty.call(value, key)) {
-                result[key] = this._debugLog(value[key], depth + 1);
-            }
-        }
-        return result;
-    }
-    /**
-     * 输出模型状态到控制台
-     */
-    logModel() {
-        FLLogger.info('Tracked Model:', this._debugLog(this._trackedModel));
-    }
-    /**
-     * 集成浏览器开发者工具
-     */
-    integrateDevTools() {
-        if (typeof window === 'undefined')
-            return;
-        // 在全局对象中暴露 MVVM 实例
-        window.__MVVM_DEBUG__ = this;
-        FLLogger.info('MVVM DevTools integrated. Access via window.__MVVM_DEBUG__');
-    }
-}
-// export function createMVVM<M extends object, C extends MVVMConfig<M>>(
-//     model: M,
-//     config?: C
-// ): MVVMInstance<M, TrackedProperties<M, C>> {
-//     return new MVVM(model, config) as any;
-// }
-/**
- * 创建优化的 MVVM 实例
- * @template M 模型类型
- * @template T 被追踪的属性集合
- * @param model 数据模型
- * @param config 配置选项
- * @returns MVVM 实例
- */
-function createMVVM(model, config = {}) {
-    return new MVVM(model, config);
-}
-/**
- * 类型守卫：检查是否为 MVVM 实例
- * @param obj 任意对象
- * @returns 是否为 MVVM 实例
- */
-function isMVVM(obj) {
-    return obj instanceof MVVM;
-}
-/**
- * 类型守卫：检查是否为可观察对象
- * @param obj 任意对象
- * @returns 是否为可观察对象
- */
-function isObservableObject(obj) {
-    return isObservable(obj);
-}
-/**
- * 创建高性能的可观察数组
- * @template T 数组元素类型
- * @param initial 初始数组
- * @returns 可观察数组
- */
-function observableArray(initial = []) {
-    return initial;
-}
-/**
- * 创建高性能的可观察 Map
- * @template K 键类型
- * @template V 值类型
- * @param initial 初始 Map
- * @returns 可观察 Map
- */
-function observableMap(initial) {
-    return new ObservableMap(initial);
-}
-/**
- * 创建高性能的可观察 Set
- * @template T 集合元素类型
- * @param initial 初始 Set
- * @returns 可观察 Set
- */
-function observableSet(initial) {
-    return new ObservableSet(initial);
-}
-
-/*
- * @Author: Feeling
- * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2025-08-28 15:55:52
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
- * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
-*/
-class MVVMDataBase {
-    _mvvm;
-    // protected abstract pickProperties(model: MVVMDataBase): Partial<MVVMDataBase>;
-    constructor() {
-        this._mvvm = createMVVM(this, {
-            optimizePropertyTracking: true,
-            pickProperties: this.pickProperties,
-        });
-    }
-    /**
-    * 订阅属性变化
-    * @param property 属性名
-    * @param callback 回调函数
-    * @param context 上下文
-    * @param options 选项
-    * @returns 取消订阅函数
-   */
-    subscribe(property, callback, context, options) {
-        return this._mvvm.subscribe(property, callback, context, options);
-    }
-    /**
-     * 取消特定上下文的所有订阅
-     * @param context 上下文对象
-    */
-    unSubscribeByContext(context) {
-        this._mvvm.unSubscribeByContext(context);
-    }
-    /**
-    * 取消特定上下文和属性的订阅
-    * @param context 上下文对象
-    * @param property 属性名
-    */
-    unSubscribeByContextAndProperty(property, context) {
-        this._mvvm.unSubscribeByContextAndProperty(context, property);
-    }
-    /**
-     * 更新模型
-     * @param updates 模型更新对象
-    */
-    updateModel(updates) {
-        this._mvvm.updateModel(updates);
-    }
-    /**
-    * 更新单个模型属性（高效方式）
-    * @template K 属性类型
-    * @param property 要更新的属性名
-    * @param value 新的属性值
-    */
-    updateProperty(property, value) {
-        this._mvvm.updateProperty(property, value);
-    }
-    /**
-     * 将响应式值转换为原始值（深度转换）
-     * @template V 值类型
-     * @param value 响应式值
-     * @returns 原始值
-     */
-    toRaw(value) {
-        return this._mvvm.toRaw(value);
-    }
-}
-class testData extends MVVMDataBase {
-    pickProperties(model) {
-        return {
-            age: model.age,
-            name: model.name,
-            list: model.list,
-        };
-    }
-    /** 姓名 */
-    name = 'test';
-    age = 18;
-    list = observableArray(['1', '2', '3']);
-    obj = {
-        name: 'test',
-        age: '18'
-    };
-    constructor() {
-        super();
-        this._mvvm.subscribe('age', (obj, obj2) => {
-            FLLogger.info(obj);
-        });
-        this._mvvm.subscribe("name", (obj, obj2) => {
-            FLLogger.info(obj);
-        });
-        this.subscribe("obj", (obj, obj2) => {
-            this.toRaw(obj);
-        });
-        this._mvvm.updateModel({ name: "123" });
-        this.updateProperty("age", 1);
-        this.unSubscribeByContextAndProperty("age", this);
-    }
-}
-
 var index$1 = /*#__PURE__*/Object.freeze({
     __proto__: null,
-    MVVM: MVVM,
-    MVVMDataBase: MVVMDataBase,
-    ObservableMap: ObservableMap,
-    ObservableSet: ObservableSet,
-    action: action,
-    autorun: autorun,
-    computed: computed,
-    createMVVM: createMVVM,
-    isAction: isAction,
-    isComputed: isComputed,
-    isMVVM: isMVVM,
-    isObservable: isObservable,
-    isObservableObject: isObservableObject,
-    makeObservable: makeObservable,
-    observable: observable,
-    observableArray: observableArray,
-    observableMap: observableMap,
-    observableSet: observableSet,
-    observe: observe,
-    reaction: reaction,
-    runInAction: runInAction,
-    testData: testData,
-    toJS: toJS
+    FLZip: FLZip
 });
 
 /*
@@ -19470,6 +23476,9 @@ let TaskBase$1 = class TaskBase {
      */
     get userData() {
         return this._userData;
+    }
+    set userData(value) {
+        this._userData = value;
     }
     /**
      * 获取任务用户数据并转换为指定类型。
@@ -19675,21 +23684,16 @@ class TaskManager extends FLFrameworkModule {
      * @returns 是否成功发起取消。
      */
     cancelTask(task, reason) {
-        let serialId = 0;
-        if (typeof task === "number") {
-            serialId = task;
-        }
-        else {
-            serialId = task.serialId;
-        }
-        for (const task of this._taskList) {
-            if (task.serialId !== serialId) {
+        const isNumberKey = typeof task === "number";
+        const serialId = isNumberKey ? task : task?.serialId ?? 0;
+        for (const item of this._taskList) {
+            if (isNumberKey ? item.serialId !== serialId : item !== task) {
                 continue;
             }
-            if (task.status != 1 /* TaskStatus.Waiting */ && task.status != 2 /* TaskStatus.Running */) {
+            if (item.status != 1 /* TaskStatus.Waiting */ && item.status != 2 /* TaskStatus.Running */) {
                 return false;
             }
-            task.onCancel(reason);
+            item.onCancel(reason ?? "");
             return true;
         }
         return false;
@@ -19705,7 +23709,7 @@ class TaskManager extends FLFrameworkModule {
                 continue;
             }
             try {
-                task.onCancel(reason);
+                task.onCancel(reason ?? "");
             }
             catch (error) {
                 cancelError ??= error;
@@ -19787,14 +23791,6 @@ class TaskInfo {
     }
 }
 
-/*
- * @Author: Feeling
- * @Date: 2025-03-20 10:06:57
- * @LastEditTime: 2025-03-20 15:35:22
- * @LastEditors: Feeling
- * @FilePath: \fl-framework\src\base\task-pool\task-pool.ts
- * @Description: 任务池。
- */
 class TaskPool {
     _freeAgentStack;
     _workingAgentList;
@@ -19812,34 +23808,26 @@ class TaskPool {
     set paused(value) {
         this._paused = value;
     }
-    /**
-     * 获取空闲代理数量。
-     */
+    /** 获取空闲代理数量。 */
     get freeAgentCount() {
         return this._freeAgentStack.size;
     }
-    /**
-     * 获取正在处理的代理数量。
-     */
+    /** 获取正在处理的代理数量。 */
     get workingAgentCount() {
         return this._workingAgentList.count;
     }
-    /**
-     * 获取代理总数量。
-     */
+    /** 获取代理总数量。 */
     get totalAgentCount() {
         return this.freeAgentCount + this.workingAgentCount;
     }
-    /**
-     * 获取等待处理的任务数量。
-     */
+    /** 获取等待处理的任务数量。 */
     get waitingTaskCount() {
         return this._waitingTaskList.count;
     }
     /**
      * 任务池轮询。
-     * @param elapseSeconds  逻辑流逝时间，以秒为单位
-     * @param realElapseSeconds  真实流逝时间，以秒为单位
+     * @param elapseSeconds 逻辑流逝时间，以秒为单位。
+     * @param realElapseSeconds 真实流逝时间，以秒为单位。
      */
     update(elapseSeconds, realElapseSeconds) {
         if (this._paused) {
@@ -19871,7 +23859,7 @@ class TaskPool {
     }
     /**
      * 添加任务代理。
-     * @param agent  任务代理
+     * @param agent 任务代理。
      */
     addAgent(agent) {
         if (!agent) {
@@ -19881,13 +23869,13 @@ class TaskPool {
         this._freeAgentStack.push(agent);
     }
     /**
-     * 添加任务。
-     * @param task  任务
+     * 添加任务（按优先级降序排列，高优先级在队首，同优先级保持 FIFO）。
+     * @param task 任务实例。
      */
     addTask(task) {
         let current = this._waitingTaskList.last;
         while (current) {
-            if (task.priority < current.value.priority) {
+            if (task.priority <= current.value.priority) {
                 break;
             }
             current = current.prev;
@@ -19896,7 +23884,7 @@ class TaskPool {
             this._waitingTaskList.addAfter(current, task);
         }
         else {
-            this._waitingTaskList.addLast(task);
+            this._waitingTaskList.addFirst(task);
         }
     }
     /**
@@ -19939,11 +23927,11 @@ class TaskPool {
     }
     /**
      * 获取所有任务信息列表。
-     *
-     * @param results 传递复用list以减少GC
+     * @param results 传递复用数组以减少 GC。
      */
     getAllTaskInfoList(results) {
         results = results || new Array();
+        results.length = 0;
         for (const workingAgent of this._workingAgentList) {
             const task = workingAgent.task;
             const taskInfo = new TaskInfo(task.serialId, task.priority, task.isDone ? 3 /* TaskInfoStatus.Complete */ : 1 /* TaskInfoStatus.Doing */, task.description);
@@ -19957,21 +23945,22 @@ class TaskPool {
     processRunningTasks(elapseSeconds, realElapseSeconds) {
         let current = this._workingAgentList.first;
         while (current) {
-            const task = current.value.task;
+            const agent = current.value;
+            const task = agent.task;
             if (!task.isDone) {
-                current.value.update(elapseSeconds, realElapseSeconds);
+                agent.update(elapseSeconds, realElapseSeconds);
                 current = current.next;
                 continue;
             }
             const next = current.next;
-            current.value.reset();
-            this._freeAgentStack.push(current.value);
+            agent.reset();
+            this._freeAgentStack.push(agent);
             this._workingAgentList.remove(current);
             ReferencePool.release(task);
             current = next;
         }
     }
-    processWaitingTasks(elapseSeconds, realElapseSeconds) {
+    processWaitingTasks(_elapseSeconds, _realElapseSeconds) {
         let current = this._waitingTaskList.first;
         while (current && this.freeAgentCount > 0) {
             const agent = this._freeAgentStack.pop();
@@ -20101,7 +24090,7 @@ var index = /*#__PURE__*/Object.freeze({
 });
 
 /**
- * Shared logical address resolver.
+ * 通用逻辑资源地址解析器。
  */
 class LogicalAssetAddressResolver {
     _defaultPackageName;
@@ -20109,9 +24098,9 @@ class LogicalAssetAddressResolver {
         this._defaultPackageName = options?.defaultPackageName || "resources";
     }
     /**
-     * Resolve the caller-provided logical address.
-     * @param request Resolution request.
-     * @returns Normalized address result.
+     * 解析调用方传入的逻辑资源地址。
+     * @param request 地址解析请求。
+     * @returns 标准化后的地址结果。
      */
     resolve(request) {
         const packageName = normalizePackageName(request.bundleName, this._defaultPackageName);
@@ -20129,19 +24118,19 @@ class LogicalAssetAddressResolver {
     }
 }
 /**
- * Normalize a logical package name.
- * @param bundleName Original package name.
- * @param defaultPackageName Default package name.
- * @returns Normalized package name.
+ * 标准化逻辑包名。
+ * @param bundleName 原始包名。
+ * @param defaultPackageName 默认包名。
+ * @returns 标准化后的包名。
  */
 function normalizePackageName(bundleName, defaultPackageName = "resources") {
     const name = (bundleName || "").trim();
     return name || defaultPackageName;
 }
 /**
- * Normalize an asset path.
- * @param assetName Original asset name or path.
- * @returns Normalized asset path.
+ * 标准化资源路径。
+ * @param assetName 原始资源名或路径。
+ * @returns 标准化后的资源路径。
  */
 function normalizeAssetPath(assetName) {
     const path = (assetName || "").trim();
@@ -20151,22 +24140,288 @@ function normalizeAssetPath(assetName) {
     return path.replace(/\\/g, "/");
 }
 /**
- * Build a unified logical address.
- * @param packageName Logical package name.
- * @param assetPath Logical asset path.
- * @returns Logical address string.
+ * 构建统一逻辑地址。
+ * @param packageName 逻辑包名。
+ * @param assetPath 逻辑资源路径。
+ * @returns 逻辑地址字符串。
  */
 function createLogicalAddress(packageName, assetPath) {
     return `${normalizePackageName(packageName)}/${normalizeAssetPath(assetPath)}`;
 }
 /**
- * Build a unified cache key.
- * @param packageName Logical package name.
- * @param assetPath Logical asset path.
- * @returns Cache key string.
+ * 构建统一缓存键。
+ * @param packageName 逻辑包名。
+ * @param assetPath 逻辑资源路径。
+ * @returns 缓存键字符串。
  */
 function createAssetCacheKey(packageName, assetPath) {
     return `${normalizePackageName(packageName)}_${normalizeAssetPath(assetPath)}`;
+}
+
+/**
+ * Unity 资源释放后端。
+ * 用于把框架 ownership 生命周期映射到 Unity 宿主实现。
+ */
+class UnityAssetReleaseBackend {
+    _bridge;
+    /**
+     * 创建 Unity 资源释放后端。
+     * @param options 释放桥接配置。
+     */
+    constructor(options) {
+        if (this.isBridge(options)) {
+            this._bridge = options;
+            return;
+        }
+        this._bridge = options?.bridge ?? {};
+    }
+    /**
+     * 触发 Unity 侧资源 retain。
+     * @param asset 原生资源对象。
+     */
+    retainAsset(asset) {
+        this._bridge.retainAsset?.(asset);
+    }
+    /**
+     * 触发 Unity 侧资源 release。
+     * @param asset 原生资源对象。
+     */
+    releaseAsset(asset) {
+        this._bridge.releaseAsset?.(asset);
+    }
+    /**
+     * 触发 Unity 侧 bundle retain。
+     * @param bundleName bundle 名称。
+     * @param bundle 原生 bundle 对象。
+     */
+    retainBundle(bundleName, bundle) {
+        this._bridge.retainBundle?.(bundleName, bundle);
+    }
+    /**
+     * 触发 Unity 侧 bundle release。
+     * @param bundleName bundle 名称。
+     * @param bundle 原生 bundle 对象。
+     */
+    releaseBundle(bundleName, bundle) {
+        this._bridge.releaseBundle?.(bundleName, bundle);
+    }
+    isBridge(value) {
+        const candidate = value;
+        return typeof candidate?.retainAsset === "function"
+            && typeof candidate.releaseAsset === "function"
+            && typeof candidate.retainBundle === "function"
+            && typeof candidate.releaseBundle === "function";
+    }
+}
+
+class UnityEntityGroupHelper {
+    hostRoot;
+    constructor(hostRoot) {
+        this.hostRoot = hostRoot;
+    }
+}
+
+/**
+ * Unity UI 分组帮助器。
+ * 默认只缓存深度值；如果项目传入 `setDepth`，则会在深度变化时同步通知宿主层。
+ */
+class UnityUIGroupHelper {
+    _setDepthHandler;
+    _depth = 0;
+    /**
+     * 宿主侧 UI 分组根对象。
+     */
+    hostRoot;
+    /**
+     * 创建 Unity UI 分组帮助器。
+     * @param options 宿主根对象或构造参数。
+     */
+    constructor(options) {
+        if (this.isOptions(options)) {
+            this.hostRoot = options.hostRoot;
+            this._setDepthHandler = options.setDepth;
+            return;
+        }
+        this.hostRoot = options;
+    }
+    /**
+     * 设置分组深度。
+     * @param depth 分组深度。
+     */
+    setDepth(depth) {
+        this._depth = depth;
+        this._setDepthHandler?.(depth, this.hostRoot);
+    }
+    /**
+     * 当前缓存的分组深度。
+     */
+    get depth() {
+        return this._depth;
+    }
+    /**
+     * 判断入参是否为构造参数对象。
+     * @param value 待判断参数。
+     * @returns 是否为配置对象。
+     */
+    isOptions(value) {
+        return typeof value === "object"
+            && value != null
+            && ("hostRoot" in value || "setDepth" in value);
+    }
+}
+
+/**
+ * Unity 运行时框架驱动器。
+ * 用于把 `bootstrap / update / shutdown` 封装成统一生命周期入口，
+ * 方便 Puerts、MonoBehaviour 代理或其它宿主桥接层直接复用。
+ */
+class UnityFrameworkDriver {
+    _context = null;
+    /**
+     * 当前驱动器持有的框架上下文。
+     */
+    get context() {
+        return this._context;
+    }
+    /**
+     * 是否已经完成 bootstrap。
+     */
+    get hasBootstrapped() {
+        return this._context != null;
+    }
+    /**
+     * 启动 Unity 版本框架。
+     * @param options Unity bootstrap 参数。
+     * @returns 启动后的框架上下文。
+     */
+    bootstrap(options) {
+        this._context = bootstrapUnityFramework(options);
+        return this._context;
+    }
+    /**
+     * 驱动框架更新。
+     * @param elapseSeconds 逻辑流逝时间，单位秒。
+     * @param realElapseSeconds 真实流逝时间，单位秒；未传时默认等于 `elapseSeconds`。
+     */
+    update(elapseSeconds, realElapseSeconds = elapseSeconds) {
+        FLFrameworkLaunch.update(elapseSeconds, realElapseSeconds);
+    }
+    /**
+     * 关闭框架并清空驱动器上下文。
+     */
+    shutdown() {
+        try {
+            FLFrameworkLaunch.shutdown();
+        }
+        finally {
+            this._context = null;
+        }
+    }
+}
+/**
+ * 绑定 Unity 适配层辅助器到框架模块。
+ * 该接口只负责宿主桥接装配，不负责 UI 分组、实体分组或网络通道创建。
+ * @param options Unity 宿主桥接参数。
+ */
+function bindUnityFrameworkAdapters(options) {
+    const assetModule = FLFrameworkLaunch.getModule(FLAssetModule);
+    const uiModule = FLFrameworkLaunch.getModule(UIModule);
+    const entityModule = FLFrameworkLaunch.getModule(EntityModule);
+    const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
+    const localizationModule = FLFrameworkLaunch.getModule(LocalizationModule);
+    const storageModule = FLFrameworkLaunch.getModule(StorageModule);
+    assetModule.addLoadAssetAgentHelper(options.assetHelper);
+    if (options.assetReleaseBackend !== undefined) {
+        assetModule.setReleaseBackend(options.assetReleaseBackend);
+    }
+    else if (options.assetReleaseBackendOptions) {
+        assetModule.setReleaseBackend(new UnityAssetReleaseBackend(options.assetReleaseBackendOptions));
+    }
+    uiModule.setObjectPoolModule(objectPoolModule);
+    uiModule.setAssetModule(assetModule);
+    uiModule.setUICtrlHelper(options.uiCtrlHelper);
+    entityModule.setObjectPoolManager(objectPoolModule);
+    entityModule.setFLAssetManager(assetModule);
+    entityModule.setEntityHelper(options.entityHelper);
+    if (options.localizationHelper) {
+        localizationModule.setLocalizationHelper(options.localizationHelper);
+    }
+    if (options.storageBackend) {
+        storageModule.setBackend(options.storageBackend);
+    }
+}
+/**
+ * 使用 Unity 适配层一键完成框架装配。
+ * 在 `bindUnityFrameworkAdapters()` 的基础上，补齐默认 UI 分组、实体分组与可选网络通道创建。
+ * @param options Unity bootstrap 参数。
+ * @returns 启动后的框架上下文。
+ */
+function bootstrapUnityFramework(options) {
+    validateUnityFrameworkAdapterOptions(options);
+    const assetModule = FLFrameworkLaunch.getModule(FLAssetModule);
+    const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
+    const uiModule = FLFrameworkLaunch.getModule(UIModule);
+    const entityModule = FLFrameworkLaunch.getModule(EntityModule);
+    const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
+    const storageModule = FLFrameworkLaunch.getModule(StorageModule);
+    const uiGroupName = options.uiGroupName ?? "UI";
+    const popupGroupName = options.popupGroupName ?? "Popup";
+    const entityGroupName = options.entityGroupName ?? "Entity";
+    const hasBootstrappedState = uiModule.uiGroupCount > 0
+        || entityModule.entityGroupCount > 0
+        || networkModule.channelCount > 0
+        || assetModule.hasLoadAssetAgentHelper();
+    if (hasBootstrappedState) {
+        throw new FlFrameworkException("Unity framework has already been bootstrapped. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.");
+    }
+    if (uiGroupName === popupGroupName) {
+        throw new FlFrameworkException("Unity UI group name and popup group name must be different.");
+    }
+    const uiGroupHelper = options.uiGroupHelper ?? new UnityUIGroupHelper(options.uiGroupOptions);
+    const popupGroupHelper = options.popupGroupHelper ?? new UnityUIGroupHelper(options.popupGroupOptions);
+    const entityGroupHelper = options.entityGroupHelper ?? new UnityEntityGroupHelper(options.entityGroupRoot);
+    const networkChannelId = options.networkChannelId ?? 1;
+    const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
+    if (options.networkChannelHelper && networkModule.hasNetChannel(networkChannelId)) {
+        throw new FlFrameworkException(`Unity network channel ${networkChannelId} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
+    bindUnityFrameworkAdapters(options);
+    if (!uiModule.addUIGroup(uiGroupName, uiGroupHelper, 0)) {
+        throw new FlFrameworkException(`Unity UI group ${uiGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
+    if (!uiModule.addUIGroup(popupGroupName, popupGroupHelper, 100)) {
+        throw new FlFrameworkException(`Unity UI group ${popupGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
+    if (!entityModule.addEntityGroup(entityGroupName, options.entityInstanceAutoReleaseInterval ?? 60, options.entityInstanceCapacity ?? 64, options.entityInstanceExpireTime ?? 120, options.entityInstancePriority ?? 0, entityGroupHelper)) {
+        throw new FlFrameworkException(`Unity entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
+    }
+    if (options.networkChannelHelper) {
+        networkModule.createNetChannel(networkChannelId, options.networkChannelHelper, networkRpcTimeout);
+    }
+    return {
+        assetModule,
+        objectPoolModule,
+        uiModule,
+        entityModule,
+        networkModule,
+        storageModule
+    };
+}
+function validateUnityFrameworkAdapterOptions(options) {
+    if (!options.assetHelper) {
+        throw new FlFrameworkException("Unity assetHelper is invalid.");
+    }
+    if (!options.uiCtrlHelper) {
+        throw new FlFrameworkException("Unity uiCtrlHelper is invalid.");
+    }
+    if (!options.entityHelper) {
+        throw new FlFrameworkException("Unity entityHelper is invalid.");
+    }
+}
+
+function createUnityNetworkChannel(channelId, helper, rpcTimeout = 10000) {
+    const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
+    return networkModule.createNetChannel(channelId, helper, rpcTimeout);
 }
 
 /**
@@ -20404,258 +24659,130 @@ class UnityAssetHelper {
     }
 }
 
-/**
- * Unity 资源释放后端。
- * 用于把框架 ownership 生命周期映射到 Unity 宿主实现。
- */
-class UnityAssetReleaseBackend {
-    _bridge;
-    /**
-     * 创建 Unity 资源释放后端。
-     * @param options 释放桥接配置。
-     */
-    constructor(options) {
-        if (this.isBridge(options)) {
-            this._bridge = options;
-            return;
+class UnityUICtrl {
+    _handle;
+    _uiid = 0;
+    _assetName = "";
+    _group = null;
+    _pauseCoveredUICtrl = false;
+    _depthInGroup = 0;
+    constructor(_handle) {
+        this._handle = _handle;
+    }
+    get UIID() {
+        return this._uiid;
+    }
+    get uiCtrlAssetName() {
+        return this._assetName;
+    }
+    get uiHandler() {
+        return this._handle;
+    }
+    get uiGroup() {
+        return this._group;
+    }
+    get depthInGroup() {
+        return this._depthInGroup;
+    }
+    get pauseCoverdUICtrl() {
+        return this._pauseCoveredUICtrl;
+    }
+    onInit(UIID, uiCtrlAssetName, uiGroup, pauseCoverdUiCtrl, isNewInstance, userData) {
+        this._uiid = UIID;
+        this._assetName = uiCtrlAssetName;
+        this._group = uiGroup;
+        this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
+        this._handle.setActive?.(true);
+    }
+    onShow(userData) {
+        this._handle.setActive?.(true);
+    }
+    onRecycle() {
+        this._handle.removeFromParent?.();
+        this._handle.setActive?.(false);
+    }
+    onClose(isShutdown, userData) {
+        this._handle.setActive?.(false);
+        if (isShutdown) {
+            this._handle.removeFromParent?.();
         }
-        this._bridge = options?.bridge ?? {};
     }
-    /**
-     * 触发 Unity 侧资源 retain。
-     * @param asset 原生资源对象。
-     */
-    retainAsset(asset) {
-        this._bridge.retainAsset?.(asset);
+    onPause() {
     }
-    /**
-     * 触发 Unity 侧资源 release。
-     * @param asset 原生资源对象。
-     */
-    releaseAsset(asset) {
-        this._bridge.releaseAsset?.(asset);
+    onResume() {
     }
-    /**
-     * 触发 Unity 侧 bundle retain。
-     * @param bundleName bundle 名称。
-     * @param bundle 原生 bundle 对象。
-     */
-    retainBundle(bundleName, bundle) {
-        this._bridge.retainBundle?.(bundleName, bundle);
+    onCover() {
     }
-    /**
-     * 触发 Unity 侧 bundle release。
-     * @param bundleName bundle 名称。
-     * @param bundle 原生 bundle 对象。
-     */
-    releaseBundle(bundleName, bundle) {
-        this._bridge.releaseBundle?.(bundleName, bundle);
+    onUncover() {
     }
-    isBridge(value) {
-        const candidate = value;
-        return typeof candidate?.retainAsset === "function"
-            && typeof candidate.releaseAsset === "function"
-            && typeof candidate.retainBundle === "function"
-            && typeof candidate.releaseBundle === "function";
+    onActive(userData) {
+        this._handle.setActive?.(true);
+    }
+    onUpdate(elapseSeconds, realElapseSec) {
+    }
+    onDepthChanged(uiGroupDepth, depthInGroup) {
+        this._depthInGroup = depthInGroup;
+        this._handle.setDepth?.(uiGroupDepth + depthInGroup);
     }
 }
 
-class UnityEntityGroupHelper {
-    hostRoot;
-    constructor(hostRoot) {
-        this.hostRoot = hostRoot;
+class UnityUICtrlHelper {
+    _registry;
+    _instantiate;
+    constructor(_registry, _instantiate) {
+        this._registry = _registry;
+        this._instantiate = _instantiate;
     }
-}
-
-/**
- * Unity UI 分组帮助器。
- * 默认只缓存深度值；如果项目传入 `setDepth`，则会在深度变化时同步通知宿主层。
- */
-class UnityUIGroupHelper {
-    _setDepthHandler;
-    _depth = 0;
-    /**
-     * 宿主侧 UI 分组根对象。
-     */
-    hostRoot;
-    /**
-     * 创建 Unity UI 分组帮助器。
-     * @param options 宿主根对象或构造参数。
-     */
-    constructor(options) {
-        if (this.isOptions(options)) {
-            this.hostRoot = options.hostRoot;
-            this._setDepthHandler = options.setDepth;
-            return;
+    instantiateUICtrl(uiCtrlAsset) {
+        return this._instantiate(uiCtrlAsset);
+    }
+    createUICtrl(uiCtrlInstance, uiGroup, userData, context) {
+        const handle = uiCtrlInstance;
+        const resolvedUIID = context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
+        const config = resolvedUIID ? this._registry[resolvedUIID] : undefined;
+        const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData);
+        handle.setParent?.(uiGroup.groupHelper.hostRoot ?? null);
+        return ctrl ?? new UnityUICtrl(handle);
+    }
+    releaseUICtrl(uiCtrlAsset, uiCtrlInstance) {
+        uiCtrlInstance.removeFromParent?.();
+        uiCtrlInstance.setActive?.(false);
+    }
+    getUICtrlShowConfig(UIID) {
+        const config = this._registry[UIID];
+        if (!config) {
+            throw new FlFrameworkException(`Missing Unity UI config mapping for UIID ${UIID}.`);
         }
-        this.hostRoot = options;
+        return {
+            bundleName: config.bundleName,
+            prefabPath: config.prefabPath,
+            uiKind: config.uiKind,
+            layer: config.layer,
+            maskPolicy: config.maskPolicy ? { ...config.maskPolicy } : undefined,
+            modalPolicy: config.modalPolicy
+                ? {
+                    ...config.modalPolicy,
+                    affectLayers: config.modalPolicy.affectLayers ? [...config.modalPolicy.affectLayers] : undefined
+                }
+                : undefined,
+            closePolicy: config.closePolicy ? { ...config.closePolicy } : undefined,
+            runtimeFeatures: config.runtimeFeatures ? { ...config.runtimeFeatures } : undefined,
+            navigationPolicy: config.navigationPolicy ? { ...config.navigationPolicy } : undefined,
+            pauseCovered: config.pauseCovered
+        };
     }
-    /**
-     * 设置分组深度。
-     * @param depth 分组深度。
-     */
-    setDepth(depth) {
-        this._depth = depth;
-        this._setDepthHandler?.(depth, this.hostRoot);
-    }
-    /**
-     * 当前缓存的分组深度。
-     */
-    get depth() {
-        return this._depth;
-    }
-    /**
-     * 判断入参是否为构造参数对象。
-     * @param value 待判断参数。
-     * @returns 是否为配置对象。
-     */
-    isOptions(value) {
-        return typeof value === "object"
-            && value != null
-            && ("hostRoot" in value || "setDepth" in value);
-    }
-}
-
-/**
- * Unity 运行时框架驱动器。
- * 用于把 `bootstrap / update / shutdown` 封装成统一生命周期入口，
- * 方便 Puerts、MonoBehaviour 代理或其它宿主桥接层直接复用。
- */
-class UnityFrameworkDriver {
-    _context = null;
-    /**
-     * 当前驱动器持有的框架上下文。
-     */
-    get context() {
-        return this._context;
-    }
-    /**
-     * 是否已经完成 bootstrap。
-     */
-    get hasBootstrapped() {
-        return this._context != null;
-    }
-    /**
-     * 启动 Unity 版本框架。
-     * @param options Unity bootstrap 参数。
-     * @returns 启动后的框架上下文。
-     */
-    bootstrap(options) {
-        this._context = bootstrapUnityFramework(options);
-        return this._context;
-    }
-    /**
-     * 驱动框架更新。
-     * @param elapseSeconds 逻辑流逝时间，单位秒。
-     * @param realElapseSeconds 真实流逝时间，单位秒；未传时默认等于 `elapseSeconds`。
-     */
-    update(elapseSeconds, realElapseSeconds = elapseSeconds) {
-        FLFrameworkLaunch.update(elapseSeconds, realElapseSeconds);
-    }
-    /**
-     * 关闭框架并清空驱动器上下文。
-     */
-    shutdown() {
-        try {
-            FLFrameworkLaunch.shutdown();
+    findUIIDByAssetPath(assetPath) {
+        for (const [key, config] of Object.entries(this._registry)) {
+            if (config.prefabPath === assetPath) {
+                return Number(key);
+            }
         }
-        finally {
-            this._context = null;
-        }
+        return 0;
     }
-}
-/**
- * 绑定 Unity 适配层辅助器到框架模块。
- * 该接口只负责宿主桥接装配，不负责 UI 分组、实体分组或网络通道创建。
- * @param options Unity 宿主桥接参数。
- */
-function bindUnityFrameworkAdapters(options) {
-    const assetModule = FLFrameworkLaunch.getModule(FLAssetModule);
-    const uiModule = FLFrameworkLaunch.getModule(UIModule);
-    const entityModule = FLFrameworkLaunch.getModule(EntityModule);
-    const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
-    const localizationModule = FLFrameworkLaunch.getModule(LocalizationModule);
-    assetModule.addLoadAssetAgentHelper(options.assetHelper);
-    if (options.assetReleaseBackend !== undefined) {
-        assetModule.setReleaseBackend(options.assetReleaseBackend);
-    }
-    else if (options.assetReleaseBackendOptions) {
-        assetModule.setReleaseBackend(new UnityAssetReleaseBackend(options.assetReleaseBackendOptions));
-    }
-    uiModule.setObjectPoolModule(objectPoolModule);
-    uiModule.setAssetModule(assetModule);
-    uiModule.setUICtrlHelper(options.uiCtrlHelper);
-    entityModule.setObjectPoolManager(objectPoolModule);
-    entityModule.setFLAssetManager(assetModule);
-    entityModule.setEntityHelper(options.entityHelper);
-    if (options.localizationHelper) {
-        localizationModule.setLocalizationHelper(options.localizationHelper);
-    }
-}
-/**
- * 使用 Unity 适配层一键完成框架装配。
- * 在 `bindUnityFrameworkAdapters()` 的基础上，补齐默认 UI 分组、实体分组与可选网络通道创建。
- * @param options Unity bootstrap 参数。
- * @returns 启动后的框架上下文。
- */
-function bootstrapUnityFramework(options) {
-    validateUnityFrameworkAdapterOptions(options);
-    const assetModule = FLFrameworkLaunch.getModule(FLAssetModule);
-    const objectPoolModule = FLFrameworkLaunch.getModule(FLObjectPoolModule);
-    const uiModule = FLFrameworkLaunch.getModule(UIModule);
-    const entityModule = FLFrameworkLaunch.getModule(EntityModule);
-    const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
-    const uiGroupName = options.uiGroupName ?? "UI";
-    const popupGroupName = options.popupGroupName ?? "Popup";
-    const entityGroupName = options.entityGroupName ?? "Entity";
-    const hasBootstrappedState = uiModule.uiGroupCount > 0
-        || entityModule.entityGroupCount > 0
-        || networkModule.channelCount > 0
-        || assetModule.hasLoadAssetAgentHelper();
-    if (hasBootstrappedState) {
-        throw new FlFrameworkException("Unity framework has already been bootstrapped. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.");
-    }
-    if (uiGroupName === popupGroupName) {
-        throw new FlFrameworkException("Unity UI group name and popup group name must be different.");
-    }
-    const uiGroupHelper = options.uiGroupHelper ?? new UnityUIGroupHelper(options.uiGroupOptions);
-    const popupGroupHelper = options.popupGroupHelper ?? new UnityUIGroupHelper(options.popupGroupOptions);
-    const entityGroupHelper = options.entityGroupHelper ?? new UnityEntityGroupHelper(options.entityGroupRoot);
-    const networkChannelId = options.networkChannelId ?? 1;
-    const networkRpcTimeout = options.networkRpcTimeout ?? 10000;
-    if (options.networkChannelHelper && networkModule.hasNetChannel(networkChannelId)) {
-        throw new FlFrameworkException(`Unity network channel ${networkChannelId} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
-    }
-    bindUnityFrameworkAdapters(options);
-    if (!uiModule.addUIGroup(uiGroupName, uiGroupHelper, 0)) {
-        throw new FlFrameworkException(`Unity UI group ${uiGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
-    }
-    if (!uiModule.addUIGroup(popupGroupName, popupGroupHelper, 100)) {
-        throw new FlFrameworkException(`Unity UI group ${popupGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
-    }
-    if (!entityModule.addEntityGroup(entityGroupName, options.entityInstanceAutoReleaseInterval ?? 60, options.entityInstanceCapacity ?? 64, options.entityInstanceExpireTime ?? 120, options.entityInstancePriority ?? 0, entityGroupHelper)) {
-        throw new FlFrameworkException(`Unity entity group ${entityGroupName} already exists. Re-bootstrap requires FLFrameworkLaunch.shutdown() first.`);
-    }
-    if (options.networkChannelHelper) {
-        networkModule.createNetChannel(networkChannelId, options.networkChannelHelper, networkRpcTimeout);
-    }
-    return {
-        assetModule,
-        objectPoolModule,
-        uiModule,
-        entityModule,
-        networkModule
-    };
-}
-function validateUnityFrameworkAdapterOptions(options) {
-    if (!options.assetHelper) {
-        throw new FlFrameworkException("Unity assetHelper is invalid.");
-    }
-    if (!options.uiCtrlHelper) {
-        throw new FlFrameworkException("Unity uiCtrlHelper is invalid.");
-    }
-    if (!options.entityHelper) {
-        throw new FlFrameworkException("Unity entityHelper is invalid.");
+    resolveAssetName(userData) {
+        return userData?.prefabPath
+            ?? userData?.uiCtrlAssetName
+            ?? "";
     }
 }
 
@@ -20752,13 +24879,6 @@ class UnityEntityHelper {
     }
 }
 
-function createUnityNetworkChannel(channelId, helper, rpcTimeout = 10000) {
-    const networkModule = FLFrameworkLaunch.getModule(NetworkModule);
-    return networkModule.createNetChannel(channelId, helper, rpcTimeout);
-}
-
-const textEncoder = new TextEncoder();
-const textDecoder = new TextDecoder();
 /**
  * 将标准数据包序列化为底层可发送的二进制数据。
  * @param packet 标准数据包。
@@ -20774,7 +24894,11 @@ function packetToJsonArrayBuffer(packet) {
         errorMessage: packet.errorMessage ?? null,
         payload: Array.from(packet.payload)
     });
-    return textEncoder.encode(raw).buffer;
+    const encoded = encodeUtf8(raw);
+    if (encoded.byteOffset === 0 && encoded.byteLength === encoded.buffer.byteLength && encoded.buffer instanceof ArrayBuffer) {
+        return encoded.buffer;
+    }
+    return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
 }
 /**
  * JSON 数据包编解码公共基类。
@@ -20795,7 +24919,7 @@ class JsonNetworkCodecBase {
             type: request.getMessageType(),
             seq: request.getSequence(),
             rpcCallId: request.getRpcCallId(),
-            payload: textEncoder.encode(JSON.stringify(request.message ?? {}))
+            payload: encodeUtf8(JSON.stringify(request.message ?? {}))
         });
     }
     /**
@@ -20804,7 +24928,7 @@ class JsonNetworkCodecBase {
      * @returns 标准数据包。
      */
     decode(data) {
-        const raw = JSON.parse(textDecoder.decode(this.toUint8Array(data)));
+        const raw = JSON.parse(decodeUtf8(this.toUint8Array(data)));
         const sequence = resolveNetMessageSequence(raw.seq, raw.rpcCallId);
         return this.createPacket({
             cmd: raw.cmd,
@@ -20822,7 +24946,7 @@ class JsonNetworkCodecBase {
      * @returns 解析后的响应对象。
      */
     parseBody(packet) {
-        const json = textDecoder.decode(packet.payload);
+        const json = decodeUtf8(packet.payload);
         if (!json) {
             return {
                 errorCode: packet.errorCode ?? 0,
@@ -20830,6 +24954,9 @@ class JsonNetworkCodecBase {
             };
         }
         const body = JSON.parse(json);
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+            throw new FlFrameworkException("Invalid JSON network packet body.");
+        }
         const responseBody = body;
         if (typeof responseBody.errorCode !== "number") {
             responseBody.errorCode = packet.errorCode ?? 0;
@@ -20863,7 +24990,7 @@ class JsonNetworkCodecBase {
             return new Uint8Array(data);
         }
         if (typeof data === "string") {
-            return textEncoder.encode(data);
+            return encodeUtf8(data);
         }
         throw new FlFrameworkException(this._unsupportedPayloadMessage);
     }
@@ -20965,142 +25092,23 @@ class UnityMessageSendHandler {
     }
 }
 
-class UnityUICtrl {
-    _handle;
-    _uiid = 0;
-    _assetName = "";
-    _group = null;
-    _pauseCoveredUICtrl = false;
-    _depthInGroup = 0;
-    constructor(_handle) {
-        this._handle = _handle;
-    }
-    get UIID() {
-        return this._uiid;
-    }
-    get uiCtrlAssetName() {
-        return this._assetName;
-    }
-    get uiHandler() {
-        return this._handle;
-    }
-    get uiGroup() {
-        return this._group;
-    }
-    get depthInGroup() {
-        return this._depthInGroup;
-    }
-    get pauseCoverdUICtrl() {
-        return this._pauseCoveredUICtrl;
-    }
-    onInit(UIID, uiCtrlAssetName, uiGroup, pauseCoverdUiCtrl, isNewInstance, userData) {
-        this._uiid = UIID;
-        this._assetName = uiCtrlAssetName;
-        this._group = uiGroup;
-        this._pauseCoveredUICtrl = pauseCoverdUiCtrl;
-        this._handle.setActive?.(true);
-    }
-    onShow(userData) {
-        this._handle.setActive?.(true);
-    }
-    onRecycle() {
-        this._handle.removeFromParent?.();
-        this._handle.setActive?.(false);
-    }
-    onClose(isShutdown, userData) {
-        this._handle.setActive?.(false);
-        if (isShutdown) {
-            this._handle.removeFromParent?.();
-        }
-    }
-    onPause() {
-    }
-    onResume() {
-    }
-    onCover() {
-    }
-    onUncover() {
-    }
-    onActive(userData) {
-        this._handle.setActive?.(true);
-    }
-    onUpdate(elapseSeconds, realElapseSec) {
-    }
-    onDepthChanged(uiGroupDepth, depthInGroup) {
-        this._depthInGroup = depthInGroup;
-        this._handle.setDepth?.(uiGroupDepth + depthInGroup);
-    }
-}
-
-class UnityUICtrlHelper {
-    _registry;
-    _instantiate;
-    constructor(_registry, _instantiate) {
-        this._registry = _registry;
-        this._instantiate = _instantiate;
-    }
-    instantiateUICtrl(uiCtrlAsset) {
-        return this._instantiate(uiCtrlAsset);
-    }
-    createUICtrl(uiCtrlInstance, uiGroup, userData, context) {
-        const handle = uiCtrlInstance;
-        const resolvedUIID = context?.UIID || this.findUIIDByAssetPath(context?.prefabPath || this.resolveAssetName(userData));
-        const config = resolvedUIID ? this._registry[resolvedUIID] : undefined;
-        const ctrl = config?.ctrlFactory?.(handle, uiGroup, userData);
-        handle.setParent?.(uiGroup.groupHelper.hostRoot ?? null);
-        return ctrl ?? new UnityUICtrl(handle);
-    }
-    releaseUICtrl(uiCtrlAsset, uiCtrlInstance) {
-        uiCtrlInstance.removeFromParent?.();
-        uiCtrlInstance.setActive?.(false);
-    }
-    getUICtrlShowConfig(UIID) {
-        const config = this._registry[UIID];
-        if (!config) {
-            throw new FlFrameworkException(`Missing Unity UI config mapping for UIID ${UIID}.`);
-        }
-        return {
-            bundleName: config.bundleName,
-            prefabPath: config.prefabPath
-        };
-    }
-    findUIIDByAssetPath(assetPath) {
-        for (const [key, config] of Object.entries(this._registry)) {
-            if (config.prefabPath === assetPath) {
-                return Number(key);
-            }
-        }
-        return 0;
-    }
-    resolveAssetName(userData) {
-        return userData?.prefabPath
-            ?? userData?.uiCtrlAssetName
-            ?? "";
+/**
+ * 基于项目侧 Unity hook 的键值存储后端。
+ */
+class UnityStorageBackend extends HookStorageBackend {
+    constructor(hooks, options = {}) {
+        super(hooks, { name: options.name ?? "UnityStorageBackend" });
     }
 }
 
 /**
- * Unity 适配器命名空间。
- * 供项目侧通过 `import { unityAdapter } from "fl-framework"` 统一访问 Unity 宿主桥接能力。
+ * Unity 适配器函数门面。
+ * 这里只保留可直接调用的桥接函数。
  */
 const unityAdapter = {
     bindUnityFrameworkAdapters,
     bootstrapUnityFramework,
-    UnityFrameworkDriver,
-    createUnityNetworkChannel,
-    LogicalAssetAddressResolver,
-    DefaultUnityAssetAddressResolver,
-    ConfigurableUnityAssetBridge,
-    UnityAssetHelper,
-    UnityAssetReleaseBackend,
-    UnityUICtrl,
-    UnityUICtrlHelper,
-    UnityUIGroupHelper,
-    UnityEntity,
-    UnityEntityHelper,
-    UnityEntityGroupHelper,
-    UnityNetworkChannelHelper,
-    UnityJsonNetworkCodec
+    createUnityNetworkChannel
 };
 
-export { ConfigurableUnityAssetBridge, DefaultUnityAssetAddressResolver, index$f as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, Queue, ReferenceCollection, ReferencePool, ReferencePoolInfo, Stack, TypeNamePair, UUIDGenerator, UnityAssetHelper, UnityAssetReleaseBackend, UnityEntity, UnityEntityGroupHelper, UnityEntityHelper, UnityFrameworkDriver, UnityJsonNetworkCodec, UnityNetworkChannelHelper, UnityUICtrl, UnityUICtrlHelper, UnityUIGroupHelper, Variable, index$j as asset, bindUnityFrameworkAdapters, bootstrapUnityFramework, createAssetCacheKey, createLogicalAddress, createUnityNetworkChannel, index$l as event, index$m as fsm, index$2 as helper, index$d as http, index$3 as localization, index$1 as mvvm, index$7 as net, normalizeAssetPath, normalizePackageName, index$i as objectPool, index$e as procedure, index as task, taskInfra, testAsyncTask, index$h as ui, unityAdapter };
+export { AudioModule, ConfigurableUnityAssetBridge, DefaultUnityAssetAddressResolver, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FlFrameworkException, FsmModule, GuideModule, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, StorageModule, TimerModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, UnityAssetHelper, UnityAssetReleaseBackend, UnityEntity, UnityEntityGroupHelper, UnityEntityHelper, UnityFrameworkDriver, UnityJsonNetworkCodec, UnityNetworkChannelHelper, UnityStorageBackend, UnityUICtrl, UnityUICtrlHelper, UnityUIGroupHelper, Variable, VirtualListController, addRuntimeProfilerTraceSink, index$n as asset, index$2 as audio, bindUnityFrameworkAdapters, bootstrapUnityFramework, calculateVirtualListRange, createAssetCacheKey, createLogicalAddress, createUnityNetworkChannel, decodeUtf8, decodeUtf8Pure, index$7 as diagnostics, encodeUtf8, encodeUtf8Pure, index$j as entity, index$p as event, index$q as fsm, getDefaultRuntimeProfilerBootstrapResolver, getUILayerGroupName, index$4 as guide, hasRuntimeProfilerTraceSinks, index$1 as helper, index$h as http, index$8 as localization, index$c as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$5 as redDot, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, resetUtf8NativeCodecCache, resolveBootstrappedRuntimeProfiler, setDefaultRuntimeProfilerBootstrapResolver, index$6 as storage, index as task, taskInfra, index$3 as timer, index$l as ui, unityAdapter, upsertRuntimeProfilerResourceAttribution, utf8ByteLength };

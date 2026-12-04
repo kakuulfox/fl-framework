@@ -34,6 +34,10 @@ export default function (tsConfigPath: string) {
         }
     });
     CS.UnityEditor.EditorUtility.ClearProgressBar();
+    const errorCount = allDiagnostics.filter(d => d.category === ts.DiagnosticCategory.Error).length;
+    if (errorCount > 0) {
+        throw new Error(`TypeScript compile failed with ${errorCount} error(s).`);
+    }
 }
 
 export function watch(tsConfigPath, onFileChanged = (name: string, text: string) => { }) {

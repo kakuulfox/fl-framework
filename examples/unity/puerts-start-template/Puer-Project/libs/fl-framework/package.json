@@ -1,0 +1,50 @@
+{
+  "name": "fl-framework",
+  "version": "1.3.0",
+  "description": "Engine-agnostic TypeScript game framework core (Unity profile)",
+  "type": "module",
+  "sideEffects": [
+    "./full.mjs",
+    "./full.min.mjs"
+  ],
+  "main": "./fl-framework.mjs",
+  "module": "./fl-framework.mjs",
+  "types": "./fl-framework.d.ts",
+  "exports": {
+    ".": {
+      "types": "./fl-framework.d.ts",
+      "import": "./fl-framework.mjs",
+      "default": "./fl-framework.mjs"
+    },
+    "./mvvm": {
+      "types": "./mvvm.d.ts",
+      "import": "./mvvm.mjs",
+      "default": "./mvvm.mjs"
+    },
+    "./protobuf": {
+      "types": "./protobuf.d.ts",
+      "import": "./protobuf.mjs",
+      "default": "./protobuf.mjs"
+    },
+    "./profiler": {
+      "types": "./profiler.d.ts",
+      "import": "./profiler.mjs",
+      "default": "./profiler.mjs"
+    },
+    "./hot-update": {
+      "types": "./hot-update.d.ts",
+      "import": "./hot-update.mjs",
+      "default": "./hot-update.mjs"
+    },
+    "./minigame": {
+      "types": "./minigame.d.ts",
+      "import": "./minigame.mjs",
+      "default": "./minigame.mjs"
+    },
+    "./full": {
+      "types": "./full.d.ts",
+      "import": "./full.mjs",
+      "default": "./full.mjs"
+    }
+  }
+}

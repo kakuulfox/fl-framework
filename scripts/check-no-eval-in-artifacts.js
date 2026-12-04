@@ -5,7 +5,9 @@ const repoRoot = path.resolve(__dirname, "..");
 const DEFAULT_SCAN_TARGETS = [
     path.join(repoRoot, "dist"),
     path.join(repoRoot, "examples", "cocos", "cocos-start-template", "libs", "fl-framework"),
-    path.join(repoRoot, "examples", "godot", "godot-start-template", "libs", "fl-framework")
+    path.join(repoRoot, "examples", "godot", "godot-start-template", "libs", "fl-framework"),
+    path.join(repoRoot, "examples", "unity", "puerts-start-template", "Puer-Project", "libs", "fl-framework"),
+    path.join(repoRoot, "examples", "unity", "puerts-start-template", "Assets", "Samples", "TSBehaviour", "Resources", "vendor")
 ];
 const DYNAMIC_CODEGEN_PATTERNS = [
     { label: "eval()", regex: /\beval\s*\(/g },

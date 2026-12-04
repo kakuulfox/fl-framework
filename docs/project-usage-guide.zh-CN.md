@@ -1,28 +1,40 @@
 ﻿# FL-Framework 项目接入与使用指南
-> 更新时间：2026-04-09
+> 更新时间：2026-12-04（对应版本 `v1.3.0`）
 > 适用对象：项目组、业务开发、接入同学
 
 ## 1. 框架定位
-`fl-framework` 是一个与具体引擎解耦的 TypeScript 游戏框架。
+`fl-framework` 是一个与具体引擎解耦的商业级 TypeScript 游戏框架（全量开启 `strictNullChecks: true`，100% 零 `eval` / `Function` 动态代码生成）。
 
 目标只有三件事：
-- 业务逻辑尽量不直接耦合 Cocos / Unity / Godot
-- 通过适配器桥接不同引擎能力
-- 对项目侧始终提供统一导入方式
+- 业务逻辑与通用系统尽量不直接耦合 Cocos / Unity / Godot / 小游戏宿主
+- 通过隔离构建 Profile 与适配器桥接不同引擎及平台能力
+- 对项目侧始终提供统一主入口 + 按需子路径导入方式
 
 ```ts
-import { xxx } from "fl-framework";
+import { FLFrameworkLaunch, asset, ui, Entity, net, timer, audio, storage } from "fl-framework";
+import { installMiniGameAdapters } from "fl-framework/minigame";
+import { protobuf } from "fl-framework/protobuf";
 ```
 
 项目侧不应该依赖 `src/**` 这样的内部源码路径。
-最终给项目组的是构建产物：`.js/.min.js + .d.ts + docs/api`，不是源码目录。
+最终给项目组的是构建产物：单文件 `.mjs/.min.mjs`、模块化摇树目录 `esm/`、纯净 `.d.ts` 与 `docs/api`。
 
-## 2. 推荐导入方式
-推荐：
+## 2. 推荐导入方式与按需子路径
+推荐主包导入：
 
 ```ts
-import { FLFrameworkLaunch, asset, ui, Entity, net, procedure, task, taskInfra } from "fl-framework";
+import { FLFrameworkLaunch, asset, ui, Entity, net, procedure, task, taskInfra, timer, audio, storage, database, redDot, guide } from "fl-framework";
 ```
+
+重型或平台专属扩展统一走按需子路径（不引入不占首包体积）：
+- `fl-framework/mvvm`：响应式 `observable` / `computed` / `autorun` 数据绑定
+- `fl-framework/protobuf`：基于 `protobufjs/light` + 纯闭包反射编解码器（零 `Function()`，微信/抖音小游戏直接过审）
+- `fl-framework/profiler`：游戏内性能监控 HUD、详情面板与宿主采集桥接
+- `fl-framework/hot-update`：热更新清单比对、分片校验、回滚与 Cocos 原生/JS 后端
+- `fl-framework/minigame`：微信 / 抖音 / 支付宝 / 快游戏一键适配（HTTP、多实例 SocketTask、StorageSync、生命周期与内存告警联动）
+- `fl-framework/full`：聚合全部子包的一体化兼容入口
+
+若下游工程使用 Rollup / Vite / Webpack 等现代打包器，`package.json` 中的 `"bundler"` 条件会自动命中 `esm/` 模块化产物目录，实现函数/枚举级极致摇树。
 
 如果要使用基础任务设施，推荐优先从 `taskInfra` 获取，而不是继续把所有异步设施都放在 `task` 语义下：
 
@@ -56,20 +68,24 @@ import { UIModule } from "fl-framework/src/ui/ui-module";
 - [adapter-public-export-surface.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-public-export-surface.zh-CN.md)
 
 ## 3. 项目侧常用模块
-项目组通常会直接使用这些模块：
-- `FLFrameworkLaunch`：模块获取、统一更新、统一关闭
-- `asset`：资源加载
-- `ui`：UI 打开、关闭、分组、回收
-- `Entity`：实体显示、隐藏、分组、回收
-- `net`：网络通道、连接、RPC、消息分发
-- `http`：HTTP 请求
-- `fsm`：有限状态机
-- `procedure`：全局流程
-- `task`：业务任务模块
-- `taskInfra`：异步任务队列、任务池、代理任务等基础设施
-- `localization`：本地化
-- `objectPool`：对象池
-- `mvvm`：数据绑定
+项目组通常会直接使用这些核心模块（均位于主入口 `fl-framework`）：
+- `FLFrameworkLaunch`：模块获取、优先级更新、统一关闭
+- `event`：池化事件总线（支持返回幂等 `dispose` 闭包与 `unsubscribeByOwner(this)` 批量解绑）
+- `timer`：支持暂停、分组倍速（`timeScale`）、不受缩放时钟、`countdown` 与 `waitSeconds` 的帧定时器
+- `audio`：5 总线混音（`Master`/`BGM`/`SFX`/`Voice`/`UI`）、BGM 压栈交叉淡入淡出、语音自动闪避（Ducking）、SFX 冷却与并发优先级淘汰
+- `asset`：`O(1)` 引用计数、作用域持有（`FLAssetScope`）、低内存清理与泄漏诊断
+- `ui`：五层 UI 栈、弹窗队列、模态/截图冻结协调器，以及支持多列网格与不定高的 `VirtualListController`
+- `Entity`（别名 `entity`）：实体分组、父子挂载、对象池复用与资源作用域管理
+- `net`：WebSocket 与字节流通道（`LengthPrefixedPacketFramer`）、`sequence` RPC、心跳与重连策略
+- `http`：去重、重试、取消与带容量上限的 FIFO 响应缓存（`maxCacheEntries`）
+- `storage`：按 `global` / `account` / `role` 隔离的 KV 与 JSON 持久化及版本迁移
+- `database`：只读强类型配置表（主键与二级索引快速查询）
+- `redDot`：脏标记冒泡的层级红点树
+- `guide`：步骤化条件门控新手引导状态机
+- `fsm` / `procedure`：有限状态机与全局流程编排
+- `task` / `taskInfra`：业务任务模块与异步任务队列/任务池基础设施
+- `localization`：多语言回退链、占位符格式化与异步词表源
+- `objectPool`：`O(1)` 键索引对象池
 
 补充建议：
 - 新项目如果是在写任务模块逻辑，优先使用 `task`
@@ -657,8 +673,60 @@ networkModule.reconnectPolicy = {
 - [unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md)
 - [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md)
 
-## 12. 总结
+## 12. v1.3 常用新能力速查
+
+### 12.1 事件自动解绑（`dispose` 与 `unsubscribeByOwner`）
+```ts
+const dispose = eventModule.subscribe(PlayerAttrChangedEventArgs.EVENT_ID, this.onAttrChanged, this);
+// 方式一：单条幂等解绑
+dispose();
+// 方式二：在 UI / Entity 的 onClose / onHide 中按 owner 一键清理全部监听
+eventModule.unsubscribeByOwner(this);
+```
+
+### 12.2 多列网格与不定高虚拟列表（`VirtualListController`）
+```ts
+// 4 列背包网格
+const frame = bagList.render({
+  scrollOffset,
+  viewportSize: 640,
+  itemSize: 120,
+  columns: 4,
+  rowGap: 12,
+  columnGap: 12,
+  crossItemSize: 120,
+  paddingStart: 16,
+  paddingEnd: 16
+});
+
+// 聊天面板不定高列表（内部自动维护 Float64Array 前缀和 + 二分查找）
+const chatFrame = chatList.render({
+  scrollOffset,
+  viewportSize: 500,
+  itemSize: 64,
+  itemSizeResolver: (index) => messageHeights[index]
+});
+```
+
+### 12.3 微信 / 抖音 / 支付宝 / 快游戏一键适配（`fl-framework/minigame`）
+在 Cocos 小游戏或独立小游戏入口启动阶段调用一次即可接管 HTTP、WebSocket（多实例 `SocketTask`）、`StorageSync` 与前后台暂停/低内存清理：
+
+```ts
+import { installMiniGameAdapters, createMiniGameSocketFactory } from "fl-framework/minigame";
+
+const mg = installMiniGameAdapters({
+  bindLifecycle: { pauseTimersOnHide: true }
+});
+// 创建网络通道时传入 createMiniGameSocketFactory() 即可支持多通道并发连接
+```
+
+### 12.4 Godot 输入返回关闭、异步线程加载与节点资源作用域
+- ESC / 手柄返回 / Android Back 统一关闭最上层可关闭界面：`closeTopmostResponsiveGodotUI({ uiModule, trigger: "cancel" })`
+- 大场景无卡顿后台加载：`new GodotResourceLoaderAssetBridge({ useThreadedLoad: true })`
+- 节点级动态贴图自动释放（兼容对象池 `remove_child`，仅在 `queue_free` 销毁时释放）：`godotAssetHelper.assignAssetToNode(assetKey, spriteNode, { slot: "icon" })`
+
+## 13. 总结
 项目侧最重要的三条约束不变：
-1. 只从 `fl-framework` 单入口导入
-2. 业务层只传统一语义，不直接处理引擎差异
-3. 资源、UI、Entity、网络问题优先走框架公开诊断面排查
+1. 只从 `fl-framework`（及官方子路径 `fl-framework/<subpath>`）导入，不耦合源码目录
+2. 业务层只传统一逻辑语义（逻辑地址、语义 UI 层级、通道与事件契约），引擎与平台差异交由 Profile 适配层承接
+3. 资源、UI、Entity、音频、定时器与网络问题优先走框架公开诊断快照面排查

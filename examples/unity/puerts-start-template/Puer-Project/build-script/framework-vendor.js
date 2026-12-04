@@ -1,7 +1,11 @@
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
+const puerProjectRoot = path.resolve(__dirname, "..");
 const resourcesRoot = path.join(__dirname, "../../Assets/Samples/TSBehaviour/Resources");
+const localLibsFrameworkRoot = path.join(puerProjectRoot, "libs", "fl-framework");
+const BUNDLE_BASE_NAMES = ["fl-framework", "mvvm", "protobuf", "profiler", "hot-update", "minigame", "full"];
 
 /**
  * 获取 Unity 示例的 Resources 根目录。
@@ -12,42 +16,148 @@ function getResourcesRoot() {
 }
 
 /**
- * 同步 Unity profile 的 `fl-framework` 运行时产物到示例目录。
- * 会把 `protobufjs` 裸模块导入改写成本地 shim，适配当前 `DefaultLoader`。
+ * 生成稳定 Unity DefaultImporter `.meta` 文件（若已存在则保留原 GUID）。
+ * @param {string} assetFilePath 资源文件绝对路径。
+ */
+function ensureUnityDefaultMeta(assetFilePath) {
+    const metaPath = `${assetFilePath}.meta`;
+    if (fs.existsSync(metaPath)) {
+        return;
+    }
+
+    const relativeSeed = path.relative(path.resolve(puerProjectRoot, ".."), assetFilePath).replace(/\\/g, "/");
+    const guid = crypto.createHash("md5").update(`fl-framework-unity:${relativeSeed}`).digest("hex");
+    const metaContent = [
+        "fileFormatVersion: 2",
+        `guid: ${guid}`,
+        "DefaultImporter:",
+        "  externalObjects: {}",
+        "  userData: ",
+        "  assetBundleName: ",
+        "  assetBundleVariant: ",
+        ""
+    ].join("\n");
+    fs.writeFileSync(metaPath, metaContent, "utf8");
+}
+
+/**
+ * 写入示例工程本地 `libs/fl-framework/package.json` 描述清单。
+ * @param {string} version 框架版本号。
+ */
+function writeLocalFrameworkPackageJson(version) {
+    const manifest = {
+        name: "fl-framework",
+        version,
+        description: "Engine-agnostic TypeScript game framework core (Unity profile)",
+        type: "module",
+        sideEffects: ["./full.mjs", "./full.min.mjs"],
+        main: "./fl-framework.mjs",
+        module: "./fl-framework.mjs",
+        types: "./fl-framework.d.ts",
+        exports: {
+            ".": {
+                types: "./fl-framework.d.ts",
+                import: "./fl-framework.mjs",
+                default: "./fl-framework.mjs"
+            },
+            "./mvvm": {
+                types: "./mvvm.d.ts",
+                import: "./mvvm.mjs",
+                default: "./mvvm.mjs"
+            },
+            "./protobuf": {
+                types: "./protobuf.d.ts",
+                import: "./protobuf.mjs",
+                default: "./protobuf.mjs"
+            },
+            "./profiler": {
+                types: "./profiler.d.ts",
+                import: "./profiler.mjs",
+                default: "./profiler.mjs"
+            },
+            "./hot-update": {
+                types: "./hot-update.d.ts",
+                import: "./hot-update.mjs",
+                default: "./hot-update.mjs"
+            },
+            "./minigame": {
+                types: "./minigame.d.ts",
+                import: "./minigame.mjs",
+                default: "./minigame.mjs"
+            },
+            "./full": {
+                types: "./full.d.ts",
+                import: "./full.mjs",
+                default: "./full.mjs"
+            }
+        }
+    };
+    fs.writeFileSync(
+        path.join(localLibsFrameworkRoot, "package.json"),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+        "utf8"
+    );
+}
+
+/**
+ * 同步 Unity profile 的 `fl-framework` 全量产物与按需子包到 `Puer-Project/libs/fl-framework` 及 `Resources/vendor`。
+ * 自动注入 `TextEncoder` / `TextDecoder` 兼容层，使 PuerTS `DefaultLoader` 开箱可运行。
  */
 function syncUnityFrameworkVendor() {
     const repositoryRoot = path.resolve(__dirname, "../../../../..");
-    const unityRuntimeFile = path.join(repositoryRoot, "dist/profiles/unity/fl-framework.mjs");
-    const vendorDirectory = path.join(resourcesRoot, "vendor");
+    const unityProfileDir = path.join(repositoryRoot, "dist/profiles/unity");
+    const rootPackageJsonPath = path.join(repositoryRoot, "package.json");
+    const sourceRoot = fs.existsSync(path.join(unityProfileDir, "fl-framework.mjs"))
+        ? unityProfileDir
+        : localLibsFrameworkRoot;
 
-    if (!fs.existsSync(unityRuntimeFile)) {
-        throw new Error(`Missing Unity profile runtime: ${unityRuntimeFile}`);
+    if (!fs.existsSync(path.join(sourceRoot, "fl-framework.mjs"))) {
+        throw new Error(`Missing Unity profile runtime in ${unityProfileDir} (run "npm run build-script:unity" or "npm run build-script:release" first).`);
     }
 
+    ensureDirectory(localLibsFrameworkRoot);
+    if (sourceRoot !== localLibsFrameworkRoot) {
+        for (const baseName of BUNDLE_BASE_NAMES) {
+            for (const ext of ["mjs", "min.mjs", "d.ts"]) {
+                const fileName = `${baseName}.${ext}`;
+                fs.copyFileSync(path.join(sourceRoot, fileName), path.join(localLibsFrameworkRoot, fileName));
+            }
+        }
+        fs.copyFileSync(
+            path.join(sourceRoot, "fl-framework.internal.d.ts"),
+            path.join(localLibsFrameworkRoot, "fl-framework.internal.d.ts")
+        );
+        let version = "1.3.0";
+        if (fs.existsSync(rootPackageJsonPath)) {
+            try {
+                version = JSON.parse(fs.readFileSync(rootPackageJsonPath, "utf8")).version || version;
+            } catch {
+                // Keep fallback version.
+            }
+        }
+        writeLocalFrameworkPackageJson(version);
+    }
+
+    const vendorDirectory = path.join(resourcesRoot, "vendor");
     ensureDirectory(vendorDirectory);
 
-    const patchedRuntime = fs
-        .readFileSync(unityRuntimeFile, "utf8")
-        .replace(
-            "import * as protobufjs from 'protobufjs';",
-            "import './text-encoding-shim';\nimport * as protobufjs from './protobufjs';"
-        )
-        .replace(
-            "import * as protobufjs from './protobufjs';",
-            "import * as protobufjs from './protobufjs';"
-        );
+    const shimPath = path.join(vendorDirectory, "text-encoding-shim.mjs");
+    fs.writeFileSync(shimPath, createTextEncodingShim(), "utf8");
+    ensureUnityDefaultMeta(shimPath);
 
-    fs.writeFileSync(path.join(vendorDirectory, "fl-framework.mjs"), patchedRuntime, "utf8");
-    fs.writeFileSync(
-        path.join(vendorDirectory, "protobufjs.mjs"),
-        "const protobufjs = {};\nexport default protobufjs;\n",
-        "utf8"
-    );
-    fs.writeFileSync(
-        path.join(vendorDirectory, "text-encoding-shim.mjs"),
-        createTextEncodingShim(),
-        "utf8"
-    );
+    const protobufStubPath = path.join(vendorDirectory, "protobufjs.mjs");
+    fs.writeFileSync(protobufStubPath, "const protobufjs = {};\nexport default protobufjs;\n", "utf8");
+    ensureUnityDefaultMeta(protobufStubPath);
+
+    for (const baseName of BUNDLE_BASE_NAMES) {
+        const rawSource = fs.readFileSync(path.join(localLibsFrameworkRoot, `${baseName}.mjs`), "utf8");
+        const normalized = rawSource.startsWith("import './text-encoding-shim';")
+            ? rawSource
+            : `import './text-encoding-shim';\n${rawSource}`;
+        const targetMjsPath = path.join(vendorDirectory, `${baseName}.mjs`);
+        fs.writeFileSync(targetMjsPath, normalized, "utf8");
+        ensureUnityDefaultMeta(targetMjsPath);
+    }
 }
 
 /**
@@ -192,6 +302,7 @@ if (typeof globalScope.TextDecoder === "undefined") {
 }
 
 module.exports = {
+    BUNDLE_BASE_NAMES,
     ensureDirectory,
     getResourcesRoot,
     syncUnityFrameworkVendor

@@ -1,0 +1,90 @@
+# CNB (https://cnb.cool) 云原生持续集成与发版流水线配置
+master:
+  push:
+    - docker:
+        image: node:20
+      stages:
+        - name: install dependencies
+          script: |
+            npm ci
+            npm --prefix examples/godot/godot-start-template ci
+            npm --prefix examples/unity/puerts-start-template/Puer-Project ci
+        - name: static & strict typecheck gates
+          script: |
+            npm run check:jsdoc
+            npm run check:adapter
+            node scripts/check-mojibake.js
+            npm run typecheck
+            npm run typecheck:test
+        - name: regression test suite
+          script: npm run test:regression
+        - name: multi-profile release build & zero-eval gate
+          script: |
+            npm run build-script:release
+            npm run check:no-eval
+            node scripts/check-release-profile-package.cjs --require-dist
+        - name: cocos / godot / unity template gates
+          script: |
+            npm run check:cocos-template
+            npm run build:godot-template-js
+            npm run check:godot-template
+            npm run check:godot-commercial
+            npm run build:unity-template-ts
+            npm run check:unity-template
+
+  pull_request:
+    - docker:
+        image: node:20
+      stages:
+        - name: install dependencies
+          script: |
+            npm ci
+            npm --prefix examples/godot/godot-start-template ci
+            npm --prefix examples/unity/puerts-start-template/Puer-Project ci
+        - name: static & strict typecheck gates
+          script: |
+            npm run check:jsdoc
+            npm run check:adapter
+            node scripts/check-mojibake.js
+            npm run typecheck
+            npm run typecheck:test
+        - name: regression test suite
+          script: npm run test:regression
+        - name: multi-profile release build & template gates
+          script: |
+            npm run build-script:release
+            npm run check:no-eval
+            node scripts/check-release-profile-package.cjs --require-dist
+            npm run check:cocos-template
+            npm run build:godot-template-js
+            npm run check:godot-template
+            npm run check:godot-commercial
+            npm run build:unity-template-ts
+            npm run check:unity-template
+
+v*:
+  tag_push:
+    - docker:
+        image: node:20
+      stages:
+        - name: install dependencies
+          script: |
+            npm ci
+            npm --prefix examples/godot/godot-start-template ci
+            npm --prefix examples/unity/puerts-start-template/Puer-Project ci
+        - name: full release build & verification
+          script: |
+            npm run typecheck
+            npm run typecheck:test
+            npm run test:regression
+            npm run build-script:release
+            npm run check:no-eval
+            node scripts/check-release-profile-package.cjs --require-dist
+            npm run check:cocos-template
+            npm run check:godot-commercial
+            npm run build:unity-template-ts
+            npm run check:unity-template
+        - name: pack npm release tarball
+          script: |
+            npm pack
+            ls -lh fl-framework-*.tgz dist/profiles/manifest.json

@@ -1,1 +1,1 @@
-export * from "../../../../../../dist/profiles/unity/fl-framework";
+export * from "../../libs/fl-framework/fl-framework";

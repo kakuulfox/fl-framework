@@ -1,6 +1,6 @@
 {
     "name": "fl-framework",
-    "version": "1.2.2",
+    "version": "1.3.0",
     "description": "Engine-agnostic TypeScript game framework core",
     "main": "./dist/fl-framework.mjs",
     "module": "./dist/esm/src/entries/fl-framework.cocos.mjs",
@@ -286,7 +286,9 @@
         "test:regression": "node scripts/run-regression-tests.js",
         "docs:api": "node scripts/run-typedoc-api.js",
         "docs:all": "npm run docs:api",
-        "check:godot-template": "node scripts/check-godot-start-template-integration.js"
+        "check:godot-template": "node scripts/check-godot-start-template-integration.js",
+        "build:unity-template-ts": "npm --prefix examples/unity/puerts-start-template/Puer-Project run build:ts",
+        "check:unity-template": "node scripts/check-unity-start-template-integration.js"
     },
     "author": "guzhu",
     "license": "MIT",

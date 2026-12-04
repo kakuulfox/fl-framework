@@ -1,12 +1,12 @@
 import {
-    Entity,
     UnityAssetHelper,
+    UnityEntityGroupHelper,
     UnityEntityHelper,
     UnityFrameworkContext,
     UnityFrameworkDriver,
     UnityUICtrlHelper,
+    UnityUIGroupHelper,
     asset,
-    unityAdapter,
     type UnityAssetBridge,
     type UnityAssetAddressResolver,
     type UnityEntityHandle,
@@ -214,21 +214,21 @@ function bootstrapUnityExampleFramework(bindTo: UnityTsBehaviour): UnityExampleF
     const popupRoot = ensureChildGameObject(uiRoot.transform, "FL.PopupRoot");
     const entityRoot = ensureChildGameObject(bindTo.transform, "FL.EntityRoot");
 
-    const assetHelper = new unityAdapter.UnityAssetHelper({
+    const assetHelper = new UnityAssetHelper({
         bridge: new UnityExampleResourcesAssetBridge(),
         addressResolver: new UnityExampleResourcesAddressResolver()
     });
-    const uiCtrlHelper = new unityAdapter.UnityUICtrlHelper(DEMO_UI_CONFIGS, () => createHandle("FL.UIInstance"));
-    const entityHelper = new unityAdapter.UnityEntityHelper(DEMO_ENTITY_PREFABS, () => createHandle("FL.EntityInstance"));
+    const uiCtrlHelper = new UnityUICtrlHelper(DEMO_UI_CONFIGS, () => createHandle("FL.UIInstance"));
+    const entityHelper = new UnityEntityHelper(DEMO_ENTITY_PREFABS, () => createHandle("FL.EntityInstance"));
     const driver = new UnityFrameworkDriver();
 
     const framework = driver.bootstrap({
         assetHelper,
         uiCtrlHelper,
         entityHelper,
-        uiGroupHelper: new unityAdapter.UnityUIGroupHelper(uiRoot),
-        popupGroupHelper: new unityAdapter.UnityUIGroupHelper(popupRoot),
-        entityGroupHelper: new unityAdapter.UnityEntityGroupHelper(entityRoot)
+        uiGroupHelper: new UnityUIGroupHelper(uiRoot),
+        popupGroupHelper: new UnityUIGroupHelper(popupRoot),
+        entityGroupHelper: new UnityEntityGroupHelper(entityRoot)
     });
 
     void runAssetSmokeTest(framework.assetModule);

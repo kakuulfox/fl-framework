@@ -16,10 +16,10 @@ if (globalThis.CS == null) {
     };
 }
 
+syncUnityFrameworkVendor();
 require("./@puer/tsc").compileTS(path.join(__dirname, "../tsconfig.json"));
 
 syncCompiledOutput();
-syncUnityFrameworkVendor();
 fs.rmSync(outputRoot, { recursive: true, force: true });
 
 /**

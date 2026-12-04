@@ -1,187 +1,101 @@
-# fl-framework
+# fl-framework (v1.3.0)
 
-Engine-agnostic TypeScript game framework core for projects that want shared gameplay/runtime logic with engine-specific adapters layered on top.
+Engine-agnostic TypeScript game framework core with commercial-grade adapters for **Cocos Creator**, **Godot (GodotJS)**, **Unity (PuerTS)**, and **MiniGame** hosts (WeChat / Douyin / Alipay / QuickGame).
 
 ## Positioning
 
-`fl-framework` is the reusable core layer of a game/application runtime. It is intended to keep business logic, state flow, messaging, and common runtime services in plain TypeScript, while delegating engine details such as asset loading, prefab instantiation, UI mounting, entity creation, and socket/platform specifics to adapter helpers.
+`fl-framework` keeps gameplay flow, UI/entity lifecycles, asset ownership, networking, audio, timers, storage, red-dot, guide, and configuration tables in pure, strictly typed TypeScript (`strictNullChecks: true`), while delegating engine-specific rendering, node trees, resource loading, and platform I/O to isolated adapter profiles and on-demand subpath bundles.
 
-Public exports are centered on `src/fl-framework.ts`, which exposes the framework core plus feature namespaces such as `event`, `fsm`, `procedure`, `asset`, `ui`, `Entity`, `net`, `http`, `localization`, and `mvvm`.
+Downstream projects consume a clean public surface without coupling to internal `src/**` paths:
 
-Network-related advanced extension points are now also grouped under `net.adapter`, so engine adapters and protocol extensions can depend on a clearer low-level boundary instead of scattering direct dependencies across internal network implementation types.
+```ts
+import { FLFrameworkLaunch, ui, Entity, asset, event, timer, audio, storage, net } from "fl-framework";
+import { installMiniGameAdapters } from "fl-framework/minigame";
+import { protobuf } from "fl-framework/protobuf";
+import { observable, makeObservable } from "fl-framework/mvvm";
+import { installRuntimeProfiler } from "fl-framework/profiler";
+import { HotUpdateModule } from "fl-framework/hot-update";
+```
 
-## Modules
+## Core & Subpath Architecture
 
-The top-level package currently includes these module areas:
+### Core Modules (`fl-framework`)
 
-| Module | Location | Purpose |
+| Namespace / Export | Location | Purpose |
 | --- | --- | --- |
-| Base/Core | `src/base` | Module lifecycle, launch flow, reference pool, shared runtime primitives |
-| Event | `src/event` | Event subscription, dispatch, and event args |
-| FSM | `src/fsm` | Finite state machine support |
-| Procedure | `src/procedure` | Procedure flow built on FSM |
-| Task | `src/task` | Async task orchestration utilities |
-| Asset | `src/asset` | Engine-agnostic asset loading abstractions |
-| Object Pool | `src/object-pool` | Reusable object pool support |
-| Entity | `src/entity` | Entity grouping, lifecycle, and creation flow |
-| UI | `src/ui` | UI grouping, open/close flow, and display config |
-| Network | `src/network` | Channels, handlers, sockets, request/response flow, decorators |
-| HTTP | `src/http` | HTTP request abstractions |
-| Localization | `src/localization` | Language enum, localization module, helper hook |
-| MVVM | `src/mvvm` | Reactive MVVM-facing APIs |
-| Helper | `src/helper` | Shared helpers such as zip support |
-| Util | `src/util` | Queue, stack, linked list, UUID, and similar utilities |
+| `FLFrameworkLaunch` | `src/base` | Module registry, priority-ordered `update(dt, realDt)`, and deterministic `shutdown()` |
+| `event` | `src/event` | Pooled event bus with idempotent disposer return, `unsubscribeByOwner(owner)`, and `tryUnsubscribe` |
+| `fsm` / `procedure` | `src/fsm`, `src/procedure` | Zero-allocation finite state machine and application procedure flow |
+| `task` / `taskInfra` | `src/task`, `src/base` | Task agents, pools, and cancelable/retryable `FLAsyncTaskQueue` |
+| `timer` | `src/timer` | Frame-driven `TimerModule` supporting pause/resume, group `timeScale`, unscaled clock, `countdown`, and `waitSeconds` |
+| `audio` | `src/audio` | Cross-engine 5-bus mixer (`Master`/`BGM`/`SFX`/`Voice`/`UI`), BGM stack & crossfade, voice ducking, SFX cooldown/priority eviction |
+| `asset` | `src/asset` | `O(1)` ref-counted asset/bundle ownership, scoped retention (`FLAssetScope`), low-memory cleanup, and leak diagnostics |
+| `objectPool` | `src/object-pool` | `O(1)` keyed reusable instance pools with capacity/expire eviction |
+| `ui` | `src/ui` | 5-layer UI stack (`Page`/`HUD`/`Popup`/`Overlay`/`Toast`), popup queue, modal/freeze coordinators, and multi-column/variable-size `VirtualListController` |
+| `Entity` (`entity`) | `src/entity` | Entity grouping, hierarchy attach/detach, pooled instantiation, and scoped asset retention |
+| `net` | `src/network` | WebSocket & stream channels (`LengthPrefixedPacketFramer`), `Notify`/`Request`/`Response`/`Push` RPC with `sequence`, timeout, heartbeat, and reconnect policy |
+| `http` | `src/http` | Transport-pluggable HTTP client with request deduplication, retry, abort, and bounded FIFO response cache |
+| `storage` | `src/storage` | Scoped KV & JSON storage (`global` / `account` / `role`) with schema migration hooks |
+| `database` | `src/database` | Read-only typed configuration table registry (`ConfigTable` / `DatabaseModule`) with primary & secondary index queries |
+| `redDot` | `src/red-dot` | Dirty-propagating hierarchical red-dot tree with leaf providers and batch evaluation |
+| `guide` | `src/guide` | Step-based beginner/feature tutorial state machine with condition gates and persistence |
+| `localization` | `src/localization` | Multi-language lookup, fallback chain, positional/named formatting, and async remote/JSON sources |
+| `diagnostics` | `src/diagnostics` | Runtime diagnostics snapshots and zero-overhead `hasRuntimeProfilerTraceSinks()` trace hooks |
 
-## Install
+### On-Demand Subpath Entries
+
+Heavy or platform-specific extensions are split into zero-bloat subpaths across every profile:
+
+| Subpath | Minified Size | Highlights |
+| --- | --- | --- |
+| `fl-framework/mvvm` | ~64.6 KB | Reactive `observable` / `computed` / `autorun` / `ViewModel` bindings (zero `new Function`) |
+| `fl-framework/protobuf` | ~74.3 KB | `protobufjs/light` + pure-closure reflection codec (**0 `eval` / 0 `Function`**, 100% MiniGame audit-safe) |
+| `fl-framework/profiler` | ~38 KB | In-game HUD & detail profiler panel, render/memory host adapters, and diagnostic bundle sinks |
+| `fl-framework/hot-update` | ~22–35 KB | Manifest diffing, chunked download/verify, rollback protection, and Cocos native/JS hot-update backends |
+| `fl-framework/minigame` | ~7.8 KB | Cross-host (`wx`/`tt`/`my`/`qg`) HTTP `RequestTask`, `SocketTask` multi-instance WS, `StorageSync`, and lifecycle/memoryWarning binder |
+| `fl-framework/full` | All-in-one | Convenience entry aggregating core + all subpaths |
+
+## Build Profiles & Extreme Tree-Shaking
 
 ```bash
 npm install
-```
-
-This installs TypeScript, Gulp, TypeDoc, `protobufjs`, and the rest of the package dependencies used by the framework build pipeline.
-
-## Build
-
-```bash
-npm run build
-```
-
-Runs `tsc` and performs the plain TypeScript build.
-
-```bash
-npm run build-script
-```
-
-Runs the release build pipeline defined in `gulpfile.js`. This flow compiles sources into `build/`, bundles `dist/fl-framework.mjs`, creates `dist/fl-framework.min.mjs`, emits `dist/fl-framework.d.ts`, and regenerates API docs.
-
-Profile-specific artifacts are also preserved under `dist/profiles/<profile>/`, while the latest built profile is mirrored back to the root `dist/` directory for package publishing compatibility.
-
-```bash
 npm run build-script:release
 ```
 
-Builds `core`, `unity`, `godot`, `all`, and `cocos` sequentially, preserves all profile outputs under `dist/profiles/`, and restores the root `dist/` directory to the default `cocos` profile at the end.
+`build-script:release` sequentially builds all 5 isolated profiles (`core -> unity -> godot -> all -> cocos`), restoring root `dist/` to `cocos` and writing SHA-256 metadata to `dist/profiles/manifest.json`:
 
-When using the release build, a machine-readable manifest is also emitted at `dist/profiles/manifest.json`, including file sizes and `sha256` hashes for each profile's main artifacts plus the current root `dist/` publish artifacts.
+- **Single-file ESM bundles** (`fl-framework.mjs`, `fl-framework.min.mjs` + subpath `.mjs`/`.min.mjs`) for engine `import-map` or `Resources` loaders.
+- **Modular ESM directory** (`dist/profiles/<profile>/esm/**`), wired to the `"bundler"` condition in `package.json` with `/*#__PURE__*/` annotations (downstream Rollup/Vite importing `{ UIKind }` shakes down to **37 bytes**).
+- **Pure isolated `.d.ts` bundles** per profile — zero `cc`, `declare module "godot"`, DOM, or Node global type leaks (`--lib ES2022 --types [] --strict --skipLibCheck false` clean).
 
-## Docs
+## Verification Gates & CI
 
-```bash
-npm run docs:api
-```
-
-Generates API documentation with TypeDoc into `docs/api`.
+Automated continuous integration is configured in `.cnb.yml` for CNB (`https://cnb.cool/godmud-2026/fl-framework`):
 
 ```bash
-npm run docs:all
+npm run check:jsdoc             # Public interface JSDoc gate
+npm run check:adapter           # Adapter public export surface gate
+npm run typecheck               # Strict library typecheck (strictNullChecks: true)
+npm run typecheck:test          # Strict regression test suite typecheck
+npm run test:regression         # 200+ runtime & v2 optimization regression tests
+npm run check:no-eval           # Scans all dist & example bundles for eval / Function
+npm run check:release-profiles  # Release profile & package exports contract gate
+npm run check:cocos-template    # Cocos Creator 3.8 start template integration gate
+npm run build:godot-template-js # Godot 4 + GodotJS template bundle build
+npm run check:godot-commercial  # Godot start template & commercial readiness gate
+npm run build:unity-template-ts # Unity + PuerTS template TypeScript build & vendor sync
+npm run check:unity-template    # Unity + PuerTS template integration & strict TS gate
 ```
 
-Currently aliases `npm run docs:api`.
+## Example Projects & Key Documentation
 
-Existing documentation locations:
-
-- `docs/api/index.html`: generated API reference
-- `docs/FL-Framework-Documentation.md`: repository-level architecture notes
-- `docs/engine-bootstrap-templates.zh-CN.md`: Chinese guide for engine bootstrap templates
-- `docs/network-adapter-migration.md`: network adapter migration guidance
-- `docs/public-api-compatibility-policy.md`: public API compatibility policy
-- `docs/localization-compatibility-note.md`: localization spelling compatibility note
-
-## Examples
-
-Repository-hosted engine integration examples now live under `examples/`.
-
-Current example baseline:
-
-- `examples/unity/puerts-start-template`: Unity + Puerts host-project baseline copied into the repository for ongoing `fl-framework` integration work
-
-The example directory intentionally excludes generated Unity folders such as `Library` and `Logs`, so the project stays versionable and can be opened locally after Unity regenerates those caches.
-
-## Protobuf Extension
-
-Built-in protobuf network support is provided under `src/network/extensions/protobuf`.
-
-Included pieces:
-
-- `ProtobufNetworkChannelHelper`
-- `ProtobufMessageSendHandler`
-- `ProtobufMessageReceiveHeaderHandler`
-- `ProtobufMessageReceiveBodyHandler`
-
-The protobuf helper is designed around `protobufjs` JSON descriptors:
-
-1. Create and register a network channel helper based on `ProtobufNetworkChannelHelper`.
-2. Call `initProtocol(pbJson)` with your generated protobuf JSON namespace.
-3. Ensure your protocol defines a `MessageEnum` enum so command ids can map to message names.
-4. Use the exported `net.protobuf` entry from `src/network/index.ts` when wiring the channel.
-
-This extension is part of the framework package; project-specific message schemas and enum conventions remain application-owned.
-
-## Localization Status
-
-Localization support is now available as a lightweight core module in `src/localization`.
-
-Current scope:
-
-- `LocalizationModule` for in-memory text registration, lookup, and formatting
-- `LanguageType` enum for supported language identifiers
-- `ILocalizationHelper` hook for reading the host system language
-- `languageChangedEvent` for language-switch notifications
-- `ILocalizationSource` for async text loading
-- `ILocalizationStorage` for language persistence
-- `JsonLocalizationSource` as a JSON-backed sample loader
-- `RemoteLocalizationSource` as an HTTP-backed sample loader
-- `BrowserLocalizationStorage` as a browser/localStorage sample persistence adapter
-- Fallback-language resolution
-- Positional and named placeholder formatting
-
-What still belongs to the host project:
-
-- translation table loading
-- engine/UI refresh behavior after language switches
-
-The framework now provides extension seams for both text loading and language persistence. The bundled source/storage classes are reference implementations that can be used directly in web targets or replaced by project-specific adapters.
-
-## Adapter Template Location
-
-This repository now includes starter adapter templates at:
-
-- `adapter/cocos`
-- `adapter/unity`
-- `adapter/godot`
-
-Current template coverage:
-
-- adapter bootstrap entry
-- asset helper skeleton
-- UI helper / group helper skeleton
-- UI ctrl base skeleton
-- entity helper / group helper skeleton
-- entity base skeleton
-- network bootstrap/helper skeleton with codec seam
-- per-engine README
-
-These templates are intentionally skeletons, not production adapters. They show where to bind asset/UI/entity/network helpers and where engine-specific ownership should remain in the host project.
-
-## Repository Outputs
-
-Release artifacts are published from `dist/`:
-
-- `dist/fl-framework.mjs`
-- `dist/fl-framework.min.mjs`
-- `dist/fl-framework.d.ts`
-- `dist/types/**/*`
-
-Profile-isolated build outputs are also available under:
-
-- `dist/profiles/core/**/*`
-- `dist/profiles/cocos/**/*`
-- `dist/profiles/unity/**/*`
-- `dist/profiles/godot/**/*`
-- `dist/profiles/all/**/*`
-
-## Notes For External Integration
-
-- The package is published as an ESM-first TypeScript library.
-- Engine-specific code should stay outside the framework core and be connected through helpers/adapters.
-- The generated API docs are configured from `typedoc.json` and use `src/fl-framework.ts` as the single public entry point.
+- **Examples**:
+  - `examples/cocos/cocos-start-template` — Cocos Creator 3.8.7 template (`CocosFrameworkDriver` + 5-layer UI + profiler + hot-update)
+  - `examples/godot/godot-start-template` — Godot 4 + GodotJS commercial starter (`GodotFrameworkDriver` + 5-layer UI + Escape/Back close + profiler)
+  - `examples/unity/puerts-start-template` — Unity + PuerTS starter (`UnityFrameworkDriver` + Resources bridge + full subpath vendor sync)
+- **Docs**:
+  - `docs/project-ai-handoff-entry.zh-CN.md` — Quick AI & maintainer handoff entry
+  - `docs/framework-handoff.zh-CN.md` — Architecture & milestone overview
+  - `docs/project-usage-guide.zh-CN.md` — Project integration & module usage guide
+  - `docs/build-profiles.zh-CN.md` — Multi-profile & modular tree-shaking build guide
+  - `docs/api/index.html` — Generated TypeDoc API reference
