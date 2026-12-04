@@ -6,8 +6,8 @@ import { GodotResourceLoaderHost, resolveGodotAudioPlayerFactory, resolveGodotRe
  * 纯 JS 层的 Godot `AudioStreamPlayer` 鸭子类型契约（兼容官方 GodotJS 下划线风格与自研类 GodotJS 驼峰风格）。
  */
 export interface GodotAudioStreamPlayerLike {
-    /** 节点名称。 */
-    name?: string;
+    /** 节点名称（兼容 `string` 与 `StringName` 对象）。 */
+    name?: string | Object;
     /** 音频流资源对象。 */
     stream?: Object | null;
     /** 分贝音量（Godot 默认 `volume_db`，静音底噪 `-80` dB，`0` dB 为单位增益）。 */
@@ -22,14 +22,30 @@ export interface GodotAudioStreamPlayerLike {
     stream_paused?: boolean;
     /** 驼峰风格暂停状态兼容字段。 */
     streamPaused?: boolean;
-    /** Godot 音频总线名。 */
-    bus?: string;
+    /** Godot 音频总线名（兼容 `string` 与 `StringName` 对象）。 */
+    bus?: string | Object;
     /** 播放结束信号对象（支持 `.connect(cb)` / `.disconnect(cb)`）。 */
     finished?: {
-        connect?(callback: () => void): void;
-        disconnect?(callback: () => void): void;
-        is_connected?(callback: () => void): boolean;
+        connect?(callback: any, ...args: any[]): unknown;
+        disconnect?(callback: any): unknown;
+        is_connected?(callback: any): boolean;
+        isConnected?(callback: any): boolean;
     };
+    /**
+     * 连接 Godot 节点信号（兼容 GDExtension `Object.connect("finished", cb)`）。
+     * @param signal 信号名。
+     * @param listener 回调函数。
+     * @param args 可选标志参数。
+     * @returns 连接状态或返回值。
+     */
+    connect?(signal: any, listener: any, ...args: any[]): unknown;
+    /**
+     * 断开 Godot 节点信号（兼容 GDExtension `Object.disconnect("finished", cb)`）。
+     * @param signal 信号名。
+     * @param listener 回调函数。
+     * @returns 断开状态或返回值。
+     */
+    disconnect?(signal: any, listener: any): unknown;
     /**
      * 启动播放。
      * @param fromPosition 起始播放秒数。
@@ -65,23 +81,25 @@ export interface GodotAudioParentNodeLike {
     /**
      * 添加子节点（下划线风格）。
      * @param child 子节点对象。
+     * @param args 可选宿主扩展参数。
      */
-    add_child?(child: Object): void;
+    add_child?(child: any, ...args: any[]): void;
     /**
      * 添加子节点（驼峰风格）。
      * @param child 子节点对象。
+     * @param args 可选宿主扩展参数。
      */
-    addChild?(child: Object): void;
+    addChild?(child: any, ...args: any[]): void;
     /**
      * 移除子节点（下划线风格）。
      * @param child 子节点对象。
      */
-    remove_child?(child: Object): void;
+    remove_child?(child: any): void;
     /**
      * 移除子节点（驼峰风格）。
      * @param child 子节点对象。
      */
-    removeChild?(child: Object): void;
+    removeChild?(child: any): void;
 }
 
 /**
@@ -234,8 +252,16 @@ export class GodotAudioBackend implements fl.audio.IAudioBackend {
         };
 
         if (player.finished?.connect) {
-            if (!player.finished.is_connected?.(voice.finishedHandler)) {
+            const alreadyConnected = player.finished.is_connected?.(voice.finishedHandler)
+                || player.finished.isConnected?.(voice.finishedHandler);
+            if (!alreadyConnected) {
                 player.finished.connect(voice.finishedHandler);
+            }
+        } else if (typeof player.connect === "function") {
+            try {
+                player.connect("finished", voice.finishedHandler);
+            } catch {
+                // Ignore if already connected or unsupported by mock player.
             }
         }
 
@@ -432,6 +458,12 @@ export class GodotAudioBackend implements fl.audio.IAudioBackend {
 
         if (voice.player.finished?.disconnect) {
             voice.player.finished.disconnect(voice.finishedHandler);
+        } else if (typeof voice.player.disconnect === "function") {
+            try {
+                voice.player.disconnect("finished", voice.finishedHandler);
+            } catch {
+                // Ignore if already disconnected.
+            }
         }
         if (callStop) {
             voice.player.stop?.();

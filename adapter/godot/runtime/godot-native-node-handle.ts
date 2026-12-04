@@ -345,7 +345,7 @@ export function syncGodotSiblingOrderBySortDepth(node: GodotHostNodeLike, sortOr
             : null;
 
     if (getCountFn && getChildFn) {
-        const count = getCountFn();
+        const count = Number(getCountFn());
         if (count <= 1) {
             return;
         }

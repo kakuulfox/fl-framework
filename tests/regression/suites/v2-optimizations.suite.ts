@@ -5,6 +5,7 @@ import { Control as GodotControl, Node as GodotNode, PackedScene } from "godot";
 import * as protobufLight from "protobufjs/light";
 import * as coreExports from "../../../src/fl-framework-core";
 import * as minigameSubpathExports from "../../../src/entries/subpaths/fl-framework.minigame";
+import { MVVMDataBase, MVVMViewBinder } from "../../../src/entries/subpaths/fl-framework.mvvm";
 import { FLAssetModule } from "../../../src/asset/fl-asset-module";
 import { FLAssetHandle } from "../../../src/asset/handle/fl-asset-handle";
 import { AudioModule, HookAudioBackend } from "../../../src/audio";
@@ -36,12 +37,14 @@ import { CocosUICtrl } from "../../../adapter/cocos/ui/cocos-ui-ctrl";
 import { CocosUICtrlHelper } from "../../../adapter/cocos/ui/cocos-ui-ctrl-helper";
 import { CocosUIGroupHelper } from "../../../adapter/cocos/ui/cocos-ui-group-helper";
 import { GodotAssetHelper } from "../../../adapter/godot/asset/godot-asset-helper";
+import { GodotAudioBackend } from "../../../adapter/godot/audio/godot-audio-backend";
 import { GodotResourceLoaderAssetBridge } from "../../../adapter/godot/asset/godot-resource-loader-asset-bridge";
 import { GodotNativeNodeHandle } from "../../../adapter/godot/runtime/godot-native-node-handle";
 import { closeTopmostResponsiveGodotUI } from "../../../adapter/godot/ui/godot-ui-close-helper";
 import { GodotUICtrl } from "../../../adapter/godot/ui/godot-ui-ctrl";
 import { GodotUICtrlHelper } from "../../../adapter/godot/ui/godot-ui-ctrl-helper";
 import { GodotUIGroupHelper } from "../../../adapter/godot/ui/godot-ui-group-helper";
+import { ensureGodotMaskNode } from "../../../adapter/godot/ui/godot-ui-mask-helper";
 import { RegressionTestCase } from "./types";
 
 class V2SampleEventArgs extends GameEventArgs {
@@ -828,6 +831,151 @@ async function testGodotCloseHelperThreadedLoaderNodeScopeAndMiniGameSubpath(): 
     }
 }
 
+class SyncPlayerStore extends MVVMDataBase {
+    public hp = 100;
+    public realm = "凡人";
+    public unlocked = false;
+
+    public constructor() {
+        super({ batchUpdates: false });
+    }
+
+    protected override pickProperties(model: this): Record<string, unknown> {
+        return {
+            hp: model.hp,
+            realm: model.realm,
+            unlocked: model.unlocked
+        };
+    }
+}
+
+async function testMvvmSyncPatchViewBinderDisposableGroupAndGdExtensionCompat(): Promise<void> {
+    // 1. MVVMDataBase synchronous patch/set + MVVMViewBinder cross-engine bindings
+    const store = new SyncPlayerStore();
+    const binder = new MVVMViewBinder();
+    const godotLabel = { text: "" };
+    const cocosLabel = { string: "" };
+    const godotPanel = { visible: false };
+    const cocosNode = { active: false };
+    const godotBtn = { disabled: false };
+    const cocosBtn = { interactable: true };
+
+    binder.bindText(godotLabel, store, "hp", (v) => `气血 ${v}`);
+    binder.bindText(cocosLabel, store, "realm");
+    binder.bindVisible(godotPanel, store, "unlocked");
+    binder.bindVisible(cocosNode, store, "hp", (v) => v > 50);
+    binder.bindDisabled(godotBtn, store, "hp", (v) => v <= 0);
+    binder.bindDisabled(cocosBtn, store, "hp", (v) => v <= 0);
+
+    assert.equal(godotLabel.text, "气血 100");
+    assert.equal(cocosLabel.string, "凡人");
+    assert.equal(godotPanel.visible, false);
+    assert.equal(cocosNode.active, true);
+    assert.equal(godotBtn.disabled, false);
+    assert.equal(cocosBtn.interactable, true);
+
+    // Synchronous same-frame patch updates BOTH instance fields and reactive bindings without setTimeout!
+    store.patch({ hp: 0, realm: "筑基", unlocked: true });
+    assert.equal(store.hp, 0);
+    assert.equal(store.realm, "筑基");
+    assert.equal(godotLabel.text, "气血 0");
+    assert.equal(cocosLabel.string, "筑基");
+    assert.equal(godotPanel.visible, true);
+    assert.equal(cocosNode.active, false);
+    assert.equal(godotBtn.disabled, true);
+    assert.equal(cocosBtn.interactable, false);
+
+    store.set("hp", 80);
+    assert.equal(store.hp, 80);
+    assert.equal(godotLabel.text, "气血 80");
+    assert.equal(godotBtn.disabled, false);
+    assert.equal(cocosBtn.interactable, true);
+
+    // DisposableGroup LIFO order, cancelable support & pooled reuse
+    const order: string[] = [];
+    const group = new coreExports.DisposableGroup();
+    group.add(() => order.push("first"));
+    group.add({ dispose: () => order.push("second-dispose") });
+    group.add({ cancel: () => order.push("third-cancel") });
+    binder.add(group);
+    assert.equal(group.count, 3);
+
+    binder.dispose();
+    assert.deepEqual(order, ["third-cancel", "second-dispose", "first"]);
+    assert.equal(group.count, 0);
+    assert.equal(binder.count, 0);
+
+    // Mutations after binder.dispose() no longer update disposed views, and binder is reusable
+    store.patch({ hp: 999 });
+    assert.equal(godotLabel.text, "气血 80");
+    binder.bindText(godotLabel, store, "hp", (v) => `重开 ${v}`);
+    assert.equal(godotLabel.text, "重开 999");
+    binder.dispose();
+    store.destroy();
+
+    // 2. Godot 4 GDExtension (JsBradge) StringName + bigint + Object.connect("finished") compatibility
+    let maskReusedCount = 0;
+    const existingMask = {
+        name: { toString: () => "Mask" },
+        color: { r: 0, g: 0, b: 0, a: 0.7 },
+        mouseFilter: 0n
+    };
+    const gdRoot = {
+        getChildCount: () => 1n,
+        getChild: () => existingMask,
+        addChild: () => {
+            maskReusedCount += 1;
+        }
+    };
+    const resolvedMask = ensureGodotMaskNode(gdRoot);
+    assert.equal(resolvedMask, existingMask, "ensureGodotMaskNode must match StringName child and bigint childCount");
+    assert.equal(maskReusedCount, 0);
+
+    let connectedSignalCallback: (() => void) | null = null;
+    let disconnectedSignal = false;
+    let endedTriggered = 0;
+    const gdExtBackend = new GodotAudioBackend({
+        createPlayer: () => ({
+            volumeDb: 0,
+            pitchScale: 1,
+            streamPaused: false,
+            connect: (sig: string, cb: () => void) => {
+                if (sig === "finished") {
+                    connectedSignalCallback = cb;
+                }
+                return 0n;
+            },
+            disconnect: (sig: string) => {
+                if (sig === "finished") {
+                    disconnectedSignal = true;
+                }
+            },
+            play: () => {},
+            stop: () => {}
+        })
+    });
+    gdExtBackend.play({
+        playId: 1,
+        channel: "sfx" as any,
+        assetKey: "sfx_sword",
+        clip: { id: "wav" },
+        volume: 0.5,
+        pitch: 1,
+        pan: 0,
+        loop: false,
+        startTimeSeconds: 0,
+        onEnded: () => {
+            endedTriggered += 1;
+        },
+        onError: () => {}
+    });
+    assert.ok(connectedSignalCallback, "GodotAudioBackend must fall back to player.connect('finished', cb)");
+    (connectedSignalCallback as () => void)();
+    assert.equal(endedTriggered, 1);
+    assert.equal(disconnectedSignal, true);
+    gdExtBackend.destroy();
+}
+
 export function createV2OptimizationsRegressionCases(): RegressionTestCase[] {
     return [
         { name: "v2: cocos and godot stacked popup z-order and sibling input order stay aligned", run: testCocosAndGodotStackedPopupDepthOrder },
@@ -835,6 +983,7 @@ export function createV2OptimizationsRegressionCases(): RegressionTestCase[] {
         { name: "v2: linkedlist pooling, destroy mid-connect, framer shrink, and zero-eval protobuf reflection", run: testLinkedListPoolingDestroyDuringConnectFramerShrinkAndNoEvalProtobuf },
         { name: "v2: timer countdown step remainder, async bgm fade, O(1) asset scope, and http cache cap", run: testTimerCountdownAudioAsyncFadeAssetScopeAndHttpCacheCap },
         { name: "v2: event disposer/owner, grid & variable virtual list, and naming aliases", run: testEventErgonomicsGridVirtualListAndAliases },
-        { name: "v2: godot close/threaded-load/node-scope and minigame subpath adapter suite", run: testGodotCloseHelperThreadedLoaderNodeScopeAndMiniGameSubpath }
+        { name: "v2: godot close/threaded-load/node-scope and minigame subpath adapter suite", run: testGodotCloseHelperThreadedLoaderNodeScopeAndMiniGameSubpath },
+        { name: "v2: mvvm sync patch, MVVMViewBinder, DisposableGroup, and GDExtension bigint/StringName compat", run: testMvvmSyncPatchViewBinderDisposableGroupAndGdExtensionCompat }
     ];
 }

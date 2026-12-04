@@ -3102,6 +3102,59 @@ declare module "src/util/utf8-codec" {
      */
     export function resetUtf8NativeCodecCache(): void;
 }
+declare module "src/util/disposable-group" {
+    /**
+     * 具备 `dispose()` 释放方法的对象契约。
+     */
+    export interface IDisposableObject {
+        /**
+         * 释放所持有的资源或监听。
+         */
+        dispose(): void;
+    }
+    /**
+     * 具备 `cancel()` 取消方法的对象契约（如定时器句柄 `ITimerHandle` 或可取消 RPC 请求）。
+     */
+    export interface ICancelableObject {
+        /**
+         * 取消当前挂起任务或定时器。
+         * @returns 可选取消状态。
+         */
+        cancel(): unknown;
+    }
+    /**
+     * 可注册到 `DisposableGroup` 统一托管释放的条目类型。
+     * 同时兼容解绑函数 `() => void`、`{ dispose() }`、`{ cancel() }` 以及空值安全透传。
+     */
+    export type DisposableEntry = (() => void) | IDisposableObject | ICancelableObject | null | undefined;
+    /**
+     * 跨引擎通用的订阅与资源释放收集器。
+     * 适用于在 UI 控制器、Entity 实体、Procedure 流程或业务管理器中集中收集事件监听、定时器句柄与响应式订阅，
+     * 并在界面关闭（`onClose`）、实体隐藏（`onHide`）或脚本热重载时一键幂等释放，支持对象池复用周期反复注册与清空。
+     */
+    export class DisposableGroup implements IDisposableObject {
+        private readonly _entries;
+        /**
+         * 当前已托管且尚未释放的条目数量。
+         */
+        get count(): number;
+        /**
+         * 注册一个可释放条目并返回原条目，便于内联链式书写。
+         * @param entry 解绑函数、`{ dispose() }` 或 `{ cancel() }` 对象。
+         * @returns 原样返回传入的 `entry`。
+         */
+        add<T extends DisposableEntry>(entry: T): T;
+        /**
+         * 按后进先出（LIFO）顺序安全执行全部已注册的释放回调并清空列表。
+         * 单个回调抛错会被捕获记录而不阻断其余条目的清理，清空后实例可在对象池下一轮生命周期继续复用。
+         */
+        dispose(): void;
+        /**
+         * `dispose()` 的语义别名，便于在池化 UI / Entity 的 `onClose` / `onHide` 中直观调用。
+         */
+        clear(): void;
+    }
+}
 declare module "src/fsm/fsm-base" {
     export abstract class FsmBase {
         private _name;
@@ -16771,6 +16824,7 @@ declare module "src/fl-framework-core" {
     export * from "src/util/linked-list";
     export * from "src/util/uuid-generator";
     export * from "src/util/utf8-codec";
+    export * from "src/util/disposable-group";
     export * as fsm from "src/fsm/index";
     export * as event from "src/event/index";
     export * as asset from "src/asset/index";
@@ -19717,8 +19771,25 @@ declare module "src/mvvm/i-mvvm-config" {
 }
 declare module "src/mvvm/mvvm-data-base" {
     import { MVVMInstance } from "src/mvvm/i-mvvm-type";
-    type MVVMDataBaseMethodKeys = "pickProperties" | "ensureMVVM" | "subscribe" | "updateProperty" | "updateModel" | "toRaw" | "unSubscribeByContext" | "unSubscribeByContextAndProperty" | "destroy";
+    type MVVMDataBaseMethodKeys = "pickProperties" | "ensureMVVM" | "subscribe" | "set" | "patch" | "updateProperty" | "updateModel" | "toRaw" | "unSubscribeByContext" | "unSubscribeByContextAndProperty" | "destroy";
     export type MVVMDataFields<TSelf> = Omit<TSelf, MVVMDataBaseMethodKeys>;
+    /**
+     * `MVVMDataBase` 构造与响应式行为选项。
+     */
+    export interface MVVMDataBaseOptions {
+        /**
+         * 是否开启异步批量合并更新（默认 `true`；设为 `false` 时在当前调用栈同步执行 `runInAction` 立即通知视图，适合 60Hz 主循环与纯逻辑单测）。
+         */
+        batchUpdates?: boolean;
+        /**
+         * 是否仅对顶层属性做浅层追踪（默认 `false`）。
+         */
+        shallow?: boolean;
+        /**
+         * 是否自动深度追踪数组元素变更（默认 `false`）。
+         */
+        observeArrayElements?: boolean;
+    }
     /**
      * `MVVMDataBase.subscribe` 订阅选项。
      */
@@ -19732,12 +19803,17 @@ declare module "src/mvvm/mvvm-data-base" {
     }
     export abstract class MVVMDataBase {
         protected _mvvm: MVVMInstance<any, any> | null;
+        private readonly _mvvmOptions;
         /**
          * pick数据model属性
          * @param model 模型实例
          */
         protected abstract pickProperties(model: this): Record<string, unknown>;
-        constructor();
+        /**
+         * 创建响应式数据模型基类实例。
+         * @param options 可选响应式配置（例如 `{ batchUpdates: false }` 开启同帧同步通知）。
+         */
+        constructor(options?: MVVMDataBaseOptions);
         /**
          * 获取或惰性初始化内部 MVVM 实例（确保子类属性已完成赋值，且绑定当前实例上下文）。
          */
@@ -19763,6 +19839,17 @@ declare module "src/mvvm/mvvm-data-base" {
          */
         unSubscribeByContextAndProperty<K extends keyof MVVMDataFields<this> & string>(property: K, context: any): void;
         /**
+         * 同时更新当前实例自身字段与内部响应式追踪模型（确保业务层直接读取 `store.xxx` 与视图订阅保持严格一致）。
+         * @param updates 待合并的字段子集。
+         */
+        patch(updates: Partial<MVVMDataFields<this>>): void;
+        /**
+         * 同时更新当前实例单个字段与内部响应式追踪属性。
+         * @param property 要更新的属性名。
+         * @param value 新的属性值。
+         */
+        set<K extends keyof MVVMDataFields<this> & string>(property: K, value: MVVMDataFields<this>[K]): void;
+        /**
          * 更新模型
          * @param updates 模型更新对象
          */
@@ -19787,11 +19874,112 @@ declare module "src/mvvm/mvvm-data-base" {
         destroy(): void;
     }
 }
+declare module "src/mvvm/mvvm-view-binder" {
+    import { DisposableEntry } from "src/util/disposable-group";
+    import { MVVMDataBase, MVVMDataFields, MVVMDataSubscribeOptions } from "src/mvvm/mvvm-data-base";
+    /**
+     * 具备文本属性的目标控件契约（兼容 Cocos `Label.string`、Godot `Label.text`/`Button.text` 与 Unity `TMP_Text.text`）。
+     */
+    export interface MVVMTextTargetLike {
+        /** 通用文本字段（Godot / Unity / Web）。 */
+        text?: string;
+        /** Cocos `Label` / `RichText` 文本字段。 */
+        string?: string;
+    }
+    /**
+     * 具备显隐属性的目标节点契约（兼容 Godot `CanvasItem.visible` 与 Cocos `Node.active`）。
+     */
+    export interface MVVMVisibleTargetLike {
+        /** Godot / 通用可见性字段。 */
+        visible?: boolean;
+        /** Cocos 节点激活字段。 */
+        active?: boolean;
+    }
+    /**
+     * 具备禁用或可交互属性的目标按钮契约（兼容 Godot `BaseButton.disabled` 与 Cocos/Unity `Button.interactable`）。
+     */
+    export interface MVVMDisabledTargetLike {
+        /** 禁用态字段（`true` 表示禁用）。 */
+        disabled?: boolean;
+        /** 可交互态字段（`false` 表示禁用）。 */
+        interactable?: boolean;
+    }
+    /**
+     * 跨引擎声明式 UI <-> `MVVMDataBase` 绑定器。
+     * 统一收集属性监听、格式化映射以及附加的事件/定时器释放句柄，在界面关闭（`onClose`）或热重载时一键安全清理。
+     */
+    export class MVVMViewBinder {
+        private readonly _context;
+        private readonly _disposables;
+        private readonly _models;
+        /**
+         * 创建声明式视图绑定器。
+         * @param context 可选绑定上下文标识对象（默认自动创建独立上下文令牌）。
+         */
+        constructor(context?: object);
+        /**
+         * 当前已托管的绑定与释放条目总数。
+         */
+        get count(): number;
+        /**
+         * 附加任意外部可释放句柄（如 `eventModule.subscribe(...)` 或 `timerModule.every(...)`），随本绑定器一并释放。
+         * @param entry 可释放条目。
+         * @returns 原样返回传入的 `entry`。
+         */
+        add<T extends DisposableEntry>(entry: T): T;
+        /**
+         * 监听 `MVVMDataBase` 指定字段并在变化时触发回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param callback 变化回调。
+         * @param optionsOrFireImmediately 布尔值（控制 `fireImmediately`，默认 `true`）或完整订阅选项。
+         * @returns 单条解绑函数。
+         */
+        watch<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(model: M, property: K, callback: (value: MVVMDataFields<M>[K], oldValue: MVVMDataFields<M>[K]) => void, optionsOrFireImmediately?: boolean | MVVMDataSubscribeOptions<MVVMDataFields<M>[K]>): () => void;
+        /**
+         * 将模型字段单向绑定到文本控件（自动识别 `target.text` 或 Cocos `target.string`）或自定义赋值函数。
+         * @param target 文本控件或 `(text: string) => void` 回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param formatter 可选纯视图层文本格式化函数。
+         * @returns 单条解绑函数。
+         */
+        bindText<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(target: MVVMTextTargetLike | ((text: string) => void), model: M, property: K, formatter?: (value: MVVMDataFields<M>[K]) => string): () => void;
+        /**
+         * 将模型字段单向绑定到节点显隐状态（自动识别 `target.visible` 或 Cocos `target.active`）或自定义赋值函数。
+         * @param target 节点对象或 `(visible: boolean) => void` 回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param predicate 可选布尔转换谓词（默认 `Boolean(value)`）。
+         * @returns 单条解绑函数。
+         */
+        bindVisible<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(target: MVVMVisibleTargetLike | ((visible: boolean) => void), model: M, property: K, predicate?: (value: MVVMDataFields<M>[K]) => boolean): () => void;
+        /**
+         * 将模型字段单向绑定到按钮禁用状态（自动识别 Godot `target.disabled` 与 Cocos/Unity `target.interactable`）。
+         * @param target 按钮对象或 `(disabled: boolean) => void` 回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param predicate 返回 `true` 时禁用按钮的谓词函数。
+         * @returns 单条解绑函数。
+         */
+        bindDisabled<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(target: MVVMDisabledTargetLike | ((disabled: boolean) => void), model: M, property: K, predicate: (value: MVVMDataFields<M>[K]) => boolean): () => void;
+        /**
+         * 释放全部已注册的视图绑定、附加句柄及模型上下文索引，清空后可在池化界面的下次打开时继续复用。
+         */
+        dispose(): void;
+        /**
+         * `dispose()` 的语义别名。
+         */
+        clear(): void;
+    }
+}
 declare module "src/mvvm/index" {
     export * from "src/mvvm/mvvm";
     export * from "src/mvvm/i-mvvm-config";
     export * from "src/mvvm/i-mvvm-type";
     export * from "src/mvvm/mvvm-data-base";
+    export * from "src/mvvm/mvvm-view-binder";
+    export { DisposableGroup, type DisposableEntry, type ICancelableObject, type IDisposableObject } from "src/util/disposable-group";
 }
 declare module "src/network/extensions/protobuf/protobuf-message-send-handler" {
     import { BaseMessageSendHandler } from "src/network/impl/handler/base-message-send-handler";

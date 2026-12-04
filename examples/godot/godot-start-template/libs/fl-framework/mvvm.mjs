@@ -5621,15 +5621,21 @@ function observableSet(initial) {
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2026-11-24
+ * @LastEditTime: 2026-12-04
  * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
  */
 class MVVMDataBase {
     _mvvm = null;
-    constructor() {
+    _mvvmOptions;
+    /**
+     * 创建响应式数据模型基类实例。
+     * @param options 可选响应式配置（例如 `{ batchUpdates: false }` 开启同帧同步通知）。
+     */
+    constructor(options = {}) {
         // 延迟到子类字段初始化完成后首次访问时再创建 MVVM 实例，兼容 ES2022 类字段初始化语义。
+        this._mvvmOptions = options;
     }
     /**
      * 获取或惰性初始化内部 MVVM 实例（确保子类属性已完成赋值，且绑定当前实例上下文）。
@@ -5638,6 +5644,9 @@ class MVVMDataBase {
         if (!this._mvvm) {
             this._mvvm = createMVVM(this, {
                 optimizePropertyTracking: true,
+                batchUpdates: this._mvvmOptions.batchUpdates ?? true,
+                shallow: this._mvvmOptions.shallow ?? false,
+                observeArrayElements: this._mvvmOptions.observeArrayElements ?? false,
                 pickProperties: (model) => this.pickProperties(model)
             });
         }
@@ -5668,6 +5677,25 @@ class MVVMDataBase {
      */
     unSubscribeByContextAndProperty(property, context) {
         this._mvvm?.unSubscribeByContextAndProperty(context, property);
+    }
+    /**
+     * 同时更新当前实例自身字段与内部响应式追踪模型（确保业务层直接读取 `store.xxx` 与视图订阅保持严格一致）。
+     * @param updates 待合并的字段子集。
+     */
+    patch(updates) {
+        const mvvm = this.ensureMVVM();
+        Object.assign(this, updates);
+        mvvm.updateModel(updates);
+    }
+    /**
+     * 同时更新当前实例单个字段与内部响应式追踪属性。
+     * @param property 要更新的属性名。
+     * @param value 新的属性值。
+     */
+    set(property, value) {
+        const mvvm = this.ensureMVVM();
+        this[property] = value;
+        mvvm.updateProperty(property, value);
     }
     /**
      * 更新模型
@@ -5703,10 +5731,214 @@ class MVVMDataBase {
     }
 }
 
+/**
+ * 跨引擎通用的订阅与资源释放收集器。
+ * 适用于在 UI 控制器、Entity 实体、Procedure 流程或业务管理器中集中收集事件监听、定时器句柄与响应式订阅，
+ * 并在界面关闭（`onClose`）、实体隐藏（`onHide`）或脚本热重载时一键幂等释放，支持对象池复用周期反复注册与清空。
+ */
+class DisposableGroup {
+    _entries = [];
+    /**
+     * 当前已托管且尚未释放的条目数量。
+     */
+    get count() {
+        return this._entries.length;
+    }
+    /**
+     * 注册一个可释放条目并返回原条目，便于内联链式书写。
+     * @param entry 解绑函数、`{ dispose() }` 或 `{ cancel() }` 对象。
+     * @returns 原样返回传入的 `entry`。
+     */
+    add(entry) {
+        if (!entry) {
+            return entry;
+        }
+        if (typeof entry === "function") {
+            this._entries.push(entry);
+            return entry;
+        }
+        if (typeof entry.dispose === "function") {
+            this._entries.push(() => {
+                entry.dispose();
+            });
+            return entry;
+        }
+        if (typeof entry.cancel === "function") {
+            this._entries.push(() => {
+                entry.cancel();
+            });
+        }
+        return entry;
+    }
+    /**
+     * 按后进先出（LIFO）顺序安全执行全部已注册的释放回调并清空列表。
+     * 单个回调抛错会被捕获记录而不阻断其余条目的清理，清空后实例可在对象池下一轮生命周期继续复用。
+     */
+    dispose() {
+        if (this._entries.length === 0) {
+            return;
+        }
+        const snapshot = this._entries.splice(0, this._entries.length);
+        for (let i = snapshot.length - 1; i >= 0; i -= 1) {
+            try {
+                snapshot[i]();
+            }
+            catch (error) {
+                FLLogger.warn("[framework][disposable] error while disposing entry", error);
+            }
+        }
+    }
+    /**
+     * `dispose()` 的语义别名，便于在池化 UI / Entity 的 `onClose` / `onHide` 中直观调用。
+     */
+    clear() {
+        this.dispose();
+    }
+}
+
+/**
+ * 跨引擎声明式 UI <-> `MVVMDataBase` 绑定器。
+ * 统一收集属性监听、格式化映射以及附加的事件/定时器释放句柄，在界面关闭（`onClose`）或热重载时一键安全清理。
+ */
+class MVVMViewBinder {
+    _context;
+    _disposables = new DisposableGroup();
+    _models = new Set();
+    /**
+     * 创建声明式视图绑定器。
+     * @param context 可选绑定上下文标识对象（默认自动创建独立上下文令牌）。
+     */
+    constructor(context) {
+        this._context = context ?? {};
+    }
+    /**
+     * 当前已托管的绑定与释放条目总数。
+     */
+    get count() {
+        return this._disposables.count;
+    }
+    /**
+     * 附加任意外部可释放句柄（如 `eventModule.subscribe(...)` 或 `timerModule.every(...)`），随本绑定器一并释放。
+     * @param entry 可释放条目。
+     * @returns 原样返回传入的 `entry`。
+     */
+    add(entry) {
+        return this._disposables.add(entry);
+    }
+    /**
+     * 监听 `MVVMDataBase` 指定字段并在变化时触发回调。
+     * @param model 数据模型实例。
+     * @param property 字段名。
+     * @param callback 变化回调。
+     * @param optionsOrFireImmediately 布尔值（控制 `fireImmediately`，默认 `true`）或完整订阅选项。
+     * @returns 单条解绑函数。
+     */
+    watch(model, property, callback, optionsOrFireImmediately = true) {
+        this._models.add(model);
+        const options = typeof optionsOrFireImmediately === "boolean"
+            ? { fireImmediately: optionsOrFireImmediately }
+            : { fireImmediately: true, ...optionsOrFireImmediately };
+        const unsub = model.subscribe(property, callback, this._context, options);
+        return this._disposables.add(unsub);
+    }
+    /**
+     * 将模型字段单向绑定到文本控件（自动识别 `target.text` 或 Cocos `target.string`）或自定义赋值函数。
+     * @param target 文本控件或 `(text: string) => void` 回调。
+     * @param model 数据模型实例。
+     * @param property 字段名。
+     * @param formatter 可选纯视图层文本格式化函数。
+     * @returns 单条解绑函数。
+     */
+    bindText(target, model, property, formatter) {
+        return this.watch(model, property, (value) => {
+            const text = formatter ? formatter(value) : String(value ?? "");
+            if (typeof target === "function") {
+                target(text);
+                return;
+            }
+            if ("string" in target && !("text" in target)) {
+                target.string = text;
+            }
+            else {
+                target.text = text;
+            }
+        });
+    }
+    /**
+     * 将模型字段单向绑定到节点显隐状态（自动识别 `target.visible` 或 Cocos `target.active`）或自定义赋值函数。
+     * @param target 节点对象或 `(visible: boolean) => void` 回调。
+     * @param model 数据模型实例。
+     * @param property 字段名。
+     * @param predicate 可选布尔转换谓词（默认 `Boolean(value)`）。
+     * @returns 单条解绑函数。
+     */
+    bindVisible(target, model, property, predicate) {
+        return this.watch(model, property, (value) => {
+            const visible = predicate ? predicate(value) : Boolean(value);
+            if (typeof target === "function") {
+                target(visible);
+                return;
+            }
+            if ("active" in target && !("visible" in target)) {
+                target.active = visible;
+            }
+            else {
+                target.visible = visible;
+            }
+        });
+    }
+    /**
+     * 将模型字段单向绑定到按钮禁用状态（自动识别 Godot `target.disabled` 与 Cocos/Unity `target.interactable`）。
+     * @param target 按钮对象或 `(disabled: boolean) => void` 回调。
+     * @param model 数据模型实例。
+     * @param property 字段名。
+     * @param predicate 返回 `true` 时禁用按钮的谓词函数。
+     * @returns 单条解绑函数。
+     */
+    bindDisabled(target, model, property, predicate) {
+        return this.watch(model, property, (value) => {
+            const disabled = Boolean(predicate(value));
+            if (typeof target === "function") {
+                target(disabled);
+                return;
+            }
+            if ("interactable" in target && !("disabled" in target)) {
+                target.interactable = !disabled;
+            }
+            else {
+                target.disabled = disabled;
+            }
+        });
+    }
+    /**
+     * 释放全部已注册的视图绑定、附加句柄及模型上下文索引，清空后可在池化界面的下次打开时继续复用。
+     */
+    dispose() {
+        this._disposables.dispose();
+        for (const model of this._models) {
+            try {
+                model.unSubscribeByContext(this._context);
+            }
+            catch {
+                // Ignore if model was already destroyed.
+            }
+        }
+        this._models.clear();
+    }
+    /**
+     * `dispose()` 的语义别名。
+     */
+    clear() {
+        this.dispose();
+    }
+}
+
 var index = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    DisposableGroup: DisposableGroup,
     MVVM: MVVM,
     MVVMDataBase: MVVMDataBase,
+    MVVMViewBinder: MVVMViewBinder,
     ObservableMap: ObservableMap,
     ObservableSet: ObservableSet,
     action: action,
@@ -5729,4 +5961,4 @@ var index = /*#__PURE__*/Object.freeze({
     toJS: toJS
 });
 
-export { MVVM, MVVMDataBase, ObservableMap, ObservableSet, action, autorun, computed, createMVVM, isAction, isComputed, isMVVM, isObservable, isObservableObject, makeObservable, index as mvvm, observable, observableArray, observableMap, observableSet, observe, reaction, runInAction, toJS };
+export { DisposableGroup, MVVM, MVVMDataBase, MVVMViewBinder, ObservableMap, ObservableSet, action, autorun, computed, createMVVM, isAction, isComputed, isMVVM, isObservable, isObservableObject, makeObservable, index as mvvm, observable, observableArray, observableMap, observableSet, observe, reaction, runInAction, toJS };

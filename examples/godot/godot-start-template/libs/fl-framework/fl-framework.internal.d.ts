@@ -3102,6 +3102,59 @@ declare module "src/util/utf8-codec" {
      */
     export function resetUtf8NativeCodecCache(): void;
 }
+declare module "src/util/disposable-group" {
+    /**
+     * 具备 `dispose()` 释放方法的对象契约。
+     */
+    export interface IDisposableObject {
+        /**
+         * 释放所持有的资源或监听。
+         */
+        dispose(): void;
+    }
+    /**
+     * 具备 `cancel()` 取消方法的对象契约（如定时器句柄 `ITimerHandle` 或可取消 RPC 请求）。
+     */
+    export interface ICancelableObject {
+        /**
+         * 取消当前挂起任务或定时器。
+         * @returns 可选取消状态。
+         */
+        cancel(): unknown;
+    }
+    /**
+     * 可注册到 `DisposableGroup` 统一托管释放的条目类型。
+     * 同时兼容解绑函数 `() => void`、`{ dispose() }`、`{ cancel() }` 以及空值安全透传。
+     */
+    export type DisposableEntry = (() => void) | IDisposableObject | ICancelableObject | null | undefined;
+    /**
+     * 跨引擎通用的订阅与资源释放收集器。
+     * 适用于在 UI 控制器、Entity 实体、Procedure 流程或业务管理器中集中收集事件监听、定时器句柄与响应式订阅，
+     * 并在界面关闭（`onClose`）、实体隐藏（`onHide`）或脚本热重载时一键幂等释放，支持对象池复用周期反复注册与清空。
+     */
+    export class DisposableGroup implements IDisposableObject {
+        private readonly _entries;
+        /**
+         * 当前已托管且尚未释放的条目数量。
+         */
+        get count(): number;
+        /**
+         * 注册一个可释放条目并返回原条目，便于内联链式书写。
+         * @param entry 解绑函数、`{ dispose() }` 或 `{ cancel() }` 对象。
+         * @returns 原样返回传入的 `entry`。
+         */
+        add<T extends DisposableEntry>(entry: T): T;
+        /**
+         * 按后进先出（LIFO）顺序安全执行全部已注册的释放回调并清空列表。
+         * 单个回调抛错会被捕获记录而不阻断其余条目的清理，清空后实例可在对象池下一轮生命周期继续复用。
+         */
+        dispose(): void;
+        /**
+         * `dispose()` 的语义别名，便于在池化 UI / Entity 的 `onClose` / `onHide` 中直观调用。
+         */
+        clear(): void;
+    }
+}
 declare module "src/fsm/fsm-base" {
     export abstract class FsmBase {
         private _name;
@@ -16771,6 +16824,7 @@ declare module "src/fl-framework-core" {
     export * from "src/util/linked-list";
     export * from "src/util/uuid-generator";
     export * from "src/util/utf8-codec";
+    export * from "src/util/disposable-group";
     export * as fsm from "src/fsm/index";
     export * as event from "src/event/index";
     export * as asset from "src/asset/index";
@@ -17901,17 +17955,21 @@ declare module "adapter/godot/ui/godot-ui-ctrl" {
 }
 declare module "adapter/godot/runtime/godot-host-registry" {
     /**
-     * 纯 TypeScript 结构化的 Godot 节点最小契约（同时兼容官方 GodotJS `Node`、自研类 GodotJS 绑定与纯单元测试对象）。
+     * 纯 TypeScript 结构化的 Godot 整数兼容类型（同时兼容 GodotJS `number` 与 Godot 4 GDExtension `number | bigint`）。
+     */
+    export type GodotHostIntLike = number | bigint;
+    /**
+     * 纯 TypeScript 结构化的 Godot 节点最小契约（同时兼容官方 GodotJS `Node`、GDExtension `JsBradge` 绑定与纯单元测试对象）。
      */
     export interface GodotHostNodeLike {
-        /** 节点名称。 */
-        name?: string;
+        /** 节点名称（兼容 `string` 与 `StringName` 对象）。 */
+        name?: string | Object;
         /** 节点可见性。 */
         visible?: boolean;
         /** 下划线风格 2D 渲染深度。 */
-        z_index?: number;
+        z_index?: GodotHostIntLike;
         /** 驼峰风格 2D 渲染深度。 */
-        zIndex?: number;
+        zIndex?: GodotHostIntLike;
         /** 节点位置。 */
         position?: Object;
         /** 节点旋转。 */
@@ -17925,35 +17983,37 @@ declare module "adapter/godot/runtime/godot-host-registry" {
         /**
          * 添加子节点（下划线风格）。
          * @param node 子节点。
+         * @param args 可选宿主扩展参数。
          */
-        add_child?(node: GodotHostNodeLike): void;
+        add_child?(node: any, ...args: any[]): void;
         /**
          * 添加子节点（驼峰风格）。
          * @param node 子节点。
+         * @param args 可选宿主扩展参数。
          */
-        addChild?(node: GodotHostNodeLike): void;
+        addChild?(node: any, ...args: any[]): void;
         /**
          * 移除子节点（下划线风格）。
          * @param node 子节点。
          */
-        remove_child?(node: GodotHostNodeLike): void;
+        remove_child?(node: any): void;
         /**
          * 移除子节点（驼峰风格）。
          * @param node 子节点。
          */
-        removeChild?(node: GodotHostNodeLike): void;
+        removeChild?(node: any): void;
         /**
          * 调整子节点顺序（下划线风格）。
          * @param node 子节点。
          * @param toIndex 目标索引。
          */
-        move_child?(node: GodotHostNodeLike, toIndex: number): void;
+        move_child?(node: any, toIndex: number): void;
         /**
          * 调整子节点顺序（驼峰风格）。
          * @param node 子节点。
          * @param toIndex 目标索引。
          */
-        moveChild?(node: GodotHostNodeLike, toIndex: number): void;
+        moveChild?(node: any, toIndex: number): void;
         /**
          * 获取父节点（下划线风格）。
          * @returns 父节点或 `null`。
@@ -17966,38 +18026,42 @@ declare module "adapter/godot/runtime/godot-host-registry" {
         getParent?(): GodotHostNodeLike | null;
         /**
          * 获取子节点数量（下划线风格）。
+         * @param includeInternal 是否包含内部节点。
          * @returns 子节点数。
          */
-        get_child_count?(): number;
+        get_child_count?(includeInternal?: boolean): GodotHostIntLike;
         /**
          * 获取子节点数量（驼峰风格）。
+         * @param includeInternal 是否包含内部节点。
          * @returns 子节点数。
          */
-        getChildCount?(): number;
+        getChildCount?(includeInternal?: boolean): GodotHostIntLike;
         /**
          * 按索引获取子节点（下划线风格）。
          * @param index 子节点索引。
+         * @param includeInternal 是否包含内部节点。
          * @returns 子节点或 `null`。
          */
-        get_child?(index: number): GodotHostNodeLike | null;
+        get_child?(index: number, includeInternal?: boolean): GodotHostNodeLike | null;
         /**
          * 按索引获取子节点（驼峰风格）。
          * @param index 子节点索引。
+         * @param includeInternal 是否包含内部节点。
          * @returns 子节点或 `null`。
          */
-        getChild?(index: number): GodotHostNodeLike | null;
+        getChild?(index: number, includeInternal?: boolean): GodotHostNodeLike | null;
         /**
          * 按路径安全获取节点（下划线风格）。
          * @param path 节点路径。
          * @returns 节点或 `null`。
          */
-        get_node_or_null?(path: string): GodotHostNodeLike | null;
+        get_node_or_null?(path: any): GodotHostNodeLike | null;
         /**
          * 按路径安全获取节点（驼峰风格）。
          * @param path 节点路径。
          * @returns 节点或 `null`。
          */
-        getNodeOrNull?(path: string): GodotHostNodeLike | null;
+        getNodeOrNull?(path: any): GodotHostNodeLike | null;
         /**
          * 查找匹配名称的子节点（下划线风格）。
          * @param pattern 匹配模式。
@@ -18018,28 +18082,31 @@ declare module "adapter/godot/runtime/godot-host-registry" {
          * 派发 Godot 信号（下划线风格）。
          * @param signal 信号名。
          * @param args 信号参数。
+         * @returns 派发状态或返回值。
          */
-        emit_signal?(signal: string, ...args: unknown[]): void;
+        emit_signal?(signal: any, ...args: any[]): unknown;
         /**
          * 派发 Godot 信号（驼峰风格）。
          * @param signal 信号名。
          * @param args 信号参数。
+         * @returns 派发状态或返回值。
          */
-        emitSignal?(signal: string, ...args: unknown[]): void;
+        emitSignal?(signal: any, ...args: any[]): unknown;
         /**
          * 连接信号监听器。
          * @param signal 信号名。
          * @param listener 回调函数。
+         * @param args 可选标志参数。
          * @returns 连接状态或返回值。
          */
-        connect?(signal: string, listener: (...args: any[]) => void): unknown;
+        connect?(signal: any, listener: any, ...args: any[]): unknown;
         /**
          * 断开信号监听器。
          * @param signal 信号名。
          * @param listener 回调函数。
          * @returns 断开状态或返回值。
          */
-        disconnect?(signal: string, listener: (...args: any[]) => void): unknown;
+        disconnect?(signal: any, listener: any): unknown;
         /**
          * 将节点加入帧末安全销毁队列（下划线风格）。
          */
@@ -18066,29 +18133,33 @@ declare module "adapter/godot/runtime/godot-host-registry" {
         /** 控件尺寸对象。 */
         size?: Object;
         /** 下划线风格鼠标事件过滤模式。 */
-        mouse_filter?: number;
+        mouse_filter?: GodotHostIntLike;
         /** 驼峰风格鼠标事件过滤模式。 */
-        mouseFilter?: number;
-        /** 左锚点。 */
+        mouseFilter?: GodotHostIntLike;
+        /** 左锚点（下划线）。 */
         anchor_left?: number;
-        /** 上锚点。 */
+        /** 上锚点（下划线）。 */
         anchor_top?: number;
-        /** 右锚点。 */
+        /** 右锚点（下划线）。 */
         anchor_right?: number;
-        /** 下锚点。 */
+        /** 下锚点（下划线）。 */
         anchor_bottom?: number;
-        /** 左偏移。 */
+        /** 左偏移（下划线）。 */
         offset_left?: number;
-        /** 上偏移。 */
+        /** 上偏移（下划线）。 */
         offset_top?: number;
-        /** 右偏移。 */
+        /** 右偏移（下划线）。 */
         offset_right?: number;
-        /** 下偏移。 */
+        /** 下偏移（下划线）。 */
         offset_bottom?: number;
-        /** 水平扩展方向。 */
-        grow_horizontal?: number;
-        /** 垂直扩展方向。 */
-        grow_vertical?: number;
+        /** 水平扩展方向（下划线）。 */
+        grow_horizontal?: GodotHostIntLike;
+        /** 垂直扩展方向（下划线）。 */
+        grow_vertical?: GodotHostIntLike;
+        /** 水平扩展方向（驼峰）。 */
+        growHorizontal?: GodotHostIntLike;
+        /** 垂直扩展方向（驼峰）。 */
+        growVertical?: GodotHostIntLike;
     }
     /**
      * 纯 TypeScript 结构化的 Godot `ColorRect` 契约。
@@ -18278,9 +18349,9 @@ declare module "adapter/godot/runtime/godot-host-registry" {
      * @returns 可用的播放器节点创建函数。
      */
     export function resolveGodotAudioPlayerFactory<TPlayer extends {
-        name?: string;
+        name?: string | Object;
     } = {
-        name?: string;
+        name?: string | Object;
     }>(explicit?: {
         createPlayer?: (nodeName: string) => TPlayer;
         AudioStreamPlayer?: new () => TPlayer;
@@ -19447,8 +19518,8 @@ declare module "adapter/godot/audio/godot-audio-backend" {
      * 纯 JS 层的 Godot `AudioStreamPlayer` 鸭子类型契约（兼容官方 GodotJS 下划线风格与自研类 GodotJS 驼峰风格）。
      */
     export interface GodotAudioStreamPlayerLike {
-        /** 节点名称。 */
-        name?: string;
+        /** 节点名称（兼容 `string` 与 `StringName` 对象）。 */
+        name?: string | Object;
         /** 音频流资源对象。 */
         stream?: Object | null;
         /** 分贝音量（Godot 默认 `volume_db`，静音底噪 `-80` dB，`0` dB 为单位增益）。 */
@@ -19463,14 +19534,30 @@ declare module "adapter/godot/audio/godot-audio-backend" {
         stream_paused?: boolean;
         /** 驼峰风格暂停状态兼容字段。 */
         streamPaused?: boolean;
-        /** Godot 音频总线名。 */
-        bus?: string;
+        /** Godot 音频总线名（兼容 `string` 与 `StringName` 对象）。 */
+        bus?: string | Object;
         /** 播放结束信号对象（支持 `.connect(cb)` / `.disconnect(cb)`）。 */
         finished?: {
-            connect?(callback: () => void): void;
-            disconnect?(callback: () => void): void;
-            is_connected?(callback: () => void): boolean;
+            connect?(callback: any, ...args: any[]): unknown;
+            disconnect?(callback: any): unknown;
+            is_connected?(callback: any): boolean;
+            isConnected?(callback: any): boolean;
         };
+        /**
+         * 连接 Godot 节点信号（兼容 GDExtension `Object.connect("finished", cb)`）。
+         * @param signal 信号名。
+         * @param listener 回调函数。
+         * @param args 可选标志参数。
+         * @returns 连接状态或返回值。
+         */
+        connect?(signal: any, listener: any, ...args: any[]): unknown;
+        /**
+         * 断开 Godot 节点信号（兼容 GDExtension `Object.disconnect("finished", cb)`）。
+         * @param signal 信号名。
+         * @param listener 回调函数。
+         * @returns 断开状态或返回值。
+         */
+        disconnect?(signal: any, listener: any): unknown;
         /**
          * 启动播放。
          * @param fromPosition 起始播放秒数。
@@ -19505,23 +19592,25 @@ declare module "adapter/godot/audio/godot-audio-backend" {
         /**
          * 添加子节点（下划线风格）。
          * @param child 子节点对象。
+         * @param args 可选宿主扩展参数。
          */
-        add_child?(child: Object): void;
+        add_child?(child: any, ...args: any[]): void;
         /**
          * 添加子节点（驼峰风格）。
          * @param child 子节点对象。
+         * @param args 可选宿主扩展参数。
          */
-        addChild?(child: Object): void;
+        addChild?(child: any, ...args: any[]): void;
         /**
          * 移除子节点（下划线风格）。
          * @param child 子节点对象。
          */
-        remove_child?(child: Object): void;
+        remove_child?(child: any): void;
         /**
          * 移除子节点（驼峰风格）。
          * @param child 子节点对象。
          */
-        removeChild?(child: Object): void;
+        removeChild?(child: any): void;
     }
     /**
      * Godot 函数式音频桥接 Hook 类型别名。
@@ -20281,8 +20370,25 @@ declare module "src/mvvm/i-mvvm-config" {
 }
 declare module "src/mvvm/mvvm-data-base" {
     import { MVVMInstance } from "src/mvvm/i-mvvm-type";
-    type MVVMDataBaseMethodKeys = "pickProperties" | "ensureMVVM" | "subscribe" | "updateProperty" | "updateModel" | "toRaw" | "unSubscribeByContext" | "unSubscribeByContextAndProperty" | "destroy";
+    type MVVMDataBaseMethodKeys = "pickProperties" | "ensureMVVM" | "subscribe" | "set" | "patch" | "updateProperty" | "updateModel" | "toRaw" | "unSubscribeByContext" | "unSubscribeByContextAndProperty" | "destroy";
     export type MVVMDataFields<TSelf> = Omit<TSelf, MVVMDataBaseMethodKeys>;
+    /**
+     * `MVVMDataBase` 构造与响应式行为选项。
+     */
+    export interface MVVMDataBaseOptions {
+        /**
+         * 是否开启异步批量合并更新（默认 `true`；设为 `false` 时在当前调用栈同步执行 `runInAction` 立即通知视图，适合 60Hz 主循环与纯逻辑单测）。
+         */
+        batchUpdates?: boolean;
+        /**
+         * 是否仅对顶层属性做浅层追踪（默认 `false`）。
+         */
+        shallow?: boolean;
+        /**
+         * 是否自动深度追踪数组元素变更（默认 `false`）。
+         */
+        observeArrayElements?: boolean;
+    }
     /**
      * `MVVMDataBase.subscribe` 订阅选项。
      */
@@ -20296,12 +20402,17 @@ declare module "src/mvvm/mvvm-data-base" {
     }
     export abstract class MVVMDataBase {
         protected _mvvm: MVVMInstance<any, any> | null;
+        private readonly _mvvmOptions;
         /**
          * pick数据model属性
          * @param model 模型实例
          */
         protected abstract pickProperties(model: this): Record<string, unknown>;
-        constructor();
+        /**
+         * 创建响应式数据模型基类实例。
+         * @param options 可选响应式配置（例如 `{ batchUpdates: false }` 开启同帧同步通知）。
+         */
+        constructor(options?: MVVMDataBaseOptions);
         /**
          * 获取或惰性初始化内部 MVVM 实例（确保子类属性已完成赋值，且绑定当前实例上下文）。
          */
@@ -20327,6 +20438,17 @@ declare module "src/mvvm/mvvm-data-base" {
          */
         unSubscribeByContextAndProperty<K extends keyof MVVMDataFields<this> & string>(property: K, context: any): void;
         /**
+         * 同时更新当前实例自身字段与内部响应式追踪模型（确保业务层直接读取 `store.xxx` 与视图订阅保持严格一致）。
+         * @param updates 待合并的字段子集。
+         */
+        patch(updates: Partial<MVVMDataFields<this>>): void;
+        /**
+         * 同时更新当前实例单个字段与内部响应式追踪属性。
+         * @param property 要更新的属性名。
+         * @param value 新的属性值。
+         */
+        set<K extends keyof MVVMDataFields<this> & string>(property: K, value: MVVMDataFields<this>[K]): void;
+        /**
          * 更新模型
          * @param updates 模型更新对象
          */
@@ -20351,11 +20473,112 @@ declare module "src/mvvm/mvvm-data-base" {
         destroy(): void;
     }
 }
+declare module "src/mvvm/mvvm-view-binder" {
+    import { DisposableEntry } from "src/util/disposable-group";
+    import { MVVMDataBase, MVVMDataFields, MVVMDataSubscribeOptions } from "src/mvvm/mvvm-data-base";
+    /**
+     * 具备文本属性的目标控件契约（兼容 Cocos `Label.string`、Godot `Label.text`/`Button.text` 与 Unity `TMP_Text.text`）。
+     */
+    export interface MVVMTextTargetLike {
+        /** 通用文本字段（Godot / Unity / Web）。 */
+        text?: string;
+        /** Cocos `Label` / `RichText` 文本字段。 */
+        string?: string;
+    }
+    /**
+     * 具备显隐属性的目标节点契约（兼容 Godot `CanvasItem.visible` 与 Cocos `Node.active`）。
+     */
+    export interface MVVMVisibleTargetLike {
+        /** Godot / 通用可见性字段。 */
+        visible?: boolean;
+        /** Cocos 节点激活字段。 */
+        active?: boolean;
+    }
+    /**
+     * 具备禁用或可交互属性的目标按钮契约（兼容 Godot `BaseButton.disabled` 与 Cocos/Unity `Button.interactable`）。
+     */
+    export interface MVVMDisabledTargetLike {
+        /** 禁用态字段（`true` 表示禁用）。 */
+        disabled?: boolean;
+        /** 可交互态字段（`false` 表示禁用）。 */
+        interactable?: boolean;
+    }
+    /**
+     * 跨引擎声明式 UI <-> `MVVMDataBase` 绑定器。
+     * 统一收集属性监听、格式化映射以及附加的事件/定时器释放句柄，在界面关闭（`onClose`）或热重载时一键安全清理。
+     */
+    export class MVVMViewBinder {
+        private readonly _context;
+        private readonly _disposables;
+        private readonly _models;
+        /**
+         * 创建声明式视图绑定器。
+         * @param context 可选绑定上下文标识对象（默认自动创建独立上下文令牌）。
+         */
+        constructor(context?: object);
+        /**
+         * 当前已托管的绑定与释放条目总数。
+         */
+        get count(): number;
+        /**
+         * 附加任意外部可释放句柄（如 `eventModule.subscribe(...)` 或 `timerModule.every(...)`），随本绑定器一并释放。
+         * @param entry 可释放条目。
+         * @returns 原样返回传入的 `entry`。
+         */
+        add<T extends DisposableEntry>(entry: T): T;
+        /**
+         * 监听 `MVVMDataBase` 指定字段并在变化时触发回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param callback 变化回调。
+         * @param optionsOrFireImmediately 布尔值（控制 `fireImmediately`，默认 `true`）或完整订阅选项。
+         * @returns 单条解绑函数。
+         */
+        watch<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(model: M, property: K, callback: (value: MVVMDataFields<M>[K], oldValue: MVVMDataFields<M>[K]) => void, optionsOrFireImmediately?: boolean | MVVMDataSubscribeOptions<MVVMDataFields<M>[K]>): () => void;
+        /**
+         * 将模型字段单向绑定到文本控件（自动识别 `target.text` 或 Cocos `target.string`）或自定义赋值函数。
+         * @param target 文本控件或 `(text: string) => void` 回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param formatter 可选纯视图层文本格式化函数。
+         * @returns 单条解绑函数。
+         */
+        bindText<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(target: MVVMTextTargetLike | ((text: string) => void), model: M, property: K, formatter?: (value: MVVMDataFields<M>[K]) => string): () => void;
+        /**
+         * 将模型字段单向绑定到节点显隐状态（自动识别 `target.visible` 或 Cocos `target.active`）或自定义赋值函数。
+         * @param target 节点对象或 `(visible: boolean) => void` 回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param predicate 可选布尔转换谓词（默认 `Boolean(value)`）。
+         * @returns 单条解绑函数。
+         */
+        bindVisible<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(target: MVVMVisibleTargetLike | ((visible: boolean) => void), model: M, property: K, predicate?: (value: MVVMDataFields<M>[K]) => boolean): () => void;
+        /**
+         * 将模型字段单向绑定到按钮禁用状态（自动识别 Godot `target.disabled` 与 Cocos/Unity `target.interactable`）。
+         * @param target 按钮对象或 `(disabled: boolean) => void` 回调。
+         * @param model 数据模型实例。
+         * @param property 字段名。
+         * @param predicate 返回 `true` 时禁用按钮的谓词函数。
+         * @returns 单条解绑函数。
+         */
+        bindDisabled<M extends MVVMDataBase, K extends keyof MVVMDataFields<M> & string>(target: MVVMDisabledTargetLike | ((disabled: boolean) => void), model: M, property: K, predicate: (value: MVVMDataFields<M>[K]) => boolean): () => void;
+        /**
+         * 释放全部已注册的视图绑定、附加句柄及模型上下文索引，清空后可在池化界面的下次打开时继续复用。
+         */
+        dispose(): void;
+        /**
+         * `dispose()` 的语义别名。
+         */
+        clear(): void;
+    }
+}
 declare module "src/mvvm/index" {
     export * from "src/mvvm/mvvm";
     export * from "src/mvvm/i-mvvm-config";
     export * from "src/mvvm/i-mvvm-type";
     export * from "src/mvvm/mvvm-data-base";
+    export * from "src/mvvm/mvvm-view-binder";
+    export { DisposableGroup, type DisposableEntry, type ICancelableObject, type IDisposableObject } from "src/util/disposable-group";
 }
 declare module "src/network/extensions/protobuf/protobuf-message-send-handler" {
     import { BaseMessageSendHandler } from "src/network/impl/handler/base-message-send-handler";

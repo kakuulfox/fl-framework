@@ -675,13 +675,31 @@ networkModule.reconnectPolicy = {
 
 ## 12. v1.3 常用新能力速查
 
-### 12.1 事件自动解绑（`dispose` 与 `unsubscribeByOwner`）
+### 12.1 事件自动解绑与通用订阅收集器（`DisposableGroup` & `MVVMViewBinder`）
 ```ts
-const dispose = eventModule.subscribe(PlayerAttrChangedEventArgs.EVENT_ID, this.onAttrChanged, this);
-// 方式一：单条幂等解绑
-dispose();
-// 方式二：在 UI / Entity 的 onClose / onHide 中按 owner 一键清理全部监听
-eventModule.unsubscribeByOwner(this);
+const disposables = new DisposableGroup();
+disposables.add(eventModule.subscribe(PlayerAttrChangedEventArgs.EVENT_ID, this.onAttrChanged, this));
+disposables.add(timerModule.every(1.0, this.onSecondTick, this));
+// 在 UI onClose / Entity onHide / 热重载时一键 LIFO 安全释放（支持池化界面下一轮继续复用）：
+disposables.dispose();
+```
+
+若使用 `fl-framework/mvvm`，推荐直接通过 `MVVMDataBase({ batchUpdates: false })` 开启同帧同步通知并使用 `MVVMViewBinder` 声明式绑定：
+```ts
+import { MVVMDataBase, MVVMViewBinder } from "fl-framework/mvvm";
+
+class RoleStore extends MVVMDataBase {
+  hp = 100;
+  constructor() { super({ batchUpdates: false }); }
+  protected pickProperties(m: this) { return { hp: m.hp }; }
+}
+
+const binder = new MVVMViewBinder();
+binder.bindText(hpLabel, roleStore, "hp", (v) => `气血 ${v}`);
+binder.bindDisabled(castBtn, roleStore, "hp", (v) => v <= 0);
+roleStore.patch({ hp: 80 }); // 同时同步更新 roleStore.hp 与 UI 控件
+// 关闭面板时一键释放全部响应式监听：
+binder.dispose();
 ```
 
 ### 12.2 多列网格与不定高虚拟列表（`VirtualListController`）

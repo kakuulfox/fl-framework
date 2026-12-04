@@ -3,17 +3,22 @@ import { FlFrameworkException } from "../../../src/base/framework/core/fl-framew
 declare const require: ((moduleId: string) => unknown) | undefined;
 
 /**
- * 纯 TypeScript 结构化的 Godot 节点最小契约（同时兼容官方 GodotJS `Node`、自研类 GodotJS 绑定与纯单元测试对象）。
+ * 纯 TypeScript 结构化的 Godot 整数兼容类型（同时兼容 GodotJS `number` 与 Godot 4 GDExtension `number | bigint`）。
+ */
+export type GodotHostIntLike = number | bigint;
+
+/**
+ * 纯 TypeScript 结构化的 Godot 节点最小契约（同时兼容官方 GodotJS `Node`、GDExtension `JsBradge` 绑定与纯单元测试对象）。
  */
 export interface GodotHostNodeLike {
-    /** 节点名称。 */
-    name?: string;
+    /** 节点名称（兼容 `string` 与 `StringName` 对象）。 */
+    name?: string | Object;
     /** 节点可见性。 */
     visible?: boolean;
     /** 下划线风格 2D 渲染深度。 */
-    z_index?: number;
+    z_index?: GodotHostIntLike;
     /** 驼峰风格 2D 渲染深度。 */
-    zIndex?: number;
+    zIndex?: GodotHostIntLike;
     /** 节点位置。 */
     position?: Object;
     /** 节点旋转。 */
@@ -27,35 +32,37 @@ export interface GodotHostNodeLike {
     /**
      * 添加子节点（下划线风格）。
      * @param node 子节点。
+     * @param args 可选宿主扩展参数。
      */
-    add_child?(node: GodotHostNodeLike): void;
+    add_child?(node: any, ...args: any[]): void;
     /**
      * 添加子节点（驼峰风格）。
      * @param node 子节点。
+     * @param args 可选宿主扩展参数。
      */
-    addChild?(node: GodotHostNodeLike): void;
+    addChild?(node: any, ...args: any[]): void;
     /**
      * 移除子节点（下划线风格）。
      * @param node 子节点。
      */
-    remove_child?(node: GodotHostNodeLike): void;
+    remove_child?(node: any): void;
     /**
      * 移除子节点（驼峰风格）。
      * @param node 子节点。
      */
-    removeChild?(node: GodotHostNodeLike): void;
+    removeChild?(node: any): void;
     /**
      * 调整子节点顺序（下划线风格）。
      * @param node 子节点。
      * @param toIndex 目标索引。
      */
-    move_child?(node: GodotHostNodeLike, toIndex: number): void;
+    move_child?(node: any, toIndex: number): void;
     /**
      * 调整子节点顺序（驼峰风格）。
      * @param node 子节点。
      * @param toIndex 目标索引。
      */
-    moveChild?(node: GodotHostNodeLike, toIndex: number): void;
+    moveChild?(node: any, toIndex: number): void;
     /**
      * 获取父节点（下划线风格）。
      * @returns 父节点或 `null`。
@@ -68,38 +75,42 @@ export interface GodotHostNodeLike {
     getParent?(): GodotHostNodeLike | null;
     /**
      * 获取子节点数量（下划线风格）。
+     * @param includeInternal 是否包含内部节点。
      * @returns 子节点数。
      */
-    get_child_count?(): number;
+    get_child_count?(includeInternal?: boolean): GodotHostIntLike;
     /**
      * 获取子节点数量（驼峰风格）。
+     * @param includeInternal 是否包含内部节点。
      * @returns 子节点数。
      */
-    getChildCount?(): number;
+    getChildCount?(includeInternal?: boolean): GodotHostIntLike;
     /**
      * 按索引获取子节点（下划线风格）。
      * @param index 子节点索引。
+     * @param includeInternal 是否包含内部节点。
      * @returns 子节点或 `null`。
      */
-    get_child?(index: number): GodotHostNodeLike | null;
+    get_child?(index: number, includeInternal?: boolean): GodotHostNodeLike | null;
     /**
      * 按索引获取子节点（驼峰风格）。
      * @param index 子节点索引。
+     * @param includeInternal 是否包含内部节点。
      * @returns 子节点或 `null`。
      */
-    getChild?(index: number): GodotHostNodeLike | null;
+    getChild?(index: number, includeInternal?: boolean): GodotHostNodeLike | null;
     /**
      * 按路径安全获取节点（下划线风格）。
      * @param path 节点路径。
      * @returns 节点或 `null`。
      */
-    get_node_or_null?(path: string): GodotHostNodeLike | null;
+    get_node_or_null?(path: any): GodotHostNodeLike | null;
     /**
      * 按路径安全获取节点（驼峰风格）。
      * @param path 节点路径。
      * @returns 节点或 `null`。
      */
-    getNodeOrNull?(path: string): GodotHostNodeLike | null;
+    getNodeOrNull?(path: any): GodotHostNodeLike | null;
     /**
      * 查找匹配名称的子节点（下划线风格）。
      * @param pattern 匹配模式。
@@ -120,28 +131,31 @@ export interface GodotHostNodeLike {
      * 派发 Godot 信号（下划线风格）。
      * @param signal 信号名。
      * @param args 信号参数。
+     * @returns 派发状态或返回值。
      */
-    emit_signal?(signal: string, ...args: unknown[]): void;
+    emit_signal?(signal: any, ...args: any[]): unknown;
     /**
      * 派发 Godot 信号（驼峰风格）。
      * @param signal 信号名。
      * @param args 信号参数。
+     * @returns 派发状态或返回值。
      */
-    emitSignal?(signal: string, ...args: unknown[]): void;
+    emitSignal?(signal: any, ...args: any[]): unknown;
     /**
      * 连接信号监听器。
      * @param signal 信号名。
      * @param listener 回调函数。
+     * @param args 可选标志参数。
      * @returns 连接状态或返回值。
      */
-    connect?(signal: string, listener: (...args: any[]) => void): unknown;
+    connect?(signal: any, listener: any, ...args: any[]): unknown;
     /**
      * 断开信号监听器。
      * @param signal 信号名。
      * @param listener 回调函数。
      * @returns 断开状态或返回值。
      */
-    disconnect?(signal: string, listener: (...args: any[]) => void): unknown;
+    disconnect?(signal: any, listener: any): unknown;
     /**
      * 将节点加入帧末安全销毁队列（下划线风格）。
      */
@@ -169,29 +183,33 @@ export interface GodotHostControlLike extends GodotHostNodeLike {
     /** 控件尺寸对象。 */
     size?: Object;
     /** 下划线风格鼠标事件过滤模式。 */
-    mouse_filter?: number;
+    mouse_filter?: GodotHostIntLike;
     /** 驼峰风格鼠标事件过滤模式。 */
-    mouseFilter?: number;
-    /** 左锚点。 */
+    mouseFilter?: GodotHostIntLike;
+    /** 左锚点（下划线）。 */
     anchor_left?: number;
-    /** 上锚点。 */
+    /** 上锚点（下划线）。 */
     anchor_top?: number;
-    /** 右锚点。 */
+    /** 右锚点（下划线）。 */
     anchor_right?: number;
-    /** 下锚点。 */
+    /** 下锚点（下划线）。 */
     anchor_bottom?: number;
-    /** 左偏移。 */
+    /** 左偏移（下划线）。 */
     offset_left?: number;
-    /** 上偏移。 */
+    /** 上偏移（下划线）。 */
     offset_top?: number;
-    /** 右偏移。 */
+    /** 右偏移（下划线）。 */
     offset_right?: number;
-    /** 下偏移。 */
+    /** 下偏移（下划线）。 */
     offset_bottom?: number;
-    /** 水平扩展方向。 */
-    grow_horizontal?: number;
-    /** 垂直扩展方向。 */
-    grow_vertical?: number;
+    /** 水平扩展方向（下划线）。 */
+    grow_horizontal?: GodotHostIntLike;
+    /** 垂直扩展方向（下划线）。 */
+    grow_vertical?: GodotHostIntLike;
+    /** 水平扩展方向（驼峰）。 */
+    growHorizontal?: GodotHostIntLike;
+    /** 垂直扩展方向（驼峰）。 */
+    growVertical?: GodotHostIntLike;
 }
 
 /**
@@ -488,7 +506,7 @@ export function resolveGodotMaskHost(explicit?: GodotMaskHostBindings): Required
  * @param explicit 显式传入的播放器工厂或构造函数配置。
  * @returns 可用的播放器节点创建函数。
  */
-export function resolveGodotAudioPlayerFactory<TPlayer extends { name?: string } = { name?: string }>(explicit?: {
+export function resolveGodotAudioPlayerFactory<TPlayer extends { name?: string | Object } = { name?: string | Object }>(explicit?: {
     createPlayer?: (nodeName: string) => TPlayer;
     AudioStreamPlayer?: new () => TPlayer;
 }): (nodeName: string) => TPlayer {

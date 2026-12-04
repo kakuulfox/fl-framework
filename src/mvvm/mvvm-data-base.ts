@@ -1,7 +1,7 @@
 /*
  * @Author: Feeling
  * @Date: 2025-08-11 23:00:45
- * @LastEditTime: 2026-11-24
+ * @LastEditTime: 2026-12-04
  * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\mvvm\mvvm-data-base.ts
  * @Description: mvvm数据基类，继承该类的数据将会被mvvm管理
@@ -14,6 +14,8 @@ type MVVMDataBaseMethodKeys =
     | "pickProperties"
     | "ensureMVVM"
     | "subscribe"
+    | "set"
+    | "patch"
     | "updateProperty"
     | "updateModel"
     | "toRaw"
@@ -22,6 +24,24 @@ type MVVMDataBaseMethodKeys =
     | "destroy";
 
 export type MVVMDataFields<TSelf> = Omit<TSelf, MVVMDataBaseMethodKeys>;
+
+/**
+ * `MVVMDataBase` 构造与响应式行为选项。
+ */
+export interface MVVMDataBaseOptions {
+    /**
+     * 是否开启异步批量合并更新（默认 `true`；设为 `false` 时在当前调用栈同步执行 `runInAction` 立即通知视图，适合 60Hz 主循环与纯逻辑单测）。
+     */
+    batchUpdates?: boolean;
+    /**
+     * 是否仅对顶层属性做浅层追踪（默认 `false`）。
+     */
+    shallow?: boolean;
+    /**
+     * 是否自动深度追踪数组元素变更（默认 `false`）。
+     */
+    observeArrayElements?: boolean;
+}
 
 /**
  * `MVVMDataBase.subscribe` 订阅选项。
@@ -37,6 +57,7 @@ export interface MVVMDataSubscribeOptions<TValue> {
 
 export abstract class MVVMDataBase {
     protected _mvvm: MVVMInstance<any, any> | null = null;
+    private readonly _mvvmOptions: MVVMDataBaseOptions;
 
     /**
      * pick数据model属性
@@ -44,8 +65,13 @@ export abstract class MVVMDataBase {
      */
     protected abstract pickProperties(model: this): Record<string, unknown>;
 
-    constructor() {
+    /**
+     * 创建响应式数据模型基类实例。
+     * @param options 可选响应式配置（例如 `{ batchUpdates: false }` 开启同帧同步通知）。
+     */
+    constructor(options: MVVMDataBaseOptions = {}) {
         // 延迟到子类字段初始化完成后首次访问时再创建 MVVM 实例，兼容 ES2022 类字段初始化语义。
+        this._mvvmOptions = options;
     }
 
     /**
@@ -55,6 +81,9 @@ export abstract class MVVMDataBase {
         if (!this._mvvm) {
             this._mvvm = createMVVM(this as Record<string, any>, {
                 optimizePropertyTracking: true,
+                batchUpdates: this._mvvmOptions.batchUpdates ?? true,
+                shallow: this._mvvmOptions.shallow ?? false,
+                observeArrayElements: this._mvvmOptions.observeArrayElements ?? false,
                 pickProperties: (model) => this.pickProperties(model as this) as Partial<Record<string, any>>
             });
         }
@@ -93,6 +122,27 @@ export abstract class MVVMDataBase {
      */
     unSubscribeByContextAndProperty<K extends keyof MVVMDataFields<this> & string>(property: K, context: any): void {
         this._mvvm?.unSubscribeByContextAndProperty(context, property);
+    }
+
+    /**
+     * 同时更新当前实例自身字段与内部响应式追踪模型（确保业务层直接读取 `store.xxx` 与视图订阅保持严格一致）。
+     * @param updates 待合并的字段子集。
+     */
+    patch(updates: Partial<MVVMDataFields<this>>): void {
+        const mvvm = this.ensureMVVM();
+        Object.assign(this, updates);
+        mvvm.updateModel(updates);
+    }
+
+    /**
+     * 同时更新当前实例单个字段与内部响应式追踪属性。
+     * @param property 要更新的属性名。
+     * @param value 新的属性值。
+     */
+    set<K extends keyof MVVMDataFields<this> & string>(property: K, value: MVVMDataFields<this>[K]): void {
+        const mvvm = this.ensureMVVM();
+        (this as Record<string, unknown>)[property] = value;
+        mvvm.updateProperty(property, value);
     }
 
     /**

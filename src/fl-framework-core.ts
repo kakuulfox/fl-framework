@@ -13,6 +13,7 @@ export * from "./util/stack";
 export * from "./util/linked-list";
 export * from "./util/uuid-generator";
 export * from "./util/utf8-codec";
+export * from "./util/disposable-group";
 
 export * as fsm from "./fsm/index";
 export * as event from "./event/index";

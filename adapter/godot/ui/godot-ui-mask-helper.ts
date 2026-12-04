@@ -173,10 +173,10 @@ function findGodotChild(root: GodotHostNodeLike, nodeName: string): GodotHostNod
         return found;
     }
 
-    const childCount = root.get_child_count?.() ?? root.getChildCount?.() ?? 0;
+    const childCount = Number(root.get_child_count?.() ?? root.getChildCount?.() ?? 0);
     for (let index = 0; index < childCount; index++) {
         const child = root.get_child?.(index) ?? root.getChild?.(index) ?? null;
-        if (child?.name === nodeName) {
+        if (child?.name != null && String(child.name) === nodeName) {
             return child;
         }
     }
