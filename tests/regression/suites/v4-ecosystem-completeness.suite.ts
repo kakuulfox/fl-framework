@@ -24,6 +24,15 @@ import {
 } from "../../../src/hot-update/manifest-file-hot-update-engine";
 import { GodotHotUpdateHostLike } from "../../../adapter/godot/hot-update/godot-hot-update-fs";
 import { UnityCSharpHotUpdateHostLike } from "../../../adapter/unity/hot-update/unity-hot-update-fs";
+import {
+    computeStorageHmacSha256Hex,
+    computeStorageSha256Hex,
+    MemoryStorageBackend,
+    ResilientStorageBackend,
+    StorageIntegrityFailureEvent,
+    StorageModule,
+    StorageScopeType
+} from "../../../src/storage/index";
 import { RegressionTestCase } from "./types";
 
 interface ItemConfigRow {
@@ -493,8 +502,217 @@ async function testCliEngineDetectionAndProjectScaffolding(): Promise<void> {
     }
 }
 
+async function testResilientStorageDualSlotAndHmacTamperProtection(): Promise<void> {
+    // 1. Standard NIST FIPS 180-4 & RFC 4231 test vectors
+    assert.equal(
+        computeStorageSha256Hex("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert.equal(
+        computeStorageHmacSha256Hex("key", "The quick brown fox jumps over the lazy dog"),
+        "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+    );
+
+    FLFrameworkLaunch.shutdown();
+    try {
+        const rawBackend = new MemoryStorageBackend();
+        const alerts: StorageIntegrityFailureEvent[] = [];
+        const resilient = new ResilientStorageBackend(rawBackend, {
+            secret: "godmud-cultivation-secret-2026",
+            enableDualSlotBackup: true,
+            onIntegrityFailure: (evt) => alerts.push(evt)
+        });
+
+        const storageMod = FLFrameworkLaunch.getModule(StorageModule);
+        storageMod.setNamespace("godmud");
+        storageMod.setBackend(resilient);
+
+        const roleCtx = { scope: StorageScopeType.Character, accountId: "acc_1", roleId: "role_1" };
+        const walletFullKey = storageMod.resolveKey("wallet", roleCtx).fullKey;
+
+        // First write v1 (spiritStones = 100), then second write v2 (spiritStones = 350)
+        storageMod.setJson("wallet", { spiritStones: 100 }, roleCtx);
+        storageMod.setJson("wallet", { spiritStones: 350 }, roleCtx);
+        assert.deepEqual(storageMod.getJson("wallet", roleCtx), { spiritStones: 350 });
+
+        // Simulate power-loss truncated write on primary slot -> must self-heal from v1 backup!
+        rawBackend.setItem(walletFullKey, "{\"__fls\":1,\"seq\":2,\"truncated...");
+        const recoveredAfterCrash = storageMod.getJson<{ spiritStones: number }>("wallet", roleCtx);
+        assert.deepEqual(recoveredAfterCrash, { spiritStones: 100 });
+        assert.equal(alerts.length, 1);
+        assert.equal(alerts[0].reason, "corrupted_envelope");
+        assert.equal(alerts[0].recoveredFromBackup, true);
+
+        // Write v3 (spiritStones = 500) so backup now holds 100 and primary holds 500
+        storageMod.setJson("wallet", { spiritStones: 500 }, roleCtx);
+        const rawPrimary = JSON.parse(rawBackend.getItem(walletFullKey)!);
+        // Simulate player manually editing "val" in notepad without HMAC secret!
+        rawBackend.setItem(walletFullKey, JSON.stringify({
+            ...rawPrimary,
+            val: JSON.stringify({ spiritStones: 99999999 })
+        }));
+
+        const recoveredAfterTamper = storageMod.getJson<{ spiritStones: number }>("wallet", roleCtx);
+        assert.deepEqual(recoveredAfterTamper, { spiritStones: 100 });
+        assert.equal(alerts.length, 2);
+        assert.equal(alerts[1].reason, "signature_mismatch");
+        assert.equal(alerts[1].recoveredFromBackup, true);
+
+        // Simulate cross-key replay attack: copy valid signed envelope from "cheapBuff" into "vipPass"
+        storageMod.setString("cheapBuff", "true", roleCtx);
+        const cheapFullKey = storageMod.resolveKey("cheapBuff", roleCtx).fullKey;
+        const vipFullKey = storageMod.resolveKey("vipPass", roleCtx).fullKey;
+        rawBackend.setItem(vipFullKey, rawBackend.getItem(cheapFullKey)!);
+        assert.equal(storageMod.getString("vipPass", roleCtx), null, "Cross-key replay must fail key-bound HMAC check");
+
+        // Verify clearScope deletes both primary and .__fl_bak slots cleanly
+        storageMod.clearScope(roleCtx);
+        assert.equal(rawBackend.getAllKeys().length, 0);
+    } finally {
+        FLFrameworkLaunch.shutdown();
+    }
+}
+
+async function testOfflineManifestAndGenTableClisEndToEnd(): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { generateHotUpdateManifests } = require("../../../scripts/generate-manifest-cli.cjs") as {
+        generateHotUpdateManifests: (opts: Record<string, unknown>) => {
+            totalFiles: number;
+            manifestHash: string;
+            projectManifestPath: string;
+            versionManifestPath: string;
+        };
+    };
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { generateDataTablesFromDir } = require("../../../scripts/generate-datatable-cli.cjs") as {
+        generateDataTablesFromDir: (opts: Record<string, unknown>) => {
+            tableCount: number;
+            writtenJsonFiles: string[];
+            generatedTsCode: string;
+        };
+    };
+
+    const tempBase = fs.mkdtempSync(path.join(os.tmpdir(), "fl-fw-offline-cli-"));
+    try {
+        // 1. Offline manifest generator -> Godot hot-update service E2E
+        const patchSrc = path.join(tempBase, "patch-src");
+        const manifestOut = path.join(tempBase, "manifests");
+        fs.mkdirSync(path.join(patchSrc, "packs"), { recursive: true });
+        const pckContent = encodeUtf8("PCK_FROM_CLI_BUILD");
+        fs.writeFileSync(path.join(patchSrc, "packs", "world.pck"), Buffer.from(pckContent));
+        fs.writeFileSync(path.join(patchSrc, "packs", "world.pck.uid"), "uid://ignore-me", "utf8");
+
+        const cdnUrl = "https://cdn.example.com/patch/1.5.0/";
+        const built = generateHotUpdateManifests({
+            srcDir: patchSrc,
+            outDir: manifestOut,
+            version: "1.5.0",
+            packageUrl: cdnUrl,
+            appId: "goumud",
+            channel: "steam"
+        });
+        assert.equal(built.totalFiles, 1, ".uid files must be ignored automatically");
+
+        const cdn = new MockHttpCdn();
+        cdn.putText(`${cdnUrl}project.manifest`, fs.readFileSync(built.projectManifestPath, "utf8"));
+        cdn.putText(`${cdnUrl}version.manifest`, fs.readFileSync(built.versionManifestPath, "utf8"));
+        cdn.putBytes(`${cdnUrl}packs/world.pck`, pckContent);
+
+        const mountedPacks: string[] = [];
+        const backingFs = new InMemoryHotUpdateFileSystem("user://");
+        const godotHost = createMockGodotHost(backingFs, mountedPacks);
+        const hu = godotHotUpdateSubpathExports.createGodotHotUpdateService({
+            appId: "goumud",
+            channel: "steam",
+            godotHost,
+            remoteManifestUrl: `${cdnUrl}project.manifest`,
+            remoteVersionUrl: `${cdnUrl}version.manifest`,
+            embeddedVersion: "1.0.0",
+            downloader: cdn
+        });
+        const check = await hu.checkForUpdate();
+        assert.equal(check.hasUpdate, true);
+        await hu.downloadAndActivate();
+        assert.equal(mountedPacks.length, 1);
+
+        // 2. Offline CSV gen-table compiler -> foreign-key error catch & DataTableModule E2E
+        const csvDir = path.join(tempBase, "csv");
+        const outJsonDir = path.join(tempBase, "json");
+        const outTsFile = path.join(tempBase, "generated-tables.ts");
+        fs.mkdirSync(csvDir, { recursive: true });
+
+        fs.writeFileSync(
+            path.join(csvDir, "Item.csv"),
+            [
+                "id,code,tags,price",
+                "int:pk,string:unique,string[]:group,int",
+                "主键,道具编码,标签列表,售价",
+                "1001,SWORD_BRONZE,weapon|starter,50",
+                "1002,PILL_HEAL,consumable|starter,20"
+            ].join("\n"),
+            "utf8"
+        );
+
+        // Broken foreign key CSV must fail offline at build time!
+        fs.writeFileSync(
+            path.join(csvDir, "Reward.csv"),
+            [
+                "id,mainItemId",
+                "int:pk,int->Item",
+                "主键,主奖励道具",
+                "1,9999"
+            ].join("\n"),
+            "utf8"
+        );
+        assert.throws(
+            () => generateDataTablesFromDir({ srcDir: csvDir, outJsonDir }),
+            /Broken foreign key in "Reward#1\.mainItemId"/
+        );
+
+        // Fix Reward.csv and compile both JSON & TypeScript definitions
+        fs.writeFileSync(
+            path.join(csvDir, "Reward.csv"),
+            [
+                "id,mainItemId,bonusIds",
+                "int:pk,int->Item,int[]->Item",
+                "主键,主奖励道具,额外奖励",
+                "1,1001,1002|0"
+            ].join("\n"),
+            "utf8"
+        );
+
+        const compiled = generateDataTablesFromDir({
+            srcDir: csvDir,
+            outJsonDir,
+            outTsFile,
+            version: "2026.12"
+        });
+        assert.equal(compiled.tableCount, 2);
+        assert.ok(compiled.generatedTsCode.includes("export interface ItemRow"));
+        assert.ok(compiled.generatedTsCode.includes("byCode: (row) => row.code"));
+        assert.ok(compiled.generatedTsCode.includes("targetTable: \"Item\""));
+
+        FLFrameworkLaunch.shutdown();
+        const dtMod = FLFrameworkLaunch.getModule(DataTableModule);
+        const itemLoaded = dtMod.registerTable<ItemConfigRow>(
+            {
+                name: "Item",
+                uniqueIndexes: { byCode: (r) => r.code },
+                groupIndexes: { byTags: (r) => r.tags }
+            },
+            fs.readFileSync(path.join(outJsonDir, "Item.json"), "utf8")
+        );
+        assert.equal(itemLoaded.version, "2026.12");
+        assert.equal(itemLoaded.getByUniqueIndex("byCode", "SWORD_BRONZE")?.price, 50);
+        assert.equal(itemLoaded.getByGroupIndex("byTags", "starter").length, 2);
+        FLFrameworkLaunch.shutdown();
+    } finally {
+        fs.rmdirSync(tempBase, { recursive: true });
+    }
+}
+
 /**
- * 汇总 v1.4.0 生态闭环（DataTable 按需子包、Godot/Unity 热更新后端与工程同步 CLI）回归测试集。
+ * 汇总 v1.4.0 ~ v1.5.0 生态闭环（DataTable 按需子包、Godot/Unity 热更新后端、双槽防篡改存储与离线工程 CLI）回归测试集。
  */
 export function createV4EcosystemCompletenessRegressionCases(): RegressionTestCase[] {
     return [
@@ -513,6 +731,14 @@ export function createV4EcosystemCompletenessRegressionCases(): RegressionTestCa
         {
             name: "v4-cli-engine-detection-and-project-scaffolding",
             run: testCliEngineDetectionAndProjectScaffolding
+        },
+        {
+            name: "v5-resilient-storage-dual-slot-and-hmac-tamper-protection",
+            run: testResilientStorageDualSlotAndHmacTamperProtection
+        },
+        {
+            name: "v5-offline-manifest-and-gen-table-clis-e2e",
+            run: testOfflineManifestAndGenTableClisEndToEnd
         }
     ];
 }

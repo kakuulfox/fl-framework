@@ -14518,6 +14518,113 @@ declare module "src/storage/hook-storage-backend" {
         private ensureHook;
     }
 }
+declare module "src/storage/resilient-storage-backend" {
+    import { IStorageBackend } from "src/storage/i-storage-backend";
+    /**
+     * 计算 UTF-8 文本或字节的纯 TypeScript SHA-256 十六进制摘要（跨全端零原生依赖）。
+     * @param input 待计算摘要的字符串或字节数组。
+     * @returns 64 位小写十六进制 SHA-256 摘要字符串。
+     */
+    export function computeStorageSha256Hex(input: string | Uint8Array): string;
+    /**
+     * 计算基于 RFC 2104 的纯 TypeScript HMAC-SHA256 十六进制签名。
+     * @param secret 签名密钥文本或字节数组。
+     * @param message 待签名消息文本或字节数组。
+     * @returns 64 位小写十六进制 HMAC-SHA256 签名字符串。
+     */
+    export function computeStorageHmacSha256Hex(secret: string | Uint8Array, message: string | Uint8Array): string;
+    /**
+     * 存档完整性校验失败原因类型。
+     */
+    export type StorageIntegrityFailureReason = "corrupted_envelope" | "signature_mismatch" | "primary_missing_recovered_backup";
+    /**
+     * 存档损坏或篡改告警事件信息。
+     */
+    export interface StorageIntegrityFailureEvent {
+        /** 发生异常的完整存储键。 */
+        readonly key: string;
+        /** 异常发生的槽位（主槽或备槽）。 */
+        readonly slot: "primary" | "backup";
+        /** 失败原因分类。 */
+        readonly reason: StorageIntegrityFailureReason;
+        /** 是否已成功从另一健康备份槽自动恢复。 */
+        readonly recoveredFromBackup: boolean;
+    }
+    /**
+     * 防坏档双槽备份与防篡改签名存储后端配置。
+     */
+    export interface ResilientStorageBackendOptions {
+        /** 可选 HMAC-SHA256 签名密钥（不传时退化为纯 SHA-256 完整性摘要，仅防断电写坏不防手改）。 */
+        readonly secret?: string;
+        /** 是否开启 A/B 双槽原子轮换备份（默认 `true`，每次覆盖写前自动将已验证旧主槽提升为备槽）。 */
+        readonly enableDualSlotBackup?: boolean;
+        /** 备份槽键名后缀（默认 `".__fl_bak"`）。 */
+        readonly backupKeySuffix?: string;
+        /** 读取到未包装的历史明文存档时是否自动平滑迁移为签名信封（默认 `false`；老项目升级期可设为 `true`）。 */
+        readonly allowLegacyPlaintext?: boolean;
+        /** 当主备双槽均校验失败且无法恢复时是否直接抛出异常（默认 `false`，安全返回 `null`）。 */
+        readonly throwOnUnrecoverableTamper?: boolean;
+        /** 检测到存档损坏或签名不匹配时的监控回调。 */
+        readonly onIntegrityFailure?: (event: StorageIntegrityFailureEvent) => void;
+        /** 自定义时间戳提供函数（主要用于测试）。 */
+        readonly now?: () => number;
+    }
+    /**
+     * 具备 A/B 双槽防坏档自动自愈与键值绑定 HMAC-SHA256 防篡改能力的装饰器存储后端。
+     * 可直接包装任意 `IStorageBackend`（如 Cocos、Godot、Unity、小游戏或浏览器后端）传入 `StorageModule.setBackend(...)`。
+     */
+    export class ResilientStorageBackend implements IStorageBackend {
+        private readonly _inner;
+        private readonly _secretBytes;
+        private readonly _enableBackup;
+        private readonly _backupSuffix;
+        private readonly _allowPlaintext;
+        private readonly _throwOnUnrecoverable;
+        private readonly _onIntegrityFailure?;
+        private readonly _now;
+        /**
+         * 创建高可靠防篡改存储后端包装器。
+         * @param inner 底层真实键值存储后端。
+         * @param options 双槽备份与签名校验配置。
+         */
+        constructor(inner: IStorageBackend, options?: ResilientStorageBackendOptions);
+        /**
+         * 获取被包装的底层存储后端。
+         * @returns 底层 `IStorageBackend` 实例。
+         */
+        get innerBackend(): IStorageBackend;
+        /**
+         * 读取并校验指定键的值；若主槽损坏或被篡改，自动尝试从健康备份槽自愈恢复。
+         * @param key 完整后端键。
+         * @returns 校验通过的业务字符串值；不存在或无法恢复时返回 `null`。
+         */
+        getItem(key: string): string | null;
+        /**
+         * 将值封装为绑定键名的签名信封写入主槽，并在覆盖前把已验证通过的旧主槽自动轮换至备份槽。
+         * @param key 完整后端键。
+         * @param value 待保存业务字符串值。
+         */
+        setItem(key: string, value: string): void;
+        /**
+         * 同时删除主槽与关联的备份槽。
+         * @param key 完整后端键。
+         */
+        removeItem(key: string): void;
+        /**
+         * 清空底层存储后端。
+         */
+        clear(): void;
+        /**
+         * 枚举全部逻辑存储键（自动过滤并归并备份槽后缀，确保 `StorageModule.clearScope` 完整清理主备双槽）。
+         * @returns 去重后的逻辑键名数组。
+         */
+        getAllKeys(): string[];
+        private packEnvelope;
+        private verifyRawEnvelope;
+        private computeSignature;
+        private reportFailure;
+    }
+}
 declare module "src/storage/index" {
     /**
      * 分级本地存储模块公共导出。
@@ -14527,6 +14634,7 @@ declare module "src/storage/index" {
     export * from "src/storage/memory-storage-backend";
     export * from "src/storage/browser-local-storage-backend";
     export * from "src/storage/hook-storage-backend";
+    export * from "src/storage/resilient-storage-backend";
     export * from "src/storage/storage-module";
 }
 declare module "src/red-dot/red-dot-key" {

@@ -1,5 +1,5 @@
 # FL-Framework 架构总览与交接文档
-> 更新时间：2026-12-04（对应版本 `v1.4.0`）
+> 更新时间：2026-12-04（对应版本 `v1.5.0`）
 > 适用场景：给维护者、业务接入负责人及协作 AI 提供完整的架构全景与演进结论
 
 ## 1. 一句话定位
@@ -16,11 +16,12 @@
 
 ### 2.2 通用业务运行时模块层（零引擎依赖）
 - 目录：`src/event`、`src/fsm`、`src/procedure`、`src/task`、`src/timer`、`src/audio`、`src/asset`、`src/object-pool`、`src/ui`、`src/entity`、`src/network`、`src/http`、`src/storage`、`src/database`、`src/red-dot`、`src/guide`、`src/localization`
-- 关键演进结论（`v1.4.0`）：
+- 关键演进结论（`v1.5.0`）：
   - **内核热路径硬化**：环形缓冲 `Queue`、LIFO `ReferenceCollection`（`Symbol` 槽位去重，`0 B/op` 池化归还）、对象池按名 LIFO 空闲栈 + 链表节点缓存（`spawn`/`unspawn` 严格 `O(1)`）、`EventPool` 按宿主 `O(K)` 解绑与零 Map 操作重入游标栈、`FLFrameworkLaunch.getModule` 构造函数缓存（`O(1)`）。
-  - **静态配置表子包（`fl-framework/datatable`）**：按需提供 `DataTable` 与 `DataTableModule`，支持 `O(1)` 主键/唯一二级索引/多标签分组索引、并发去重懒加载、启动期跨表外键与行规则校验，以及事务性热补丁替换（`applyHotPatch`）。
-  - **跨引擎热更新全栈闭环（`fl-framework/hot-update`）**：除 Cocos 双后端外，新增共享清单差分与节流断点续传引擎（`ManifestFileHotUpdateBackend`），并补齐 Godot（`user://` + `ProjectSettings.load_resource_pack` `.pck` 挂载 + 脚本覆盖路由）与 Unity（`persistentDataPath` + PuerTS 模块覆盖解析 + Addressables/HybridCLR 挂载钩子）原生热更后端与坏包启动自动回滚。
-  - **工程工具链与性能门禁**：内置 `fl-framework` CLI（`npm run sync:project` 自动识别引擎同步产物、`npm run create:project` 三端商业工程脚手架）与 `npm run bench` 隔离 V8 热路径基准门禁。
+  - **高可靠防篡改存档（`ResilientStorageBackend`）**：为 `StorageModule` 提供 A/B 双槽断电自愈备份与键名绑定 HMAC-SHA256 防篡改信封装饰器，兼容全平台存储后端。
+  - **静态配置表子包（`fl-framework/datatable`）与离线导表 CLI**：按需提供 `DataTable` 与 `DataTableModule`，支持 `O(1)` 主键/唯一二级索引/多标签分组索引、并发去重懒加载、启动期跨表外键校验及事务性热补丁替换（`applyHotPatch`），配套 `fl-framework gen-table` 离线 CSV/TSV/JSON 编译与强类型生成工具。
+  - **跨引擎热更新全栈闭环（`fl-framework/hot-update`）与清单打包 CLI**：内置共享清单差分与节流断点续传引擎（`ManifestFileHotUpdateBackend`），覆盖 Cocos、Godot（`user://` + `.pck` 挂载 + 脚本覆盖）与 Unity（`persistentDataPath` + PuerTS 模块覆盖 + Addressables/HybridCLR 挂载钩子），配套 `fl-framework manifest` 跨端清单打包器。
+  - **工程工具链与性能门禁**：内置 `fl-framework` CLI（`sync` 自动识别引擎同步产物、`create` 三端商业工程脚手架、`manifest` 热更打包、`gen-table` 离线导表）与 `npm run bench` 隔离 V8 热路径基准门禁。
   - **UI 系统**：五层语义栈（`Page` / `HUD` / `Popup` / `Overlay` / `Toast`）、`StackNew` 多实例页面栈导航、并发异步加载 `FocusExisting` 合并、跨层 `UIFreezeCoordinator` 冻结会话管理；`VirtualListController` 原生支持单列、多列 Grid、小数世界坐标与 `Float64Array` 二分查找不定高列表。
   - **网络与协议**：同时支持 `WebSocketChannel` 与面向 TCP/KCP 字节流的 `StreamNetChannel`（含位运算 `LengthPrefixedPacketFramer` 与峰值缓冲自动收缩）；统一 `Notify / Request / Response / Push` 四类消息与 `sequence` RPC 语义；`fl-framework/protobuf` 采用 `protobufjs/light` + 纯闭包反射编解码，**0 `eval` / 0 `Function`**，体积缩减至 `74.3 KB` minified。
   - **资源与对象池**：`FLAssetRecord` `O(1)` 引用计数、`FLAssetScope` `O(scopeAssets)` 定向释放、UI/Entity/Audio 全链路归还 `FLAssetHandle` 至引用池。

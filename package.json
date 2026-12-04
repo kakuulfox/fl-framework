@@ -1,6 +1,6 @@
 {
     "name": "fl-framework",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "description": "Engine-agnostic TypeScript game framework core",
     "main": "./dist/fl-framework.mjs",
     "module": "./dist/esm/src/entries/fl-framework.cocos.mjs",
@@ -298,7 +298,9 @@
         "dist/esm/**",
         "dist/profiles/**",
         "scripts/fl-framework-cli.cjs",
-        "scripts/sync-framework-to-project.cjs"
+        "scripts/sync-framework-to-project.cjs",
+        "scripts/generate-manifest-cli.cjs",
+        "scripts/generate-datatable-cli.cjs"
     ],
     "scripts": {
         "build": "node scripts/run-gulp-build.js cocos",
@@ -322,6 +324,8 @@
         "create:project": "node scripts/fl-framework-cli.cjs create",
         "sync:project": "node scripts/sync-framework-to-project.cjs",
         "sync:templates": "node scripts/sync-framework-to-project.cjs --all-templates",
+        "hotupdate:manifest": "node scripts/generate-manifest-cli.cjs",
+        "datatable:gen": "node scripts/generate-datatable-cli.cjs",
         "bench": "node --expose-gc scripts/run-benchmarks.mjs",
         "check:godot-commercial": "node scripts/check-godot-commercial-readiness.cjs",
         "check:release-profiles": "node scripts/check-release-profile-package.cjs",

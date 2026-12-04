@@ -1,5 +1,5 @@
 ﻿# FL-Framework 项目接入与使用指南
-> 更新时间：2026-12-04（对应版本 `v1.4.0`）
+> 更新时间：2026-12-04（对应版本 `v1.5.0`）
 > 适用对象：项目组、业务开发、接入同学
 
 ## 1. 框架定位
@@ -742,6 +742,88 @@ const mg = installMiniGameAdapters({
 - ESC / 手柄返回 / Android Back 统一关闭最上层可关闭界面：`closeTopmostResponsiveGodotUI({ uiModule, trigger: "cancel" })`
 - 大场景无卡顿后台加载：`new GodotResourceLoaderAssetBridge({ useThreadedLoad: true })`
 - 节点级动态贴图自动释放（兼容对象池 `remove_child`，仅在 `queue_free` 销毁时释放）：`godotAssetHelper.assignAssetToNode(assetKey, spriteNode, { slot: "icon" })`
+
+### 12.5 静态配置表（`fl-framework/datatable`）与离线导表 CLI
+离线编译 CSV / TSV / JSON 表并自动生成强类型定义与外键预检：
+```bash
+npx fl-framework gen-table --src ./design/tables --out-json ./assets/config --out-ts ./src/generated/tables.ts
+```
+
+运行时按需装载、`O(1)` 索引查询、启动期外键校验与热更新事务替换：
+```ts
+import { FLFrameworkLaunch } from "fl-framework";
+import { DataTableModule, composeDataTableKey } from "fl-framework/datatable";
+
+const dt = FLFrameworkLaunch.getModule(DataTableModule);
+const itemTable = dt.registerTable(
+  {
+    name: "Item",
+    uniqueIndexes: { byCode: (r) => r.code },
+    groupIndexes: { byTag: (r) => r.tags }
+  },
+  rawItemJson
+);
+dt.validateAllOrThrow(); // 启动期一次性校验全部外键与自定义行规则
+
+const sword = itemTable.getByUniqueIndex("byCode", "SWORD_IRON");
+const starterItems = itemTable.getByGroupIndex("byTag", "starter"); // 未命中返回共享冻结空数组（0 B/op）
+
+// 热更新后先影子表校验、再原子提交新配表（校验失败自动回退不污染现网表）：
+dt.applyHotPatch({ Item: patchedItemJson }, { version: "1.2.1" });
+```
+
+### 12.6 本地存档双槽防坏档与防篡改（`ResilientStorageBackend`）
+包装任意平台 `IStorageBackend`，即可同时获得 **A/B 双槽断电自愈** 与 **绑定键名的 HMAC-SHA256 防篡改验签**（防止跨键拷贝与明文改档）：
+```ts
+import { FLFrameworkLaunch, StorageModule, storage } from "fl-framework";
+
+const storageMod = FLFrameworkLaunch.getModule(StorageModule);
+storageMod.setBackend(new storage.ResilientStorageBackend(rawPlatformBackend, {
+  secret: "game-save-hmac-key",
+  enableDualSlotBackup: true,
+  allowLegacyPlaintext: false,
+  onIntegrityFailure: (evt) => {
+    console.warn("Save integrity alert:", evt.key, evt.reason, "recovered=", evt.recoveredFromBackup);
+  }
+}));
+```
+
+### 12.7 跨引擎热更新（Cocos / Godot / Unity）与清单生成 CLI
+离线生成通用 `project.manifest` + `version.manifest`：
+```bash
+npx fl-framework manifest --src ./build/patch --out ./build/manifests --version 1.2.0 --url https://cdn.example.com/patch/1.2.0/
+```
+
+Godot 启动前 `.pck` 挂载与运行期差分更新（Unity 同理使用 `applyUnityHotUpdateBoot` / `createUnityHotUpdateService`）：
+```ts
+import { applyGodotHotUpdateBoot, createGodotHotUpdateService } from "fl-framework/hot-update";
+
+// 1. 主场景加载前同步执行健康计数、坏包自动回滚与 user:// .pck 挂载
+applyGodotHotUpdateBoot({ appId: "my-game", channel: "steam", maxPendingHealthBoots: 2 });
+
+// 2. 登录前检查并差分下载热更
+const hotUpdate = createGodotHotUpdateService({
+  appId: "my-game",
+  channel: "steam",
+  remoteManifestUrl: "https://cdn.example.com/patch/project.manifest",
+  embeddedVersion: "1.0.0"
+});
+const check = await hotUpdate.checkForUpdate();
+if (check.hasUpdate) {
+  await hotUpdate.downloadAndActivate();
+}
+// 3. 首屏核心流程进入稳定态后确认本轮启动健康
+await hotUpdate.markActiveVersionHealthy();
+```
+
+### 12.8 下游工程一键同步与脚手架 CLI
+```bash
+# 自动识别下游项目引擎（Godot / Cocos / Unity）并同步对应 Profile 全套产物（加 --check 可做只读 SHA-256 校验）
+npm run sync:project -- --target E:/workspace/my-game
+
+# 基于商业模板一键初始化新工程
+npm run create:project -- --engine godot --name my-game --target E:/workspace/my-game
+```
 
 ## 13. 总结
 项目侧最重要的三条约束不变：

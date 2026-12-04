@@ -8,6 +8,8 @@ const {
     runSyncCli,
     syncFrameworkToProject
 } = require("./sync-framework-to-project.cjs");
+const { generateHotUpdateManifests, runManifestCli } = require("./generate-manifest-cli.cjs");
+const { generateDataTablesFromDir, runGenTableCli } = require("./generate-datatable-cli.cjs");
 
 const repoRoot = path.resolve(__dirname, "..");
 
@@ -218,6 +220,8 @@ function printUsage() {
     console.log("  fl-framework sync --target <project-dir> [--profile auto|godot|cocos|unity|core|all] [--check] [--dry-run]");
     console.log("  fl-framework sync --all-templates [--check]");
     console.log("  fl-framework create --engine <godot|cocos|unity> --name <game-name> --target <new-dir>");
+    console.log("  fl-framework manifest --src <build-dir> --out <manifest-dir> --version <semver> --url <cdn-url>");
+    console.log("  fl-framework gen-table --src <csv-dir> [--out-json <json-dir>] [--out-ts <tables.ts>]");
     console.log("  fl-framework info");
 }
 
@@ -229,6 +233,14 @@ function runCli(argv) {
     }
     if (subcommand === "sync") {
         runSyncCli(rest);
+        return;
+    }
+    if (subcommand === "manifest") {
+        runManifestCli(rest);
+        return;
+    }
+    if (subcommand === "gen-table") {
+        runGenTableCli(rest);
         return;
     }
     if (subcommand === "create") {
@@ -264,5 +276,7 @@ if (require.main === module) {
 
 module.exports = {
     createCommercialProject,
+    generateHotUpdateManifests,
+    generateDataTablesFromDir,
     runCli
 };

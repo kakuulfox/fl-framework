@@ -1,4 +1,4 @@
-# fl-framework (v1.4.0)
+# fl-framework (v1.5.0)
 
 Engine-agnostic TypeScript game framework core with commercial-grade adapters for **Cocos Creator**, **Godot (GodotJS)**, **Unity (PuerTS)**, and **MiniGame** hosts (WeChat / Douyin / Alipay / QuickGame).
 
@@ -36,7 +36,7 @@ import { DataTableModule, composeDataTableKey } from "fl-framework/datatable";
 | `Entity` (`entity`) | `src/entity` | Entity grouping, hierarchy attach/detach, pooled instantiation, and scoped asset retention |
 | `net` | `src/network` | WebSocket & stream channels (`LengthPrefixedPacketFramer`), `Notify`/`Request`/`Response`/`Push` RPC with `sequence`, timeout, heartbeat, and reconnect policy |
 | `http` | `src/http` | Transport-pluggable HTTP client with request deduplication, retry, abort, and bounded FIFO response cache |
-| `storage` | `src/storage` | Scoped KV & JSON storage (`global` / `account` / `role`) with schema migration hooks |
+| `storage` | `src/storage` | Scoped KV & JSON storage (`global` / `account` / `role`) with migration hooks and `ResilientStorageBackend` (A/B crash-safe backup + HMAC-SHA256 tamper protection) |
 | `redDot` | `src/red-dot` | Depth-bucketed hierarchical red-dot tree with leaf providers and single-wave batch evaluation |
 | `guide` | `src/guide` | Step-based beginner/feature tutorial state machine with condition gates and persistence |
 | `localization` | `src/localization` | Multi-language lookup, fallback chain, positional/named formatting, and async remote/JSON sources |
@@ -89,6 +89,8 @@ npm run check:unity-template    # Unity + PuerTS template integration & strict T
 npm run bench                   # Isolated V8 hot-path & peak-stress micro-benchmarks (--check / --json)
 npm run sync:project -- --target <dir> # Auto-detect engine & sync matching profile bundles into a project
 npm run create:project -- --engine <godot|cocos|unity> --name <game> --target <dir> # Scaffold commercial project
+npm run hotupdate:manifest -- --src <dir> --out <dir> --version <ver> --url <url> # Generate cross-engine hot-update manifests
+npm run datatable:gen -- --src <csv-dir> --out-json <dir> --out-ts <file.ts>      # Compile CSV/TSV/JSON tables & TS schemas
 ```
 
 ## Example Projects & Key Documentation
