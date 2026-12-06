@@ -43,11 +43,13 @@ master:
       stages:
         - name: check secret token injected
           script: node scripts/push-github-mirror.cjs --step=check-env
-        - name: verify github token write permission
+        - name: verify github api auth
           script: node scripts/push-github-mirror.cjs --step=check-api
-        - name: fetch full git history and tags
-          script: node scripts/push-github-mirror.cjs --step=fetch
-        - name: push branches and tags to github
+        - name: verify token has git push write scope
+          script: node scripts/push-github-mirror.cjs --step=check-receive-pack
+        - name: clone clean bare repo from cnb
+          script: node scripts/push-github-mirror.cjs --step=clone-bare
+        - name: push all branches and tags to github
           script: node scripts/push-github-mirror.cjs --step=push --mode=branch-and-tags
 
   pull_request:
@@ -121,9 +123,11 @@ v*:
       stages:
         - name: check secret token injected
           script: node scripts/push-github-mirror.cjs --step=check-env
-        - name: verify github token write permission
+        - name: verify github api auth
           script: node scripts/push-github-mirror.cjs --step=check-api
-        - name: fetch full git history and tags
-          script: node scripts/push-github-mirror.cjs --step=fetch
+        - name: verify token has git push write scope
+          script: node scripts/push-github-mirror.cjs --step=check-receive-pack
+        - name: clone clean bare repo from cnb
+          script: node scripts/push-github-mirror.cjs --step=clone-bare
         - name: push tags to github
           script: node scripts/push-github-mirror.cjs --step=push --mode=tags-only
