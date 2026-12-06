@@ -35,22 +35,32 @@ master:
             npm run check:unity-template
 
     - name: github mirror backup
+      docker:
+        image: node:20
       imports:
         - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
       stages:
-        - name: fetch full commit history and tags
-          script: |
-            git fetch --unshallow --tags || git fetch --tags || true
-        - name: sync branches and tags to github
-          image: tencentcom/git-sync
+        - name: push full commit history and tags to github
           allowFailure: true
-          settings:
-            target_url: https://github.com/kakuulfox/fl-framework.git
-            auth_type: https
-            username: kakuulfox
-            password: ${GITHUB_TOKEN}
-            push_tags: true
-            force: true
+          script: |
+            if [ -z "${GITHUB_TOKEN}" ]; then
+              echo "GITHUB_TOKEN is not set, skipping GitHub mirror."
+              exit 0
+            fi
+            git fetch --unshallow --tags || git fetch --tags || true
+            ASKPASS_SCRIPT=$(mktemp)
+            cat <<'EOF' > "$ASKPASS_SCRIPT"
+            #!/bin/sh
+            case "$1" in
+              *Username*) printf '%s\n' "kakuulfox" ;;
+              *) printf '%s\n' "${GITHUB_TOKEN}" ;;
+            esac
+            EOF
+            chmod +x "$ASKPASS_SCRIPT"
+            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS_SCRIPT" git push --force https://github.com/kakuulfox/fl-framework.git HEAD:refs/heads/master --tags
+            STATUS=$?
+            rm -f "$ASKPASS_SCRIPT"
+            exit $STATUS
 
   pull_request:
     - name: pr verification gates
@@ -114,19 +124,29 @@ v*:
             ls -lh fl-framework-*.tgz dist/profiles/manifest.json
 
     - name: github tag mirror backup
+      docker:
+        image: node:20
       imports:
         - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
       stages:
-        - name: fetch full commit history and tags
-          script: |
-            git fetch --unshallow --tags || git fetch --tags || true
-        - name: sync tag to github
-          image: tencentcom/git-sync
+        - name: push tags to github
           allowFailure: true
-          settings:
-            target_url: https://github.com/kakuulfox/fl-framework.git
-            auth_type: https
-            username: kakuulfox
-            password: ${GITHUB_TOKEN}
-            push_tags: true
-            force: true
+          script: |
+            if [ -z "${GITHUB_TOKEN}" ]; then
+              echo "GITHUB_TOKEN is not set, skipping GitHub tag mirror."
+              exit 0
+            fi
+            git fetch --unshallow --tags || git fetch --tags || true
+            ASKPASS_SCRIPT=$(mktemp)
+            cat <<'EOF' > "$ASKPASS_SCRIPT"
+            #!/bin/sh
+            case "$1" in
+              *Username*) printf '%s\n' "kakuulfox" ;;
+              *) printf '%s\n' "${GITHUB_TOKEN}" ;;
+            esac
+            EOF
+            chmod +x "$ASKPASS_SCRIPT"
+            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS_SCRIPT" git push --force https://github.com/kakuulfox/fl-framework.git --tags
+            STATUS=$?
+            rm -f "$ASKPASS_SCRIPT"
+            exit $STATUS
