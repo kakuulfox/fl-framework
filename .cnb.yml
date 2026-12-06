@@ -32,6 +32,18 @@ master:
             npm run check:godot-commercial
             npm run build:unity-template-ts
             npm run check:unity-template
+        # 在 CNB 密钥仓库配置 GITHUB_TOKEN 并在上方开启 imports 后自动增量同步至 GitHub 备份仓：
+        # imports: https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
+        - name: mirror backup to github
+          image: tencentcom/git-sync
+          allowFailure: true
+          settings:
+            target_url: https://github.com/kakuulfox/fl-framework.git
+            auth_type: https
+            username: kakuulfox
+            password: ${GITHUB_TOKEN}
+            push_tags: true
+            force: true
 
   pull_request:
     - docker:
@@ -91,3 +103,13 @@ v*:
           script: |
             npm pack
             ls -lh fl-framework-*.tgz dist/profiles/manifest.json
+        - name: mirror tag backup to github
+          image: tencentcom/git-sync
+          allowFailure: true
+          settings:
+            target_url: https://github.com/kakuulfox/fl-framework.git
+            auth_type: https
+            username: kakuulfox
+            password: ${GITHUB_TOKEN}
+            push_tags: true
+            force: true
