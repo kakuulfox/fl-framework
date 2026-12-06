@@ -41,26 +41,14 @@ master:
       imports:
         - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
       stages:
-        - name: push full commit history and tags to github
-          script: |
-            if [ -z "${GITHUB_TOKEN}" ]; then
-              echo "GITHUB_TOKEN is empty (check secrets/github.yml allow_slugs)" >&2
-              exit 1
-            fi
-            git fetch --unshallow --tags || git fetch --tags || true
-            ASKPASS_SCRIPT=$(mktemp)
-            cat <<'EOF' > "$ASKPASS_SCRIPT"
-            #!/bin/sh
-            case "$1" in
-              *Username*) printf '%s\n' "kakuulfox" ;;
-              *) printf '%s\n' "${GITHUB_TOKEN}" ;;
-            esac
-            EOF
-            chmod +x "$ASKPASS_SCRIPT"
-            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS_SCRIPT" git push --force https://github.com/kakuulfox/fl-framework.git HEAD:refs/heads/master --tags
-            STATUS=$?
-            rm -f "$ASKPASS_SCRIPT"
-            exit $STATUS
+        - name: check secret token injected
+          script: node scripts/push-github-mirror.cjs --step=check-env
+        - name: verify github token write permission
+          script: node scripts/push-github-mirror.cjs --step=check-api
+        - name: fetch full git history and tags
+          script: node scripts/push-github-mirror.cjs --step=fetch
+        - name: push branches and tags to github
+          script: node scripts/push-github-mirror.cjs --step=push --mode=branch-and-tags
 
   pull_request:
     - name: pr verification gates
@@ -131,23 +119,11 @@ v*:
       imports:
         - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
       stages:
+        - name: check secret token injected
+          script: node scripts/push-github-mirror.cjs --step=check-env
+        - name: verify github token write permission
+          script: node scripts/push-github-mirror.cjs --step=check-api
+        - name: fetch full git history and tags
+          script: node scripts/push-github-mirror.cjs --step=fetch
         - name: push tags to github
-          script: |
-            if [ -z "${GITHUB_TOKEN}" ]; then
-              echo "GITHUB_TOKEN is empty (check secrets/github.yml allow_slugs)" >&2
-              exit 1
-            fi
-            git fetch --unshallow --tags || git fetch --tags || true
-            ASKPASS_SCRIPT=$(mktemp)
-            cat <<'EOF' > "$ASKPASS_SCRIPT"
-            #!/bin/sh
-            case "$1" in
-              *Username*) printf '%s\n' "kakuulfox" ;;
-              *) printf '%s\n' "${GITHUB_TOKEN}" ;;
-            esac
-            EOF
-            chmod +x "$ASKPASS_SCRIPT"
-            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$ASKPASS_SCRIPT" git push --force https://github.com/kakuulfox/fl-framework.git --tags
-            STATUS=$?
-            rm -f "$ASKPASS_SCRIPT"
-            exit $STATUS
+          script: node scripts/push-github-mirror.cjs --step=push --mode=tags-only
