@@ -1,7 +1,13 @@
 import { RedDotKey } from "./red-dot-key";
 
+/**
+ * 红点布尔激活态或数值计数类型。
+ */
 export type RedDotValue = boolean | number;
 
+/**
+ * 红点父子节点聚合策略类型。
+ */
 export type RedDotAggregateMode = "any" | "sum" | "max" | "self";
 
 /**
@@ -145,6 +151,12 @@ export interface RedDotFirstSeenHandle {
     dispose(): void;
 }
 
+/**
+ * 红点状态变更监听回调类型。
+ */
 export type RedDotStateListener = (state: RedDotState) => void;
 
+/**
+ * 取消红点订阅的释放函数类型。
+ */
 export type RedDotUnsubscribe = () => void;

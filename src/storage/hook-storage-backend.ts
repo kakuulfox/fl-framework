@@ -58,26 +58,47 @@ export class HookStorageBackend implements IStorageBackend {
         this._name = options.name ?? "HookStorageBackend";
     }
 
+    /**
+     * 通过宿主 hook 读取指定键的字符串值。
+     * @param key 完整后端键。
+     * @returns 字符串值；不存在时返回 `null`。
+     */
     getItem(key: string): string | null {
         this.ensureHook("getItem", this._hooks.getItem);
         return this._hooks.getItem(key);
     }
 
+    /**
+     * 通过宿主 hook 写入指定键的字符串值。
+     * @param key 完整后端键。
+     * @param value 字符串值。
+     */
     setItem(key: string, value: string): void {
         this.ensureHook("setItem", this._hooks.setItem);
         this._hooks.setItem(key, value);
     }
 
+    /**
+     * 通过宿主 hook 删除指定键的存储项。
+     * @param key 完整后端键。
+     */
     removeItem(key: string): void {
         this.ensureHook("removeItem", this._hooks.removeItem);
         this._hooks.removeItem(key);
     }
 
+    /**
+     * 通过宿主 hook 清空全部存储项。
+     */
     clear(): void {
         this.ensureHook("clear", this._hooks.clear);
         this._hooks.clear();
     }
 
+    /**
+     * 通过宿主 hook 获取全部后端键名。
+     * @returns 完整后端键名数组。
+     */
     getAllKeys(): string[] {
         this.ensureHook("getAllKeys", this._hooks.getAllKeys);
         return this._hooks.getAllKeys();

@@ -114,7 +114,8 @@ function needsReturnsTag(node, sourceFile) {
  * @returns {boolean}
  */
 function shouldValidateExportedApi(sourceFile) {
-    return exportedApiDocDirs.some(dir => sourceFile.fileName.startsWith(dir + path.sep));
+    const normalizedFileName = sourceFile.fileName.replace(/\\/g, "/");
+    return exportedApiDocDirs.some(dir => normalizedFileName.startsWith(`${dir.replace(/\\/g, "/")}/`));
 }
 
 /**

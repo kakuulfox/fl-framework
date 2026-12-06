@@ -21,11 +21,21 @@ export class BrowserLocalStorageBackend implements IStorageBackend {
     constructor(private readonly _options: BrowserLocalStorageBackendOptions = {}) {
     }
 
+    /**
+     * 读取指定键的字符串值。
+     * @param key 完整后端键。
+     * @returns 字符串值；不存在时返回 `null`。
+     */
     getItem(key: string): string | null {
         const storage = this.resolveStorage();
         return storage ? storage.getItem(key) : this.resolveMemory()?.getItem(key) ?? null;
     }
 
+    /**
+     * 写入指定键的字符串值。
+     * @param key 完整后端键。
+     * @param value 字符串值。
+     */
     setItem(key: string, value: string): void {
         const storage = this.resolveStorage();
         if (storage) {
@@ -35,6 +45,10 @@ export class BrowserLocalStorageBackend implements IStorageBackend {
         this.resolveMemory()?.setItem(key, value);
     }
 
+    /**
+     * 删除指定键的存储项。
+     * @param key 完整后端键。
+     */
     removeItem(key: string): void {
         const storage = this.resolveStorage();
         if (storage) {
@@ -44,6 +58,9 @@ export class BrowserLocalStorageBackend implements IStorageBackend {
         this.resolveMemory()?.removeItem(key);
     }
 
+    /**
+     * 清空全部存储项。
+     */
     clear(): void {
         const storage = this.resolveStorage();
         if (storage) {
@@ -53,6 +70,10 @@ export class BrowserLocalStorageBackend implements IStorageBackend {
         this.resolveMemory()?.clear();
     }
 
+    /**
+     * 获取当前存储后端中的全部键名。
+     * @returns 完整后端键名数组。
+     */
     getAllKeys(): string[] {
         const storage = this.resolveStorage();
         if (!storage) {

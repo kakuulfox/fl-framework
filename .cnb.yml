@@ -27,6 +27,7 @@ master:
             npm run bench -- --check
         - name: cocos / godot / unity template gates
           script: |
+            npm run sync:templates
             npm run check:cocos-template
             npm run build:godot-template-js
             npm run check:godot-template
@@ -41,11 +42,10 @@ master:
         - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
       stages:
         - name: push full commit history and tags to github
-          allowFailure: true
           script: |
             if [ -z "${GITHUB_TOKEN}" ]; then
-              echo "GITHUB_TOKEN is not set, skipping GitHub mirror."
-              exit 0
+              echo "GITHUB_TOKEN is empty (check secrets/github.yml allow_slugs)" >&2
+              exit 1
             fi
             git fetch --unshallow --tags || git fetch --tags || true
             ASKPASS_SCRIPT=$(mktemp)
@@ -84,6 +84,7 @@ master:
         - name: multi-profile release build & template gates
           script: |
             npm run build-script:release
+            npm run sync:templates
             npm run check:no-eval
             node scripts/check-release-profile-package.cjs --require-dist
             npm run bench -- --check
@@ -111,6 +112,7 @@ v*:
             npm run typecheck:test
             npm run test:regression
             npm run build-script:release
+            npm run sync:templates
             npm run check:no-eval
             node scripts/check-release-profile-package.cjs --require-dist
             npm run bench -- --check
@@ -130,11 +132,10 @@ v*:
         - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
       stages:
         - name: push tags to github
-          allowFailure: true
           script: |
             if [ -z "${GITHUB_TOKEN}" ]; then
-              echo "GITHUB_TOKEN is not set, skipping GitHub tag mirror."
-              exit 0
+              echo "GITHUB_TOKEN is empty (check secrets/github.yml allow_slugs)" >&2
+              exit 1
             fi
             git fetch --unshallow --tags || git fetch --tags || true
             ASKPASS_SCRIPT=$(mktemp)
