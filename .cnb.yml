@@ -1,7 +1,8 @@
-# CNB (https://cnb.cool) 云原生持续集成与发版流水线配置
+# CNB (https://cnb.cool) 云原生持续集成、发版与 GitHub 自动镜像备份流水线配置
 master:
   push:
-    - docker:
+    - name: ci verification & release gates
+      docker:
         image: node:20
       stages:
         - name: install dependencies
@@ -32,9 +33,15 @@ master:
             npm run check:godot-commercial
             npm run build:unity-template-ts
             npm run check:unity-template
-        # 在 CNB 密钥仓库配置 GITHUB_TOKEN 并在上方开启 imports 后自动增量同步至 GitHub 备份仓：
-        # imports: https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
-        - name: mirror backup to github
+
+    - name: github mirror backup
+      imports:
+        - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
+      stages:
+        - name: fetch full commit history and tags
+          script: |
+            git fetch --unshallow --tags || git fetch --tags || true
+        - name: sync branches and tags to github
           image: tencentcom/git-sync
           allowFailure: true
           settings:
@@ -46,7 +53,8 @@ master:
             force: true
 
   pull_request:
-    - docker:
+    - name: pr verification gates
+      docker:
         image: node:20
       stages:
         - name: install dependencies
@@ -78,7 +86,8 @@ master:
 
 v*:
   tag_push:
-    - docker:
+    - name: tag release verification & pack
+      docker:
         image: node:20
       stages:
         - name: install dependencies
@@ -103,7 +112,15 @@ v*:
           script: |
             npm pack
             ls -lh fl-framework-*.tgz dist/profiles/manifest.json
-        - name: mirror tag backup to github
+
+    - name: github tag mirror backup
+      imports:
+        - https://cnb.cool/godmud-2026/secrets/-/blob/main/github.yml
+      stages:
+        - name: fetch full commit history and tags
+          script: |
+            git fetch --unshallow --tags || git fetch --tags || true
+        - name: sync tag to github
           image: tencentcom/git-sync
           allowFailure: true
           settings:
