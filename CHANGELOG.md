@@ -4,6 +4,21 @@
 
 ---
 
+## [1.5.1] - 2026-12-07
+
+### 新增与优化
+- **模块按需帧轮询与全局低内存回收广播 (`FLFrameworkLaunch`)**：
+  - `FLFrameworkModule` 新增 `needsUpdate` 标识；非轮询模块（`StorageModule`、`DataTableModule`、`LocalizationModule`、`GuideModule`、`RuntimeDiagnosticsModule`）移出每帧 `update` 链表。
+  - 新增 `FLFrameworkLaunch.notifyLowMemory(level)` 与 `sessionVersion` 会话代数，在内存告警（含小游戏 `onMemoryWarning`）时统一触发 `FLAssetModule`、`FLObjectPoolModule` 与 `HttpModule` 缓存清理。
+- **纯客户端参数化结算日历与单调时钟 (`GameClock` & `timer.*`)**：
+  - 在 `timer` 命名空间新增 `isSameResetDay`、`getCrossedResetDays`、`isSameResetWeek`、`getCrossedResetWeeks`、`isSameResetMonth`、`getNextDailyResetMs`、`getSecondsUntilNextDailyReset`、`getNextWeeklyResetMs`、`getSecondsUntilNextWeeklyReset` 与单调锚定 `GameClock`（支持自定义 `resetHour`、`utcOffsetMinutes`、`weekStartDay`，不耦合服务端协议）。
+- **热更新滑动窗口实时网速与剩余时间计算 (`fl-framework/hot-update`)**：
+  - 新增 `HotUpdateSpeedTracker`、`formatHotUpdateSpeed`、`formatHotUpdateEta`，自动扣除断点续传已存在基线字节，并在 `HotUpdateProgress` 中同步填充 `bytesPerSecond`、`averageBytesPerSecond` 与 `etaSeconds`。
+- **调试面板命令注册与执行台 (`fl-framework/profiler`)**：
+  - 新增 `RuntimeCommandRegistry` 与 `parseRuntimeCommandLine`，并在 `RuntimeProfilerModule` 中集成 `registerCommand` / `executeCommand` 与 `"commands"` 面板（正式包不引入 `profiler` 时零体积开销）。
+
+---
+
 ## [1.5.0] - 2026-12-04
 
 ### 新增

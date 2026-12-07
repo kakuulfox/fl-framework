@@ -1,5 +1,6 @@
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
+import { HotUpdateSpeedTracker } from "./hot-update-speed-tracker";
 import {
     HotUpdateActivationResult,
     HotUpdateActivationOptions,
@@ -70,6 +71,7 @@ export class FLHotUpdateService {
     private readonly _statusHandlers = new Set<HotUpdateStatusHandler>();
     private readonly _progressHandlers = new Set<HotUpdateProgressHandler>();
     private readonly _errorHandlers = new Set<HotUpdateErrorHandler>();
+    private readonly _speedTracker = new HotUpdateSpeedTracker();
     private _status: HotUpdateStatus = "idle";
     private _lastCheckResult: HotUpdateCheckResult | null = null;
     private _lastProgressTracePercent = -1;
@@ -797,6 +799,7 @@ export class FLHotUpdateService {
         this._status = status;
         if (status === "downloading") {
             this._lastProgressTracePercent = -1;
+            this._speedTracker.reset(this._now());
         }
         this.traceTimeline(`hotUpdate.status.${status}`, {
             previousStatus,
@@ -808,9 +811,25 @@ export class FLHotUpdateService {
     }
 
     private emitProgress(progress: HotUpdateProgress): void {
-        this.traceProgress(progress);
+        const sampled = this._speedTracker.sample(
+            progress.downloadedBytes,
+            progress.totalBytes,
+            this._now(),
+            progress.isResuming
+        );
+        const resolvedSpeed = sampled.bytesPerSecond > 0 ? sampled.bytesPerSecond : progress.speedBytesPerSecond;
+        const resolvedEta = sampled.etaSeconds !== null ? sampled.etaSeconds : progress.estimatedRemainingSeconds;
+        const enriched: HotUpdateProgress = {
+            ...progress,
+            speedBytesPerSecond: resolvedSpeed,
+            bytesPerSecond: progress.bytesPerSecond ?? resolvedSpeed,
+            averageBytesPerSecond: progress.averageBytesPerSecond ?? sampled.averageBytesPerSecond,
+            estimatedRemainingSeconds: resolvedEta,
+            etaSeconds: progress.etaSeconds !== undefined ? progress.etaSeconds : resolvedEta
+        };
+        this.traceProgress(enriched);
         for (const handler of Array.from(this._progressHandlers)) {
-            handler(progress);
+            handler(enriched);
         }
     }
 

@@ -1,6 +1,6 @@
 # FL-Framework 架构与全模块 API 参考手册
 
-> 对应版本：`v1.5.0` · 更新日期：`2026-12-07`  
+> 对应版本：`v1.5.1` · 更新日期：`2026-12-07`  
 > 配套阅读：[返回文档中心](README.md) · [项目接入与使用指南](project-usage-guide.zh-CN.md) · [多 Profile 构建指南](build-profiles.zh-CN.md)
 
 ---
@@ -75,10 +75,13 @@ import { installRuntimeProfiler } from "fl-framework/profiler";
 // 获取或懒创建模块（内部具备构造函数 Map 缓存，稳态 O(1)）
 const eventModule = FLFrameworkLaunch.getModule(event.EventModule);
 
-// 宿主引擎每帧驱动（若使用 CocosFrameworkDriver / GodotFrameworkDriver / UnityFrameworkDriver 则由 Driver 自动调用）
+// 宿主引擎每帧驱动（仅轮询 needsUpdate === true 的模块）
 FLFrameworkLaunch.update(elapseSeconds, realElapseSeconds);
 
-// 游戏退出或重启时逆序销毁全部模块并清空引用池
+// 系统低内存告警时统一向已实现 onLowMemory 的模块（Asset / ObjectPool / Http 等）广播回收
+FLFrameworkLaunch.notifyLowMemory("warning");
+
+// 游戏退出或重启时逆序销毁全部模块并清空引用池（同时自增 FLFrameworkLaunch.sessionVersion）
 FLFrameworkLaunch.shutdown();
 ```
 
@@ -307,9 +310,9 @@ const equip = storage.getJson<{ weaponId: number }>("hero_equip");
 | `fl-framework/datatable` | `DataTableModule`, `DataTable`, `composeDataTableKey` | `O(1)` 主键/唯一/分组索引、并发去重懒加载、启动期跨表外键校验（`validateAllOrThrow`）、影子表事务热替换（`applyHotPatch`） |
 | `fl-framework/protobuf` | `protobuf.ProtobufNetworkChannelHelper` 等 | 基于 `protobufjs/light` + 闭包反射编解码，无 `eval` / `Function` |
 | `fl-framework/mvvm` | `observable`, `computed`, `autorun`, `MVVMDataBase`, `MVVMViewBinder` | 纯代理/属性描述器响应式模型与视图自动解绑绑定器 |
-| `fl-framework/hot-update` | `FLHotUpdateService`, `ManifestFileHotUpdateBackend`, 各引擎 `create*HotUpdateService` | 统一差分比对、断点续传、版本槽隔离、发布门控（`preload`/`activate`）与启动失败自动回滚 |
+| `fl-framework/hot-update` | `FLHotUpdateService`, `ManifestFileHotUpdateBackend`, `HotUpdateSpeedTracker`, `formatHotUpdateSpeed`, `formatHotUpdateEta`, 各引擎 `create*HotUpdateService` | 统一差分比对、断点续传、滑动窗口实时网速/ETA 计算、版本槽隔离、发布门控与启动失败自动回滚 |
 | `fl-framework/minigame` | `installMiniGameAdapters`, `MiniGameHttpTransportBackend`, `createMiniGameSocketFactory`, `MiniGameStorageBackend` | 一行代码接管微信 / 抖音 / 支付宝 / 快游戏网络、存储与前后台/低内存告警生命周期 |
-| `fl-framework/profiler` | `installRuntimeProfiler`, `RuntimeProfilerModule` | 真机悬浮 HUD 与多面板实时运行态诊断台 |
+| `fl-framework/profiler` | `installRuntimeProfiler`, `RuntimeProfilerModule`, `RuntimeCommandRegistry`, `parseRuntimeCommandLine` | 真机悬浮 HUD、多面板实时运行态诊断台与可扩展调试命令台（`registerCommand` / `"commands"` 面板） |
 
 ---
 

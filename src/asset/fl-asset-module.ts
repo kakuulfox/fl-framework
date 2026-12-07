@@ -7,7 +7,7 @@ import {
 } from "../base/fl-runtime-profiler-trace";
 import { FLErrorCollector } from "../base/framework/core/fl-error-collector";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
-import { FLFrameworkModule } from "../base/framework/fl-framework-module";
+import { FLFrameworkModule, FLLowMemoryLevel } from "../base/framework/fl-framework-module";
 import { FLBundleReleasePolicy } from "./enum/fl-bundle-release-policy";
 import { FLLoadCompleteCallback } from "./enum/asset-type";
 import { FLAssetRecordState } from "./enum/fl-asset-record-state";
@@ -430,6 +430,10 @@ export class FLAssetModule extends FLFrameworkModule implements IFLAssetModule {
 
         releasedBundleNames.sort();
         return releasedBundleNames;
+    }
+
+    public override onLowMemory(level: FLLowMemoryLevel): void {
+        this.runLowMemoryCleanup(level);
     }
 
     public override update(_elapseSeconds: number, _realElapseSec: number): void {

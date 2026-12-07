@@ -43,6 +43,10 @@ export class LocalizationModule extends FLFrameworkModule implements ILocalizati
         return this._fallbackLanguage;
     }
 
+    public override get needsUpdate(): boolean {
+        return false;
+    }
+
     public override update(elapseSeconds: number, realElapseSec: number): void {
     }
 

@@ -31,6 +31,14 @@ export class StorageModule extends FLFrameworkModule {
     }
 
     /**
+     * 存储模块不参与每帧轮询。
+     * @returns 固定返回 `false`。
+     */
+    override get needsUpdate(): boolean {
+        return false;
+    }
+
+    /**
      * 更新存储模块。
      *
      * @param _elapseSeconds 逻辑帧间隔。

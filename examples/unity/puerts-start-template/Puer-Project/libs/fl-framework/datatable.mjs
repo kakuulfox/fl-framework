@@ -472,6 +472,13 @@ class DataTableModule extends FLFrameworkModule {
         return this._schemas.size;
     }
     /**
+     * 静态配置表模块无需每帧轮询。
+     * @returns 固定返回 `false`。
+     */
+    get needsUpdate() {
+        return false;
+    }
+    /**
      * 帧轮询（静态配置表无每帧开销，保持空操作）。
      * @param _elapseSeconds 逻辑流逝秒数。
      * @param _realElapseSeconds 真实流逝秒数。

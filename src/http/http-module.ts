@@ -1,4 +1,4 @@
-﻿import { FLFrameworkModule } from "../base/framework/fl-framework-module";
+﻿import { FLFrameworkModule, FLLowMemoryLevel } from "../base/framework/fl-framework-module";
 import { ReferencePool } from "../base/reference-pool/reference-pool";
 import { Queue } from "../util/queue";
 import { HttpBaseResult } from "./http-base-result";
@@ -60,6 +60,27 @@ export class HttpModule extends FLFrameworkModule implements IHttpModule {
 
     public getTransportBackend(): IHttpTransportBackend {
         return this._transportBackend ?? this._defaultTransportBackend;
+    }
+
+    public override onLowMemory(level: FLLowMemoryLevel): void {
+        if (level === "critical") {
+            this.clearCache();
+            return;
+        }
+        const now = Date.now();
+        for (const [reqKey, snapshot] of Array.from(this._responseCacheMap.entries())) {
+            if (snapshot.expire !== undefined && snapshot.expire <= now) {
+                this.deleteCachedRequestKey(reqKey);
+            }
+        }
+        const removeCount = Math.ceil(this._responseCacheMap.size / 2);
+        for (let i = 0; i < removeCount; i++) {
+            const oldestKey = this._responseCacheMap.keys().next().value;
+            if (oldestKey === undefined) {
+                break;
+            }
+            this.deleteCachedRequestKey(oldestKey);
+        }
     }
 
     public override update(elapseSeconds: number, realElapseSec: number): void {

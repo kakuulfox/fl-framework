@@ -1,6 +1,6 @@
 {
   "name": "fl-framework",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Engine-agnostic TypeScript game framework core (Unity profile)",
   "type": "module",
   "sideEffects": [

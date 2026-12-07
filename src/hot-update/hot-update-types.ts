@@ -75,8 +75,14 @@ export interface HotUpdateProgress {
     readonly currentAssetId: string;
     /** 估算下载速度，单位为字节每秒。 */
     readonly speedBytesPerSecond: number;
+    /** 实时下载网速别名（字节每秒，与 `speedBytesPerSecond` 同步）。 */
+    readonly bytesPerSecond?: number;
+    /** 本次下载会话平均网速（字节每秒，不含续传历史缓存字节）。 */
+    readonly averageBytesPerSecond?: number;
     /** 估算剩余秒数，无法估算时为 null。 */
     readonly estimatedRemainingSeconds: number | null;
+    /** 估算剩余秒数别名（与 `estimatedRemainingSeconds` 同步）。 */
+    readonly etaSeconds?: number | null;
     /** 当前下载是否正在恢复未完成任务。 */
     readonly isResuming: boolean;
     /** 当前失败资源重试次数。 */

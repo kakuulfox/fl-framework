@@ -1,6 +1,530 @@
-import { diagnostics, FLFrameworkModule, FLLogger, addRuntimeProfilerTraceSink, removeRuntimeProfilerTraceSink, FLFrameworkLaunch, RuntimeDiagnosticsModule, utf8ByteLength, setDefaultRuntimeProfilerBootstrapResolver } from './fl-framework.mjs';
+import { diagnostics, FlFrameworkException, FLFrameworkLaunch, FLFrameworkModule, FLLogger, addRuntimeProfilerTraceSink, removeRuntimeProfilerTraceSink, RuntimeDiagnosticsModule, utf8ByteLength, setDefaultRuntimeProfilerBootstrapResolver } from './fl-framework.mjs';
 
 const captureRuntimeMemorySnapshot = diagnostics.captureRuntimeMemorySnapshot;
+
+/**
+ * 解析命令行字符串为词元数组（支持双引号 `"..."`、单引号 `'...'` 与反斜杠 `\` 转义）。
+ * @param input 原始命令行文本。
+ * @returns 词元数组。
+ */
+function parseRuntimeCommandLine(input) {
+    const tokens = [];
+    if (!input) {
+        return tokens;
+    }
+    let current = "";
+    let quoteChar = null;
+    let tokenStarted = false;
+    for (let i = 0; i < input.length; i++) {
+        const ch = input[i];
+        if (ch === "\\" && i + 1 < input.length) {
+            current += input[++i];
+            tokenStarted = true;
+            continue;
+        }
+        if (quoteChar !== null) {
+            if (ch === quoteChar) {
+                quoteChar = null;
+            }
+            else {
+                current += ch;
+            }
+            continue;
+        }
+        if (ch === "\"" || ch === "'") {
+            quoteChar = ch;
+            tokenStarted = true;
+            continue;
+        }
+        if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+            if (tokenStarted) {
+                tokens.push(current);
+                current = "";
+                tokenStarted = false;
+            }
+            continue;
+        }
+        current += ch;
+        tokenStarted = true;
+    }
+    if (tokenStarted) {
+        tokens.push(current);
+    }
+    return tokens;
+}
+/**
+ * 面向开发/测试期的纯客户端调试命令注册与执行容器（位于 `fl-framework/profiler` 子包，正式生产包不引入时零体积开销）。
+ * 框架仅提供命令行解析、补全建议、输出缓冲与基础框架级自检指令，不包含任何具体业务命令。
+ */
+class RuntimeCommandRegistry {
+    _commands = new Map();
+    _aliasToPrimary = new Map();
+    _history = [];
+    _outputLines = [];
+    _outputListeners = new Set();
+    _maxHistory;
+    _maxOutputLines;
+    _enableBuiltIns;
+    /**
+     * 创建调试命令注册表。
+     * @param options 容量与内置命令开关配置。
+     */
+    constructor(options = {}) {
+        this._maxHistory = Math.max(5, Math.floor(options.maxHistory ?? 50));
+        this._maxOutputLines = Math.max(20, Math.floor(options.maxOutputLines ?? 200));
+        this._enableBuiltIns = options.registerBuiltIns !== false;
+        if (this._enableBuiltIns) {
+            this.installBuiltInCommands();
+        }
+    }
+    /**
+     * 当前已注册的主命令数量。
+     */
+    get commandCount() {
+        return this._commands.size;
+    }
+    /**
+     * 获取已执行的命令输入历史（只读拷贝）。
+     */
+    get history() {
+        return [...this._history];
+    }
+    /**
+     * 获取当前命令台输出缓冲区行列表（只读拷贝）。
+     */
+    get outputLines() {
+        return [...this._outputLines];
+    }
+    /**
+     * 获取全部已注册命令定义列表（按名称升序排列）。
+     */
+    listCommands() {
+        return Array.from(this._commands.values()).sort((a, b) => a.name.localeCompare(b.name));
+    }
+    /**
+     * 判断指定命令名或别名是否已注册。
+     * @param nameOrAlias 命令名或别名。
+     */
+    hasCommand(nameOrAlias) {
+        const key = this.normalizeName(nameOrAlias);
+        return this._commands.has(key) || this._aliasToPrimary.has(key);
+    }
+    /**
+     * 注册或覆盖一条调试命令，返回幂等取消注册函数。
+     * @param definition 命令定义。
+     * @returns 取消注册函数。
+     */
+    register(definition) {
+        const primaryKey = this.normalizeName(definition?.name);
+        if (!primaryKey || /\s/.test(primaryKey)) {
+            throw new FlFrameworkException(`[RuntimeCommandRegistry] Invalid command name "${definition?.name ?? ""}".`);
+        }
+        if (typeof definition.handler !== "function") {
+            throw new FlFrameworkException(`[RuntimeCommandRegistry] Command "${definition.name}" requires a handler function.`);
+        }
+        // 若覆盖同名旧命令，先清理旧别名
+        if (this._commands.has(primaryKey)) {
+            this.unregister(primaryKey);
+        }
+        const normalizedDef = {
+            name: definition.name.trim(),
+            aliases: definition.aliases ? [...definition.aliases] : undefined,
+            description: definition.description,
+            usage: definition.usage ?? definition.name.trim(),
+            presets: definition.presets ? [...definition.presets] : undefined,
+            handler: definition.handler
+        };
+        this._commands.set(primaryKey, normalizedDef);
+        if (normalizedDef.aliases) {
+            for (const alias of normalizedDef.aliases) {
+                const aliasKey = this.normalizeName(alias);
+                if (aliasKey && aliasKey !== primaryKey && !/\s/.test(aliasKey)) {
+                    this._aliasToPrimary.set(aliasKey, primaryKey);
+                }
+            }
+        }
+        let disposed = false;
+        return () => {
+            if (disposed) {
+                return;
+            }
+            disposed = true;
+            if (this._commands.get(primaryKey) === normalizedDef) {
+                this.unregister(primaryKey);
+            }
+        };
+    }
+    /**
+     * 按命令名取消注册。
+     * @param name 命令名称。
+     * @returns 存在并成功移除时返回 `true`。
+     */
+    unregister(name) {
+        const key = this.resolvePrimaryKey(name);
+        if (!key) {
+            return false;
+        }
+        const existing = this._commands.get(key);
+        if (!existing) {
+            return false;
+        }
+        this._commands.delete(key);
+        for (const [aliasKey, targetKey] of Array.from(this._aliasToPrimary.entries())) {
+            if (targetKey === key) {
+                this._aliasToPrimary.delete(aliasKey);
+            }
+        }
+        return true;
+    }
+    /**
+     * 按前缀获取命令自动补全候选列表（含命令名与别名）。
+     * @param prefix 输入前缀。
+     * @returns 匹配的命令名列表。
+     */
+    getSuggestions(prefix = "") {
+        const normalizedPrefix = prefix.trim().toLowerCase();
+        const candidates = new Set();
+        for (const def of this._commands.values()) {
+            if (!normalizedPrefix || def.name.toLowerCase().startsWith(normalizedPrefix)) {
+                candidates.add(def.name);
+            }
+            if (def.aliases) {
+                for (const alias of def.aliases) {
+                    if (!normalizedPrefix || alias.toLowerCase().startsWith(normalizedPrefix)) {
+                        candidates.add(alias);
+                    }
+                }
+            }
+        }
+        return Array.from(candidates).sort((a, b) => a.localeCompare(b));
+    }
+    /**
+     * 监听命令输出新增行。
+     * @param listener 监听回调。
+     * @returns 取消监听函数。
+     */
+    onOutput(listener) {
+        this._outputListeners.add(listener);
+        return () => {
+            this._outputListeners.delete(listener);
+        };
+    }
+    /**
+     * 同步执行命令行字符串（若命中异步命令，将在后台完成追加输出并在当前返回执行中提示）。
+     * @param input 命令行字符串。
+     * @returns 命令执行结果。
+     */
+    execute(input) {
+        const rawInput = (input ?? "").trim();
+        if (!rawInput) {
+            return {
+                handled: false,
+                success: false,
+                commandName: "",
+                rawInput: "",
+                outputLines: [],
+                message: "Empty command."
+            };
+        }
+        this.recordHistory(rawInput);
+        const tokens = parseRuntimeCommandLine(rawInput);
+        if (tokens.length === 0) {
+            return {
+                handled: false,
+                success: false,
+                commandName: "",
+                rawInput,
+                outputLines: [],
+                message: "Empty command."
+            };
+        }
+        const inputName = tokens[0];
+        const args = tokens.slice(1);
+        const primaryKey = this.resolvePrimaryKey(inputName);
+        const def = primaryKey ? this._commands.get(primaryKey) : undefined;
+        this.appendOutput(`> ${rawInput}`);
+        if (!def) {
+            const msg = `Unknown command "${inputName}". Type "help" to list available commands.`;
+            this.appendOutput(msg);
+            return {
+                handled: false,
+                success: false,
+                commandName: inputName,
+                rawInput,
+                outputLines: [msg],
+                message: msg
+            };
+        }
+        const capturedLines = [];
+        const ctx = {
+            rawInput,
+            commandName: def.name,
+            args,
+            print: (line) => {
+                const text = String(line);
+                capturedLines.push(text);
+                this.appendOutput(text);
+            }
+        };
+        try {
+            const ret = def.handler(args, ctx);
+            if (ret && typeof ret.then === "function") {
+                void ret.then((asyncMsg) => {
+                    if (typeof asyncMsg === "string" && asyncMsg.length > 0) {
+                        this.appendOutput(asyncMsg);
+                    }
+                }, (err) => {
+                    this.appendOutput(`[error] ${def.name}: ${err instanceof Error ? err.message : String(err)}`);
+                });
+                const pendingMsg = capturedLines[capturedLines.length - 1] ?? `Command "${def.name}" started asynchronously.`;
+                return {
+                    handled: true,
+                    success: true,
+                    commandName: def.name,
+                    rawInput,
+                    outputLines: capturedLines,
+                    message: pendingMsg
+                };
+            }
+            if (typeof ret === "string" && ret.length > 0) {
+                ctx.print(ret);
+            }
+            const summaryMsg = capturedLines[capturedLines.length - 1] ?? `Executed "${def.name}".`;
+            return {
+                handled: true,
+                success: true,
+                commandName: def.name,
+                rawInput,
+                outputLines: capturedLines,
+                message: summaryMsg
+            };
+        }
+        catch (error) {
+            const errMsg = `[error] ${def.name}: ${error instanceof Error ? error.message : String(error)}`;
+            capturedLines.push(errMsg);
+            this.appendOutput(errMsg);
+            return {
+                handled: true,
+                success: false,
+                commandName: def.name,
+                rawInput,
+                outputLines: capturedLines,
+                message: errMsg
+            };
+        }
+    }
+    /**
+     * 异步执行命令行字符串（支持等待返回 `Promise` 的异步调试命令执行完毕）。
+     * @param input 命令行字符串。
+     * @returns 完整执行结果。
+     */
+    async executeAsync(input) {
+        const rawInput = (input ?? "").trim();
+        if (!rawInput) {
+            return {
+                handled: false,
+                success: false,
+                commandName: "",
+                rawInput: "",
+                outputLines: [],
+                message: "Empty command."
+            };
+        }
+        this.recordHistory(rawInput);
+        const tokens = parseRuntimeCommandLine(rawInput);
+        if (tokens.length === 0) {
+            return {
+                handled: false,
+                success: false,
+                commandName: "",
+                rawInput,
+                outputLines: [],
+                message: "Empty command."
+            };
+        }
+        const inputName = tokens[0];
+        const args = tokens.slice(1);
+        const primaryKey = this.resolvePrimaryKey(inputName);
+        const def = primaryKey ? this._commands.get(primaryKey) : undefined;
+        this.appendOutput(`> ${rawInput}`);
+        if (!def) {
+            const msg = `Unknown command "${inputName}". Type "help" to list available commands.`;
+            this.appendOutput(msg);
+            return {
+                handled: false,
+                success: false,
+                commandName: inputName,
+                rawInput,
+                outputLines: [msg],
+                message: msg
+            };
+        }
+        const capturedLines = [];
+        const ctx = {
+            rawInput,
+            commandName: def.name,
+            args,
+            print: (line) => {
+                const text = String(line);
+                capturedLines.push(text);
+                this.appendOutput(text);
+            }
+        };
+        try {
+            const ret = await def.handler(args, ctx);
+            if (typeof ret === "string" && ret.length > 0) {
+                ctx.print(ret);
+            }
+            const summaryMsg = capturedLines[capturedLines.length - 1] ?? `Executed "${def.name}".`;
+            return {
+                handled: true,
+                success: true,
+                commandName: def.name,
+                rawInput,
+                outputLines: capturedLines,
+                message: summaryMsg
+            };
+        }
+        catch (error) {
+            const errMsg = `[error] ${def.name}: ${error instanceof Error ? error.message : String(error)}`;
+            capturedLines.push(errMsg);
+            this.appendOutput(errMsg);
+            return {
+                handled: true,
+                success: false,
+                commandName: def.name,
+                rawInput,
+                outputLines: capturedLines,
+                message: errMsg
+            };
+        }
+    }
+    /**
+     * 清空输出缓冲区。
+     */
+    clearOutput() {
+        this._outputLines.length = 0;
+    }
+    /**
+     * 清空命令历史。
+     */
+    clearHistory() {
+        this._history.length = 0;
+    }
+    /**
+     * 重置命令注册表至初始状态（清理业务命令、历史与输出，重新恢复基础内置命令）。
+     */
+    reset() {
+        this._commands.clear();
+        this._aliasToPrimary.clear();
+        this._history.length = 0;
+        this._outputLines.length = 0;
+        this._outputListeners.clear();
+        if (this._enableBuiltIns) {
+            this.installBuiltInCommands();
+        }
+    }
+    normalizeName(name) {
+        return (name ?? "").trim().toLowerCase();
+    }
+    resolvePrimaryKey(nameOrAlias) {
+        const key = this.normalizeName(nameOrAlias);
+        if (!key) {
+            return null;
+        }
+        if (this._commands.has(key)) {
+            return key;
+        }
+        return this._aliasToPrimary.get(key) ?? null;
+    }
+    recordHistory(rawInput) {
+        if (this._history.length > 0 && this._history[this._history.length - 1] === rawInput) {
+            return;
+        }
+        this._history.push(rawInput);
+        while (this._history.length > this._maxHistory) {
+            this._history.shift();
+        }
+    }
+    appendOutput(line) {
+        const subLines = String(line).split(/\r?\n/);
+        for (const sub of subLines) {
+            this._outputLines.push(sub);
+            while (this._outputLines.length > this._maxOutputLines) {
+                this._outputLines.shift();
+            }
+            for (const listener of this._outputListeners) {
+                try {
+                    listener(sub);
+                }
+                catch {
+                    // Ignore output listener errors.
+                }
+            }
+        }
+    }
+    installBuiltInCommands() {
+        this.register({
+            name: "help",
+            aliases: ["?"],
+            usage: "help [command]",
+            description: "列出全部已注册调试命令或查看指定命令说明",
+            handler: (args, ctx) => {
+                if (args.length > 0) {
+                    const key = this.resolvePrimaryKey(args[0]);
+                    const target = key ? this._commands.get(key) : undefined;
+                    if (!target) {
+                        ctx.print(`Command "${args[0]}" not found.`);
+                        return;
+                    }
+                    ctx.print(`${target.name} - ${target.description ?? "No description"}`);
+                    ctx.print(`  Usage: ${target.usage ?? target.name}`);
+                    if (target.aliases && target.aliases.length > 0) {
+                        ctx.print(`  Aliases: ${target.aliases.join(", ")}`);
+                    }
+                    return;
+                }
+                const list = this.listCommands();
+                ctx.print(`Registered commands (${list.length}):`);
+                for (const item of list) {
+                    ctx.print(`  ${(item.usage ?? item.name).padEnd(24)} ${item.description ?? ""}`);
+                }
+            }
+        });
+        this.register({
+            name: "clear",
+            aliases: ["cls"],
+            usage: "clear",
+            description: "清空调试命令输出缓冲区",
+            handler: () => {
+                this.clearOutput();
+            }
+        });
+        this.register({
+            name: "modules",
+            usage: "modules",
+            description: "查看当前已创建框架模块、优先级与轮询状态",
+            handler: (_args, ctx) => {
+                const snap = FLFrameworkLaunch.dumpModuleDiagnosticsSnapshot();
+                ctx.print(`Modules: total=${snap.moduleCount}, updatable=${snap.updatableModuleCount}, session=${snap.sessionVersion}`);
+                for (const mod of snap.modules) {
+                    ctx.print(`  #${mod.order} ${mod.name} (priority=${mod.priority}, updatable=${mod.updatable})`);
+                }
+            }
+        });
+        this.register({
+            name: "lowmem",
+            usage: "lowmem [warning|critical]",
+            description: "手动触发框架全局低内存回收广播",
+            handler: (args, ctx) => {
+                const raw = (args[0] ?? "warning").toLowerCase();
+                const level = raw === "critical" ? "critical" : "warning";
+                const res = FLFrameworkLaunch.notifyLowMemory(level);
+                ctx.print(`LowMemory(${res.level}): handled=[${res.handledModules.join(", ") || "none"}], errors=${res.errorCount}`);
+            }
+        });
+    }
+}
 
 const DEFAULT_PAGE_SIZE = 24;
 const DEFAULT_WRAP_COLUMN = 96;
@@ -407,6 +931,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
     _timelineEvents = [];
     _resourceAttributions = new Map();
     _diagnosticBundleSinks = new Map();
+    _commandRegistry = new RuntimeCommandRegistry();
     _ruleTrendValues = new Map();
     _incidentLifecycleMap = new Map();
     _sequence = 0;
@@ -442,6 +967,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
+        this._commandRegistry.reset();
         this._ruleTrendValues.clear();
         this._incidentLifecycleMap.clear();
         this._sequence = 0;
@@ -465,6 +991,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
+        this._commandRegistry.reset();
         this._ruleTrendValues.clear();
         this._incidentLifecycleMap.clear();
         this._lastUpdateSampleAt = 0;
@@ -771,6 +1298,58 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             controlKey,
             value
         });
+    }
+    /**
+     * 获取内置调试命令注册表实例。
+     */
+    get commands() {
+        return this._commandRegistry;
+    }
+    /**
+     * 注册一条开发/测试期调试命令，返回幂等取消注册函数。
+     * @param definition 命令定义。
+     * @returns 取消注册闭包。
+     */
+    registerCommand(definition) {
+        return this._commandRegistry.register(definition);
+    }
+    /**
+     * 按名称或别名移除已注册调试命令。
+     * @param name 命令名称。
+     * @returns 移除成功时返回 `true`。
+     */
+    unregisterCommand(name) {
+        return this._commandRegistry.unregister(name);
+    }
+    /**
+     * 执行调试命令行字符串。
+     * @param commandLine 命令行输入文本。
+     * @returns 命令执行结果。
+     */
+    executeCommand(commandLine) {
+        return this._commandRegistry.execute(commandLine);
+    }
+    /**
+     * 异步执行调试命令行字符串（等待异步命令完成）。
+     * @param commandLine 命令行输入文本。
+     * @returns 命令执行结果。
+     */
+    executeCommandAsync(commandLine) {
+        return this._commandRegistry.executeAsync(commandLine);
+    }
+    /**
+     * 获取调试命令前缀补全候选列表。
+     * @param prefix 输入前缀。
+     * @returns 匹配的命令名数组。
+     */
+    getCommandSuggestions(prefix = "") {
+        return this._commandRegistry.getSuggestions(prefix);
+    }
+    /**
+     * 清空调试命令面板输出记录。
+     */
+    clearCommandOutput() {
+        this._commandRegistry.clearOutput();
     }
     /**
      * 按名称查找渲染计数器。
@@ -1355,6 +1934,28 @@ class RuntimeProfilerModule extends FLFrameworkModule {
                     text: dispatch.text
                 });
             }
+            case "command": {
+                const rawCommand = typeof request.value === "string"
+                    ? request.value
+                    : (typeof action?.value === "string" ? action.value : "");
+                if (!rawCommand.trim()) {
+                    return this.createActionExecutionResult(request, action, {
+                        handled: true,
+                        kind: "command",
+                        message: "Command text is required.",
+                        success: false
+                    });
+                }
+                const cmdRes = this._commandRegistry.execute(rawCommand);
+                return this.createActionExecutionResult(request, action, {
+                    handled: true,
+                    kind: "command",
+                    message: cmdRes.message,
+                    success: cmdRes.success,
+                    text: cmdRes.outputLines.join("\n"),
+                    value: rawCommand
+                });
+            }
             default:
                 return null;
         }
@@ -1580,6 +2181,9 @@ class RuntimeProfilerModule extends FLFrameworkModule {
         }
         if (actionId === "controls.remoteUpload") {
             return "remoteUpload";
+        }
+        if (actionId.startsWith("commands.")) {
+            return "command";
         }
         return undefined;
     }
@@ -2905,6 +3509,7 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             this.buildOverviewInspectorPanel(snapshot, options),
             this.buildIncidentsInspectorPanel(incidents, options),
             this.buildControlInspectorPanel(options),
+            this.buildCommandsInspectorPanel(options),
             this.buildProfilerSelfInspectorPanel(snapshot, options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
@@ -2957,6 +3562,98 @@ class RuntimeProfilerModule extends FLFrameworkModule {
             source: "profiler",
             summary: `Health ${snapshot.health.severity}, modules ${moduleCount}, issues ${issueCount}`,
             title: "Overview"
+        });
+    }
+    buildCommandsInspectorPanel(options) {
+        const registered = this._commandRegistry.listCommands();
+        const outputLines = this._commandRegistry.outputLines;
+        const history = this._commandRegistry.history;
+        const actions = [
+            {
+                description: "输入命令字符串并执行（例如 help 或项目自定义指令）",
+                enabled: true,
+                id: "commands.execute",
+                kind: "command",
+                label: "Run Command",
+                requiresValue: true
+            },
+            {
+                description: "列出所有已注册调试命令",
+                enabled: true,
+                id: "commands.help",
+                kind: "command",
+                label: "Help",
+                requiresValue: false,
+                value: "help"
+            },
+            {
+                description: "手动触发一次框架低内存回收广播",
+                enabled: true,
+                id: "commands.lowmem",
+                kind: "command",
+                label: "Low Memory Sweep",
+                requiresValue: false,
+                value: "lowmem warning"
+            },
+            {
+                description: "清空命令台输出记录",
+                enabled: true,
+                id: "commands.clear",
+                kind: "command",
+                label: "Clear Output",
+                requiresValue: false,
+                value: "clear"
+            }
+        ];
+        let presetIndex = 0;
+        for (const cmd of registered) {
+            if (!cmd.presets) {
+                continue;
+            }
+            for (const preset of cmd.presets) {
+                const trimmed = preset.trim();
+                if (!trimmed) {
+                    continue;
+                }
+                actions.push({
+                    description: cmd.description ?? cmd.name,
+                    enabled: true,
+                    id: `commands.preset.${presetIndex++}`,
+                    kind: "command",
+                    label: trimmed,
+                    requiresValue: false,
+                    value: trimmed
+                });
+            }
+        }
+        const entries = [
+            { label: "Registered", name: "commandCount", value: registered.length },
+            { label: "History", name: "historyCount", value: history.length },
+            { label: "Output", name: "outputLineCount", value: outputLines.length }
+        ];
+        const lines = [
+            `Commands Registered (${registered.length}): ${registered.map((c) => c.name).join(", ") || "none"}`
+        ];
+        if (outputLines.length > 0) {
+            lines.push("", "Recent Output:");
+            lines.push(...outputLines.slice(-30));
+        }
+        else {
+            lines.push("", "No command executed yet. Run \"help\" or use action buttons.");
+        }
+        return this.createInspectorPanel({
+            actions,
+            alertCount: 0,
+            entries,
+            id: "commands",
+            issueCount: 0,
+            lines,
+            options,
+            searchHints: registered.map((c) => c.name).slice(0, 8),
+            severity: "ok",
+            source: "profiler",
+            summary: `${registered.length} command(s) registered, ${outputLines.length} output line(s)`,
+            title: "Commands"
         });
     }
     buildIncidentsInspectorPanel(incidents, options) {
@@ -5260,4 +5957,4 @@ function enableRuntimeProfilerBootstrap(enabled = true) {
     setDefaultRuntimeProfilerBootstrapResolver(enabled ? installRuntimeProfiler : null);
 }
 
-export { RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, enableRuntimeProfilerBootstrap, findRuntimeProfilerInspectorPanel, installRuntimeProfiler, registerRuntimeProfilerDefaultDiagnosticBundleSinks };
+export { RuntimeCommandRegistry, RuntimeProfilerFileDiagnosticBundleSink, RuntimeProfilerMemoryDiagnosticBundleSink, RuntimeProfilerModule, RuntimeProfilerRemoteQueuedDiagnosticBundleSink, createRuntimeProfilerDefaultDiagnosticBundleSinks, createRuntimeProfilerInspectorView, enableRuntimeProfilerBootstrap, findRuntimeProfilerInspectorPanel, installRuntimeProfiler, parseRuntimeCommandLine, registerRuntimeProfilerDefaultDiagnosticBundleSinks };

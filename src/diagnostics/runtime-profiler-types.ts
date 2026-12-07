@@ -1143,7 +1143,8 @@ export type RuntimeProfilerInspectorActionKind =
     | "clearLogs"
     | "toggle"
     | "configure"
-    | "remoteUpload";
+    | "remoteUpload"
+    | "command";
 
 /** Runtime Profiler Inspector UI 可选动作。 */
 export interface RuntimeProfilerInspectorAction {

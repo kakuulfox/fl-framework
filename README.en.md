@@ -2,7 +2,7 @@
 
 # FL-Framework
 
-[![Version](https://img.shields.io/badge/version-v1.5.0-2563eb.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.5.1-2563eb.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-16a34a.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6.svg?logo=typescript&logoColor=white)](tsconfig.json)
 [![Cocos Creator](https://img.shields.io/badge/Cocos%20Creator-3.8%2B-55c2e6.svg)](adapter/cocos/README.md)
@@ -219,8 +219,8 @@ npx fl-framework manifest --src ./build/remote --out ./build/manifests --version
 | `fl-framework/datatable` | `DataTable`, `DataTableModule`, `O(1)` indexes, foreign-key validation & `applyHotPatch` | `~9.0 KB` |
 | `fl-framework/mvvm` | `observable`, `computed`, `autorun`, `MVVMDataBase`, `MVVMViewBinder` | `~66.9 KB` |
 | `fl-framework/protobuf` | `protobufjs/light` + closure-based reflection codec | `~75.2 KB` |
-| `fl-framework/hot-update` | Manifest diffing, resumable downloads, boot rollback & engine backends | `~22–88 KB` |
-| `fl-framework/profiler` | In-game HUD & diagnostic console | `~134.3 KB` |
+| `fl-framework/hot-update` | Manifest diffing, resumable downloads, sliding-window speed/ETA, boot rollback & engine backends | `~22–88 KB` |
+| `fl-framework/profiler` | In-game HUD, diagnostic console & extensible `RuntimeCommandRegistry` (`"commands"` panel) | `~136 KB` |
 | `fl-framework/full` | Aggregated entry re-exporting core + all subpaths | All-in-one |
 
 ### Build & Verification Commands

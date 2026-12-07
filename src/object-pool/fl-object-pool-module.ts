@@ -2,7 +2,7 @@ import { Constructor, Predicate } from "../base/data-struct/type";
 import { TypeNamePair } from "../base/data-struct/type-name-pair";
 import { hasRuntimeProfilerTraceSinks, recordRuntimeProfilerTimelineEvent } from "../base/fl-runtime-profiler-trace";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
-import { FLFrameworkModule } from "../base/framework/fl-framework-module";
+import { FLFrameworkModule, FLLowMemoryLevel } from "../base/framework/fl-framework-module";
 import { FLObjectBase } from "./fl-object-base";
 import { IObjectPool } from "./i-object-pool";
 import { IObjectPoolDiagnosticsInfo, IObjectPoolDiagnosticsSnapshot } from "./i-object-pool-diagnostics-snapshot";
@@ -57,6 +57,18 @@ export class FLObjectPoolModule extends FLFrameworkModule implements IObjectPool
     */
     public get count() {
         return this._objectPoolMap.size;
+    }
+
+    /**
+     * 响应低内存告警释放对象池缓存。
+     * @param level 低内存告警级别。
+     */
+    public override onLowMemory(level: FLLowMemoryLevel): void {
+        if (level === "critical") {
+            this.releaseAllUnused();
+        } else {
+            this.release();
+        }
     }
 
     /**

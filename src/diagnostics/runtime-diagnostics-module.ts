@@ -39,6 +39,10 @@ export class RuntimeDiagnosticsModule extends FLFrameworkModule implements IRunt
         this._providerMap.clear();
     }
 
+    public override get needsUpdate(): boolean {
+        return false;
+    }
+
     public override update(_elapseSeconds: number, _realElapseSec: number): void {}
 
     public registerProvider(provider: IRuntimeDiagnosticsProvider): boolean {

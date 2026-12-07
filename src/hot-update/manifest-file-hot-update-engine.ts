@@ -1,6 +1,7 @@
 import { FLLogger } from "../base/fl-logger";
 import { FlFrameworkException } from "../base/framework/core/fl-framework-exception";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8-codec";
+import { HotUpdateSpeedSampleResult, HotUpdateSpeedTracker } from "./hot-update-speed-tracker";
 import type {
     HotUpdateActiveState,
     HotUpdateBackend,
@@ -1420,6 +1421,8 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
         };
 
         const failedAssets: string[] = [];
+        const speedTracker = new HotUpdateSpeedTracker();
+        speedTracker.reset(startTimeMs);
 
         try {
             for (let i = 0; i < totalFiles; i++) {
@@ -1432,6 +1435,7 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
                     if (cachedBytes && verifyBytesIntegrity(cachedBytes, asset.md5, asset.size)) {
                         downloadedFiles++;
                         downloadedBytes += asset.size || cachedBytes.byteLength;
+                        const speedSnap = speedTracker.recordResumedBaseline(downloadedBytes, totalBytes, Date.now());
                         reportProgress(buildProgressSnapshot(
                             "download_assets",
                             downloadedFiles,
@@ -1439,7 +1443,7 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
                             downloadedBytes,
                             totalBytes,
                             asset.key,
-                            startTimeMs,
+                            speedSnap,
                             true,
                             0
                         ));
@@ -1474,6 +1478,7 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
                         downloadedFiles++;
                         downloadedBytes += asset.size || response.bytes.byteLength;
                         flushCheckpoint(false);
+                        const speedSnap = speedTracker.sample(downloadedBytes, totalBytes, Date.now(), false);
                         reportProgress(buildProgressSnapshot(
                             phase,
                             downloadedFiles,
@@ -1481,7 +1486,7 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
                             downloadedBytes,
                             totalBytes,
                             asset.key,
-                            startTimeMs,
+                            speedSnap,
                             resumed,
                             attempt
                         ));
@@ -1520,6 +1525,7 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
         }
 
         // 写入完整清单并移除临时断点文件后原子提交为正式版本槽
+        const verifySpeedSnap = speedTracker.sample(downloadedBytes, totalBytes, Date.now(), false);
         reportProgress(buildProgressSnapshot(
             "verify",
             downloadedFiles,
@@ -1527,7 +1533,7 @@ export class ManifestFileHotUpdateBackend implements HotUpdateBackend {
             downloadedBytes,
             totalBytes,
             "",
-            startTimeMs,
+            verifySpeedSnap,
             resumed,
             0
         ));
@@ -1848,16 +1854,10 @@ function buildProgressSnapshot(
     downloadedBytes: number,
     totalBytes: number,
     currentAssetId: string,
-    startTimeMs: number,
+    speedSnap: HotUpdateSpeedSampleResult,
     isResuming: boolean,
     retryCount: number
 ) {
-    const elapsedSec = Math.max(0.001, (Date.now() - startTimeMs) / 1000);
-    const speedBytesPerSecond = downloadedBytes > 0 ? Math.round(downloadedBytes / elapsedSec) : 0;
-    const remainingBytes = Math.max(0, totalBytes - downloadedBytes);
-    const estimatedRemainingSeconds = speedBytesPerSecond > 0
-        ? Math.ceil(remainingBytes / speedBytesPerSecond)
-        : null;
     return {
         phase,
         downloadedFiles,
@@ -1867,8 +1867,11 @@ function buildProgressSnapshot(
         percentByFile: totalFiles > 0 ? Math.min(1, downloadedFiles / totalFiles) : 1,
         percentByBytes: totalBytes > 0 ? Math.min(1, downloadedBytes / totalBytes) : (totalFiles > 0 ? Math.min(1, downloadedFiles / totalFiles) : 1),
         currentAssetId,
-        speedBytesPerSecond,
-        estimatedRemainingSeconds,
+        speedBytesPerSecond: speedSnap.bytesPerSecond,
+        bytesPerSecond: speedSnap.bytesPerSecond,
+        averageBytesPerSecond: speedSnap.averageBytesPerSecond,
+        estimatedRemainingSeconds: speedSnap.etaSeconds,
+        etaSeconds: speedSnap.etaSeconds,
         isResuming,
         retryCount
     };

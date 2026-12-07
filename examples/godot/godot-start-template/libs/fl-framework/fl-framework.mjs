@@ -1238,8 +1238,8 @@ class FLErrorCollector {
 /*
  * @Author: Feeling
  * @Date: 2025-03-18 18:02:51
- * @LastEditTime: 2026-04-01 17:40:00
- * @LastEditors: Codex
+ * @LastEditTime: 2026-12-07 10:42:00
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\base\framework\fl-framework-module.ts
  * @Description: 游戏框架模块抽象基类。
  */
@@ -1253,6 +1253,13 @@ class FLFrameworkModule {
     }
     set priority(value) {
         this._priority = value;
+    }
+    /**
+     * 当前模块是否需要参与 `FLFrameworkLaunch.update` 每帧轮询。
+     * 默认返回 `true`；纯事件驱动或按需查询模块可重写为 `false` 以免除每帧空遍历开销。
+     */
+    get needsUpdate() {
+        return true;
     }
     /**
      * 可选模块诊断标识，供运行时诊断采集器按标识做无静态耦合查找。
@@ -1305,18 +1312,23 @@ class FLSingleton {
 /*
  * @Author: Feeling
  * @Date: 2025-04-22 11:47:57
- * @LastEditTime: 2026-04-07 00:00:00
- * @LastEditors: Codex
+ * @LastEditTime: 2026-12-07 10:42:00
+ * @LastEditors: Antigravity
  * @FilePath: \fl-framework\src\base\fl-framework-launch.ts
  * @Description:
  */
 class FLFrameworkLaunch {
     static _frameworkModuleListCache = null;
+    static _updatableModuleListCache = null;
     static _moduleByTypeCache = null;
     static _moduleByDiagnosticIdCache = null;
     static _isUpdating = false;
+    static _sessionVersion = 0;
     static get _frameworkModuleList() {
         return (this._frameworkModuleListCache ??= new FLFrameworkLinkedList());
+    }
+    static get _updatableModuleList() {
+        return (this._updatableModuleListCache ??= new FLFrameworkLinkedList());
     }
     static get _moduleByTypeMap() {
         return (this._moduleByTypeCache ??= new Map());
@@ -1331,15 +1343,24 @@ class FLFrameworkLaunch {
         return this._isUpdating;
     }
     /**
-     * 轮询所有框架模块。
+     * 当前模块会话代数。每次 `shutdown()` 清空模块实例后自增 1，供外部缓存判断会话是否已重建。
+     */
+    static get sessionVersion() {
+        return this._sessionVersion;
+    }
+    /**
+     * 轮询所有需每帧更新的框架模块（`needsUpdate === false` 的模块不进入轮询链）。
      * @param elapseSeconds 逻辑流逝时间，单位秒。
      * @param realElapseSeconds 真实流逝时间，单位秒。
      */
     static update(elapseSeconds, realElapseSeconds) {
+        if (this._updatableModuleListCache === null) {
+            return;
+        }
         let updateError = null;
         this._isUpdating = true;
         try {
-            for (let current = this._frameworkModuleList.first; current != null; current = current.next) {
+            for (let current = this._updatableModuleListCache.first; current != null; current = current.next) {
                 try {
                     current.value.update(elapseSeconds, realElapseSeconds);
                 }
@@ -1354,6 +1375,36 @@ class FLFrameworkLaunch {
         if (updateError != null) {
             throw updateError;
         }
+    }
+    /**
+     * 向所有实现了 `onLowMemory` 的已创建模块广播低内存回收通知（按逆序从上层业务向下层基础池依次释放）。
+     * @param level 低内存级别，默认 `"warning"`。
+     * @returns 本次响应的模块与错误统计。
+     */
+    static notifyLowMemory(level = "warning") {
+        const handledModules = [];
+        let errorCount = 0;
+        if (this._frameworkModuleListCache !== null) {
+            for (let current = this._frameworkModuleListCache.last; current != null; current = current.prev) {
+                const mod = current.value;
+                if (typeof mod.onLowMemory !== "function") {
+                    continue;
+                }
+                try {
+                    mod.onLowMemory(level);
+                    handledModules.push(mod.constructor.name);
+                }
+                catch (error) {
+                    errorCount++;
+                    FLLogger.error(`[framework] module ${mod.constructor.name} onLowMemory(${level}) failed`, error);
+                }
+            }
+        }
+        return {
+            level,
+            handledModules,
+            errorCount
+        };
     }
     /**
      * 关闭框架并销毁全部已创建模块。
@@ -1372,11 +1423,12 @@ class FLFrameworkLaunch {
             }
         }
         this._frameworkModuleList.clear();
+        this._updatableModuleListCache?.clear();
         this._moduleByTypeCache?.clear();
         this._moduleByDiagnosticIdCache?.clear();
         ReferencePool.clearAll();
         FLSingleton.clearAll();
-        // TODO: 后续如需统一注销日志系统，可在这里补充关闭流程。
+        this._sessionVersion++;
         if (shutdownError != null) {
             throw shutdownError;
         }
@@ -1457,18 +1509,41 @@ class FLFrameworkLaunch {
     static dumpModuleDiagnosticsSnapshot() {
         const modules = [];
         let order = 0;
+        let updatableCount = 0;
         for (const module of this._frameworkModuleList) {
+            const updatable = module.needsUpdate;
+            if (updatable) {
+                updatableCount++;
+            }
             modules.push({
                 name: module.constructor.name,
                 order,
-                priority: module.priority
+                priority: module.priority,
+                updatable
             });
             order++;
         }
         return {
             moduleCount: modules.length,
+            updatableModuleCount: updatableCount,
+            sessionVersion: this._sessionVersion,
             modules
         };
+    }
+    static insertSortedByPriority(list, module) {
+        let current = list.first;
+        while (current) {
+            if (module.priority > current.value.priority) {
+                break;
+            }
+            current = current.next;
+        }
+        if (current) {
+            list.addBefore(current, module);
+        }
+        else {
+            list.addLast(module);
+        }
     }
     /**
      * 创建并初始化指定类型的框架模块。
@@ -1485,18 +1560,10 @@ class FLFrameworkLaunch {
         if (!(module instanceof FLFrameworkModule)) {
             throw new FlFrameworkException(`${type} is not a subclass of FLFrameworkModule`);
         }
-        let current = this._frameworkModuleList.first;
-        while (current) {
-            if (module.priority > current.value.priority) {
-                break;
-            }
-            current = current.next;
-        }
-        if (current) {
-            this._frameworkModuleList.addBefore(current, module);
-        }
-        else {
-            this._frameworkModuleList.addLast(module);
+        this.insertSortedByPriority(this._frameworkModuleList, module);
+        const updatable = module.needsUpdate;
+        if (updatable) {
+            this.insertSortedByPriority(this._updatableModuleList, module);
         }
         try {
             module.init();
@@ -1511,6 +1578,9 @@ class FLFrameworkLaunch {
         catch (error) {
             const rollbackCollector = new FLErrorCollector();
             this._frameworkModuleList.remove(module);
+            if (updatable) {
+                this._updatableModuleListCache?.remove(module);
+            }
             rollbackCollector.capture(error);
             FLLogger.error(`[framework] module ${type.name} init failed`, error);
             rollbackCollector.run(() => module.destroy());
@@ -5755,6 +5825,9 @@ class FLAssetModule extends FLFrameworkModule {
         releasedBundleNames.sort();
         return releasedBundleNames;
     }
+    onLowMemory(level) {
+        this.runLowMemoryCleanup(level);
+    }
     update(_elapseSeconds, _realElapseSec) {
         const retentionConfig = this._diagnosticsRetentionConfig;
         const hasRetentionRule = retentionConfig.releasedHistoryRetentionSeconds != null || retentionConfig.maxReleasedHistoryCount != null;
@@ -7999,6 +8072,18 @@ class FLObjectPoolModule extends FLFrameworkModule {
     */
     get count() {
         return this._objectPoolMap.size;
+    }
+    /**
+     * 响应低内存告警释放对象池缓存。
+     * @param level 低内存告警级别。
+     */
+    onLowMemory(level) {
+        if (level === "critical") {
+            this.releaseAllUnused();
+        }
+        else {
+            this.release();
+        }
     }
     /**
      * 轮询
@@ -14687,6 +14772,26 @@ class HttpModule extends FLFrameworkModule {
     getTransportBackend() {
         return this._transportBackend ?? this._defaultTransportBackend;
     }
+    onLowMemory(level) {
+        if (level === "critical") {
+            this.clearCache();
+            return;
+        }
+        const now = Date.now();
+        for (const [reqKey, snapshot] of Array.from(this._responseCacheMap.entries())) {
+            if (snapshot.expire !== undefined && snapshot.expire <= now) {
+                this.deleteCachedRequestKey(reqKey);
+            }
+        }
+        const removeCount = Math.ceil(this._responseCacheMap.size / 2);
+        for (let i = 0; i < removeCount; i++) {
+            const oldestKey = this._responseCacheMap.keys().next().value;
+            if (oldestKey === undefined) {
+                break;
+            }
+            this.deleteCachedRequestKey(oldestKey);
+        }
+    }
     update(elapseSeconds, realElapseSec) {
         this.processQueue();
     }
@@ -18223,6 +18328,9 @@ class LocalizationModule extends FLFrameworkModule {
     get fallbackLanguage() {
         return this._fallbackLanguage;
     }
+    get needsUpdate() {
+        return false;
+    }
     update(elapseSeconds, realElapseSec) {
     }
     destroy() {
@@ -18976,6 +19084,9 @@ class RuntimeDiagnosticsModule extends FLFrameworkModule {
     destroy() {
         this._providerMap.clear();
     }
+    get needsUpdate() {
+        return false;
+    }
     update(_elapseSeconds, _realElapseSec) { }
     registerProvider(provider) {
         if (!provider?.id) {
@@ -19165,18 +19276,39 @@ const StorageScopes = /*#__PURE__*/ Object.freeze({
  */
 class MemoryStorageBackend {
     _items = new Map();
+    /**
+     * 读取内存存储中的字符串值。
+     * @param key 完整后端键。
+     * @returns 字符串值；不存在时返回 `null`。
+     */
     getItem(key) {
         return this._items.get(key) ?? null;
     }
+    /**
+     * 写入内存存储的字符串值。
+     * @param key 完整后端键。
+     * @param value 字符串值。
+     */
     setItem(key, value) {
         this._items.set(key, value);
     }
+    /**
+     * 删除内存存储中的指定键。
+     * @param key 完整后端键。
+     */
     removeItem(key) {
         this._items.delete(key);
     }
+    /**
+     * 清空内存存储的全部键值对。
+     */
     clear() {
         this._items.clear();
     }
+    /**
+     * 获取内存存储中的全部键名。
+     * @returns 完整后端键名数组。
+     */
     getAllKeys() {
         return Array.from(this._items.keys());
     }
@@ -19191,10 +19323,20 @@ class BrowserLocalStorageBackend {
     constructor(_options = {}) {
         this._options = _options;
     }
+    /**
+     * 读取指定键的字符串值。
+     * @param key 完整后端键。
+     * @returns 字符串值；不存在时返回 `null`。
+     */
     getItem(key) {
         const storage = this.resolveStorage();
         return storage ? storage.getItem(key) : this.resolveMemory()?.getItem(key) ?? null;
     }
+    /**
+     * 写入指定键的字符串值。
+     * @param key 完整后端键。
+     * @param value 字符串值。
+     */
     setItem(key, value) {
         const storage = this.resolveStorage();
         if (storage) {
@@ -19203,6 +19345,10 @@ class BrowserLocalStorageBackend {
         }
         this.resolveMemory()?.setItem(key, value);
     }
+    /**
+     * 删除指定键的存储项。
+     * @param key 完整后端键。
+     */
     removeItem(key) {
         const storage = this.resolveStorage();
         if (storage) {
@@ -19211,6 +19357,9 @@ class BrowserLocalStorageBackend {
         }
         this.resolveMemory()?.removeItem(key);
     }
+    /**
+     * 清空全部存储项。
+     */
     clear() {
         const storage = this.resolveStorage();
         if (storage) {
@@ -19219,6 +19368,10 @@ class BrowserLocalStorageBackend {
         }
         this.resolveMemory()?.clear();
     }
+    /**
+     * 获取当前存储后端中的全部键名。
+     * @returns 完整后端键名数组。
+     */
     getAllKeys() {
         const storage = this.resolveStorage();
         if (!storage) {
@@ -19273,22 +19426,43 @@ class HookStorageBackend {
         this._hooks = _hooks;
         this._name = options.name ?? "HookStorageBackend";
     }
+    /**
+     * 通过宿主 hook 读取指定键的字符串值。
+     * @param key 完整后端键。
+     * @returns 字符串值；不存在时返回 `null`。
+     */
     getItem(key) {
         this.ensureHook("getItem", this._hooks.getItem);
         return this._hooks.getItem(key);
     }
+    /**
+     * 通过宿主 hook 写入指定键的字符串值。
+     * @param key 完整后端键。
+     * @param value 字符串值。
+     */
     setItem(key, value) {
         this.ensureHook("setItem", this._hooks.setItem);
         this._hooks.setItem(key, value);
     }
+    /**
+     * 通过宿主 hook 删除指定键的存储项。
+     * @param key 完整后端键。
+     */
     removeItem(key) {
         this.ensureHook("removeItem", this._hooks.removeItem);
         this._hooks.removeItem(key);
     }
+    /**
+     * 通过宿主 hook 清空全部存储项。
+     */
     clear() {
         this.ensureHook("clear", this._hooks.clear);
         this._hooks.clear();
     }
+    /**
+     * 通过宿主 hook 获取全部后端键名。
+     * @returns 完整后端键名数组。
+     */
     getAllKeys() {
         this.ensureHook("getAllKeys", this._hooks.getAllKeys);
         return this._hooks.getAllKeys();
@@ -19724,6 +19898,13 @@ class StorageModule extends FLFrameworkModule {
      */
     get backend() {
         return this._backend;
+    }
+    /**
+     * 存储模块不参与每帧轮询。
+     * @returns 固定返回 `false`。
+     */
+    get needsUpdate() {
+        return false;
     }
     /**
      * 更新存储模块。
@@ -20930,6 +21111,13 @@ class GuideModule extends FLFrameworkModule {
     _version = 0;
     _nowProvider = () => Date.now();
     _state = this.createState("idle", null, null, -1, [], null);
+    /**
+     * 引导模块为事件驱动，不参与每帧轮询。
+     * @returns 固定返回 `false`。
+     */
+    get needsUpdate() {
+        return false;
+    }
     /**
      * 更新引导模块。
      *
@@ -22894,11 +23082,298 @@ class TimerModule extends FLFrameworkModule {
     }
 }
 
+const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 86_400_000;
+function defaultMonotonicNowMs() {
+    if (typeof performance !== "undefined" && typeof performance.now === "function") {
+        return performance.now();
+    }
+    return Date.now();
+}
+function normalizeResetOptions(options) {
+    const resetHour = options?.resetHour ?? 0;
+    const resetMinute = options?.resetMinute ?? 0;
+    const weekStartDay = options?.weekStartDay ?? 1;
+    if (!Number.isInteger(resetHour) || resetHour < 0 || resetHour > 23) {
+        throw new FlFrameworkException(`[GameClock] Invalid resetHour "${resetHour}". Expected integer in [0, 23].`);
+    }
+    if (!Number.isInteger(resetMinute) || resetMinute < 0 || resetMinute > 59) {
+        throw new FlFrameworkException(`[GameClock] Invalid resetMinute "${resetMinute}". Expected integer in [0, 59].`);
+    }
+    if (!Number.isInteger(weekStartDay) || weekStartDay < 0 || weekStartDay > 6) {
+        throw new FlFrameworkException(`[GameClock] Invalid weekStartDay "${weekStartDay}". Expected integer in [0, 6].`);
+    }
+    const fixedUtcOffsetMinutes = options?.utcOffsetMinutes;
+    if (fixedUtcOffsetMinutes !== undefined && (!Number.isFinite(fixedUtcOffsetMinutes) || fixedUtcOffsetMinutes < -840 || fixedUtcOffsetMinutes > 840)) {
+        throw new FlFrameworkException(`[GameClock] Invalid utcOffsetMinutes "${fixedUtcOffsetMinutes}". Expected finite minutes in [-840, 840].`);
+    }
+    return {
+        resetOffsetMs: (resetHour * 60 + resetMinute) * MS_PER_MINUTE,
+        fixedUtcOffsetMinutes,
+        weekStartDay: weekStartDay
+    };
+}
+function resolveUtcOffsetMinutes(timestampMs, fixedOffsetMinutes) {
+    if (fixedOffsetMinutes !== undefined) {
+        return fixedOffsetMinutes;
+    }
+    return -new Date(timestampMs).getTimezoneOffset();
+}
+function toLogicalWallMs(timestampMs, norm) {
+    const offsetMin = resolveUtcOffsetMinutes(timestampMs, norm.fixedUtcOffsetMinutes);
+    return timestampMs + offsetMin * MS_PER_MINUTE - norm.resetOffsetMs;
+}
+function getLogicalDayIndex(timestampMs, norm) {
+    return Math.floor(toLogicalWallMs(timestampMs, norm) / MS_PER_DAY);
+}
+function getLogicalWeekIndex(dayIndex, weekStartDay) {
+    // 1970-01-01 (dayIndex = 0) 为星期四 (4)
+    const epochOffset = (4 - weekStartDay + 7) % 7;
+    return Math.floor((dayIndex + epochOffset) / 7);
+}
+/**
+ * 判断两个毫秒时间戳是否处于同一个逻辑结算日内。
+ * @param timeMsA 第一个毫秒时间戳。
+ * @param timeMsB 第二个毫秒时间戳。
+ * @param options 结算刷新点与时区规则。
+ * @returns 同一结算日返回 `true`。
+ */
+function isSameResetDay(timeMsA, timeMsB, options) {
+    const norm = normalizeResetOptions(options);
+    return getLogicalDayIndex(timeMsA, norm) === getLogicalDayIndex(timeMsB, norm);
+}
+/**
+ * 计算从 `startMs` 到 `endMs` 跨越了多少个每日结算刷新点（若 `endMs < startMs` 则返回负数）。
+ * @param startMs 起始毫秒时间戳。
+ * @param endMs 结束毫秒时间戳。
+ * @param options 结算刷新点与时区规则。
+ * @returns 跨越的结算日数量。
+ */
+function getCrossedResetDays(startMs, endMs, options) {
+    const norm = normalizeResetOptions(options);
+    return getLogicalDayIndex(endMs, norm) - getLogicalDayIndex(startMs, norm);
+}
+/**
+ * 判断两个毫秒时间戳是否处于同一个逻辑结算周内。
+ * @param timeMsA 第一个毫秒时间戳。
+ * @param timeMsB 第二个毫秒时间戳。
+ * @param options 结算刷新点、时区与周起始日规则。
+ * @returns 同一结算周返回 `true`。
+ */
+function isSameResetWeek(timeMsA, timeMsB, options) {
+    const norm = normalizeResetOptions(options);
+    const weekA = getLogicalWeekIndex(getLogicalDayIndex(timeMsA, norm), norm.weekStartDay);
+    const weekB = getLogicalWeekIndex(getLogicalDayIndex(timeMsB, norm), norm.weekStartDay);
+    return weekA === weekB;
+}
+/**
+ * 计算从 `startMs` 到 `endMs` 跨越了多少个每周结算刷新点。
+ * @param startMs 起始毫秒时间戳。
+ * @param endMs 结束毫秒时间戳。
+ * @param options 结算刷新点、时区与周起始日规则。
+ * @returns 跨越的结算周数量。
+ */
+function getCrossedResetWeeks(startMs, endMs, options) {
+    const norm = normalizeResetOptions(options);
+    const weekA = getLogicalWeekIndex(getLogicalDayIndex(startMs, norm), norm.weekStartDay);
+    const weekB = getLogicalWeekIndex(getLogicalDayIndex(endMs, norm), norm.weekStartDay);
+    return weekB - weekA;
+}
+/**
+ * 判断两个毫秒时间戳是否处于同一个逻辑结算自然月内（每月 1 日的 `resetHour:resetMinute` 为月界）。
+ * @param timeMsA 第一个毫秒时间戳。
+ * @param timeMsB 第二个毫秒时间戳。
+ * @param options 结算刷新点与时区规则。
+ * @returns 同一结算月返回 `true`。
+ */
+function isSameResetMonth(timeMsA, timeMsB, options) {
+    const norm = normalizeResetOptions(options);
+    const dateA = new Date(toLogicalWallMs(timeMsA, norm));
+    const dateB = new Date(toLogicalWallMs(timeMsB, norm));
+    return dateA.getUTCFullYear() === dateB.getUTCFullYear() && dateA.getUTCMonth() === dateB.getUTCMonth();
+}
+/**
+ * 计算自 `fromMs` 起下一次每日结算刷新的精确毫秒时间戳（若 `fromMs` 恰好落在刷新整点，则返回下一天的刷新点）。
+ * @param fromMs 基准毫秒时间戳。
+ * @param options 结算刷新点与时区规则。
+ * @returns 下一次每日刷新毫秒时间戳。
+ */
+function getNextDailyResetMs(fromMs, options) {
+    const norm = normalizeResetOptions(options);
+    const nextDayIndex = getLogicalDayIndex(fromMs, norm) + 1;
+    const offsetMin = resolveUtcOffsetMinutes(fromMs, norm.fixedUtcOffsetMinutes);
+    return nextDayIndex * MS_PER_DAY + norm.resetOffsetMs - offsetMin * MS_PER_MINUTE;
+}
+/**
+ * 计算距离下一次每日结算刷新的剩余秒数（向上取整至非负秒数，或精确浮点秒数）。
+ * @param fromMs 基准毫秒时间戳。
+ * @param options 结算刷新点与时区规则。
+ * @returns 剩余秒数（浮点数，`>= 0`）。
+ */
+function getSecondsUntilNextDailyReset(fromMs, options) {
+    return Math.max(0, (getNextDailyResetMs(fromMs, options) - fromMs) / 1000);
+}
+/**
+ * 计算自 `fromMs` 起下一次每周结算刷新的精确毫秒时间戳。
+ * @param fromMs 基准毫秒时间戳。
+ * @param options 结算刷新点、时区与周起始日规则。
+ * @returns 下一次每周刷新毫秒时间戳。
+ */
+function getNextWeeklyResetMs(fromMs, options) {
+    const norm = normalizeResetOptions(options);
+    const dayIndex = getLogicalDayIndex(fromMs, norm);
+    const currentWeekIndex = getLogicalWeekIndex(dayIndex, norm.weekStartDay);
+    const epochOffset = (4 - norm.weekStartDay + 7) % 7;
+    const nextWeekStartDayIndex = (currentWeekIndex + 1) * 7 - epochOffset;
+    const offsetMin = resolveUtcOffsetMinutes(fromMs, norm.fixedUtcOffsetMinutes);
+    return nextWeekStartDayIndex * MS_PER_DAY + norm.resetOffsetMs - offsetMin * MS_PER_MINUTE;
+}
+/**
+ * 计算距离下一次每周结算刷新的剩余秒数。
+ * @param fromMs 基准毫秒时间戳。
+ * @param options 结算刷新点、时区与周起始日规则。
+ * @returns 剩余秒数（浮点数，`>= 0`）。
+ */
+function getSecondsUntilNextWeeklyReset(fromMs, options) {
+    return Math.max(0, (getNextWeeklyResetMs(fromMs, options) - fromMs) / 1000);
+}
+/**
+ * 纯客户端被动基准时钟（不发起任何网络请求）。
+ * 默认使用本地时间；若联网项目由业务层被动注入一次基准时间戳（`syncTimeMs`），内部将基于单调时钟锚定推进，防止运行中途修改系统时间导致时间跳变。
+ */
+class GameClock {
+    _wallNowMs;
+    _monotonicNowMs;
+    _defaultSchedule;
+    _syncedBaseTimeMs = null;
+    _syncedAtMonotonicMs = 0;
+    /**
+     * 创建客户端游戏时钟实例。
+     * @param defaultSchedule 可选默认结算规则。
+     * @param providers 可选时钟源注入（用于测试）。
+     */
+    constructor(defaultSchedule = {}, providers = {}) {
+        normalizeResetOptions(defaultSchedule);
+        this._defaultSchedule = { ...defaultSchedule };
+        this._wallNowMs = providers.wallNowMs ?? (() => Date.now());
+        this._monotonicNowMs = providers.monotonicNowMs ?? defaultMonotonicNowMs;
+    }
+    /**
+     * 当前是否已注入外部基准时间。
+     * @returns 已注入时返回 `true`。
+     */
+    get isSynced() {
+        return this._syncedBaseTimeMs !== null;
+    }
+    /**
+     * 获取当前实例的默认结算规则。
+     * @returns 默认结算规则。
+     */
+    get defaultSchedule() {
+        return this._defaultSchedule;
+    }
+    /**
+     * 更新当前实例的默认结算规则。
+     * @param schedule 新的默认结算规则。
+     */
+    setDefaultSchedule(schedule) {
+        normalizeResetOptions(schedule);
+        this._defaultSchedule = { ...schedule };
+    }
+    /**
+     * 被动注入外部基准毫秒时间戳（如登录/心跳回包携带的时间戳），并以单调时钟锚定后续流逝时间。
+     * @param referenceTimestampMs 外部基准毫秒时间戳。
+     */
+    syncTimeMs(referenceTimestampMs) {
+        if (!Number.isFinite(referenceTimestampMs)) {
+            throw new FlFrameworkException(`[GameClock] Invalid referenceTimestampMs "${referenceTimestampMs}".`);
+        }
+        this._syncedBaseTimeMs = referenceTimestampMs;
+        this._syncedAtMonotonicMs = this._monotonicNowMs();
+    }
+    /**
+     * 被动注入外部基准秒级时间戳。
+     * @param referenceTimestampSeconds 外部基准秒级时间戳。
+     */
+    syncTimeSeconds(referenceTimestampSeconds) {
+        this.syncTimeMs(referenceTimestampSeconds * 1000);
+    }
+    /**
+     * 清除已注入的基准锚点，恢复使用本地挂钟时间。
+     */
+    resetSync() {
+        this._syncedBaseTimeMs = null;
+        this._syncedAtMonotonicMs = 0;
+    }
+    /**
+     * 获取当前毫秒时间戳（若已调用 `syncTimeMs` 则返回单调推进后的基准时间，否则返回本地当前时间）。
+     * @returns 当前毫秒时间戳。
+     */
+    nowMs() {
+        if (this._syncedBaseTimeMs === null) {
+            return this._wallNowMs();
+        }
+        const elapsed = Math.max(0, this._monotonicNowMs() - this._syncedAtMonotonicMs);
+        return Math.round(this._syncedBaseTimeMs + elapsed);
+    }
+    /**
+     * 获取当前秒级时间戳（向下取整）。
+     * @returns 当前秒级时间戳。
+     */
+    nowSeconds() {
+        return Math.floor(this.nowMs() / 1000);
+    }
+    /**
+     * 判断给定历史时间戳与当前时钟时刻是否处于同一逻辑结算日。
+     * @param timestampMs 历史毫秒时间戳。
+     * @param overrideOptions 可选覆盖结算规则。
+     * @returns 同一结算日返回 `true`。
+     */
+    isSameResetDayAsNow(timestampMs, overrideOptions) {
+        return isSameResetDay(timestampMs, this.nowMs(), overrideOptions ?? this._defaultSchedule);
+    }
+    /**
+     * 计算从给定历史时间戳到当前时钟时刻跨越的结算天数。
+     * @param startMs 起始毫秒时间戳。
+     * @param overrideOptions 可选覆盖结算规则。
+     * @returns 跨越的结算天数。
+     */
+    getCrossedResetDaysToNow(startMs, overrideOptions) {
+        return getCrossedResetDays(startMs, this.nowMs(), overrideOptions ?? this._defaultSchedule);
+    }
+    /**
+     * 获取自当前时钟时刻起距离下一次每日刷新的剩余秒数。
+     * @param overrideOptions 可选覆盖结算规则。
+     * @returns 剩余秒数。
+     */
+    getSecondsUntilDailyReset(overrideOptions) {
+        return getSecondsUntilNextDailyReset(this.nowMs(), overrideOptions ?? this._defaultSchedule);
+    }
+    /**
+     * 获取自当前时钟时刻起距离下一次每周刷新的剩余秒数。
+     * @param overrideOptions 可选覆盖结算规则。
+     * @returns 剩余秒数。
+     */
+    getSecondsUntilWeeklyReset(overrideOptions) {
+        return getSecondsUntilNextWeeklyReset(this.nowMs(), overrideOptions ?? this._defaultSchedule);
+    }
+}
+
 var index$3 = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    GameClock: GameClock,
     TimerCancelledException: TimerCancelledException,
     get TimerMode () { return TimerMode; },
-    TimerModule: TimerModule
+    TimerModule: TimerModule,
+    getCrossedResetDays: getCrossedResetDays,
+    getCrossedResetWeeks: getCrossedResetWeeks,
+    getNextDailyResetMs: getNextDailyResetMs,
+    getNextWeeklyResetMs: getNextWeeklyResetMs,
+    getSecondsUntilNextDailyReset: getSecondsUntilNextDailyReset,
+    getSecondsUntilNextWeeklyReset: getSecondsUntilNextWeeklyReset,
+    isSameResetDay: isSameResetDay,
+    isSameResetMonth: isSameResetMonth,
+    isSameResetWeek: isSameResetWeek
 });
 
 /**
@@ -28131,4 +28606,4 @@ const godotAdapter = {
     closeTopmostResponsiveGodotUI
 };
 
-export { AudioModule, ConfigurableGodotAssetBridge, DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER, DefaultGodotAssetAddressResolver, DisposableGroup, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FlFrameworkException, FsmModule, GodotAssetHelper, GodotAssetReleaseBackend, GodotAudioBackend, GodotEntity, GodotEntityGroupHelper, GodotEntityHelper, GodotFrameworkDriver, GodotJsonNetworkCodec, GodotNativeNodeHandle, GodotNetworkChannelHelper, GodotResourceLoaderAssetBridge, GodotStorageBackend, GodotThreadLoadStatus, GodotUICtrl, GodotUICtrlHelper, GodotUIGroupHelper, GuideModule, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, StorageModule, TimerModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyGodotMaskVisual, index$n as asset, index$2 as audio, bindGodotFrameworkAdapters, bindGodotMaskClose, bindGodotVirtualList, bootstrapGodotFramework, calculateVirtualListRange, closeTopmostResponsiveGodotUI, configureGodotHostBindings, createAssetCacheKey, createGodotNetworkChannel, createLogicalAddress, decodeUtf8, decodeUtf8Pure, index$7 as diagnostics, disposeGodotNativeNodeLike, encodeUtf8, encodeUtf8Pure, ensureGodotMaskNode, index$j as entity, index$p as event, findTopmostResponsiveGodotUI, index$q as fsm, getDefaultRuntimeProfilerBootstrapResolver, getGodotHostBindings, getUILayerGroupName, godotAdapter, godotLinearToDb, index$4 as guide, hasRuntimeProfilerTraceSinks, index$1 as helper, index$h as http, instantiateGodotNativeNode, isGodotNativeNodeHandle, isGodotNodeLike, index$8 as localization, index$c as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$5 as redDot, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, reparentGodotNode, resetUtf8NativeCodecCache, resolveBootstrappedRuntimeProfiler, resolveGodotAudioPlayerFactory, resolveGodotMaskHost, resolveGodotNode, resolveGodotResourceLoader, resolveGodotUIClosePolicy, setDefaultRuntimeProfilerBootstrapResolver, index$6 as storage, syncGodotSiblingOrderBySortDepth, index as task, taskInfra, index$3 as timer, index$l as ui, upsertRuntimeProfilerResourceAttribution, utf8ByteLength };
+export { AudioModule, ConfigurableGodotAssetBridge, DEFAULT_GODOT_UI_CLOSE_SCAN_ORDER, DefaultGodotAssetAddressResolver, DisposableGroup, index$j as Entity, FCEventHandler, FLAsyncTask, FLAsyncTaskBase, FLAsyncTaskChain, FLAsyncTaskData, FLAsyncTaskExecuteMode, FLAsyncTaskQueue, FLFrameworkLaunch, FLFrameworkLinkedList, FLFrameworkModule, FLLogger, FLSingleton, FlFrameworkException, FsmModule, GameClock, GodotAssetHelper, GodotAssetReleaseBackend, GodotAudioBackend, GodotEntity, GodotEntityGroupHelper, GodotEntityHelper, GodotFrameworkDriver, GodotJsonNetworkCodec, GodotNativeNodeHandle, GodotNetworkChannelHelper, GodotResourceLoaderAssetBridge, GodotStorageBackend, GodotThreadLoadStatus, GodotUICtrl, GodotUICtrlHelper, GodotUIGroupHelper, GuideModule, IVariable, Identifiable, LinkedList, LinkedListNode, LogicalAssetAddressResolver, ProcedureModule, Queue, RedDotModule, ReferenceCollection, ReferencePool, ReferencePoolInfo, RuntimeDiagnosticsModule, Stack, StorageModule, TimerModule, TypeNamePair, UIDuplicateOpenPolicy, UIKind, UILayerName, UINavigationIntent, UUIDGenerator, Variable, VirtualListController, addRuntimeProfilerTraceSink, applyGodotMaskVisual, index$n as asset, index$2 as audio, bindGodotFrameworkAdapters, bindGodotMaskClose, bindGodotVirtualList, bootstrapGodotFramework, calculateVirtualListRange, closeTopmostResponsiveGodotUI, configureGodotHostBindings, createAssetCacheKey, createGodotNetworkChannel, createLogicalAddress, decodeUtf8, decodeUtf8Pure, index$7 as diagnostics, disposeGodotNativeNodeLike, encodeUtf8, encodeUtf8Pure, ensureGodotMaskNode, index$j as entity, index$p as event, findTopmostResponsiveGodotUI, index$q as fsm, getDefaultRuntimeProfilerBootstrapResolver, getGodotHostBindings, getUILayerGroupName, godotAdapter, godotLinearToDb, index$4 as guide, hasRuntimeProfilerTraceSinks, index$1 as helper, index$h as http, instantiateGodotNativeNode, isGodotNativeNodeHandle, isGodotNodeLike, index$8 as localization, index$c as net, normalizeAssetPath, normalizePackageName, index$m as objectPool, parseUILayerName, index$i as procedure, recordRuntimeProfilerTimelineEvent, index$5 as redDot, removeRuntimeProfilerResourceAttribution, removeRuntimeProfilerTraceSink, reparentGodotNode, resetUtf8NativeCodecCache, resolveBootstrappedRuntimeProfiler, resolveGodotAudioPlayerFactory, resolveGodotMaskHost, resolveGodotNode, resolveGodotResourceLoader, resolveGodotUIClosePolicy, setDefaultRuntimeProfilerBootstrapResolver, index$6 as storage, syncGodotSiblingOrderBySortDepth, index as task, taskInfra, index$3 as timer, index$l as ui, upsertRuntimeProfilerResourceAttribution, utf8ByteLength };

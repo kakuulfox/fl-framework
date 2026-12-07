@@ -2,7 +2,7 @@
 
 # FL-Framework
 
-[![Version](https://img.shields.io/badge/version-v1.5.0-2563eb.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.5.1-2563eb.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-16a34a.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6.svg?logo=typescript&logoColor=white)](tsconfig.json)
 [![Cocos Creator](https://img.shields.io/badge/Cocos%20Creator-3.8%2B-55c2e6.svg)](adapter/cocos/README.md)
@@ -527,18 +527,18 @@ audio.playVoice("voice/dialog_01", { duckBgmFactor: 0.3 });
 audio.playSfx("sfx/hit", { cooldownSeconds: 0.05, priority: 10 });
 ```
 
-### 9. 帧定时器 (`TimerModule`)
+### 9. 帧定时器与客户端结算时钟 (`TimerModule & GameClock`)
 
-由框架帧循环驱动，支持分组暂停、分组 `timeScale`、非缩放时间（`useUnscaledTime`）、倒计时与异步帧等待：
+`TimerModule` 由框架帧循环驱动，支持分组暂停、分组 `timeScale`、非缩放时间（`useUnscaledTime`）、倒计时与异步帧等待；`timer` 同时提供纯客户端参数化的跨日/跨周/跨月结算计算工具与单调锚定 `GameClock`（不耦合任何网络协议）：
 
 ```ts
-import { FLFrameworkLaunch, TimerModule } from "fl-framework";
+import { FLFrameworkLaunch, TimerModule, GameClock, timer } from "fl-framework";
 
-const timer = FLFrameworkLaunch.getModule(TimerModule);
+const timerModule = FLFrameworkLaunch.getModule(TimerModule);
 
-timer.setGroupTimeScale("battle", 0.5);
+timerModule.setGroupTimeScale("battle", 0.5);
 
-timer.countdown(
+timerModule.countdown(
     30,
     1.0,
     (remaining, progress) => console.log(remaining, progress),
@@ -546,7 +546,16 @@ timer.countdown(
     { useUnscaledTime: true, owner: this }
 );
 
-await timer.waitSeconds(0.5, { group: "battle", owner: this, resolveOnCancel: true });
+await timerModule.waitSeconds(0.5, { group: "battle", owner: this, resolveOnCancel: true });
+
+// 参数化跨日/跨周计算（例如按 UTC+8 凌晨 05:00、周一为周起点结算）
+const rule = { resetHour: 5, utcOffsetMinutes: 480, weekStartDay: 1 as const };
+const crossedDays = timer.getCrossedResetDays(lastLoginMs, Date.now(), rule);
+const nextResetSec = timer.getSecondsUntilNextDailyReset(Date.now(), rule);
+
+// 可选单调时钟锚定（被动注入一次基准时间后跟随单调时钟推进）
+const clock = new GameClock(rule);
+clock.syncTimeMs(referenceTimestampMs);
 ```
 
 ### 10. MVVM / 红点 / 多语言
@@ -578,7 +587,12 @@ i18n.setLanguage(localization.LanguageType.ChineseSimplified);
 `fl-framework/hot-update` 提供统一的清单比对、断点续传、版本槽激活与连续启动失败自动回滚能力，支持 Cocos 原生/JS、Godot（`.pck` 挂载）与 Unity（PuerTS 模块覆盖 + Catalog/HybridCLR 钩子）：
 
 ```ts
-import { applyGodotHotUpdateBoot, createGodotHotUpdateService } from "fl-framework/hot-update";
+import {
+    applyGodotHotUpdateBoot,
+    createGodotHotUpdateService,
+    formatHotUpdateSpeed,
+    formatHotUpdateEta
+} from "fl-framework/hot-update";
 
 // 启动阶段检查待确认版本健康计数并挂载已激活补丁
 applyGodotHotUpdateBoot({ appId: "my-game", channel: "prod", maxPendingHealthBoots: 2 });
@@ -591,7 +605,9 @@ const updater = createGodotHotUpdateService({
 });
 
 updater.onProgress((p) => {
-    console.log(`${(p.percentByBytes * 100).toFixed(1)}%`);
+    console.log(
+        `${(p.percentByBytes * 100).toFixed(1)}% · ${formatHotUpdateSpeed(p.bytesPerSecond ?? p.speedBytesPerSecond)} · 剩余 ${formatHotUpdateEta(p.etaSeconds ?? p.estimatedRemainingSeconds)}`
+    );
 });
 
 const check = await updater.checkForUpdate();

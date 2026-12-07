@@ -13,6 +13,11 @@ import {
     RuntimeMemorySnapshot
 } from "./runtime-diagnostics-types";
 import { captureRuntimeMemorySnapshot } from "./runtime-memory-sampler";
+import {
+    RuntimeCommandDefinition,
+    RuntimeCommandExecutionResult,
+    RuntimeCommandRegistry
+} from "./runtime-command-registry";
 import { RuntimeDiagnosticsModule } from "./runtime-diagnostics-module";
 import {
     createRuntimeProfilerInspectorView,
@@ -216,6 +221,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
     private readonly _timelineEvents: RuntimeProfilerTimelineEvent[] = [];
     private readonly _resourceAttributions = new Map<string, RuntimeProfilerResourceAttribution>();
     private readonly _diagnosticBundleSinks = new Map<string, IRuntimeProfilerDiagnosticBundleSink>();
+    private readonly _commandRegistry = new RuntimeCommandRegistry();
     private readonly _ruleTrendValues = new Map<string, number>();
     private readonly _incidentLifecycleMap = new Map<string, RuntimeProfilerIncidentLifecycleState>();
     private _sequence = 0;
@@ -252,6 +258,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
+        this._commandRegistry.reset();
         this._ruleTrendValues.clear();
         this._incidentLifecycleMap.clear();
         this._sequence = 0;
@@ -276,6 +283,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         this._timelineEvents.length = 0;
         this._resourceAttributions.clear();
         this._diagnosticBundleSinks.clear();
+        this._commandRegistry.reset();
         this._ruleTrendValues.clear();
         this._incidentLifecycleMap.clear();
         this._lastUpdateSampleAt = 0;
@@ -608,6 +616,65 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             controlKey,
             value
         });
+    }
+
+    /**
+     * 获取内置调试命令注册表实例。
+     */
+    public get commands(): RuntimeCommandRegistry {
+        return this._commandRegistry;
+    }
+
+    /**
+     * 注册一条开发/测试期调试命令，返回幂等取消注册函数。
+     * @param definition 命令定义。
+     * @returns 取消注册闭包。
+     */
+    public registerCommand(definition: RuntimeCommandDefinition): () => void {
+        return this._commandRegistry.register(definition);
+    }
+
+    /**
+     * 按名称或别名移除已注册调试命令。
+     * @param name 命令名称。
+     * @returns 移除成功时返回 `true`。
+     */
+    public unregisterCommand(name: string): boolean {
+        return this._commandRegistry.unregister(name);
+    }
+
+    /**
+     * 执行调试命令行字符串。
+     * @param commandLine 命令行输入文本。
+     * @returns 命令执行结果。
+     */
+    public executeCommand(commandLine: string): RuntimeCommandExecutionResult {
+        return this._commandRegistry.execute(commandLine);
+    }
+
+    /**
+     * 异步执行调试命令行字符串（等待异步命令完成）。
+     * @param commandLine 命令行输入文本。
+     * @returns 命令执行结果。
+     */
+    public executeCommandAsync(commandLine: string): Promise<RuntimeCommandExecutionResult> {
+        return this._commandRegistry.executeAsync(commandLine);
+    }
+
+    /**
+     * 获取调试命令前缀补全候选列表。
+     * @param prefix 输入前缀。
+     * @returns 匹配的命令名数组。
+     */
+    public getCommandSuggestions(prefix = ""): readonly string[] {
+        return this._commandRegistry.getSuggestions(prefix);
+    }
+
+    /**
+     * 清空调试命令面板输出记录。
+     */
+    public clearCommandOutput(): void {
+        this._commandRegistry.clearOutput();
     }
 
     /**
@@ -1245,6 +1312,28 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
                     text: dispatch.text
                 });
             }
+            case "command": {
+                const rawCommand = typeof request.value === "string"
+                    ? request.value
+                    : (typeof action?.value === "string" ? action.value : "");
+                if (!rawCommand.trim()) {
+                    return this.createActionExecutionResult(request, action, {
+                        handled: true,
+                        kind: "command",
+                        message: "Command text is required.",
+                        success: false
+                    });
+                }
+                const cmdRes = this._commandRegistry.execute(rawCommand);
+                return this.createActionExecutionResult(request, action, {
+                    handled: true,
+                    kind: "command",
+                    message: cmdRes.message,
+                    success: cmdRes.success,
+                    text: cmdRes.outputLines.join("\n"),
+                    value: rawCommand
+                });
+            }
             default:
                 return null;
         }
@@ -1508,6 +1597,9 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
         }
         if (actionId === "controls.remoteUpload") {
             return "remoteUpload";
+        }
+        if (actionId.startsWith("commands.")) {
+            return "command";
         }
         return undefined;
     }
@@ -2966,6 +3058,7 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             this.buildOverviewInspectorPanel(snapshot, options),
             this.buildIncidentsInspectorPanel(incidents, options),
             this.buildControlInspectorPanel(options),
+            this.buildCommandsInspectorPanel(options),
             this.buildProfilerSelfInspectorPanel(snapshot, options),
             this.buildRulesInspectorPanel(ruleResults, options),
             this.buildPerformanceInspectorPanel(snapshot, options),
@@ -3021,6 +3114,103 @@ export class RuntimeProfilerModule extends FLFrameworkModule implements IFLLogSi
             source: "profiler",
             summary: `Health ${snapshot.health.severity}, modules ${moduleCount}, issues ${issueCount}`,
             title: "Overview"
+        });
+    }
+
+    private buildCommandsInspectorPanel(options?: RuntimeProfilerInspectorOptions): RuntimeProfilerInspectorPanel {
+        const registered = this._commandRegistry.listCommands();
+        const outputLines = this._commandRegistry.outputLines;
+        const history = this._commandRegistry.history;
+
+        const actions: RuntimeProfilerInspectorAction[] = [
+            {
+                description: "输入命令字符串并执行（例如 help 或项目自定义指令）",
+                enabled: true,
+                id: "commands.execute",
+                kind: "command",
+                label: "Run Command",
+                requiresValue: true
+            },
+            {
+                description: "列出所有已注册调试命令",
+                enabled: true,
+                id: "commands.help",
+                kind: "command",
+                label: "Help",
+                requiresValue: false,
+                value: "help"
+            },
+            {
+                description: "手动触发一次框架低内存回收广播",
+                enabled: true,
+                id: "commands.lowmem",
+                kind: "command",
+                label: "Low Memory Sweep",
+                requiresValue: false,
+                value: "lowmem warning"
+            },
+            {
+                description: "清空命令台输出记录",
+                enabled: true,
+                id: "commands.clear",
+                kind: "command",
+                label: "Clear Output",
+                requiresValue: false,
+                value: "clear"
+            }
+        ];
+
+        let presetIndex = 0;
+        for (const cmd of registered) {
+            if (!cmd.presets) {
+                continue;
+            }
+            for (const preset of cmd.presets) {
+                const trimmed = preset.trim();
+                if (!trimmed) {
+                    continue;
+                }
+                actions.push({
+                    description: cmd.description ?? cmd.name,
+                    enabled: true,
+                    id: `commands.preset.${presetIndex++}`,
+                    kind: "command",
+                    label: trimmed,
+                    requiresValue: false,
+                    value: trimmed
+                });
+            }
+        }
+
+        const entries: RuntimeProfilerInspectorEntry[] = [
+            { label: "Registered", name: "commandCount", value: registered.length },
+            { label: "History", name: "historyCount", value: history.length },
+            { label: "Output", name: "outputLineCount", value: outputLines.length }
+        ];
+
+        const lines: string[] = [
+            `Commands Registered (${registered.length}): ${registered.map((c) => c.name).join(", ") || "none"}`
+        ];
+        if (outputLines.length > 0) {
+            lines.push("", "Recent Output:");
+            lines.push(...outputLines.slice(-30));
+        } else {
+            lines.push("", "No command executed yet. Run \"help\" or use action buttons.");
+        }
+
+        return this.createInspectorPanel({
+            actions,
+            alertCount: 0,
+            entries,
+            id: "commands",
+            issueCount: 0,
+            lines,
+            options,
+            searchHints: registered.map((c) => c.name).slice(0, 8),
+            severity: "ok",
+            source: "profiler",
+            summary: `${registered.length} command(s) registered, ${outputLines.length} output line(s)`,
+            title: "Commands"
         });
     }
 

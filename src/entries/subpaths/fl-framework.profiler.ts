@@ -20,6 +20,7 @@ export function enableRuntimeProfilerBootstrap(enabled = true): void {
     setDefaultRuntimeProfilerBootstrapResolver(enabled ? installRuntimeProfiler : null);
 }
 
+export * from "../../diagnostics/runtime-command-registry";
 export * from "../../diagnostics/runtime-profiler-module";
 export * from "../../diagnostics/runtime-profiler-inspector-view";
 export * from "../../diagnostics/runtime-profiler-default-sinks";

@@ -1,6 +1,6 @@
 # FL-Framework 文档目录
 
-> 版本：`v1.5.0` · [仓库主页](../README.md) · [English README](../README.en.md) · [更新日志](../CHANGELOG.md)
+> 版本：`v1.5.1` · [仓库主页](../README.md) · [English README](../README.en.md) · [更新日志](../CHANGELOG.md)
 
 ## 1. 项目接入与入门
 

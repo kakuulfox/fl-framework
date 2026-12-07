@@ -45,6 +45,7 @@ export { StorageModule } from "./storage/storage-module";
 export { RedDotModule } from "./red-dot/red-dot-module";
 export { GuideModule } from "./guide/guide-module";
 export { TimerModule } from "./timer/timer-module";
+export { GameClock } from "./timer/game-clock";
 export { AudioModule } from "./audio/audio-module";
 export {
     VirtualListController,

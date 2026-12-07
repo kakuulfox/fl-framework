@@ -531,6 +531,10 @@ declare module "src/base/framework/core/fl-error-collector" {
     }
 }
 declare module "src/base/framework/fl-framework-module" {
+    /**
+     * 框架全局低内存告警级别。
+     */
+    export type FLLowMemoryLevel = "warning" | "critical";
     export abstract class FLFrameworkModule {
         /**
          * 模块优先级。
@@ -538,6 +542,11 @@ declare module "src/base/framework/fl-framework-module" {
         private _priority;
         get priority(): number;
         set priority(value: number);
+        /**
+         * 当前模块是否需要参与 `FLFrameworkLaunch.update` 每帧轮询。
+         * 默认返回 `true`；纯事件驱动或按需查询模块可重写为 `false` 以免除每帧空遍历开销。
+         */
+        get needsUpdate(): boolean;
         /**
          * 可选模块诊断标识，供运行时诊断采集器按标识做无静态耦合查找。
          */
@@ -551,7 +560,12 @@ declare module "src/base/framework/fl-framework-module" {
          */
         destroy(): void;
         /**
-         * 模块更新。
+         * 可选低内存回收回调，由 `FLFrameworkLaunch.notifyLowMemory` 统一触发。
+         * @param level 低内存告警级别。
+         */
+        onLowMemory?(level: FLLowMemoryLevel): void;
+        /**
+         * 模块每帧更新。
          * @param elapseSeconds 逻辑流逝时间。
          * @param realElapseSec 真实流逝时间。
          */
@@ -574,7 +588,7 @@ declare module "src/base/singleton/fl-singleton" {
 }
 declare module "src/base/fl-framework-launch" {
     import { Constructor } from "src/base/data-struct/type";
-    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { FLFrameworkModule, FLLowMemoryLevel } from "src/base/framework/fl-framework-module";
     /**
      * 框架模块诊断信息。
      */
@@ -584,33 +598,65 @@ declare module "src/base/fl-framework-launch" {
          */
         readonly name: string;
         /**
-         * 模块在当前轮询链中的顺序。
+         * 模块在当前模块链中的顺序。
          */
         readonly order: number;
         /**
          * 模块优先级。
          */
         readonly priority: number;
+        /**
+         * 模块是否参与每帧 `update` 轮询。
+         */
+        readonly updatable: boolean;
     }
     /**
      * 框架模块链诊断快照。
      */
     export interface FLFrameworkDiagnosticsSnapshot {
         /**
-         * 当前已创建模块数量。
+         * 当前已创建模块总数量。
          */
         readonly moduleCount: number;
+        /**
+         * 当前参与每帧轮询的模块数量。
+         */
+        readonly updatableModuleCount: number;
+        /**
+         * 当前框架会话代数（每次 `shutdown` 自增 1）。
+         */
+        readonly sessionVersion: number;
         /**
          * 当前已创建模块列表。
          */
         readonly modules: FLFrameworkModuleDiagnosticsInfo[];
     }
+    /**
+     * 全局低内存广播执行汇总结果。
+     */
+    export interface FLLowMemoryBroadcastResult {
+        /**
+         * 本次低内存通知级别。
+         */
+        readonly level: FLLowMemoryLevel;
+        /**
+         * 响应了本次低内存回调的模块类名列表。
+         */
+        readonly handledModules: readonly string[];
+        /**
+         * 执行模块回调期间捕获到的异常数量。
+         */
+        readonly errorCount: number;
+    }
     export class FLFrameworkLaunch {
         private static _frameworkModuleListCache;
+        private static _updatableModuleListCache;
         private static _moduleByTypeCache;
         private static _moduleByDiagnosticIdCache;
         private static _isUpdating;
+        private static _sessionVersion;
         private static get _frameworkModuleList();
+        private static get _updatableModuleList();
         private static get _moduleByTypeMap();
         private static get _moduleByDiagnosticIdMap();
         /**
@@ -618,11 +664,21 @@ declare module "src/base/fl-framework-launch" {
          */
         static get isUpdating(): boolean;
         /**
-         * 轮询所有框架模块。
+         * 当前模块会话代数。每次 `shutdown()` 清空模块实例后自增 1，供外部缓存判断会话是否已重建。
+         */
+        static get sessionVersion(): number;
+        /**
+         * 轮询所有需每帧更新的框架模块（`needsUpdate === false` 的模块不进入轮询链）。
          * @param elapseSeconds 逻辑流逝时间，单位秒。
          * @param realElapseSeconds 真实流逝时间，单位秒。
          */
         static update(elapseSeconds: number, realElapseSeconds: number): void;
+        /**
+         * 向所有实现了 `onLowMemory` 的已创建模块广播低内存回收通知（按逆序从上层业务向下层基础池依次释放）。
+         * @param level 低内存级别，默认 `"warning"`。
+         * @returns 本次响应的模块与错误统计。
+         */
+        static notifyLowMemory(level?: FLLowMemoryLevel): FLLowMemoryBroadcastResult;
         /**
          * 关闭框架并销毁全部已创建模块。
          */
@@ -658,6 +714,7 @@ declare module "src/base/fl-framework-launch" {
          * @returns 当前框架模块链的只读诊断数据。
          */
         static dumpModuleDiagnosticsSnapshot(): FLFrameworkDiagnosticsSnapshot;
+        private static insertSortedByPriority;
         /**
          * 创建并初始化指定类型的框架模块。
          * 初始化失败时会回滚已插入的模块节点，避免残留半初始化状态。
@@ -1936,7 +1993,7 @@ declare module "src/diagnostics/runtime-profiler-types" {
         readonly description?: string;
     }
     /** Runtime Profiler Inspector 动作类型。 */
-    export type RuntimeProfilerInspectorActionKind = "filter" | "search" | "page" | "copyReport" | "copyBundle" | "dispatchBundle" | "clearLogs" | "toggle" | "configure" | "remoteUpload";
+    export type RuntimeProfilerInspectorActionKind = "filter" | "search" | "page" | "copyReport" | "copyBundle" | "dispatchBundle" | "clearLogs" | "toggle" | "configure" | "remoteUpload" | "command";
     /** Runtime Profiler Inspector UI 可选动作。 */
     export interface RuntimeProfilerInspectorAction {
         /** 动作稳定 id。 */
@@ -5296,7 +5353,7 @@ declare module "src/asset/runtime/fl-bundle-record" {
 }
 declare module "src/asset/fl-asset-module" {
     import { Constructor } from "src/base/data-struct/type";
-    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { FLFrameworkModule, FLLowMemoryLevel } from "src/base/framework/fl-framework-module";
     import { FLBundleReleasePolicy } from "src/asset/enum/fl-bundle-release-policy";
     import { FLLoadCompleteCallback } from "src/asset/enum/asset-type";
     import { IAssetLease } from "src/asset/interface/i-asset-lease";
@@ -5430,6 +5487,7 @@ declare module "src/asset/fl-asset-module" {
          * @returns 本次成功释放的 bundle 名称列表。
          */
         releaseUnusedBundles(force?: boolean): string[];
+        onLowMemory(level: FLLowMemoryLevel): void;
         update(_elapseSeconds: number, _realElapseSec: number): void;
         createAssetScope(name: string): IAssetScope;
         disposeAssetScope(scopeOrId: IAssetScope | string): boolean;
@@ -6222,7 +6280,7 @@ declare module "src/object-pool/object-pool" {
 declare module "src/object-pool/fl-object-pool-module" {
     import { Constructor, Predicate } from "src/base/data-struct/type";
     import { TypeNamePair } from "src/base/data-struct/type-name-pair";
-    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { FLFrameworkModule, FLLowMemoryLevel } from "src/base/framework/fl-framework-module";
     import { FLObjectBase } from "src/object-pool/fl-object-base";
     import { IObjectPool } from "src/object-pool/i-object-pool";
     import { IObjectPoolDiagnosticsSnapshot } from "src/object-pool/i-object-pool-diagnostics-snapshot";
@@ -6249,6 +6307,11 @@ declare module "src/object-pool/fl-object-pool-module" {
          * 对象池数量
         */
         get count(): number;
+        /**
+         * 响应低内存告警释放对象池缓存。
+         * @param level 低内存告警级别。
+         */
+        onLowMemory(level: FLLowMemoryLevel): void;
         /**
          * 轮询
          * @param elapseSeconds 逻辑流逝时间，以秒为单位
@@ -10358,7 +10421,7 @@ declare module "src/http/xhr-http-transport-backend" {
     }
 }
 declare module "src/http/http-module" {
-    import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
+    import { FLFrameworkModule, FLLowMemoryLevel } from "src/base/framework/fl-framework-module";
     import { HttpBaseResult } from "src/http/http-base-result";
     import { HttpMethod, HttpRequestHeaders, HttpResponseType } from "src/http/http-enum";
     import { IHttpModule } from "src/http/i-http-module";
@@ -10379,6 +10442,7 @@ declare module "src/http/http-module" {
         init(): void;
         setTransportBackend(backend: IHttpTransportBackend | null): void;
         getTransportBackend(): IHttpTransportBackend;
+        onLowMemory(level: FLLowMemoryLevel): void;
         update(elapseSeconds: number, realElapseSec: number): void;
         destroy(): void;
         requestResult(url: string, method: HttpMethod, responseType?: HttpResponseType, params?: any, headers?: HttpRequestHeaders, timeout?: number, dedupe?: boolean, cache?: boolean | number, cacheKey?: string): Promise<HttpBaseResult>;
@@ -12821,6 +12885,7 @@ declare module "src/localization/localization-module" {
         languageChangedEvent: FLEventHandlerType<LocalizationLanguageChangedEventArgs>;
         get language(): LanguageType;
         get fallbackLanguage(): LanguageType;
+        get needsUpdate(): boolean;
         update(elapseSeconds: number, realElapseSec: number): void;
         destroy(): void;
         setLocalizationHelper(helper: ILocalizationHelper): void;
@@ -13147,10 +13212,31 @@ declare module "src/storage/memory-storage-backend" {
      */
     export class MemoryStorageBackend implements IStorageBackend {
         private readonly _items;
+        /**
+         * 读取内存存储中的字符串值。
+         * @param key 完整后端键。
+         * @returns 字符串值；不存在时返回 `null`。
+         */
         getItem(key: string): string | null;
+        /**
+         * 写入内存存储的字符串值。
+         * @param key 完整后端键。
+         * @param value 字符串值。
+         */
         setItem(key: string, value: string): void;
+        /**
+         * 删除内存存储中的指定键。
+         * @param key 完整后端键。
+         */
         removeItem(key: string): void;
+        /**
+         * 清空内存存储的全部键值对。
+         */
         clear(): void;
+        /**
+         * 获取内存存储中的全部键名。
+         * @returns 完整后端键名数组。
+         */
         getAllKeys(): string[];
     }
 }
@@ -13298,6 +13384,11 @@ declare module "src/storage/storage-module" {
          * @returns 存储后端。
          */
         get backend(): IStorageBackend;
+        /**
+         * 存储模块不参与每帧轮询。
+         * @returns 固定返回 `false`。
+         */
+        get needsUpdate(): boolean;
         /**
          * 更新存储模块。
          *
@@ -14419,6 +14510,7 @@ declare module "src/diagnostics/runtime-diagnostics-module" {
         get providerCount(): number;
         init(): void;
         destroy(): void;
+        get needsUpdate(): boolean;
         update(_elapseSeconds: number, _realElapseSec: number): void;
         registerProvider(provider: IRuntimeDiagnosticsProvider): boolean;
         unregisterProvider(providerId: string): boolean;
@@ -14454,10 +14546,31 @@ declare module "src/storage/browser-local-storage-backend" {
         private readonly _options;
         private readonly _memory;
         constructor(_options?: BrowserLocalStorageBackendOptions);
+        /**
+         * 读取指定键的字符串值。
+         * @param key 完整后端键。
+         * @returns 字符串值；不存在时返回 `null`。
+         */
         getItem(key: string): string | null;
+        /**
+         * 写入指定键的字符串值。
+         * @param key 完整后端键。
+         * @param value 字符串值。
+         */
         setItem(key: string, value: string): void;
+        /**
+         * 删除指定键的存储项。
+         * @param key 完整后端键。
+         */
         removeItem(key: string): void;
+        /**
+         * 清空全部存储项。
+         */
         clear(): void;
+        /**
+         * 获取当前存储后端中的全部键名。
+         * @returns 完整后端键名数组。
+         */
         getAllKeys(): string[];
         private resolveStorage;
         private resolveMemory;
@@ -14510,10 +14623,31 @@ declare module "src/storage/hook-storage-backend" {
         private readonly _hooks;
         private readonly _name;
         constructor(_hooks: HookStorageBackendHooks, options?: HookStorageBackendOptions);
+        /**
+         * 通过宿主 hook 读取指定键的字符串值。
+         * @param key 完整后端键。
+         * @returns 字符串值；不存在时返回 `null`。
+         */
         getItem(key: string): string | null;
+        /**
+         * 通过宿主 hook 写入指定键的字符串值。
+         * @param key 完整后端键。
+         * @param value 字符串值。
+         */
         setItem(key: string, value: string): void;
+        /**
+         * 通过宿主 hook 删除指定键的存储项。
+         * @param key 完整后端键。
+         */
         removeItem(key: string): void;
+        /**
+         * 通过宿主 hook 清空全部存储项。
+         */
         clear(): void;
+        /**
+         * 通过宿主 hook 获取全部后端键名。
+         * @returns 完整后端键名数组。
+         */
         getAllKeys(): string[];
         private ensureHook;
     }
@@ -14720,7 +14854,13 @@ declare module "src/red-dot/red-dot-key" {
 }
 declare module "src/red-dot/red-dot-types" {
     import { RedDotKey } from "src/red-dot/red-dot-key";
+    /**
+     * 红点布尔激活态或数值计数类型。
+     */
     export type RedDotValue = boolean | number;
+    /**
+     * 红点父子节点聚合策略类型。
+     */
     export type RedDotAggregateMode = "any" | "sum" | "max" | "self";
     /**
      * 红点节点当前运行时状态。
@@ -14832,7 +14972,13 @@ declare module "src/red-dot/red-dot-types" {
         /** 移除底层首次查看规则。 */
         dispose(): void;
     }
+    /**
+     * 红点状态变更监听回调类型。
+     */
     export type RedDotStateListener = (state: RedDotState) => void;
+    /**
+     * 取消红点订阅的释放函数类型。
+     */
     export type RedDotUnsubscribe = () => void;
 }
 declare module "src/red-dot/red-dot-module" {
@@ -15426,6 +15572,11 @@ declare module "src/guide/guide-module" {
         private _nowProvider;
         private _state;
         /**
+         * 引导模块为事件驱动，不参与每帧轮询。
+         * @returns 固定返回 `false`。
+         */
+        get needsUpdate(): boolean;
+        /**
          * 更新引导模块。
          *
          * @param _elapseSeconds 逻辑帧间隔。
@@ -15864,9 +16015,202 @@ declare module "src/timer/timer-module" {
         private assertCallback;
     }
 }
+declare module "src/timer/game-clock" {
+    /**
+     * 星期枚举值（`0` = 周日，`1` = 周一，...，`6` = 周六）。
+     */
+    export type DayOfWeekIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    /**
+     * 纯客户端跨日/跨周/跨月结算规则参数。
+     * 框架不内置具体游戏的运营刷新点或时区策略，统一由业务侧按需传入。
+     */
+    export interface ResetScheduleOptions {
+        /**
+         * 每日结算刷新小时（整数 `0` ~ `23`），默认 `0`（例如凌晨 5 点刷新传 `5`）。
+         */
+        readonly resetHour?: number;
+        /**
+         * 每日结算刷新分钟（整数 `0` ~ `59`），默认 `0`。
+         */
+        readonly resetMinute?: number;
+        /**
+         * 固定结算时区相对 UTC 的偏移分钟数（例如锁定 `UTC+8` 传 `480`，`UTC+0` 传 `0`）。
+         * 未传时默认读取运行设备当前本地时区偏移。
+         */
+        readonly utcOffsetMinutes?: number;
+        /**
+         * 每周结算起始星期（`1` 表示周一，`0` 表示周日），默认 `1`（周一）。
+         */
+        readonly weekStartDay?: DayOfWeekIndex;
+    }
+    /**
+     * 时钟时间源提供器（便于测试环境注入受控时钟）。
+     */
+    export interface GameClockProviders {
+        /**
+         * 返回当前挂钟毫秒时间戳（默认 `Date.now`）。
+         */
+        readonly wallNowMs?: () => number;
+        /**
+         * 返回单调递增毫秒计时（默认优先使用 `performance.now`，不可用时回退至 `wallNowMs`）。
+         */
+        readonly monotonicNowMs?: () => number;
+    }
+    /**
+     * 判断两个毫秒时间戳是否处于同一个逻辑结算日内。
+     * @param timeMsA 第一个毫秒时间戳。
+     * @param timeMsB 第二个毫秒时间戳。
+     * @param options 结算刷新点与时区规则。
+     * @returns 同一结算日返回 `true`。
+     */
+    export function isSameResetDay(timeMsA: number, timeMsB: number, options?: ResetScheduleOptions): boolean;
+    /**
+     * 计算从 `startMs` 到 `endMs` 跨越了多少个每日结算刷新点（若 `endMs < startMs` 则返回负数）。
+     * @param startMs 起始毫秒时间戳。
+     * @param endMs 结束毫秒时间戳。
+     * @param options 结算刷新点与时区规则。
+     * @returns 跨越的结算日数量。
+     */
+    export function getCrossedResetDays(startMs: number, endMs: number, options?: ResetScheduleOptions): number;
+    /**
+     * 判断两个毫秒时间戳是否处于同一个逻辑结算周内。
+     * @param timeMsA 第一个毫秒时间戳。
+     * @param timeMsB 第二个毫秒时间戳。
+     * @param options 结算刷新点、时区与周起始日规则。
+     * @returns 同一结算周返回 `true`。
+     */
+    export function isSameResetWeek(timeMsA: number, timeMsB: number, options?: ResetScheduleOptions): boolean;
+    /**
+     * 计算从 `startMs` 到 `endMs` 跨越了多少个每周结算刷新点。
+     * @param startMs 起始毫秒时间戳。
+     * @param endMs 结束毫秒时间戳。
+     * @param options 结算刷新点、时区与周起始日规则。
+     * @returns 跨越的结算周数量。
+     */
+    export function getCrossedResetWeeks(startMs: number, endMs: number, options?: ResetScheduleOptions): number;
+    /**
+     * 判断两个毫秒时间戳是否处于同一个逻辑结算自然月内（每月 1 日的 `resetHour:resetMinute` 为月界）。
+     * @param timeMsA 第一个毫秒时间戳。
+     * @param timeMsB 第二个毫秒时间戳。
+     * @param options 结算刷新点与时区规则。
+     * @returns 同一结算月返回 `true`。
+     */
+    export function isSameResetMonth(timeMsA: number, timeMsB: number, options?: ResetScheduleOptions): boolean;
+    /**
+     * 计算自 `fromMs` 起下一次每日结算刷新的精确毫秒时间戳（若 `fromMs` 恰好落在刷新整点，则返回下一天的刷新点）。
+     * @param fromMs 基准毫秒时间戳。
+     * @param options 结算刷新点与时区规则。
+     * @returns 下一次每日刷新毫秒时间戳。
+     */
+    export function getNextDailyResetMs(fromMs: number, options?: ResetScheduleOptions): number;
+    /**
+     * 计算距离下一次每日结算刷新的剩余秒数（向上取整至非负秒数，或精确浮点秒数）。
+     * @param fromMs 基准毫秒时间戳。
+     * @param options 结算刷新点与时区规则。
+     * @returns 剩余秒数（浮点数，`>= 0`）。
+     */
+    export function getSecondsUntilNextDailyReset(fromMs: number, options?: ResetScheduleOptions): number;
+    /**
+     * 计算自 `fromMs` 起下一次每周结算刷新的精确毫秒时间戳。
+     * @param fromMs 基准毫秒时间戳。
+     * @param options 结算刷新点、时区与周起始日规则。
+     * @returns 下一次每周刷新毫秒时间戳。
+     */
+    export function getNextWeeklyResetMs(fromMs: number, options?: ResetScheduleOptions): number;
+    /**
+     * 计算距离下一次每周结算刷新的剩余秒数。
+     * @param fromMs 基准毫秒时间戳。
+     * @param options 结算刷新点、时区与周起始日规则。
+     * @returns 剩余秒数（浮点数，`>= 0`）。
+     */
+    export function getSecondsUntilNextWeeklyReset(fromMs: number, options?: ResetScheduleOptions): number;
+    /**
+     * 纯客户端被动基准时钟（不发起任何网络请求）。
+     * 默认使用本地时间；若联网项目由业务层被动注入一次基准时间戳（`syncTimeMs`），内部将基于单调时钟锚定推进，防止运行中途修改系统时间导致时间跳变。
+     */
+    export class GameClock {
+        private readonly _wallNowMs;
+        private readonly _monotonicNowMs;
+        private _defaultSchedule;
+        private _syncedBaseTimeMs;
+        private _syncedAtMonotonicMs;
+        /**
+         * 创建客户端游戏时钟实例。
+         * @param defaultSchedule 可选默认结算规则。
+         * @param providers 可选时钟源注入（用于测试）。
+         */
+        constructor(defaultSchedule?: ResetScheduleOptions, providers?: GameClockProviders);
+        /**
+         * 当前是否已注入外部基准时间。
+         * @returns 已注入时返回 `true`。
+         */
+        get isSynced(): boolean;
+        /**
+         * 获取当前实例的默认结算规则。
+         * @returns 默认结算规则。
+         */
+        get defaultSchedule(): ResetScheduleOptions;
+        /**
+         * 更新当前实例的默认结算规则。
+         * @param schedule 新的默认结算规则。
+         */
+        setDefaultSchedule(schedule: ResetScheduleOptions): void;
+        /**
+         * 被动注入外部基准毫秒时间戳（如登录/心跳回包携带的时间戳），并以单调时钟锚定后续流逝时间。
+         * @param referenceTimestampMs 外部基准毫秒时间戳。
+         */
+        syncTimeMs(referenceTimestampMs: number): void;
+        /**
+         * 被动注入外部基准秒级时间戳。
+         * @param referenceTimestampSeconds 外部基准秒级时间戳。
+         */
+        syncTimeSeconds(referenceTimestampSeconds: number): void;
+        /**
+         * 清除已注入的基准锚点，恢复使用本地挂钟时间。
+         */
+        resetSync(): void;
+        /**
+         * 获取当前毫秒时间戳（若已调用 `syncTimeMs` 则返回单调推进后的基准时间，否则返回本地当前时间）。
+         * @returns 当前毫秒时间戳。
+         */
+        nowMs(): number;
+        /**
+         * 获取当前秒级时间戳（向下取整）。
+         * @returns 当前秒级时间戳。
+         */
+        nowSeconds(): number;
+        /**
+         * 判断给定历史时间戳与当前时钟时刻是否处于同一逻辑结算日。
+         * @param timestampMs 历史毫秒时间戳。
+         * @param overrideOptions 可选覆盖结算规则。
+         * @returns 同一结算日返回 `true`。
+         */
+        isSameResetDayAsNow(timestampMs: number, overrideOptions?: ResetScheduleOptions): boolean;
+        /**
+         * 计算从给定历史时间戳到当前时钟时刻跨越的结算天数。
+         * @param startMs 起始毫秒时间戳。
+         * @param overrideOptions 可选覆盖结算规则。
+         * @returns 跨越的结算天数。
+         */
+        getCrossedResetDaysToNow(startMs: number, overrideOptions?: ResetScheduleOptions): number;
+        /**
+         * 获取自当前时钟时刻起距离下一次每日刷新的剩余秒数。
+         * @param overrideOptions 可选覆盖结算规则。
+         * @returns 剩余秒数。
+         */
+        getSecondsUntilDailyReset(overrideOptions?: ResetScheduleOptions): number;
+        /**
+         * 获取自当前时钟时刻起距离下一次每周刷新的剩余秒数。
+         * @param overrideOptions 可选覆盖结算规则。
+         * @returns 剩余秒数。
+         */
+        getSecondsUntilWeeklyReset(overrideOptions?: ResetScheduleOptions): number;
+    }
+}
 declare module "src/timer/index" {
     export * from "src/timer/timer-types";
     export * from "src/timer/timer-module";
+    export * from "src/timer/game-clock";
 }
 declare module "src/audio/null-audio-backend" {
     import { AudioBackendPlayParams, IAudioBackend } from "src/audio/audio-types";
@@ -17029,6 +17373,7 @@ declare module "src/fl-framework-core" {
     export { RedDotModule } from "src/red-dot/red-dot-module";
     export { GuideModule } from "src/guide/guide-module";
     export { TimerModule } from "src/timer/timer-module";
+    export { GameClock } from "src/timer/game-clock";
     export { AudioModule } from "src/audio/audio-module";
     export { VirtualListController, calculateVirtualListRange } from "src/ui/virtual-list";
     export { UIKind, UILayerName, UINavigationIntent, UIDuplicateOpenPolicy, getUILayerGroupName, parseUILayerName } from "src/ui/ui-show-config";
@@ -17630,6 +17975,11 @@ declare module "src/datatable/data-table-module" {
          */
         get registeredTableCount(): number;
         /**
+         * 静态配置表模块无需每帧轮询。
+         * @returns 固定返回 `false`。
+         */
+        get needsUpdate(): boolean;
+        /**
          * 帧轮询（静态配置表无每帧开销，保持空操作）。
          * @param _elapseSeconds 逻辑流逝秒数。
          * @param _realElapseSeconds 真实流逝秒数。
@@ -17748,6 +18098,208 @@ declare module "src/datatable/index" {
     export * from "src/datatable/datatable-types";
     export * from "src/datatable/data-table";
     export * from "src/datatable/data-table-module";
+}
+declare module "src/diagnostics/runtime-command-registry" {
+    /**
+     * 调试命令执行上下文。
+     */
+    export interface RuntimeCommandContext {
+        /**
+         * 原始命令行输入字符串。
+         */
+        readonly rawInput: string;
+        /**
+         * 解析出的主命令名（小写归一化前后的实际注册名）。
+         */
+        readonly commandName: string;
+        /**
+         * 解析出的参数列表（已剥离引号与转义字符）。
+         */
+        readonly args: readonly string[];
+        /**
+         * 向调试命令输出缓冲区追加一行文本。
+         * @param line 输出文本。
+         */
+        print(line: string): void;
+    }
+    /**
+     * 调试命令处理函数类型（支持同步或异步返回可选摘要行）。
+     */
+    export type RuntimeCommandHandler = (args: readonly string[], context: RuntimeCommandContext) => string | void | Promise<string | void>;
+    /**
+     * 调试命令注册定义。
+     */
+    export interface RuntimeCommandDefinition {
+        /**
+         * 命令主键名（忽略大小写匹配，不可包含空白字符）。
+         */
+        readonly name: string;
+        /**
+         * 可选命令短别名列表。
+         */
+        readonly aliases?: readonly string[];
+        /**
+         * 命令用途简述。
+         */
+        readonly description?: string;
+        /**
+         * 命令参数用法示例（如 `"add_item <itemId> [count]"`）。
+         */
+        readonly usage?: string;
+        /**
+         * 可选真机面板快捷一键触发预设命令列表（例如 `["add_item 1001 10"]`）。
+         */
+        readonly presets?: readonly string[];
+        /**
+         * 命令执行回调。
+         */
+        readonly handler: RuntimeCommandHandler;
+    }
+    /**
+     * 调试命令执行结果快照。
+     */
+    export interface RuntimeCommandExecutionResult {
+        /**
+         * 是否找到并执行了对应命令。
+         */
+        readonly handled: boolean;
+        /**
+         * 命令是否执行成功（未抛出异常）。
+         */
+        readonly success: boolean;
+        /**
+         * 解析出的命令名称。
+         */
+        readonly commandName: string;
+        /**
+         * 原始输入文本。
+         */
+        readonly rawInput: string;
+        /**
+         * 本次执行产生的全部输出行。
+         */
+        readonly outputLines: readonly string[];
+        /**
+         * 单行状态摘要消息。
+         */
+        readonly message: string;
+    }
+    /**
+     * 命令注册表配置项。
+     */
+    export interface RuntimeCommandRegistryOptions {
+        /**
+         * 最大保留输入历史条数（默认 `50`）。
+         */
+        readonly maxHistory?: number;
+        /**
+         * 最大保留输出日志行数（默认 `200`）。
+         */
+        readonly maxOutputLines?: number;
+        /**
+         * 是否注册框架基础诊断指令（`help` / `clear` / `modules` / `lowmem`，默认 `true`）。
+         */
+        readonly registerBuiltIns?: boolean;
+    }
+    /**
+     * 解析命令行字符串为词元数组（支持双引号 `"..."`、单引号 `'...'` 与反斜杠 `\` 转义）。
+     * @param input 原始命令行文本。
+     * @returns 词元数组。
+     */
+    export function parseRuntimeCommandLine(input: string): string[];
+    /**
+     * 面向开发/测试期的纯客户端调试命令注册与执行容器（位于 `fl-framework/profiler` 子包，正式生产包不引入时零体积开销）。
+     * 框架仅提供命令行解析、补全建议、输出缓冲与基础框架级自检指令，不包含任何具体业务命令。
+     */
+    export class RuntimeCommandRegistry {
+        private readonly _commands;
+        private readonly _aliasToPrimary;
+        private readonly _history;
+        private readonly _outputLines;
+        private readonly _outputListeners;
+        private readonly _maxHistory;
+        private readonly _maxOutputLines;
+        private readonly _enableBuiltIns;
+        /**
+         * 创建调试命令注册表。
+         * @param options 容量与内置命令开关配置。
+         */
+        constructor(options?: RuntimeCommandRegistryOptions);
+        /**
+         * 当前已注册的主命令数量。
+         */
+        get commandCount(): number;
+        /**
+         * 获取已执行的命令输入历史（只读拷贝）。
+         */
+        get history(): readonly string[];
+        /**
+         * 获取当前命令台输出缓冲区行列表（只读拷贝）。
+         */
+        get outputLines(): readonly string[];
+        /**
+         * 获取全部已注册命令定义列表（按名称升序排列）。
+         */
+        listCommands(): readonly RuntimeCommandDefinition[];
+        /**
+         * 判断指定命令名或别名是否已注册。
+         * @param nameOrAlias 命令名或别名。
+         */
+        hasCommand(nameOrAlias: string): boolean;
+        /**
+         * 注册或覆盖一条调试命令，返回幂等取消注册函数。
+         * @param definition 命令定义。
+         * @returns 取消注册函数。
+         */
+        register(definition: RuntimeCommandDefinition): () => void;
+        /**
+         * 按命令名取消注册。
+         * @param name 命令名称。
+         * @returns 存在并成功移除时返回 `true`。
+         */
+        unregister(name: string): boolean;
+        /**
+         * 按前缀获取命令自动补全候选列表（含命令名与别名）。
+         * @param prefix 输入前缀。
+         * @returns 匹配的命令名列表。
+         */
+        getSuggestions(prefix?: string): readonly string[];
+        /**
+         * 监听命令输出新增行。
+         * @param listener 监听回调。
+         * @returns 取消监听函数。
+         */
+        onOutput(listener: (line: string) => void): () => void;
+        /**
+         * 同步执行命令行字符串（若命中异步命令，将在后台完成追加输出并在当前返回执行中提示）。
+         * @param input 命令行字符串。
+         * @returns 命令执行结果。
+         */
+        execute(input: string): RuntimeCommandExecutionResult;
+        /**
+         * 异步执行命令行字符串（支持等待返回 `Promise` 的异步调试命令执行完毕）。
+         * @param input 命令行字符串。
+         * @returns 完整执行结果。
+         */
+        executeAsync(input: string): Promise<RuntimeCommandExecutionResult>;
+        /**
+         * 清空输出缓冲区。
+         */
+        clearOutput(): void;
+        /**
+         * 清空命令历史。
+         */
+        clearHistory(): void;
+        /**
+         * 重置命令注册表至初始状态（清理业务命令、历史与输出，重新恢复基础内置命令）。
+         */
+        reset(): void;
+        private normalizeName;
+        private resolvePrimaryKey;
+        private recordHistory;
+        private appendOutput;
+        private installBuiltInCommands;
+    }
 }
 declare module "src/diagnostics/runtime-profiler-default-sinks" {
     import { IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchResult, RuntimeProfilerDiagnosticBundleSinkKind, RuntimeProfilerMetadataValue } from "src/diagnostics/runtime-profiler-types";
@@ -18056,6 +18608,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
     import { RuntimeProfilerTraceSink } from "src/base/fl-runtime-profiler-trace";
     import { FLFrameworkModule } from "src/base/framework/fl-framework-module";
     import { FLLogEntry, IFLLogSink } from "src/base/fl-logger";
+    import { RuntimeCommandDefinition, RuntimeCommandExecutionResult, RuntimeCommandRegistry } from "src/diagnostics/runtime-command-registry";
     import { RuntimeProfilerInspectorViewCaptureOptions, RuntimeProfilerInspectorViewSnapshot } from "src/diagnostics/runtime-profiler-inspector-view";
     import { IRuntimeProfilerHostAdapter, RuntimeProfilerActionExecutionRequest, RuntimeProfilerActionExecutionResult, IRuntimeProfilerRenderSampler, IRuntimeProfilerMemorySampler, RuntimeProfilerCaptureOptions, RuntimeProfilerControlSnapshot, RuntimeProfilerControlValue, RuntimeProfilerIncidentLifecycleState, RuntimeProfilerIncidentStatus, RuntimeProfilerInspectorOptions, RuntimeProfilerInspectorSnapshot, RuntimeProfilerCounter, RuntimeProfilerDiagnosticBundle, RuntimeProfilerDiagnosticBundleDispatchOptions, RuntimeProfilerDiagnosticBundleDispatchSummary, RuntimeProfilerDiagnosticBundleOptions, RuntimeProfilerEnvironmentInfo, IRuntimeProfilerDiagnosticBundleSink, RuntimeProfilerLogQueryOptions, RuntimeProfilerMonitorOptions, RuntimeProfilerMonitorSettings, RuntimeProfilerOptions, RuntimeProfilerReport, RuntimeProfilerReportOptions, RuntimeProfilerRenderStats, RuntimeProfilerResourceAttribution, RuntimeProfilerResourceAttributionInput, RuntimeProfilerResourceQueryOptions, RuntimeProfilerSettings, RuntimeProfilerSnapshot, RuntimeProfilerTimelineEvent, RuntimeProfilerTimelineEventInput, RuntimeProfilerTimelineQueryOptions } from "src/diagnostics/runtime-profiler-types";
     /**
@@ -18073,6 +18626,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private readonly _timelineEvents;
         private readonly _resourceAttributions;
         private readonly _diagnosticBundleSinks;
+        private readonly _commandRegistry;
         private readonly _ruleTrendValues;
         private readonly _incidentLifecycleMap;
         private _sequence;
@@ -18176,6 +18730,44 @@ declare module "src/diagnostics/runtime-profiler-module" {
          * @returns 动作执行结果。
          */
         updateControlValue(controlKey: string, value: RuntimeProfilerControlValue): RuntimeProfilerActionExecutionResult;
+        /**
+         * 获取内置调试命令注册表实例。
+         */
+        get commands(): RuntimeCommandRegistry;
+        /**
+         * 注册一条开发/测试期调试命令，返回幂等取消注册函数。
+         * @param definition 命令定义。
+         * @returns 取消注册闭包。
+         */
+        registerCommand(definition: RuntimeCommandDefinition): () => void;
+        /**
+         * 按名称或别名移除已注册调试命令。
+         * @param name 命令名称。
+         * @returns 移除成功时返回 `true`。
+         */
+        unregisterCommand(name: string): boolean;
+        /**
+         * 执行调试命令行字符串。
+         * @param commandLine 命令行输入文本。
+         * @returns 命令执行结果。
+         */
+        executeCommand(commandLine: string): RuntimeCommandExecutionResult;
+        /**
+         * 异步执行调试命令行字符串（等待异步命令完成）。
+         * @param commandLine 命令行输入文本。
+         * @returns 命令执行结果。
+         */
+        executeCommandAsync(commandLine: string): Promise<RuntimeCommandExecutionResult>;
+        /**
+         * 获取调试命令前缀补全候选列表。
+         * @param prefix 输入前缀。
+         * @returns 匹配的命令名数组。
+         */
+        getCommandSuggestions(prefix?: string): readonly string[];
+        /**
+         * 清空调试命令面板输出记录。
+         */
+        clearCommandOutput(): void;
         /**
          * 按名称查找渲染计数器。
          * @param source Profiler 快照或渲染统计。
@@ -18365,6 +18957,7 @@ declare module "src/diagnostics/runtime-profiler-module" {
         private normalizeIncidentIdPart;
         private buildInspectorPanels;
         private buildOverviewInspectorPanel;
+        private buildCommandsInspectorPanel;
         private buildIncidentsInspectorPanel;
         private buildControlInspectorPanel;
         private buildProfilerSelfInspectorPanel;
@@ -20709,6 +21302,7 @@ declare module "src/entries/subpaths/fl-framework.profiler" {
      * @param enabled 是否启用，默认 `true`。
      */
     export function enableRuntimeProfilerBootstrap(enabled?: boolean): void;
+    export * from "src/diagnostics/runtime-command-registry";
     export * from "src/diagnostics/runtime-profiler-module";
     export * from "src/diagnostics/runtime-profiler-inspector-view";
     export * from "src/diagnostics/runtime-profiler-default-sinks";
@@ -21573,6 +22167,95 @@ declare module "src/entries/subpaths/fl-framework.full" {
     export * as datatable from "src/datatable/index";
     export * from "src/entries/subpaths/fl-framework.profiler";
 }
+declare module "src/hot-update/hot-update-speed-tracker" {
+    /**
+     * 热更新实时网速与预计剩余时间采样快照。
+     */
+    export interface HotUpdateSpeedSampleResult {
+        /**
+         * 滑动窗口实时下载速度（字节/秒，四舍五入整数）。
+         */
+        readonly bytesPerSecond: number;
+        /**
+         * 本次会话平均下载速度（字节/秒，不含断点续传已落盘历史字节）。
+         */
+        readonly averageBytesPerSecond: number;
+        /**
+         * 预计剩余下载秒数；剩余字节为 `0` 时返回 `0`，速度为 `0` 无法估算时返回 `null`。
+         */
+        readonly etaSeconds: number | null;
+    }
+    /**
+     * 滑动窗口配置项。
+     */
+    export interface HotUpdateSpeedTrackerOptions {
+        /**
+         * 环形采样缓冲容量（默认 `16`）。
+         */
+        readonly maxSamples?: number;
+        /**
+         * 计算瞬时网速的最大滑动时间窗口毫秒数（默认 `3000` 毫秒）。
+         */
+        readonly windowMs?: number;
+    }
+    /**
+     * 零堆分配的热更新滑动窗口网速与剩余时间（ETA）统计器。
+     * 自动扣除断点续传已存在于本地的基线字节，避免续传启动瞬间出现虚高网速。
+     */
+    export class HotUpdateSpeedTracker {
+        private readonly _capacity;
+        private readonly _windowMs;
+        private readonly _sampleBytes;
+        private readonly _sampleTimes;
+        private _head;
+        private _count;
+        private _started;
+        private _hasProgressSample;
+        private _sessionStartMs;
+        private _baselineBytes;
+        private _lastObservedBytes;
+        /**
+         * 创建滑动窗口网速统计器。
+         * @param options 窗口大小与容量配置。
+         */
+        constructor(options?: HotUpdateSpeedTrackerOptions);
+        /**
+         * 重置统计器状态（在开始新一轮下载会话时调用）。
+         * @param nowMs 当前毫秒时间戳。
+         */
+        reset(nowMs?: number): void;
+        /**
+         * 记录断点续传本地命中跳过的文件字节（计入基线，不计入实时网络带宽）。
+         * @param cachedTotalBytes 当前累计已跳过的本地缓存字节数。
+         * @param totalBytes 总目标字节数。
+         * @param nowMs 当前毫秒时间戳。
+         * @returns 当前网速与 ETA 快照。
+         */
+        recordResumedBaseline(cachedTotalBytes: number, totalBytes: number, nowMs?: number): HotUpdateSpeedSampleResult;
+        /**
+         * 采样最新累计已下载字节数并计算瞬时网速、平均网速与预计剩余秒数。
+         * @param downloadedBytes 当前总已就绪字节数。
+         * @param totalBytes 本次更新总字节数。
+         * @param nowMs 当前毫秒时间戳。
+         * @param isResumingFirstSample 若当前采样来自续传恢复首包，将其增量为基线处理。
+         * @returns 网速与 ETA 计算结果。
+         */
+        sample(downloadedBytes: number, totalBytes: number, nowMs?: number, isResumingFirstSample?: boolean): HotUpdateSpeedSampleResult;
+        private pushSample;
+    }
+    /**
+     * 将字节每秒网速格式化为适合热更进度条展示的可读文本（如 `"2.45 MB/s"`、`"512 KB/s"`）。
+     * @param bytesPerSecond 字节每秒数值。
+     * @returns 可读网速字符串。
+     */
+    export function formatHotUpdateSpeed(bytesPerSecond: number): string;
+    /**
+     * 将预计剩余秒数格式化为 `MM:SS` 或 `HH:MM:SS` 文本；未知时返回 `"--:--"`。
+     * @param etaSeconds 预计剩余秒数。
+     * @returns 格式化倒计时字符串。
+     */
+    export function formatHotUpdateEta(etaSeconds: number | null | undefined): string;
+}
 declare module "src/hot-update/hot-update-types" {
     export type HotUpdateStatus = "unsupported" | "idle" | "checking" | "up_to_date" | "update_available" | "downloading" | "candidate_ready" | "activating" | "active_pending_health" | "active_healthy" | "download_failed" | "rolling_back" | "failed";
     export type HotUpdatePhase = "check_version" | "download_manifest" | "download_assets" | "retry_failed_assets" | "verify" | "activate" | "rollback";
@@ -21610,8 +22293,14 @@ declare module "src/hot-update/hot-update-types" {
         readonly currentAssetId: string;
         /** 估算下载速度，单位为字节每秒。 */
         readonly speedBytesPerSecond: number;
+        /** 实时下载网速别名（字节每秒，与 `speedBytesPerSecond` 同步）。 */
+        readonly bytesPerSecond?: number;
+        /** 本次下载会话平均网速（字节每秒，不含续传历史缓存字节）。 */
+        readonly averageBytesPerSecond?: number;
         /** 估算剩余秒数，无法估算时为 null。 */
         readonly estimatedRemainingSeconds: number | null;
+        /** 估算剩余秒数别名（与 `estimatedRemainingSeconds` 同步）。 */
+        readonly etaSeconds?: number | null;
         /** 当前下载是否正在恢复未完成任务。 */
         readonly isResuming: boolean;
         /** 当前失败资源重试次数。 */
@@ -22050,6 +22739,7 @@ declare module "src/hot-update/fl-hot-update-service" {
         private readonly _statusHandlers;
         private readonly _progressHandlers;
         private readonly _errorHandlers;
+        private readonly _speedTracker;
         private _status;
         private _lastCheckResult;
         private _lastProgressTracePercent;
@@ -22966,6 +23656,7 @@ declare module "adapter/godot/hot-update/godot-hot-update-service" {
 }
 declare module "src/hot-update/index" {
     export * from "src/hot-update/hot-update-types";
+    export * from "src/hot-update/hot-update-speed-tracker";
     export * from "src/hot-update/fl-hot-update-service";
     export * from "src/hot-update/manifest-file-hot-update-engine";
 }

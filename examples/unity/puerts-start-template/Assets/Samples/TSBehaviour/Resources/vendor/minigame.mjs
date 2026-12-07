@@ -583,16 +583,15 @@ function bindMiniGameLifecycle(options = {}) {
             ? "critical"
             : "warning";
         if (options.cleanupAssetsOnMemoryWarning ?? true) {
-            const assetMod = options.assetModule !== undefined
-                ? options.assetModule
-                : (FLFrameworkLaunch.hasModule(asset.FLAssetModule)
-                    ? FLFrameworkLaunch.getModule(asset.FLAssetModule)
-                    : null);
             try {
-                assetMod?.runLowMemoryCleanup(cleanupLevel);
+                FLFrameworkLaunch.notifyLowMemory(cleanupLevel);
+                if (options.assetModule &&
+                    options.assetModule !== FLFrameworkLaunch.tryGetModule(asset.FLAssetModule)) {
+                    options.assetModule.runLowMemoryCleanup(cleanupLevel);
+                }
             }
             catch {
-                // Keep lifecycle resilient even if asset module is tearing down.
+                // Keep lifecycle resilient even if a module is tearing down.
             }
         }
         options.onMemoryWarning?.(cleanupLevel, rawLevel);

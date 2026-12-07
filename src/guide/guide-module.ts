@@ -66,6 +66,14 @@ export class GuideModule extends FLFrameworkModule {
     private _state: GuideState = this.createState("idle", null, null, -1, [], null);
 
     /**
+     * 引导模块为事件驱动，不参与每帧轮询。
+     * @returns 固定返回 `false`。
+     */
+    override get needsUpdate(): boolean {
+        return false;
+    }
+
+    /**
      * 更新引导模块。
      *
      * @param _elapseSeconds 逻辑帧间隔。
