@@ -5,13 +5,13 @@
 
 ---
 
-## 1. 设计定位与架构边界
+## 1. 架构分层
 
-`fl-framework` 采用 **“纯 TypeScript 引擎无关核心 + 隔离 Profile 引擎适配层 + 按需扩展子包”** 的三层正交架构：
+`fl-framework` 按“引擎无关核心 + Profile 引擎适配层 + 按需子包”三层组织：
 
-- **业务玩法代码零引擎耦合**：业务层只从 `"fl-framework"` 及官方子路径 `"fl-framework/<subpath>"` 导入公开符号，全量开启 `strictNullChecks: true`。
-- **小游戏 100% 机审合规**：核心与全部子包（含 `protobuf` 与 `mvvm`）均通过 `npm run check:no-eval` 构建产物扫描，确保 **`0 eval` / `0 Function`**。
-- **按需摇树与纯净声明**：提供 5 套隔离构建 Profile（`cocos` / `godot` / `unity` / `core` / `all`），支持打包器 `"bundler"` 条件导出摇树，且各 Profile `.d.ts` 互不泄漏宿主全局类型。
+- **核心层**：业务代码只从 `"fl-framework"` 及 `"fl-framework/<subpath>"` 导入公开接口，开启 `strictNullChecks: true`。
+- **无动态代码生成**：核心与各子包（含 `protobuf` 与 `mvvm`）均不使用 `eval` 或 `new Function`，由 `npm run check:no-eval` 扫描校验。
+- **构建隔离**：按 5 套 Profile（`cocos` / `godot` / `unity` / `core` / `all`）分别输出运行产物、模块化 `esm/` 目录与独立 `.d.ts` 类型声明。
 
 ### 1.1 架构分层图
 
@@ -135,8 +135,7 @@ fireNow(sender: object | null, eventArgs: GameEventArgs): void
 count(id: symbol): number
 check<T extends GameEventArgs>(id: symbol, handler: FLEventHandler<T>): boolean
 ```
-- `subscribe` 返回幂等退订闭包 `() => void`；同时支持传入 `owner`（如 UI 控制器 `this`），关闭界面时调用 `unsubscribeByOwner(this)` 以 `O(K)` 复杂度一次性清理该宿主名下所有监听。
-- 派发期间增删监听由内部重入游标栈保护，稳态 `0 B/op`。
+- `subscribe` 返回幂等退订闭包 `() => void`；传入 `owner` 后可通过 `unsubscribeByOwner(owner)` 批量退订该宿主关联的监听。
 
 ---
 
@@ -306,7 +305,7 @@ const equip = storage.getJson<{ weaponId: number }>("hero_equip");
 | 子包入口 | 核心导出符号 | 说明 |
 | :--- | :--- | :--- |
 | `fl-framework/datatable` | `DataTableModule`, `DataTable`, `composeDataTableKey` | `O(1)` 主键/唯一/分组索引、并发去重懒加载、启动期跨表外键校验（`validateAllOrThrow`）、影子表事务热替换（`applyHotPatch`） |
-| `fl-framework/protobuf` | `protobuf.ProtobufNetworkChannelHelper` 等 | 基于 `protobufjs/light` + 纯闭包反射编解码，**`0 eval` / `0 Function`**，小游戏直接过审 |
+| `fl-framework/protobuf` | `protobuf.ProtobufNetworkChannelHelper` 等 | 基于 `protobufjs/light` + 闭包反射编解码，无 `eval` / `Function` |
 | `fl-framework/mvvm` | `observable`, `computed`, `autorun`, `MVVMDataBase`, `MVVMViewBinder` | 纯代理/属性描述器响应式模型与视图自动解绑绑定器 |
 | `fl-framework/hot-update` | `FLHotUpdateService`, `ManifestFileHotUpdateBackend`, 各引擎 `create*HotUpdateService` | 统一差分比对、断点续传、版本槽隔离、发布门控（`preload`/`activate`）与启动失败自动回滚 |
 | `fl-framework/minigame` | `installMiniGameAdapters`, `MiniGameHttpTransportBackend`, `createMiniGameSocketFactory`, `MiniGameStorageBackend` | 一行代码接管微信 / 抖音 / 支付宝 / 快游戏网络、存储与前后台/低内存告警生命周期 |
