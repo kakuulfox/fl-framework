@@ -339,8 +339,8 @@ UI 生命周期必须与 asset scope 对齐，而不是互相独立。
 ## 9. 推荐的实施顺序
 
 1. 先落设计规格与 queued change
-2. 激活 change 后先扩展配置协议与生命周期语义，详见 [商业级 UI 运行时协议扩展草案](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-runtime-protocol.zh-CN.md)
-3. 再做 Cocos 适配层试行，详见 [商业级 UI Cocos 第一轮试行实施方案](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-cocos-trial-plan.zh-CN.md)
+2. 激活 change 后先扩展配置协议与生命周期语义，详见 [商业级 UI 运行时协议扩展草案](commercial-ui-runtime-protocol.zh-CN.md)
+3. 再做 Cocos 适配层试行，详见 [商业级 UI Cocos 第一轮试行实施方案](commercial-ui-cocos-trial-plan.zh-CN.md)
 4. 最后补文档、测试与回归
 
 ## 10. 最终设计结论

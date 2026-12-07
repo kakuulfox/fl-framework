@@ -2,7 +2,7 @@
 
 ## 1. 文档目的
 
-这份文档用于承接 [商业级 UI 框架设计规格](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-framework-spec.zh-CN.md)，把“设计方向”进一步收敛为可实现的运行时协议。
+这份文档用于承接 [商业级 UI 框架设计规格](commercial-ui-framework-spec.zh-CN.md)，把“设计方向”进一步收敛为可实现的运行时协议。
 
 目标不是直接改动代码，而是先回答下面几个实现前必须定死的问题：
 
@@ -159,7 +159,7 @@ export interface UIRuntimeFeatures {
 
 ### 4.1 当前形态
 
-当前 [ui-show-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-show-config.ts) 只有：
+当前 [ui-show-config.ts](../../src/ui/ui-show-config.ts) 只有：
 
 ```ts
 export interface UIShowConfig {
@@ -241,7 +241,7 @@ export interface UIShowConfig {
 
 ### 5.1 当前形态
 
-当前 [i-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-ctrl-helper.ts) 里的 `IUICtrlCreateContext` 只携带：
+当前 [i-ui-ctrl-helper.ts](../../src/ui/i-ui-ctrl-helper.ts) 里的 `IUICtrlCreateContext` 只携带：
 
 - `UIID`
 - `uiCtrlAssetName`
@@ -404,7 +404,7 @@ export interface IUICtrlLifecycleV2 {
 
 ### 9.1 `UIShowConfigRegistry`
 
-当前 [cocos-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/ui/cocos-ui-ctrl-helper.ts) 中 registry 已经具备扩展能力。  
+当前 [cocos-ui-ctrl-helper.ts](../../adapter/cocos/ui/cocos-ui-ctrl-helper.ts) 中 registry 已经具备扩展能力。  
 第一轮建议直接把新增字段挂到 registry 项上。
 
 ### 9.2 Root / Layer 映射
@@ -472,4 +472,4 @@ Task 3 推荐先按下面的协议方向推进实现：
 
 下一步的 Cocos 试行切片详见：
 
-- [商业级 UI Cocos 第一轮试行实施方案](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-cocos-trial-plan.zh-CN.md)
+- [商业级 UI Cocos 第一轮试行实施方案](commercial-ui-cocos-trial-plan.zh-CN.md)

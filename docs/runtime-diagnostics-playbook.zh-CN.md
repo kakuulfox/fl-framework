@@ -259,10 +259,10 @@ import { xxx } from "fl-framework/src/**";
 - 是否需要补文档 / 回归 / 实现任务
 
 推荐和以下文档配套使用：
-- [runtime-diagnostics-debug-module.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-debug-module.zh-CN.md)
-- [cocos-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-baseline.zh-CN.md)
-- [cocos-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-report-template.zh-CN.md)
-- [adapter-capability-matrix.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-capability-matrix.zh-CN.md)
+- [runtime-diagnostics-debug-module.zh-CN.md](runtime-diagnostics-debug-module.zh-CN.md)
+- [cocos-runtime-validation-baseline.zh-CN.md](cocos-runtime-validation-baseline.zh-CN.md)
+- [cocos-runtime-validation-report-template.zh-CN.md](archive/cocos-runtime-validation-report-template.zh-CN.md)
+- [adapter-capability-matrix.zh-CN.md](adapter-capability-matrix.zh-CN.md)
 
 ## 8. 诊断保留策略建议
 

@@ -31,7 +31,7 @@
 | 界面销毁时统一 release | `scope.dispose()` 时统一 release |
 | 最终走 Cocos 引用计数 | `CocosAssetReleaseBackend` 调 `addRef/decRef` |
 
-当前的 [cocos-asset-scope-component.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-scope-component.ts) 可以理解成旧组件思路的兼容外观层，但真实记账中心已经不在组件本身，而是在 [fl-asset-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/fl-asset-module.ts)。
+当前的 [cocos-asset-scope-component.ts](../adapter/cocos/asset/cocos-asset-scope-component.ts) 可以理解成旧组件思路的兼容外观层，但真实记账中心已经不在组件本身，而是在 [fl-asset-module.ts](../src/asset/fl-asset-module.ts)。
 
 ## 3. 核心对象
 ### 3.1 AssetRecord
@@ -72,7 +72,7 @@
 - retain 时调用 `addRef()`
 - release 时调用 `decRef()`
 
-相关实现见 [cocos-asset-release-backend.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-release-backend.ts#L54)。
+相关实现见 [cocos-asset-release-backend.ts](../adapter/cocos/asset/cocos-asset-release-backend.ts#L54)。
 
 ## 4. 总体流程
 ### 4.1 第一阶段：加载
@@ -101,7 +101,7 @@ assetModule.retainLoadedAsset(assetOrKey, scope);
 - 创建并返回一份 `AssetLease`
 - 如有必要，把逻辑 retain 映射到底层 `addRef`
 
-相关代码见 [fl-asset-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/fl-asset-module.ts#L359)。
+相关代码见 [fl-asset-module.ts](../src/asset/fl-asset-module.ts#L359)。
 
 ### 4.3 第三阶段：生命周期结束，释放 scope
 当宿主节点或业务对象生命周期结束时，框架会调用：
@@ -122,7 +122,7 @@ assetModule.disposeAssetScope(scope);
 - 释放追踪中的 lease
 - 当资源逻辑引用归零时，决定是否立刻 `decRef` 或进入 idle
 
-相关代码见 [fl-asset-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/fl-asset-module.ts#L316)。
+相关代码见 [fl-asset-module.ts](../src/asset/fl-asset-module.ts#L316)。
 
 ## 5. 节点动态资源流程
 这是和你旧项目最接近的一段。
@@ -130,7 +130,7 @@ assetModule.disposeAssetScope(scope);
 ### 5.1 节点绑定 scope
 调用 `CocosAssetHelper.bindNodeAssetScope(node)` 时，会为该节点创建或获取一个专属 `node scope`。
 
-相关代码见 [cocos-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-helper.ts#L248)。
+相关代码见 [cocos-asset-helper.ts](../adapter/cocos/asset/cocos-asset-helper.ts#L248)。
 
 ### 5.2 动态资源绑定到节点
 调用：
@@ -147,8 +147,8 @@ assignRenderAsset(assetOrKey, node, options)
 - 把新 lease 记录到节点绑定表里
 
 相关代码见：
-- [cocos-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-helper.ts#L233)
-- [cocos-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-helper.ts#L258)
+- [cocos-asset-helper.ts](../adapter/cocos/asset/cocos-asset-helper.ts#L233)
+- [cocos-asset-helper.ts](../adapter/cocos/asset/cocos-asset-helper.ts#L258)
 
 ### 5.3 节点销毁时自动释放
 `CocosAssetHelper` 会给节点绑定销毁回调。
@@ -165,8 +165,8 @@ disposeNodeAssetScope(node)
 - 触发资源 ownership 归还
 
 相关代码见：
-- [cocos-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-helper.ts#L268)
-- [cocos-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-helper.ts#L690)
+- [cocos-asset-helper.ts](../adapter/cocos/asset/cocos-asset-helper.ts#L268)
+- [cocos-asset-helper.ts](../adapter/cocos/asset/cocos-asset-helper.ts#L690)
 
 ### 5.4 对应时序图
 ```mermaid
@@ -200,7 +200,7 @@ sequenceDiagram
 ```
 
 ## 6. `CocosAssetScopeComponent` 现在的角色
-如果项目习惯继续沿用组件方式，现在可以用 [cocos-asset-scope-component.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/asset/cocos-asset-scope-component.ts)。
+如果项目习惯继续沿用组件方式，现在可以用 [cocos-asset-scope-component.ts](../adapter/cocos/asset/cocos-asset-scope-component.ts)。
 
 它对外提供的语义和旧项目比较接近：
 - `assetScope`：拿当前节点 scope
@@ -218,7 +218,7 @@ sequenceDiagram
 ### 7.1 UI prefab 资源
 UI 资源加载成功后，`UIModule` 会创建一个 `ui-instance:*` scope，并把 prefab 本体 retain 进去。
 
-相关代码见 [ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-module.ts#L647)。
+相关代码见 [ui-module.ts](../src/ui/ui-module.ts#L647)。
 
 这代表：
 - 这份 prefab 资源跟随 UI 实例对象生存
@@ -227,7 +227,7 @@ UI 资源加载成功后，`UIModule` 会创建一个 `ui-instance:*` scope，�
 ### 7.2 UI 会话资源
 当 UI 真正打开时，`UIModule.internalOpenUICtrl()` 会再创建一个 `ui-session:*` scope。
 
-相关代码见 [ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-module.ts#L732)。
+相关代码见 [ui-module.ts](../src/ui/ui-module.ts#L732)。
 
 这代表：
 - 这次 UI 打开期间动态绑定的资源，可以挂到 session scope
@@ -240,7 +240,7 @@ UI 关闭时会调用：
 disposeUICtrlSessionScope(uiCtrl)
 ```
 
-相关代码见 [ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-module.ts#L549) 和 [ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-module.ts#L882)。
+相关代码见 [ui-module.ts](../src/ui/ui-module.ts#L549) 和 [ui-module.ts](../src/ui/ui-module.ts#L882)。
 
 因此，UI 上通过节点绑定、session scope 挂载的动态资源，在正常关闭路径上不需要业务手动 release。
 
@@ -273,12 +273,12 @@ Entity 和 UI 同一个设计。
 ### 8.1 instance scope
 实体 prefab 加载成功后，会创建 `entity-instance:*` scope，并 retain prefab 资源。
 
-相关代码见 [entity-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entity/entity-module.ts#L630)。
+相关代码见 [entity-module.ts](../src/entity/entity-module.ts#L630)。
 
 ### 8.2 session scope
 实体 show 时，会创建 `entity-session:*` scope。
 
-相关代码见 [entity-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entity/entity-module.ts#L519)。
+相关代码见 [entity-module.ts](../src/entity/entity-module.ts#L519)。
 
 ### 8.3 hide 时释放
 实体 hide 时会调用：
@@ -287,7 +287,7 @@ Entity 和 UI 同一个设计。
 disposeEntitySessionScope(entity)
 ```
 
-相关代码见 [entity-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entity/entity-module.ts#L582) 和 [entity-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entity/entity-module.ts#L789)。
+相关代码见 [entity-module.ts](../src/entity/entity-module.ts#L582) 和 [entity-module.ts](../src/entity/entity-module.ts#L789)。
 
 ## 9. 远程图片和派生资源
 当前框架还支持 remote 派生资源 ownership 管理。
@@ -312,7 +312,7 @@ disposeEntitySessionScope(entity)
 - 直接执行 backend `releaseAsset`
 - Cocos 侧立刻 `decRef()`
 
-相关代码见 [fl-asset-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/fl-asset-module.ts#L743)。
+相关代码见 [fl-asset-module.ts](../src/asset/fl-asset-module.ts#L743)。
 
 ### 10.2 idle 窗口模式
 当 `assetIdleReleaseSeconds > 0` 时：
@@ -320,7 +320,7 @@ disposeEntitySessionScope(entity)
 - 但资源先进入 idle
 - 等 `sweepIdleAssets()` 检查到超出空闲窗口后，再真正 `decRef`
 
-相关代码见 [fl-asset-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/fl-asset-module.ts#L984)。
+相关代码见 [fl-asset-module.ts](../src/asset/fl-asset-module.ts#L984)。
 
 这套设计的意义是：
 - 避免频繁开关界面造成资源抖动
@@ -334,7 +334,7 @@ bundle 也有自己的释放策略：
 
 普通 bundle 默认是 `IdleUnload`，`resources` 默认固定为 `Persistent`。
 
-相关代码见 [fl-asset-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/fl-asset-module.ts#L1076)。
+相关代码见 [fl-asset-module.ts](../src/asset/fl-asset-module.ts#L1076)。
 
 bundle 真正释放前，还会检查：
 - 当前是否还有活跃非 bundle 资源

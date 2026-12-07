@@ -48,7 +48,7 @@
 
 相关实现：
 
-- [cocos-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
+- [cocos-framework-bootstrap.ts](../adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
 
 ## 3. 框架当前的 `uiCamera` 行为
 
@@ -180,8 +180,8 @@ bootstrapCocosFramework({
 
 相关文件：
 
-- [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts)
-- [template-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/template-config.ts)
+- [framework-entry.ts](../examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts)
+- [template-config.ts](../examples/cocos/cocos-start-template/assets/scripts/template-config.ts)
 
 ## 7. 实际项目落地建议
 
@@ -195,6 +195,6 @@ bootstrapCocosFramework({
 
 如果你后面要继续把这个方案推广到真实项目，建议下一步补：
 
-- [cocos-ui-prefab-structure-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-ui-prefab-structure-guide.zh-CN.md)
+- [cocos-ui-prefab-structure-guide.zh-CN.md](cocos-ui-prefab-structure-guide.zh-CN.md)
 - 一份“Popup / Overlay / Toast 的交互规范”
 - 一份“3D 场景 UI 渲染与后处理接线清单”

@@ -161,5 +161,5 @@ import { xxx } from "fl-framework";
 - 还是“最小可用已满足，但缺工程级验证”
 
 后续如果 Unity / Godot 在真实项目中暴露问题，应优先回流到：
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](archive/framework-gap-backlog.zh-CN.md)
 - 再视情况拆成新的 spec / plan 或直接进入实现

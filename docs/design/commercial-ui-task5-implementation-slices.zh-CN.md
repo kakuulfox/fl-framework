@@ -53,7 +53,7 @@
 
 ### Slice A. 核心协议层
 
-#### A1. [ui-show-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-show-config.ts)
+#### A1. [ui-show-config.ts](../../src/ui/ui-show-config.ts)
 
 职责：
 
@@ -74,7 +74,7 @@
 
 - 只增量扩展，不删除旧字段
 
-#### A2. [i-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-ctrl-helper.ts)
+#### A2. [i-ui-ctrl-helper.ts](../../src/ui/i-ui-ctrl-helper.ts)
 
 职责：
 
@@ -85,7 +85,7 @@
 - 扩展 `IUICtrlCreateContext`
 - 携带 `uiKind/layer/maskPolicy/modalPolicy/closePolicy/runtimeFeatures`
 
-#### A3. [i-ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-module.ts)
+#### A3. [i-ui-module.ts](../../src/ui/i-ui-module.ts)
 
 职责：
 
@@ -102,7 +102,7 @@
 
 - 保留旧 overload
 
-#### A4. [i-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-ctrl.ts)
+#### A4. [i-ui-ctrl.ts](../../src/ui/i-ui-ctrl.ts)
 
 职责：
 
@@ -123,7 +123,7 @@
 
 ### Slice B. 核心运行时层
 
-#### B1. [ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-module.ts)
+#### B1. [ui-module.ts](../../src/ui/ui-module.ts)
 
 职责：
 
@@ -181,7 +181,7 @@
 
 ### Slice C. Cocos 适配层
 
-#### C1. [cocos-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
+#### C1. [cocos-framework-bootstrap.ts](../../adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
 
 职责：
 
@@ -205,7 +205,7 @@
   - Overlay
   - Toast
 
-#### C2. [cocos-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/ui/cocos-ui-ctrl-helper.ts)
+#### C2. [cocos-ui-ctrl-helper.ts](../../adapter/cocos/ui/cocos-ui-ctrl-helper.ts)
 
 职责：
 
@@ -224,7 +224,7 @@
 
 - 不要破坏现有字符串 `ccclass` 支持
 
-#### C3. [cocos-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/ui/cocos-ui-ctrl.ts)
+#### C3. [cocos-ui-ctrl.ts](../../adapter/cocos/ui/cocos-ui-ctrl.ts)
 
 职责：
 
@@ -256,7 +256,7 @@
 
 ### Slice D. 示例工程层
 
-#### D1. [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts)
+#### D1. [framework-entry.ts](../../examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts)
 
 职责：
 
@@ -273,7 +273,7 @@
 - 把当前状态面板挂 `OverlayRoot`
 - bootstrap 改用新 root 入口
 
-#### D2. [starter-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/starter-config.ts)
+#### D2. [template-config.ts](../../examples/cocos/cocos-start-template/assets/scripts/template-config.ts)
 
 职责：
 
@@ -289,7 +289,7 @@
   - `modalPolicy`
   - `closePolicy`
 
-#### D3. [starter-home-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/starter-home-ui-ctrl.ts)
+#### D3. [template-home-ui-ctrl.ts](../../examples/cocos/cocos-start-template/assets/scripts/ui/template-home-ui-ctrl.ts)
 
 职责：
 
@@ -304,7 +304,7 @@
   - `onCoveredByModal`
   - `onResumeHeavyEffects`
 
-#### D4. [starter-popup-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/starter-popup-ui-ctrl.ts)
+#### D4. [template-popup-ui-ctrl.ts](../../examples/cocos/cocos-start-template/assets/scripts/ui/template-popup-ui-ctrl.ts)
 
 职责：
 
@@ -319,7 +319,7 @@
 
 ### Slice E. 文档与导出面
 
-#### E1. [project-usage-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-usage-guide.zh-CN.md)
+#### E1. [project-usage-guide.zh-CN.md](../project-usage-guide.zh-CN.md)
 
 职责：
 
@@ -331,7 +331,7 @@
 - 增加 popup/mask/modal 的推荐用法
 - 增加 Cocos 五层 root 建议
 
-#### E2. [adapter/cocos/README.md](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/README.md)
+#### E2. [adapter/cocos/README.md](../../adapter/cocos/README.md)
 
 职责：
 
@@ -361,10 +361,10 @@
 8. `adapter/cocos/ui/cocos-ui-ctrl-helper.ts`
 9. `adapter/cocos/ui/cocos-ui-ctrl.ts`
 10. `adapter/cocos/ui/cocos-ui-mask-helper.ts`
-11. `examples/cocos/cocos-start-template/assets/scripts/starter-config.ts`
+11. `examples/cocos/cocos-start-template/assets/scripts/template-config.ts`
 12. `examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts`
-13. `examples/cocos/cocos-start-template/assets/scripts/ui/starter-home-ui-ctrl.ts`
-14. `examples/cocos/cocos-start-template/assets/scripts/ui/starter-popup-ui-ctrl.ts`
+13. `examples/cocos/cocos-start-template/assets/scripts/ui/template-home-ui-ctrl.ts`
+14. `examples/cocos/cocos-start-template/assets/scripts/ui/template-popup-ui-ctrl.ts`
 15. `docs/project-usage-guide.zh-CN.md`
 16. `adapter/cocos/README.md`
 
@@ -409,4 +409,4 @@
 
 真正进入编码时，建议优先执行：
 
-- [商业级 UI Task 5 首批最小编码范围](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-task5-first-batch.zh-CN.md)
+- [商业级 UI Task 5 首批最小编码范围](commercial-ui-task5-first-batch.zh-CN.md)

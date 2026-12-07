@@ -91,9 +91,9 @@ import { xxx } from "fl-framework/src/xxx";
 - 适配器是否围绕公开契约开发
 
 关键文件：
-- [src/fl-framework-core.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework-core.ts)
-- [src/entries/fl-framework.cocos.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entries/fl-framework.cocos.ts)
-- [src/fl-framework.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework.ts)
+- [src/fl-framework-core.ts](../src/fl-framework-core.ts)
+- [src/entries/fl-framework.cocos.ts](../src/entries/fl-framework.cocos.ts)
+- [src/fl-framework.ts](../src/fl-framework.ts)
 
 ## 4. 当前导出策略
 ### 4.1 核心导出
@@ -202,7 +202,7 @@ node scripts/run-gulp-build.js cocos
 - `examples` 已纳入源码检查范围，但 `examples/**/library` 与 `examples/**/Library` 这类引擎缓存目录已排除，不作为源码乱码治理目标
 
 补充阅读：
-- [source-encoding-maintenance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/source-encoding-maintenance.zh-CN.md)
+- [source-encoding-maintenance.zh-CN.md](source-encoding-maintenance.zh-CN.md)
 
 ### 6.3 适配器导出检查
 脚本：

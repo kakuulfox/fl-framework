@@ -2,8 +2,8 @@
 
 > 使用方式：每完成一轮 Godot 真实项目验证，就复制这份模板生成一份独立报告
 > 推荐命名：`godot-runtime-validation-report-YYYY-MM-DD.zh-CN.md`
-> 执行前清单：[adapter-real-project-validation-checklist.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-checklist.zh-CN.md)
-> 阻塞记录模板：[runtime-validation-blocker-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-blocker-template.zh-CN.md)
+> 执行前清单：[adapter-real-project-validation-checklist.zh-CN.md](../adapter-real-project-validation-checklist.zh-CN.md)
+> 阻塞记录模板：[runtime-validation-blocker-template.zh-CN.md](runtime-validation-blocker-template.zh-CN.md)
 
 ## 1. 基本信息
 - 验证日期：
@@ -106,7 +106,7 @@
 - 建议下一步：
 
 缺口台账参考：
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
 
 ## 8. 附件
 - 截图：

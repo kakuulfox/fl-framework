@@ -25,7 +25,7 @@
 
 当前兼容文件：
 
-- [i-locallization-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/localization/i-locallization-module.ts)
+- [i-locallization-module.ts](../src/localization/i-locallization-module.ts)
 
 它只做一件事：
 

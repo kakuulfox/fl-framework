@@ -162,7 +162,7 @@
 - 如涉及网络问题，附连接日志、消息类型、错误码与复现步骤
 
 推荐使用：
-- [cocos-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-report-template.zh-CN.md)
+- [cocos-runtime-validation-report-template.zh-CN.md](archive/cocos-runtime-validation-report-template.zh-CN.md)
 
 ## 8. 通过口径
 

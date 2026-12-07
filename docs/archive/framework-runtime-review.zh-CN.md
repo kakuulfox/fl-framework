@@ -35,7 +35,7 @@
 
 - 类型：文档质量问题 / 公共 API 注释损坏
 - 位置：
-  - [fl-logger.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/base/fl-logger.ts)
+  - [fl-logger.ts](../../src/base/fl-logger.ts)
 - 处理结果：
   - 已重写 `IFLLogger` 与 `FLLogger` 的中文 JSDoc
   - 避免 Typedoc 继续生成乱码注释
@@ -44,7 +44,7 @@
 
 - 类型：工具链缺口
 - 位置：
-  - [check-mojibake.js](/E:/project/cocos/workspace/godmud/fl-framework/scripts/check-mojibake.js)
+  - [check-mojibake.js](../../scripts/check-mojibake.js)
 - 处理结果：
   - 已补充更多疑似乱码片段
   - 当前能覆盖本轮发现的 logger 注释乱码场景
@@ -53,17 +53,17 @@
 
 - 类型：工具链缺口 / 公开 API 治理遗漏
 - 位置：
-  - [check-interface-jsdoc.js](/E:/project/cocos/workspace/godmud/fl-framework/scripts/check-interface-jsdoc.js)
-  - [cocos-network-channel-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/network/cocos-network-channel-helper.ts)
-  - [cocos-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/ui/cocos-ui-ctrl-helper.ts)
-  - [asset-address-resolver.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/common/asset-address-resolver.ts)
-  - [unity-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/bootstrap/unity-framework-bootstrap.ts)
-  - [unity-entity-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/entity/unity-entity-helper.ts)
-  - [unity-entity.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/entity/unity-entity.ts)
-  - [unity-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/ui/unity-ui-ctrl-helper.ts)
-  - [unity-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/ui/unity-ui-ctrl.ts)
-  - [godot-entity.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/entity/godot-entity.ts)
-  - [godot-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/ui/godot-ui-ctrl.ts)
+  - [check-interface-jsdoc.js](../../scripts/check-interface-jsdoc.js)
+  - [cocos-network-channel-helper.ts](../../adapter/cocos/network/cocos-network-channel-helper.ts)
+  - [cocos-ui-ctrl-helper.ts](../../adapter/cocos/ui/cocos-ui-ctrl-helper.ts)
+  - [asset-address-resolver.ts](../../adapter/common/asset-address-resolver.ts)
+  - [unity-framework-bootstrap.ts](../../adapter/unity/bootstrap/unity-framework-bootstrap.ts)
+  - [unity-entity-helper.ts](../../adapter/unity/entity/unity-entity-helper.ts)
+  - [unity-entity.ts](../../adapter/unity/entity/unity-entity.ts)
+  - [unity-ui-ctrl-helper.ts](../../adapter/unity/ui/unity-ui-ctrl-helper.ts)
+  - [unity-ui-ctrl.ts](../../adapter/unity/ui/unity-ui-ctrl.ts)
+  - [godot-entity.ts](../../adapter/godot/entity/godot-entity.ts)
+  - [godot-ui-ctrl.ts](../../adapter/godot/ui/godot-ui-ctrl.ts)
 - 处理结果：
   - 已把接口 JSDoc 校验范围从 `src` 扩展到 `src + adapter`
   - 已补齐当前扫描出的适配层公开接口中文 JSDoc 与缺失的 `@param`
@@ -79,9 +79,9 @@
 
 - 类型：适配器缺口 / 验证缺口
 - 位置：
-  - [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md)
-  - [godot-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-report-template.zh-CN.md)
-  - [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
+  - [godot-runtime-validation-baseline.zh-CN.md](../godot-runtime-validation-baseline.zh-CN.md)
+  - [godot-runtime-validation-report-template.zh-CN.md](godot-runtime-validation-report-template.zh-CN.md)
+  - [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
 - 描述：
   - 当前 Godot 已具备最小行为回归、验证基线和报告模板
   - 但还没有真实项目联调报告，无法证明资源桥接、release backend、宿主 socket 生命周期在项目环境里已经闭环

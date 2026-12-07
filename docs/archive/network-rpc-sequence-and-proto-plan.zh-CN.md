@@ -1,6 +1,6 @@
 ﻿# FL-Framework 网络层 RPC 流水号与 Proto 接入实施计划
 
-> 关联 Spec：[network-rpc-sequence-and-proto-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
+> 关联 Spec：[network-rpc-sequence-and-proto-spec.zh-CN.md](network-rpc-sequence-and-proto-spec.zh-CN.md)
 > 创建日期：2026-04-01
 > 状态：已确认，待按优先级实施
 

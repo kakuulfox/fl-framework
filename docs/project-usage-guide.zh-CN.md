@@ -23,15 +23,17 @@ import { protobuf } from "fl-framework/protobuf";
 推荐主包导入：
 
 ```ts
-import { FLFrameworkLaunch, asset, ui, Entity, net, procedure, task, taskInfra, timer, audio, storage, database, redDot, guide } from "fl-framework";
+import { FLFrameworkLaunch, asset, ui, Entity, net, procedure, task, taskInfra, timer, audio, storage, redDot, guide } from "fl-framework";
+import { DataTableModule } from "fl-framework/datatable";
 ```
 
 重型或平台专属扩展统一走按需子路径（不引入不占首包体积）：
 - `fl-framework/mvvm`：响应式 `observable` / `computed` / `autorun` 数据绑定
 - `fl-framework/protobuf`：基于 `protobufjs/light` + 纯闭包反射编解码器（零 `Function()`，微信/抖音小游戏直接过审）
 - `fl-framework/profiler`：游戏内性能监控 HUD、详情面板与宿主采集桥接
-- `fl-framework/hot-update`：热更新清单比对、分片校验、回滚与 Cocos 原生/JS 后端
+- `fl-framework/hot-update`：热更新清单比对、分片校验、回滚与 Cocos / Godot (`.pck`) / Unity 后端
 - `fl-framework/minigame`：微信 / 抖音 / 支付宝 / 快游戏一键适配（HTTP、多实例 SocketTask、StorageSync、生命周期与内存告警联动）
+- `fl-framework/datatable`：强类型只读配置表（`O(1)` 主键/唯一/分组索引、跨表外键校验与事务级热替换 `applyHotPatch`）
 - `fl-framework/full`：聚合全部子包的一体化兼容入口
 
 若下游工程使用 Rollup / Vite / Webpack 等现代打包器，`package.json` 中的 `"bundler"` 条件会自动命中 `esm/` 模块化产物目录，实现函数/枚举级极致摇树。
@@ -65,7 +67,7 @@ import { UIModule } from "fl-framework/src/ui/ui-module";
 ```
 
 适配器公开导出面约束可参考：
-- [adapter-public-export-surface.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-public-export-surface.zh-CN.md)
+- [adapter-public-export-surface.zh-CN.md](adapter-public-export-surface.zh-CN.md)
 
 ## 3. 项目侧常用模块
 项目组通常会直接使用这些核心模块（均位于主入口 `fl-framework`）：
@@ -78,9 +80,8 @@ import { UIModule } from "fl-framework/src/ui/ui-module";
 - `Entity`（别名 `entity`）：实体分组、父子挂载、对象池复用与资源作用域管理
 - `net`：WebSocket 与字节流通道（`LengthPrefixedPacketFramer`）、`sequence` RPC、心跳与重连策略
 - `http`：去重、重试、取消与带容量上限的 FIFO 响应缓存（`maxCacheEntries`）
-- `storage`：按 `global` / `account` / `role` 隔离的 KV 与 JSON 持久化及版本迁移
-- `database`：只读强类型配置表（主键与二级索引快速查询）
-- `redDot`：脏标记冒泡的层级红点树
+- `storage`：按 `global` / `account` / `role` 隔离的 KV 与 JSON 持久化、版本迁移及 `ResilientStorageBackend` 双槽自愈防篡改后端
+- `redDot`：深度分桶单波次冒泡的层级红点树
 - `guide`：步骤化条件门控新手引导状态机
 - `fsm` / `procedure`：有限状态机与全局流程编排
 - `task` / `taskInfra`：业务任务模块与异步任务队列/任务池基础设施
@@ -114,7 +115,7 @@ driver.shutdown();
 - `CocosFrameworkDriver`
 
 核心参考：
-- [cocos-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
+- [cocos-framework-bootstrap.ts](../adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
 
 最小接入示意：
 
@@ -216,8 +217,8 @@ bootstrapCocosFramework({
 ### 5.2.1 `uiCamera` 与 3D 场景补充说明
 如果项目主场景是 3D，建议直接参考专门文档：
 
-- [cocos-ui-bootstrap-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-ui-bootstrap-guide.zh-CN.md)
-- [cocos-ui-prefab-structure-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-ui-prefab-structure-guide.zh-CN.md)
+- [cocos-ui-bootstrap-guide.zh-CN.md](cocos-ui-bootstrap-guide.zh-CN.md)
+- [cocos-ui-prefab-structure-guide.zh-CN.md](cocos-ui-prefab-structure-guide.zh-CN.md)
 
 该文档单独说明了：
 
@@ -251,7 +252,7 @@ bootstrapCocosFramework({
 3. 如果还报错，再判断是不是命中了引擎缓存或第三方包目录
 
 如果要看完整维护边界和排查规则，可直接参考：
-- [source-encoding-maintenance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/source-encoding-maintenance.zh-CN.md)
+- [source-encoding-maintenance.zh-CN.md](source-encoding-maintenance.zh-CN.md)
 
 ## 6. 统一资源语义
 项目层建议统一只传：
@@ -280,7 +281,7 @@ bootstrapCocosFramework({
 - UI / Entity / 节点动态资源建议统一走 scope 体系，不要再手写零散 `addRef/decRef`
 
 如果要理解当前 Cocos 主链路里“界面动态资源是怎么自动跟随生命周期释放”的完整流程，可直接看：
-- [cocos-asset-release-flow.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-asset-release-flow.zh-CN.md)
+- [cocos-asset-release-flow.zh-CN.md](cocos-asset-release-flow.zh-CN.md)
 
 ### 6.2 项目侧如何调试资源未释放
 现在可以直接通过 `assetModule` 或 `CocosAssetHelper` 查询调试信息：
@@ -360,8 +361,8 @@ helper.dumpDiagnosticsSnapshot({ activeOnly: true });
 ```
 
 完整排障闭环参考：
-- [runtime-diagnostics-playbook.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-playbook.zh-CN.md)
-- [cocos-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-baseline.zh-CN.md)
+- [runtime-diagnostics-playbook.zh-CN.md](runtime-diagnostics-playbook.zh-CN.md)
+- [cocos-runtime-validation-baseline.zh-CN.md](cocos-runtime-validation-baseline.zh-CN.md)
 
 ## 7. UI / Entity 接入建议
 ### 7.1 UI
@@ -552,13 +553,13 @@ const closePolicy = this.createContext?.closePolicy;
 3. 最后再排查宿主 socket 生命周期与项目 codec
 
 详细说明参考：
-- [runtime-diagnostics-playbook.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-diagnostics-playbook.zh-CN.md)
-- [network-rpc-sequence-and-proto-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
-- [network-rpc-sequence-and-proto-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-plan.zh-CN.md)
-- [project-proto-bridge-minimum-checklist.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-proto-bridge-minimum-checklist.zh-CN.md)
-- [network-rpc-regression-matrix-and-test-report.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-regression-matrix-and-test-report.zh-CN.md)
-- [network-public-export-surface.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-public-export-surface.zh-CN.md)
-- [network-project-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-project-validation-baseline.zh-CN.md)
+- [runtime-diagnostics-playbook.zh-CN.md](runtime-diagnostics-playbook.zh-CN.md)
+- [network-rpc-sequence-and-proto-spec.zh-CN.md](archive/network-rpc-sequence-and-proto-spec.zh-CN.md)
+- [network-rpc-sequence-and-proto-plan.zh-CN.md](archive/network-rpc-sequence-and-proto-plan.zh-CN.md)
+- [project-proto-bridge-minimum-checklist.zh-CN.md](project-proto-bridge-minimum-checklist.zh-CN.md)
+- [network-rpc-regression-matrix-and-test-report.zh-CN.md](archive/network-rpc-regression-matrix-and-test-report.zh-CN.md)
+- [network-public-export-surface.zh-CN.md](network-public-export-surface.zh-CN.md)
+- [network-project-validation-baseline.zh-CN.md](network-project-validation-baseline.zh-CN.md)
 
 ## 9. RPC 语义说明
 当前框架内部已经统一为：
@@ -611,12 +612,12 @@ protobuf 适配器当前走的是“兼容你现有 Cocos 项目生成物”的�
 也就是说，protobuf 和 JSON 在框架内部都会收敛到同一套 RPC 流程，但对项目现有协议尽量无侵入。
 
 如果要继续推进项目级接入规范，优先参考：
-- [network-rpc-sequence-and-proto-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
-- [network-rpc-sequence-and-proto-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-plan.zh-CN.md)
-- [project-proto-bridge-minimum-checklist.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-proto-bridge-minimum-checklist.zh-CN.md)
-- [network-rpc-regression-matrix-and-test-report.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-regression-matrix-and-test-report.zh-CN.md)
-- [network-public-export-surface.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-public-export-surface.zh-CN.md)
-- [network-project-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-project-validation-baseline.zh-CN.md)
+- [network-rpc-sequence-and-proto-spec.zh-CN.md](archive/network-rpc-sequence-and-proto-spec.zh-CN.md)
+- [network-rpc-sequence-and-proto-plan.zh-CN.md](archive/network-rpc-sequence-and-proto-plan.zh-CN.md)
+- [project-proto-bridge-minimum-checklist.zh-CN.md](project-proto-bridge-minimum-checklist.zh-CN.md)
+- [network-rpc-regression-matrix-and-test-report.zh-CN.md](archive/network-rpc-regression-matrix-and-test-report.zh-CN.md)
+- [network-public-export-surface.zh-CN.md](network-public-export-surface.zh-CN.md)
+- [network-project-validation-baseline.zh-CN.md](network-project-validation-baseline.zh-CN.md)
 
 ## 10. 自动重连策略接口
 当前框架已经补上“模块层可选自动重连调度”，位置在 `net.NetworkModule`。
@@ -669,9 +670,9 @@ networkModule.reconnectPolicy = {
 推荐接入姿势已经从“手动 bind + 手动建组 + 手动 update”收敛为“bootstrap + driver”。
 
 适配器当前能力对照可参考：
-- [adapter-capability-matrix.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-capability-matrix.zh-CN.md)
-- [unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md)
-- [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md)
+- [adapter-capability-matrix.zh-CN.md](adapter-capability-matrix.zh-CN.md)
+- [unity-runtime-validation-baseline.zh-CN.md](unity-runtime-validation-baseline.zh-CN.md)
+- [godot-runtime-validation-baseline.zh-CN.md](godot-runtime-validation-baseline.zh-CN.md)
 
 ## 12. v1.3 常用新能力速查
 

@@ -12,15 +12,15 @@
 本需求属于跨引擎适配治理与项目接入验证层，覆盖 `adapter/unity`、`adapter/godot` 以及 `docs` 下的验证基线、报告模板、缺口台账和交接文档。
 
 ### 1.3 关联文档
-- [runtime-validation-and-adapter-convergence-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-and-adapter-convergence-spec.zh-CN.md)
-- [runtime-validation-and-adapter-convergence-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-and-adapter-convergence-plan.zh-CN.md)
-- [unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md)
-- [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md)
-- [unity-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-report-template.zh-CN.md)
-- [godot-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-report-template.zh-CN.md)
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
-- [validation-deliverable-governance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/validation-deliverable-governance.zh-CN.md)
-- [framework-handoff.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-handoff.zh-CN.md)
+- [runtime-validation-and-adapter-convergence-spec.zh-CN.md](runtime-validation-and-adapter-convergence-spec.zh-CN.md)
+- [runtime-validation-and-adapter-convergence-plan.zh-CN.md](runtime-validation-and-adapter-convergence-plan.zh-CN.md)
+- [unity-runtime-validation-baseline.zh-CN.md](../unity-runtime-validation-baseline.zh-CN.md)
+- [godot-runtime-validation-baseline.zh-CN.md](../godot-runtime-validation-baseline.zh-CN.md)
+- [unity-runtime-validation-report-template.zh-CN.md](unity-runtime-validation-report-template.zh-CN.md)
+- [godot-runtime-validation-report-template.zh-CN.md](godot-runtime-validation-report-template.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
+- [validation-deliverable-governance.zh-CN.md](../validation-deliverable-governance.zh-CN.md)
+- [framework-handoff.zh-CN.md](../framework-handoff.zh-CN.md)
 
 ## 2. 用户故事与场景
 
@@ -79,7 +79,7 @@
 3. Unity 项目验证应考虑用户已确认的运行前提：项目侧通常需要接入 `puerts`。
 4. 本需求的目标是“验证闭环”，不是继续扩写适配器实现，也不是在没有项目输入时伪造通过结论。
 5. 新发现的问题如果明显超出当前文档闭环范围，应转入新的独立 spec / plan，而不是继续塞回已完成的旧计划。
-6. 文档命名、关联和归档规则必须遵守 [validation-deliverable-governance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/validation-deliverable-governance.zh-CN.md)。
+6. 文档命名、关联和归档规则必须遵守 [validation-deliverable-governance.zh-CN.md](../validation-deliverable-governance.zh-CN.md)。
 
 ## 4. 非功能需求
 

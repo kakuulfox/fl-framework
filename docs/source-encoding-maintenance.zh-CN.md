@@ -51,7 +51,7 @@
 ## 4. 当前脚本边界
 检查脚本：
 
-- [check-mojibake.js](/E:/project/cocos/workspace/godmud/fl-framework/scripts/check-mojibake.js)
+- [check-mojibake.js](../scripts/check-mojibake.js)
 
 当前策略：
 
@@ -111,5 +111,5 @@ node scripts/check-mojibake.js
 - 每次修完乱码，都要执行一次 `node scripts/check-mojibake.js`
 
 ## 8. 关联文档
-- [framework-maintenance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-maintenance.zh-CN.md)
-- [project-usage-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-usage-guide.zh-CN.md)
+- [framework-maintenance.zh-CN.md](framework-maintenance.zh-CN.md)
+- [project-usage-guide.zh-CN.md](project-usage-guide.zh-CN.md)

@@ -1,8 +1,8 @@
 # Unity / Godot 真实项目验证统一执行清单
 
 > 更新时间：2026-04-03
-> 关联 Spec：[adapter-real-project-validation-follow-up-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-spec.zh-CN.md)
-> 关联 Plan：[adapter-real-project-validation-follow-up-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-plan.zh-CN.md)
+> 关联 Spec：[adapter-real-project-validation-follow-up-spec.zh-CN.md](archive/adapter-real-project-validation-follow-up-spec.zh-CN.md)
+> 关联 Plan：[adapter-real-project-validation-follow-up-plan.zh-CN.md](archive/adapter-real-project-validation-follow-up-plan.zh-CN.md)
 > 使用方式：拿到 Unity 或 Godot 真实项目后，先过这份清单，再执行对应引擎的 baseline 与 report template
 
 ## 1. 文档目的
@@ -77,7 +77,7 @@ Godot：
 - 验证前提不成立，导致当前阶段无法继续
 
 阻塞记录使用：
-- [runtime-validation-blocker-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-blocker-template.zh-CN.md)
+- [runtime-validation-blocker-template.zh-CN.md](archive/runtime-validation-blocker-template.zh-CN.md)
 
 ## 7. 执行中推荐打开的调试入口
 
@@ -101,9 +101,9 @@ Godot：
 - [ ] 如结论明显变化，一次 handoff 更新
 
 推荐文件：
-- Unity 报告模板：[unity-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-report-template.zh-CN.md)
-- Godot 报告模板：[godot-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-report-template.zh-CN.md)
-- 缺口台账：[framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
+- Unity 报告模板：[unity-runtime-validation-report-template.zh-CN.md](archive/unity-runtime-validation-report-template.zh-CN.md)
+- Godot 报告模板：[godot-runtime-validation-report-template.zh-CN.md](archive/godot-runtime-validation-report-template.zh-CN.md)
+- 缺口台账：[framework-gap-backlog.zh-CN.md](archive/framework-gap-backlog.zh-CN.md)
 
 ## 9. 结果判定规则
 

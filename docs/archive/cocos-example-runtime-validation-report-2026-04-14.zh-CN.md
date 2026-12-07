@@ -80,7 +80,7 @@
 ### 4.2 示例入口已接入新链路
 
 证据：
-- [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts) 已继承 `CocosFrameworkDriver`
+- [framework-entry.ts](../../examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts) 已继承 `CocosFrameworkDriver`
 - 入口已调用 `bootstrap(...)`
 - 入口已通过 `cocosAdapter.getCocosFrameworkUICamera` 读取框架 UI 相机
 - 入口已绑定 `P / O / T / ESC / Back` 快捷键
@@ -91,7 +91,7 @@
 ### 4.3 示例 UI 分层配置已就位
 
 证据：
-- [template-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/template-config.ts) 已定义：
+- [template-config.ts](../../examples/cocos/cocos-start-template/assets/scripts/template-config.ts) 已定义：
   - `Page / HUD / Popup / Overlay / Toast`
   - `maskPolicy`
   - `modalPolicy`
@@ -137,5 +137,5 @@
 
 建议下一步：
 1. 在 Cocos Creator 中补一轮编辑器运行态截图或录屏证据
-2. 选择一个实际业务 Cocos 项目，按 [cocos-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-runtime-validation-baseline.zh-CN.md) 产出首份业务项目级验证报告
+2. 选择一个实际业务 Cocos 项目，按 [cocos-runtime-validation-baseline.zh-CN.md](../cocos-runtime-validation-baseline.zh-CN.md) 产出首份业务项目级验证报告
 3. 如果业务项目级验证暴露契约或适配层缺口，再新开独立 spec / plan，而不是继续塞回本报告

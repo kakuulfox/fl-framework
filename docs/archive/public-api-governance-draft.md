@@ -62,8 +62,8 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 相关入口：
 
-- [fl-framework.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework.ts)
-- [base/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/base/index.ts)
+- [fl-framework.ts](../../src/fl-framework.ts)
+- [base/index.ts](../../src/base/index.ts)
 
 #### Asset
 
@@ -84,7 +84,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [asset/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/asset/index.ts)
+- [asset/index.ts](../../src/asset/index.ts)
 
 #### Object Pool
 
@@ -108,7 +108,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [object-pool/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/object-pool/index.ts)
+- [object-pool/index.ts](../../src/object-pool/index.ts)
 
 #### UI
 
@@ -135,7 +135,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [ui/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/index.ts)
+- [ui/index.ts](../../src/ui/index.ts)
 
 #### Entity
 
@@ -164,7 +164,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [entity/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entity/index.ts)
+- [entity/index.ts](../../src/entity/index.ts)
 
 #### HTTP
 
@@ -188,7 +188,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [http/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/http/index.ts)
+- [http/index.ts](../../src/http/index.ts)
 
 #### Network
 
@@ -217,7 +217,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [network/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/network/index.ts)
+- [network/index.ts](../../src/network/index.ts)
 
 #### FSM / Procedure / Event / Localization / MVVM
 
@@ -234,11 +234,11 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前导出文件：
 
-- [fsm/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fsm/index.ts)
-- [procedure/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/procedure/index.ts)
-- [localization/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/localization/index.ts)
-- [event/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/event/index.ts)
-- [mvvm/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/mvvm/index.ts)
+- [fsm/index.ts](../../src/fsm/index.ts)
+- [procedure/index.ts](../../src/procedure/index.ts)
+- [localization/index.ts](../../src/localization/index.ts)
+- [event/index.ts](../../src/event/index.ts)
+- [mvvm/index.ts](../../src/mvvm/index.ts)
 
 ### Layer B：高级公共 API
 
@@ -289,7 +289,7 @@ import { FLFrameworkLaunch, net, ui, Entity, http } from "fl-framework";
 
 当前来源：
 
-- [network/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/network/index.ts)
+- [network/index.ts](../../src/network/index.ts)
 
 原因：
 

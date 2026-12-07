@@ -16,7 +16,7 @@
 
 ### F1：默认根入口仍直接绑定 Cocos 语义
 
-- 位置：[src/fl-framework.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework.ts:9)
+- 位置：[src/fl-framework.ts](../../src/fl-framework.ts:9)
 - 现状：根入口直接 `export * from "./entries/fl-framework.cocos"`
 - 影响：
   - 默认语义天然偏向 Cocos
@@ -28,7 +28,7 @@
 
 ### F2：`task` 命名空间边界偏宽
 
-- 位置：[src/task/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/task/index.ts:9)
+- 位置：[src/task/index.ts](../../src/task/index.ts:9)
 - 现状：
   - `task` 既导出业务任务模块
   - 也导出基础异步任务链、任务池、代理任务等底层设施
@@ -42,7 +42,7 @@
 
 ### F3：`localization` 仍保留历史兼容拼写导出
 
-- 位置：[src/localization/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/localization/index.ts:5)
+- 位置：[src/localization/index.ts](../../src/localization/index.ts:5)
 - 现状：
   - 同时导出 `i-localization-module`
   - 也保留 `i-locallization-module` 旧拼写兼容入口
@@ -56,8 +56,8 @@
 ### F4：OSpec 生成的模块文档与真实源码目录容易产生混淆
 
 - 位置示例：
-  - [src/modules/asset/SKILL.md](/E:/project/cocos/workspace/godmud/fl-framework/src/modules/asset/SKILL.md)
-  - [docs/api/module-asset.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/api/module-asset.md)
+  - [src/modules/asset/SKILL.md](../../src/modules/asset/SKILL.md)
+  - [docs/api/module-asset.md](../api/module-asset.md)
 - 现状：
   - 模块文档文件位于 `src/modules/*`
   - 真实源码位于 `src/<module>`

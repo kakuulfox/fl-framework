@@ -1,6 +1,6 @@
 ﻿# FL-Framework 项目侧 Proto Bridge 最小接入清单
 > 更新时间：2026-04-01
-> 关联 Spec：[network-rpc-sequence-and-proto-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
+> 关联 Spec：[network-rpc-sequence-and-proto-spec.zh-CN.md](archive/network-rpc-sequence-and-proto-spec.zh-CN.md)
 > 适用对象：使用 protobuf 协议接入 `fl-framework` 的项目组
 
 ## 1. 文档目标
@@ -152,9 +152,9 @@
 
 ## 9. 推荐配套文档
 接入时建议一起看：
-- [network-rpc-sequence-and-proto-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
-- [network-rpc-sequence-and-proto-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-plan.zh-CN.md)
-- [network-adapter-migration.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-adapter-migration.md)
+- [network-rpc-sequence-and-proto-spec.zh-CN.md](archive/network-rpc-sequence-and-proto-spec.zh-CN.md)
+- [network-rpc-sequence-and-proto-plan.zh-CN.md](archive/network-rpc-sequence-and-proto-plan.zh-CN.md)
+- [network-adapter-migration.md](network-adapter-migration.md)
 
 ## 10. 结论
 项目侧 proto bridge 真正需要准备的，不是“研究框架源码”，而是把下面 4 件事固定好：

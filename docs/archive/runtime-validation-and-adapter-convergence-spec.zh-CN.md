@@ -21,12 +21,12 @@
 - `src/entity`
 
 ### 1.3 关联文档
-- [asset-release-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/asset-release-spec.zh-CN.md)
-- [asset-release-implementation-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/asset-release-implementation-plan.zh-CN.md)
-- [asset-runtime-validation-checklist.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/asset-runtime-validation-checklist.zh-CN.md)
-- [adapter-architecture-convergence.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-architecture-convergence.zh-CN.md)
-- [framework-handoff.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-handoff.zh-CN.md)
-- [project-usage-guide.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/project-usage-guide.zh-CN.md)
+- [asset-release-spec.zh-CN.md](asset-release-spec.zh-CN.md)
+- [asset-release-implementation-plan.zh-CN.md](asset-release-implementation-plan.zh-CN.md)
+- [asset-runtime-validation-checklist.zh-CN.md](../asset-runtime-validation-checklist.zh-CN.md)
+- [adapter-architecture-convergence.zh-CN.md](../adapter-architecture-convergence.zh-CN.md)
+- [framework-handoff.zh-CN.md](../framework-handoff.zh-CN.md)
+- [project-usage-guide.zh-CN.md](../project-usage-guide.zh-CN.md)
 
 ## 2. 用户故事与场景
 

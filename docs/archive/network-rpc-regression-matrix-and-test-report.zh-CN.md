@@ -1,7 +1,7 @@
 ﻿# FL-Framework 网络 RPC 回归矩阵与测试报告
 
-> 关联 Spec：[network-rpc-sequence-and-proto-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-spec.zh-CN.md)
-> 关联 Plan：[network-rpc-sequence-and-proto-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/network-rpc-sequence-and-proto-plan.zh-CN.md)
+> 关联 Spec：[network-rpc-sequence-and-proto-spec.zh-CN.md](network-rpc-sequence-and-proto-spec.zh-CN.md)
+> 关联 Plan：[network-rpc-sequence-and-proto-plan.zh-CN.md](network-rpc-sequence-and-proto-plan.zh-CN.md)
 > 测试日期：2026-04-01
 > 测试环境：
 > - OS：Windows

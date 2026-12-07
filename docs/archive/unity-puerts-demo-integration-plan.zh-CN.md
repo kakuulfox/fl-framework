@@ -3,10 +3,10 @@
 > 创建日期：2026-04-03
 > 状态：已确认
 > 关联文档：
-> - [adapter-real-project-validation-follow-up-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-spec.zh-CN.md)
-> - [adapter-real-project-validation-follow-up-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-plan.zh-CN.md)
-> - [adapter/unity/README.md](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/README.md)
-> - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts)
+> - [adapter-real-project-validation-follow-up-spec.zh-CN.md](adapter-real-project-validation-follow-up-spec.zh-CN.md)
+> - [adapter-real-project-validation-follow-up-plan.zh-CN.md](adapter-real-project-validation-follow-up-plan.zh-CN.md)
+> - [adapter/unity/README.md](../../adapter/unity/README.md)
+> - [framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts)
 
 ## 1. 文档目的
 
@@ -345,9 +345,9 @@ import { bootstrapUnityFramework, updateUnityFramework } from "./vendor/fl-frame
 
 本轮主要参考，不建议直接改动：
 
-- [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts)
-- [README.md](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/README.md)
-- [fl-framework.unity.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/entries/fl-framework.unity.ts)
+- [framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts)
+- [README.md](../../adapter/unity/README.md)
+- [fl-framework.unity.ts](../../src/entries/fl-framework.unity.ts)
 
 ## 9. 不推荐的做法
 

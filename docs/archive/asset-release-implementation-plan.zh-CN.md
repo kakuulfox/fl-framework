@@ -1,6 +1,6 @@
 ﻿# FL-Framework 资源释放机制实施计划
 
-> 基于文档：[asset-release-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/asset-release-spec.zh-CN.md)
+> 基于文档：[asset-release-spec.zh-CN.md](asset-release-spec.zh-CN.md)
 > 更新时间：2026-04-01
 > 状态：计划任务已完成，当前进入真实项目验证与持续优化阶段
 

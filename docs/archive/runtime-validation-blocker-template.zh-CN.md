@@ -1,7 +1,7 @@
 # 真实项目验证阻塞记录模板
 
 > 更新时间：2026-04-03
-> 关联 Plan：[adapter-real-project-validation-follow-up-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-plan.zh-CN.md)
+> 关联 Plan：[adapter-real-project-validation-follow-up-plan.zh-CN.md](adapter-real-project-validation-follow-up-plan.zh-CN.md)
 > 使用方式：当 Unity / Godot 真实项目验证因输入缺失或前提不成立而无法继续时，复制本模板记录阻塞
 
 ## 1. 基本信息

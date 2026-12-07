@@ -3,8 +3,8 @@
 > 更新时间：2026-04-01
 > 适用范围：Godot 项目接入 `fl-framework` 后，进行真实项目级联调、桥接收口与问题回流
 > 关联计划：`docs/runtime-validation-and-adapter-convergence-plan.zh-CN.md`
-> 统一执行清单：[adapter-real-project-validation-checklist.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-checklist.zh-CN.md)
-> 阻塞记录模板：[runtime-validation-blocker-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-blocker-template.zh-CN.md)
+> 统一执行清单：[adapter-real-project-validation-checklist.zh-CN.md](adapter-real-project-validation-checklist.zh-CN.md)
+> 阻塞记录模板：[runtime-validation-blocker-template.zh-CN.md](archive/runtime-validation-blocker-template.zh-CN.md)
 
 ## 1. 文档目的
 
@@ -162,7 +162,7 @@
 - 如涉及网络问题，附通道状态、消息类型、错误码与复现步骤
 
 推荐使用：
-- [godot-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-report-template.zh-CN.md)
+- [godot-runtime-validation-report-template.zh-CN.md](archive/godot-runtime-validation-report-template.zh-CN.md)
 
 ## 8. 通过口径
 

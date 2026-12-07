@@ -101,7 +101,7 @@
 - 建议下一步：
 
 缺口台账参考：
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
 
 ## 8. 附件
 - 截图：

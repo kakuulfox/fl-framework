@@ -4,8 +4,8 @@
 
 这份文档用于承接：
 
-- [商业级 UI 框架设计规格](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-framework-spec.zh-CN.md)
-- [商业级 UI 运行时协议扩展草案](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-runtime-protocol.zh-CN.md)
+- [商业级 UI 框架设计规格](commercial-ui-framework-spec.zh-CN.md)
+- [商业级 UI 运行时协议扩展草案](commercial-ui-runtime-protocol.zh-CN.md)
 
 目标是把抽象设计收敛成 Cocos 第一轮可执行的实施切片，确保后续进入实现时：
 
@@ -332,4 +332,4 @@ Task 4 完成后，进入实现前应满足：
 
 对应的文件级拆解详见：
 
-- [商业级 UI Task 5 文件级实施切片](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-task5-implementation-slices.zh-CN.md)
+- [商业级 UI Task 5 文件级实施切片](commercial-ui-task5-implementation-slices.zh-CN.md)

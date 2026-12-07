@@ -31,8 +31,8 @@
 ### 2.1 项 1：资源诊断记录保留策略
 
 关联文档：
-- [asset-diagnostics-retention-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/asset-diagnostics-retention-spec.zh-CN.md)
-- [asset-diagnostics-retention-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/asset-diagnostics-retention-plan.zh-CN.md)
+- [asset-diagnostics-retention-spec.zh-CN.md](asset-diagnostics-retention-spec.zh-CN.md)
+- [asset-diagnostics-retention-plan.zh-CN.md](asset-diagnostics-retention-plan.zh-CN.md)
 
 当前状态：
 - `spec` 已确认，边界清晰。
@@ -64,11 +64,11 @@ TODO 完成度：
 ### 2.2 项 2：真实项目验证与 Godot 收口
 
 关联文档：
-- [runtime-validation-and-adapter-convergence-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-and-adapter-convergence-spec.zh-CN.md)
-- [runtime-validation-and-adapter-convergence-plan.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/runtime-validation-and-adapter-convergence-plan.zh-CN.md)
-- [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md)
-- [godot-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-report-template.zh-CN.md)
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
+- [runtime-validation-and-adapter-convergence-spec.zh-CN.md](runtime-validation-and-adapter-convergence-spec.zh-CN.md)
+- [runtime-validation-and-adapter-convergence-plan.zh-CN.md](runtime-validation-and-adapter-convergence-plan.zh-CN.md)
+- [godot-runtime-validation-baseline.zh-CN.md](../godot-runtime-validation-baseline.zh-CN.md)
+- [godot-runtime-validation-report-template.zh-CN.md](godot-runtime-validation-report-template.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
 
 当前状态：
 - `runtime-validation` 主计划中的文档与治理类任务已完成。
@@ -102,7 +102,7 @@ TODO 完成度：
 ### 2.3 项 3：框架级 runtime review
 
 关联文档：
-- [framework-runtime-review.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-runtime-review.zh-CN.md)
+- [framework-runtime-review.zh-CN.md](framework-runtime-review.zh-CN.md)
 
 当前状态：
 - 已完成 2026-04-01 这一轮 review。

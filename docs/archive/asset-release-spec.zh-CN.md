@@ -17,7 +17,7 @@
 - Unity / Godot 已具备资源释放后端的标准注入点
 
 如果需要查看“当前 Cocos 主链路实际怎么跑”的工程化说明，而不是抽象 spec，可直接参考：
-- [cocos-asset-release-flow.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/cocos-asset-release-flow.zh-CN.md)
+- [cocos-asset-release-flow.zh-CN.md](../cocos-asset-release-flow.zh-CN.md)
 
 这份 spec 当前的作用不再是“讨论要不要做”，而是：
 - 明确这套机制为什么这样设计

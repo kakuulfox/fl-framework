@@ -12,7 +12,7 @@ tags: ["docs", "design", "entry", "profile"]
 
 ## 当前策略
 
-- 默认根入口：[src/fl-framework.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/fl-framework.ts)
+- 默认根入口：[src/fl-framework.ts](../../src/fl-framework.ts)
 - 当前实现：默认根入口继续导出 Cocos profile
 - 原因：已有项目兼容成本最低，且 Cocos 仍是当前最完整的事实验证链路
 

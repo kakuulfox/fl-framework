@@ -2,7 +2,7 @@
 
 ## 1. 文档目的
 
-这份文档用于把 [商业级 UI Task 5 文件级实施切片](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-task5-implementation-slices.zh-CN.md) 再压缩成第一批真正可编码的最小 patch 范围。
+这份文档用于把 [商业级 UI Task 5 文件级实施切片](commercial-ui-task5-implementation-slices.zh-CN.md) 再压缩成第一批真正可编码的最小 patch 范围。
 
 目标不是一次做完全部 UI 商业化改造，而是先打通一条最短主链：
 
@@ -46,7 +46,7 @@
 
 ### 4.1 必改文件
 
-#### [ui-show-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-show-config.ts)
+#### [ui-show-config.ts](../../src/ui/ui-show-config.ts)
 
 要做：
 
@@ -59,7 +59,7 @@
 
 这一批先不引入完整 `maskPolicy/modalPolicy/closePolicy` 类型实现，只预留字段或留到第二批。
 
-#### [i-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-ctrl-helper.ts)
+#### [i-ui-ctrl-helper.ts](../../src/ui/i-ui-ctrl-helper.ts)
 
 要做：
 
@@ -69,7 +69,7 @@
 
 这一批先只带最小语义字段。
 
-#### [i-ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-module.ts)
+#### [i-ui-module.ts](../../src/ui/i-ui-module.ts)
 
 要做：
 
@@ -85,7 +85,7 @@
 - 不破坏旧 API
 - 为 `openUICtrl(UIID, options)` 建立类型入口
 
-#### [ui-module.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/ui-module.ts)
+#### [ui-module.ts](../../src/ui/ui-module.ts)
 
 要做：
 
@@ -98,7 +98,7 @@
 - `UIModalCoordinator`
 - 跨组 cover/pause 分发
 
-#### [cocos-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
+#### [cocos-framework-bootstrap.ts](../../adapter/cocos/bootstrap/cocos-framework-bootstrap.ts)
 
 要做：
 
@@ -119,14 +119,14 @@
 
 - 复杂 layer 优先级调试能力
 
-#### [cocos-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/ui/cocos-ui-ctrl-helper.ts)
+#### [cocos-ui-ctrl-helper.ts](../../adapter/cocos/ui/cocos-ui-ctrl-helper.ts)
 
 要做：
 
 - 让 `UIShowConfigRegistry` 支持 `uiKind/layer`
 - 让 `getUICtrlShowConfig()` 返回最小扩展字段
 
-#### [starter-config.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/starter-config.ts)
+#### [template-config.ts](../../examples/cocos/cocos-start-template/assets/scripts/template-config.ts)
 
 要做：
 
@@ -141,7 +141,7 @@
 
 - 完整 `maskPolicy/modalPolicy/closePolicy`
 
-#### [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts)
+#### [framework-entry.ts](../../examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts)
 
 要做：
 
@@ -153,7 +153,7 @@
   - `ToastRoot`
 - bootstrap 改为传入新 root 参数
 
-#### [starter-home-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/starter-home-ui-ctrl.ts)
+#### [template-home-ui-ctrl.ts](../../examples/cocos/cocos-start-template/assets/scripts/ui/template-home-ui-ctrl.ts)
 
 要做：
 
@@ -162,11 +162,11 @@
 
 ### 4.2 本批次明确不改的文件
 
-- [i-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/src/ui/i-ui-ctrl.ts)
+- [i-ui-ctrl.ts](../../src/ui/i-ui-ctrl.ts)
 - `src/ui/ui-modal-coordinator.ts`
-- [cocos-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/cocos/ui/cocos-ui-ctrl.ts)
+- [cocos-ui-ctrl.ts](../../adapter/cocos/ui/cocos-ui-ctrl.ts)
 - `adapter/cocos/ui/cocos-ui-mask-helper.ts`
-- [starter-popup-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/starter-popup-ui-ctrl.ts)
+- [template-popup-ui-ctrl.ts](../../examples/cocos/cocos-start-template/assets/scripts/ui/template-popup-ui-ctrl.ts)
 
 原因：
 
@@ -179,7 +179,7 @@
 
 首批 patch 完成后，应满足：
 
-1. `starter-config.ts` 能只靠 `UIShowConfig.layer` 驱动 Page / Popup 打开
+1. `template-config.ts` 能只靠 `UIShowConfig.layer` 驱动 Page / Popup 打开
 2. starter 首页打开 popup 时，不再手工传 `Popup` group 名
 3. Cocos 侧 root/group 已具备五层语义
 4. 旧调用方式仍然能工作
@@ -192,7 +192,7 @@
 1. `maskPolicy/modalPolicy/closePolicy`
 2. `UIModalCoordinator`
 3. `IUICtrl` modal 生命周期扩展
-4. `starter-popup-ui-ctrl.ts` 标准 `Mask + Panel + Content`
+4. `template-popup-ui-ctrl.ts` 标准 `Mask + Panel + Content`
 5. popup/page 与 `CocosAssetScopeComponent` 的示例挂点强化
 
 ## 7. 推荐编码顺序
@@ -205,9 +205,9 @@
 4. `src/ui/ui-module.ts`
 5. `adapter/cocos/ui/cocos-ui-ctrl-helper.ts`
 6. `adapter/cocos/bootstrap/cocos-framework-bootstrap.ts`
-7. `examples/cocos/cocos-start-template/assets/scripts/starter-config.ts`
+7. `examples/cocos/cocos-start-template/assets/scripts/template-config.ts`
 8. `examples/cocos/cocos-start-template/assets/scripts/framework-entry.ts`
-9. `examples/cocos/cocos-start-template/assets/scripts/ui/starter-home-ui-ctrl.ts`
+9. `examples/cocos/cocos-start-template/assets/scripts/ui/template-home-ui-ctrl.ts`
 
 ## 8. 这批为什么是最优切法
 

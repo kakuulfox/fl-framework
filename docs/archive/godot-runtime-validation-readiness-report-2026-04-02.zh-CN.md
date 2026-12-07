@@ -35,13 +35,13 @@
 ### 4.1 已存在的 Godot 接入资产
 
 当前仓库内已经具备以下 Godot 接入资产：
-- 适配器入口：[adapter/godot/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/index.ts)
-- bootstrap 入口：[godot-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/bootstrap/godot-framework-bootstrap.ts)
-- 网络创建入口：[godot-network-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/network/godot-network-bootstrap.ts)
-- 项目接入 README：[README.md](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/README.md)
-- Godot 启动模板：[framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/godot/framework-entry.ts)
-- ResourceLoader 桥接模板：[resource-loader-asset-bridge.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/godot/resource-loader-asset-bridge.ts)
-- 资源释放后端：[godot-asset-release-backend.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/asset/godot-asset-release-backend.ts)
+- 适配器入口：[adapter/godot/index.ts](../../adapter/godot/index.ts)
+- bootstrap 入口：[godot-framework-bootstrap.ts](../../adapter/godot/bootstrap/godot-framework-bootstrap.ts)
+- 网络创建入口：[godot-network-bootstrap.ts](../../adapter/godot/network/godot-network-bootstrap.ts)
+- 项目接入 README：[README.md](../../adapter/godot/README.md)
+- Godot 启动模板：[framework-entry.ts](../../templates/engine-bootstrap/godot/framework-entry.ts)
+- ResourceLoader 桥接模板：[resource-loader-asset-bridge.ts](../../templates/engine-bootstrap/godot/resource-loader-asset-bridge.ts)
+- 资源释放后端：[godot-asset-release-backend.ts](../../adapter/godot/asset/godot-asset-release-backend.ts)
 
 当前结论：
 - Godot 已经不是“只有目录和占位符”的状态
@@ -62,7 +62,7 @@
 - `godot entity helper reparents created entity to host root`
 
 回归定义位置：
-- [tests/regression/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/tests/regression/index.ts)
+- [tests/regression/index.ts](../../tests/regression/index.ts)
 
 当前结论：
 - Godot 适配层的核心公开面、资源桥接容错、资源释放后端注入路径、UI / Entity / network 主路径已有自动化保护
@@ -89,8 +89,8 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [adapter/godot/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/index.ts)
-  - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/godot/framework-entry.ts)
+  - [adapter/godot/index.ts](../../adapter/godot/index.ts)
+  - [framework-entry.ts](../../templates/engine-bootstrap/godot/framework-entry.ts)
   - `framework exports godot adapter namespace`
 - 真实项目执行状态：未执行
 - 结论：
@@ -101,8 +101,8 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [godot-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/asset/godot-asset-helper.ts)
-  - [resource-loader-asset-bridge.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/godot/resource-loader-asset-bridge.ts)
+  - [godot-asset-helper.ts](../../adapter/godot/asset/godot-asset-helper.ts)
+  - [resource-loader-asset-bridge.ts](../../templates/engine-bootstrap/godot/resource-loader-asset-bridge.ts)
   - `godot asset helper supports missing bridge message factory`
 - 真实项目执行状态：未执行
 - 结论：
@@ -113,8 +113,8 @@
 
 - 仓库级前置状态：部分具备
 - 证据：
-  - [godot-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/ui/godot-ui-ctrl-helper.ts)
-  - [godot-ui-group-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/ui/godot-ui-group-helper.ts)
+  - [godot-ui-ctrl-helper.ts](../../adapter/godot/ui/godot-ui-ctrl-helper.ts)
+  - [godot-ui-group-helper.ts](../../adapter/godot/ui/godot-ui-group-helper.ts)
   - `godot ui group helper stores depth and calls hook`
   - `godot ui ctrl helper reparents created ctrl to host root`
 - 真实项目执行状态：未执行
@@ -126,8 +126,8 @@
 
 - 仓库级前置状态：部分具备
 - 证据：
-  - [godot-entity-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/entity/godot-entity-helper.ts)
-  - [godot-entity-group-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/entity/godot-entity-group-helper.ts)
+  - [godot-entity-helper.ts](../../adapter/godot/entity/godot-entity-helper.ts)
+  - [godot-entity-group-helper.ts](../../adapter/godot/entity/godot-entity-group-helper.ts)
   - `godot entity helper reparents created entity to host root`
 - 真实项目执行状态：未执行
 - 结论：
@@ -138,7 +138,7 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [godot-asset-release-backend.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/asset/godot-asset-release-backend.ts)
+  - [godot-asset-release-backend.ts](../../adapter/godot/asset/godot-asset-release-backend.ts)
   - `godot asset release backend supports bridge and bind options`
   - `bind godot framework adapters wires framework modules`
 - 真实项目执行状态：未执行
@@ -150,8 +150,8 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [godot-network-channel-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/network/godot-network-channel-helper.ts)
-  - [godot-network-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/godot/network/godot-network-bootstrap.ts)
+  - [godot-network-channel-helper.ts](../../adapter/godot/network/godot-network-channel-helper.ts)
+  - [godot-network-bootstrap.ts](../../adapter/godot/network/godot-network-bootstrap.ts)
   - `create godot network channel registers in network module`
 - 真实项目执行状态：未执行
 - 结论：
@@ -187,12 +187,12 @@
 - 是否允许继续推进项目接入：是
 - 是否已完成真实项目验证：否
 - 下一步唯一有效动作：
-  - 拿一个实际 Godot 项目，按 [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md) 产出首份真实验证报告
+  - 拿一个实际 Godot 项目，按 [godot-runtime-validation-baseline.zh-CN.md](../godot-runtime-validation-baseline.zh-CN.md) 产出首份真实验证报告
 
 ## 8. 推荐执行顺序
 
-1. 用 [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/godot/framework-entry.ts) 建立最小启动入口
-2. 用 [resource-loader-asset-bridge.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/godot/resource-loader-asset-bridge.ts) 或项目自定义 bridge 接入 Godot 资源加载
+1. 用 [framework-entry.ts](../../templates/engine-bootstrap/godot/framework-entry.ts) 建立最小启动入口
+2. 用 [resource-loader-asset-bridge.ts](../../templates/engine-bootstrap/godot/resource-loader-asset-bridge.ts) 或项目自定义 bridge 接入 Godot 资源加载
 3. 给 `bindGodotFrameworkAdapters` 补上 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
 4. 先验证启动、资源、UI、Entity
 5. 最后验证网络主链路
@@ -201,5 +201,5 @@
 
 当拿到真实 Godot 项目并完成第一轮验证后，应至少更新：
 - 一份真实项目验证报告
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
-- 如结论发生明显变化，再更新 [framework-handoff.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-handoff.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
+- 如结论发生明显变化，再更新 [framework-handoff.zh-CN.md](../framework-handoff.zh-CN.md)

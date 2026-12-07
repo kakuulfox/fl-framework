@@ -3,8 +3,8 @@
 > 验证日期：2026-04-08
 > 验证对象：`examples/unity/puerts-start-template`
 > 关联 change：`changes/active/unity-example-runtime-validation`
-> 关联 baseline：[unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md)
-> 关联模板：[unity-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-report-template.zh-CN.md)
+> 关联 baseline：[unity-runtime-validation-baseline.zh-CN.md](../unity-runtime-validation-baseline.zh-CN.md)
+> 关联模板：[unity-runtime-validation-report-template.zh-CN.md](unity-runtime-validation-report-template.zh-CN.md)
 
 ## 1. 基本信息
 
@@ -85,8 +85,8 @@
 ### 3.4 示例入口架构检查
 
 - 证据：
-  - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/unity/puerts-start-template/Puer-Project/src/framework-entry.ts)
-  - [framework-entry.mjs](/E:/project/cocos/workspace/godmud/fl-framework/examples/unity/puerts-start-template/Assets/Samples/TSBehaviour/Resources/framework-entry.mjs)
+  - [framework-entry.ts](../../examples/unity/puerts-start-template/Puer-Project/src/framework-entry.ts)
+  - [framework-entry.mjs](../../examples/unity/puerts-start-template/Assets/Samples/TSBehaviour/Resources/framework-entry.mjs)
 - 当前事实：
   - 入口已使用 `UnityFrameworkDriver`
   - 生命周期驱动已改为 `driver.update()` / `driver.shutdown()`
@@ -96,7 +96,7 @@
 ### 3.5 Smoke Test 运行态修复
 
 - 修复文件：
-  - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/unity/puerts-start-template/Puer-Project/src/framework-entry.ts)
+  - [framework-entry.ts](../../examples/unity/puerts-start-template/Puer-Project/src/framework-entry.ts)
 - 修复内容：
   - `assetModule.loadAssetAsync(..., CS.UnityEngine.TextAsset)` 改为直接传 C# 类型构造体
   - `UnityExampleResourcesAssetBridge.loadResources()` 新增 `resolveUnityAssetType()`，兼容两种传参形态

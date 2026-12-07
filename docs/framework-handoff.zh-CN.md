@@ -42,7 +42,7 @@
 
 ## 3. 三端示例模板与持续集成现状
 
-仓库根目录已配置 CNB 流水线 [.cnb.yml](/E:/project/cocos/workspace/godmud/fl-framework/.cnb.yml)，三端示例工程全部纳入自动化门禁：
+仓库根目录已配置 CNB 流水线 [.cnb.yml](../.cnb.yml)，三端示例工程全部纳入自动化门禁：
 
 1. **Cocos Creator 3.8 模板**：`examples/cocos/cocos-start-template`
    - 门禁：`npm run check:cocos-template`

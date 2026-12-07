@@ -1,7 +1,7 @@
 # 商业级 UI Screenshot Freeze 实施计划
 
-> 关联 Spec: [docs/design/commercial-ui-framework-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-framework-spec.zh-CN.md)
-> 关联 Spike: [docs/design/commercial-ui-screenshot-freeze-spike.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/design/commercial-ui-screenshot-freeze-spike.zh-CN.md)
+> 关联 Spec: [docs/design/commercial-ui-framework-spec.zh-CN.md](commercial-ui-framework-spec.zh-CN.md)
+> 关联 Spike: [docs/design/commercial-ui-screenshot-freeze-spike.zh-CN.md](commercial-ui-screenshot-freeze-spike.zh-CN.md)
 > 创建日期: 2026-04-09
 > 状态: 草稿
 

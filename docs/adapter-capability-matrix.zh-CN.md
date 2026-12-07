@@ -63,7 +63,7 @@
 - 适配层边界应继续保持在统一语义与宿主翻译层，不应把具体项目规则直接固化进框架仓库
 
 最小可用判断的完整说明参考：
-- [adapter-minimum-viable-standard.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-minimum-viable-standard.zh-CN.md)
+- [adapter-minimum-viable-standard.zh-CN.md](adapter-minimum-viable-standard.zh-CN.md)
 
 ## 5. 最小收口标准
 

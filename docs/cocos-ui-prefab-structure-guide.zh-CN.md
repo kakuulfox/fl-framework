@@ -63,7 +63,7 @@ PageRoot
 
 `cocos-start-template` 参考：
 
-- [template-home-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/template-home-ui-ctrl.ts)
+- [template-home-ui-ctrl.ts](../examples/cocos/cocos-start-template/assets/scripts/ui/template-home-ui-ctrl.ts)
 
 ## 4. Popup 推荐结构
 
@@ -106,7 +106,7 @@ PopupRoot
 
 `cocos-start-template` 参考：
 
-- [template-popup-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/template-popup-ui-ctrl.ts)
+- [template-popup-ui-ctrl.ts](../examples/cocos/cocos-start-template/assets/scripts/ui/template-popup-ui-ctrl.ts)
 
 ## 5. Overlay 推荐结构
 
@@ -146,7 +146,7 @@ OverlayRoot
 
 `cocos-start-template` 参考：
 
-- [template-overlay-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/template-overlay-ui-ctrl.ts)
+- [template-overlay-ui-ctrl.ts](../examples/cocos/cocos-start-template/assets/scripts/ui/template-overlay-ui-ctrl.ts)
 
 ## 6. Toast 推荐结构
 
@@ -175,7 +175,7 @@ ToastRoot
 
 `cocos-start-template` 参考：
 
-- [template-toast-ui-ctrl.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/ui/template-toast-ui-ctrl.ts)
+- [template-toast-ui-ctrl.ts](../examples/cocos/cocos-start-template/assets/scripts/ui/template-toast-ui-ctrl.ts)
 
 ## 7. 节点命名建议
 
@@ -226,7 +226,7 @@ Freeze 替身不是业务 Popup，也不是 Page 的另一个预制体版本。
 
 `cocos-start-template` 当前使用的参考实现：
 
-- [template-ui-freeze-display-factory.ts](/E:/project/cocos/workspace/godmud/fl-framework/examples/cocos/cocos-start-template/assets/scripts/services/template-ui-freeze-display-factory.ts)
+- [template-ui-freeze-display-factory.ts](../examples/cocos/cocos-start-template/assets/scripts/services/template-ui-freeze-display-factory.ts)
 
 ## 10. 项目落地建议
 

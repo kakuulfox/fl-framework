@@ -1,6 +1,6 @@
 # Unity / Godot 真实项目验证闭环 Follow-up 实施计划
 
-> 关联 Spec：[adapter-real-project-validation-follow-up-spec.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/adapter-real-project-validation-follow-up-spec.zh-CN.md)
+> 关联 Spec：[adapter-real-project-validation-follow-up-spec.zh-CN.md](adapter-real-project-validation-follow-up-spec.zh-CN.md)
 > 创建日期：2026-04-03
 > 状态：已确认
 
@@ -29,13 +29,13 @@
 - 各引擎宿主侧 bridge 实现
 
 ### 2.3 内部依赖
-- [unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md)
-- [godot-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-baseline.zh-CN.md)
-- [unity-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-report-template.zh-CN.md)
-- [godot-runtime-validation-report-template.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/godot-runtime-validation-report-template.zh-CN.md)
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
-- [validation-deliverable-governance.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/validation-deliverable-governance.zh-CN.md)
-- [framework-handoff.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-handoff.zh-CN.md)
+- [unity-runtime-validation-baseline.zh-CN.md](../unity-runtime-validation-baseline.zh-CN.md)
+- [godot-runtime-validation-baseline.zh-CN.md](../godot-runtime-validation-baseline.zh-CN.md)
+- [unity-runtime-validation-report-template.zh-CN.md](unity-runtime-validation-report-template.zh-CN.md)
+- [godot-runtime-validation-report-template.zh-CN.md](godot-runtime-validation-report-template.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
+- [validation-deliverable-governance.zh-CN.md](../validation-deliverable-governance.zh-CN.md)
+- [framework-handoff.zh-CN.md](../framework-handoff.zh-CN.md)
 
 ## 3. 任务拆解
 

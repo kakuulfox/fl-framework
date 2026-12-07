@@ -37,13 +37,13 @@
 ### 4.1 已存在的 Unity 接入资产
 
 当前仓库内已经具备以下 Unity 接入资产：
-- 适配器入口：[adapter/unity/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/index.ts)
-- bootstrap 入口：[unity-framework-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/bootstrap/unity-framework-bootstrap.ts)
-- 网络创建入口：[unity-network-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/network/unity-network-bootstrap.ts)
-- 项目接入 README：[README.md](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/README.md)
-- Unity 启动模板：[framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts)
-- Addressables 桥接模板：[addressables-asset-bridge.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/addressables-asset-bridge.ts)
-- 资源释放后端：[unity-asset-release-backend.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/asset/unity-asset-release-backend.ts)
+- 适配器入口：[adapter/unity/index.ts](../../adapter/unity/index.ts)
+- bootstrap 入口：[unity-framework-bootstrap.ts](../../adapter/unity/bootstrap/unity-framework-bootstrap.ts)
+- 网络创建入口：[unity-network-bootstrap.ts](../../adapter/unity/network/unity-network-bootstrap.ts)
+- 项目接入 README：[README.md](../../adapter/unity/README.md)
+- Unity 启动模板：[framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts)
+- Addressables 桥接模板：[addressables-asset-bridge.ts](../../templates/engine-bootstrap/unity/addressables-asset-bridge.ts)
+- 资源释放后端：[unity-asset-release-backend.ts](../../adapter/unity/asset/unity-asset-release-backend.ts)
 
 当前结论：
 - Unity 不是“只有目录骨架”的状态
@@ -60,7 +60,7 @@
 - `bind unity framework adapters installs asset release backend`
 
 回归定义位置：
-- [tests/regression/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/tests/regression/index.ts)
+- [tests/regression/index.ts](../../tests/regression/index.ts)
 
 当前结论：
 - Unity 适配层的核心公开面、资源桥接容错、资源释放后端注入路径已有自动化保护
@@ -87,8 +87,8 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [adapter/unity/index.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/index.ts)
-  - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts)
+  - [adapter/unity/index.ts](../../adapter/unity/index.ts)
+  - [framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts)
   - `framework exports unity adapter namespace`
 - 真实项目执行状态：未执行
 - 结论：
@@ -99,8 +99,8 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [unity-asset-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/asset/unity-asset-helper.ts)
-  - [addressables-asset-bridge.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/addressables-asset-bridge.ts)
+  - [unity-asset-helper.ts](../../adapter/unity/asset/unity-asset-helper.ts)
+  - [addressables-asset-bridge.ts](../../templates/engine-bootstrap/unity/addressables-asset-bridge.ts)
   - `unity asset helper supports partial bridge hooks`
 - 真实项目执行状态：未执行
 - 结论：
@@ -111,8 +111,8 @@
 
 - 仓库级前置状态：部分具备
 - 证据：
-  - [unity-ui-ctrl-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/ui/unity-ui-ctrl-helper.ts)
-  - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts)
+  - [unity-ui-ctrl-helper.ts](../../adapter/unity/ui/unity-ui-ctrl-helper.ts)
+  - [framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts)
 - 真实项目执行状态：未执行
 - 结论：
   - UI helper、group helper、默认控制器与 hostRoot 接入路径都已具备
@@ -122,9 +122,9 @@
 
 - 仓库级前置状态：部分具备
 - 证据：
-  - [unity-entity-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/entity/unity-entity-helper.ts)
-  - [unity-entity.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/entity/unity-entity.ts)
-  - [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts)
+  - [unity-entity-helper.ts](../../adapter/unity/entity/unity-entity-helper.ts)
+  - [unity-entity.ts](../../adapter/unity/entity/unity-entity.ts)
+  - [framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts)
 - 真实项目执行状态：未执行
 - 结论：
   - 实体 helper、默认实体实现、group 装配路径已具备
@@ -134,7 +134,7 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [unity-asset-release-backend.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/asset/unity-asset-release-backend.ts)
+  - [unity-asset-release-backend.ts](../../adapter/unity/asset/unity-asset-release-backend.ts)
   - `unity asset release backend supports partial bridge hooks`
   - `bind unity framework adapters installs asset release backend`
 - 真实项目执行状态：未执行
@@ -146,8 +146,8 @@
 
 - 仓库级前置状态：已具备
 - 证据：
-  - [unity-network-channel-helper.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/network/unity-network-channel-helper.ts)
-  - [unity-network-bootstrap.ts](/E:/project/cocos/workspace/godmud/fl-framework/adapter/unity/network/unity-network-bootstrap.ts)
+  - [unity-network-channel-helper.ts](../../adapter/unity/network/unity-network-channel-helper.ts)
+  - [unity-network-bootstrap.ts](../../adapter/unity/network/unity-network-bootstrap.ts)
 - 真实项目执行状态：未执行
 - 结论：
   - 网络 helper、默认 JSON codec、通道创建入口已具备
@@ -182,12 +182,12 @@
 - 是否允许继续推进项目接入：是
 - 是否已完成真实项目验证：否
 - 下一步唯一有效动作：
-  - 拿一个实际 Unity 项目，按 [unity-runtime-validation-baseline.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/unity-runtime-validation-baseline.zh-CN.md) 产出首份真实验证报告
+  - 拿一个实际 Unity 项目，按 [unity-runtime-validation-baseline.zh-CN.md](../unity-runtime-validation-baseline.zh-CN.md) 产出首份真实验证报告
 
 ## 8. 推荐执行顺序
 
-1. 用 [framework-entry.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/framework-entry.ts) 建立最小启动入口
-2. 用 [addressables-asset-bridge.ts](/E:/project/cocos/workspace/godmud/fl-framework/templates/engine-bootstrap/unity/addressables-asset-bridge.ts) 或项目自定义 bridge 接 Addressables / AssetBundle / Resources
+1. 用 [framework-entry.ts](../../templates/engine-bootstrap/unity/framework-entry.ts) 建立最小启动入口
+2. 用 [addressables-asset-bridge.ts](../../templates/engine-bootstrap/unity/addressables-asset-bridge.ts) 或项目自定义 bridge 接 Addressables / AssetBundle / Resources
 3. 给 `bindUnityFrameworkAdapters` 补上 `assetReleaseBackend` 或 `assetReleaseBackendOptions`
 4. 先验证启动、资源、UI、Entity
 5. 最后验证网络主链路
@@ -196,5 +196,5 @@
 
 当拿到真实 Unity 项目并完成第一轮验证后，应至少更新：
 - 一份真实项目验证报告
-- [framework-gap-backlog.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-gap-backlog.zh-CN.md)
-- 如结论发生明显变化，再更新 [framework-handoff.zh-CN.md](/E:/project/cocos/workspace/godmud/fl-framework/docs/framework-handoff.zh-CN.md)
+- [framework-gap-backlog.zh-CN.md](framework-gap-backlog.zh-CN.md)
+- 如结论发生明显变化，再更新 [framework-handoff.zh-CN.md](../framework-handoff.zh-CN.md)
