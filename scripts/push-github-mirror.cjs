@@ -4,10 +4,22 @@ const fs = require("fs");
 const https = require("https");
 const path = require("path");
 
-const TARGET_REPO = process.env.GITHUB_TARGET_REPO || "kakuulfox/fl-framework";
+const TARGET_REPO = process.env.GITHUB_TARGET_REPO || "feelnorth/fl-framework";
 const TARGET_PUBLIC_URL = `https://github.com/${TARGET_REPO}.git`;
 const CNB_REPO_SLUG = process.env.CNB_REPO_SLUG || "godmud-2026/fl-framework";
 const BARE_MIRROR_DIR = path.resolve(process.cwd(), ".cnb-mirror-tmp.git");
+const ALLOWED_GIT_NAMES = new Set(
+    (process.env.GITHUB_ALLOWED_NAMES || "feelnorth")
+        .split(",")
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean)
+);
+const ALLOWED_GIT_EMAILS = new Set(
+    (process.env.GITHUB_ALLOWED_EMAILS || "347823584+feelnorth@users.noreply.github.com")
+        .split(",")
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean)
+);
 
 function getTrimmedToken() {
     const raw = process.env.GITHUB_TOKEN || "";
@@ -176,19 +188,111 @@ function cloneCleanBareFromCnb() {
         throw new Error(`Bare repository verification failed (exit=${showRef.status}).`);
     }
     console.log("[mirror] Clean bare repository with full commit history and tags is ready.");
+    verifyRepositoryIdentityPrivacy(BARE_MIRROR_DIR);
+}
+
+function verifyRepositoryIdentityPrivacy(gitDir) {
+    if (!fs.existsSync(gitDir)) {
+        throw new Error(`Git directory not found for privacy check: ${gitDir}`);
+    }
+
+    const logRes = spawnSync(
+        "git",
+        [
+            "-c",
+            "safe.directory=*",
+            "--git-dir",
+            gitDir,
+            "log",
+            "--branches",
+            "--tags",
+            "--format=%H%x09%an%x09%ae%x09%cn%x09%ce"
+        ],
+        {
+            encoding: "utf8",
+            maxBuffer: 32 * 1024 * 1024
+        }
+    );
+    if (logRes.status !== 0) {
+        throw new Error(`Privacy check failed to inspect commit history (exit=${logRes.status}): ${logRes.stderr || ""}`);
+    }
+
+    const commitLines = String(logRes.stdout || "")
+        .split(/\r?\n/)
+        .filter(Boolean);
+    for (const line of commitLines) {
+        const [sha, authorName, authorEmail, committerName, committerEmail] = line.split("\t");
+        const anOk = ALLOWED_GIT_NAMES.has(String(authorName || "").trim().toLowerCase());
+        const aeOk = ALLOWED_GIT_EMAILS.has(String(authorEmail || "").trim().toLowerCase());
+        const cnOk = ALLOWED_GIT_NAMES.has(String(committerName || "").trim().toLowerCase());
+        const ceOk = ALLOWED_GIT_EMAILS.has(String(committerEmail || "").trim().toLowerCase());
+        if (!anOk || !aeOk || !cnOk || !ceOk) {
+            throw new Error(
+                `Privacy gate blocked GitHub sync: commit ${String(sha || "").slice(0, 8)} contains non-allowlisted identity ` +
+                `(author="${authorName} <${authorEmail}>", committer="${committerName} <${committerEmail}>").`
+            );
+        }
+    }
+
+    const tagRes = spawnSync(
+        "git",
+        [
+            "-c",
+            "safe.directory=*",
+            "--git-dir",
+            gitDir,
+            "for-each-ref",
+            "refs/tags",
+            "--format=%(refname:short)\t%(objecttype)\t%(taggername)\t%(taggeremail)"
+        ],
+        {
+            encoding: "utf8",
+            maxBuffer: 8 * 1024 * 1024
+        }
+    );
+    if (tagRes.status !== 0) {
+        throw new Error(`Privacy check failed to inspect tags (exit=${tagRes.status}): ${tagRes.stderr || ""}`);
+    }
+
+    const tagLines = String(tagRes.stdout || "")
+        .split(/\r?\n/)
+        .filter(Boolean);
+    let annotatedTagCount = 0;
+    for (const line of tagLines) {
+        const [tagName, objectType, taggerName, rawTaggerEmail] = line.split("\t");
+        if (objectType !== "tag") {
+            continue;
+        }
+        annotatedTagCount++;
+        const taggerEmail = String(rawTaggerEmail || "").trim().replace(/^<|>$/g, "");
+        const tnOk = ALLOWED_GIT_NAMES.has(String(taggerName || "").trim().toLowerCase());
+        const teOk = ALLOWED_GIT_EMAILS.has(taggerEmail.toLowerCase());
+        if (!tnOk || !teOk) {
+            throw new Error(
+                `Privacy gate blocked GitHub sync: annotated tag ${tagName} contains non-allowlisted tagger ` +
+                `("${taggerName} <${taggerEmail}>").`
+            );
+        }
+    }
+
+    console.log(
+        `[mirror] Identity privacy check passed (${commitLines.length} commit(s), ${annotatedTagCount} annotated tag(s) verified).`
+    );
 }
 
 async function pushBareToGitHub(token, mode) {
     if (!fs.existsSync(BARE_MIRROR_DIR)) {
         cloneCleanBareFromCnb();
+    } else {
+        verifyRepositoryIdentityPrivacy(BARE_MIRROR_DIR);
     }
 
     const encodedToken = encodeURIComponent(token);
     const authedGitHubUrl = `https://x-access-token:${encodedToken}@github.com/${TARGET_REPO}.git`;
     const refspecs =
         mode === "tags-only"
-            ? ["refs/tags/*:refs/tags/*"]
-            : ["refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"];
+            ? ["+refs/tags/*:refs/tags/*"]
+            : ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"];
 
     const gitArgs = [
         "-c",
@@ -231,6 +335,14 @@ async function pushBareToGitHub(token, mode) {
 async function main() {
     const stepArg = (process.argv.find((a) => a.startsWith("--step=")) || "--step=all").slice("--step=".length);
     const modeArg = (process.argv.find((a) => a.startsWith("--mode=")) || "--mode=branch-and-tags").slice("--mode=".length);
+    const gitDirArg = process.argv.find((a) => a.startsWith("--git-dir="));
+    const customGitDir = gitDirArg ? path.resolve(process.cwd(), gitDirArg.slice("--git-dir=".length)) : BARE_MIRROR_DIR;
+
+    if (stepArg === "check-privacy") {
+        verifyRepositoryIdentityPrivacy(customGitDir);
+        return;
+    }
+
     const token = getTrimmedToken();
 
     if (stepArg === "check-env" || stepArg === "all") {

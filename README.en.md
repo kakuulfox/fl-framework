@@ -9,7 +9,7 @@
 [![Godot](https://img.shields.io/badge/Godot-4.2%2B%20(GodotJS)-478cbf.svg?logo=godotengine&logoColor=white)](adapter/godot/README.md)
 [![Unity](https://img.shields.io/badge/Unity-2021.3%2B%20(PuerTS)-000000.svg?logo=unity&logoColor=white)](adapter/unity/README.md)
 
-[Quick Start](#quick-start) · [Engine Integration](#engine-integration) · [Usage Examples](#usage-examples) · [CLI](#cli) · [Architecture](#architecture) · [Documentation](docs/README.md) · [Online API](https://kakuulfox.github.io/fl-framework/api/)
+[Quick Start](#quick-start) · [Engine Integration](#engine-integration) · [Usage Examples](#usage-examples) · [CLI](#cli) · [Architecture](#architecture) · [Documentation](docs/README.md) · [Online API](https://feelnorth.github.io/fl-framework/api/)
 
 [简体中文](README.md) | **English**
 
@@ -45,7 +45,7 @@ The core package (`strictNullChecks: true`) provides module scheduling, event po
 
 1. **Scaffold a starter project via CLI**:
    ```bash
-   git clone https://github.com/kakuulfox/fl-framework.git
+   git clone https://github.com/feelnorth/fl-framework.git
    cd fl-framework
    npm ci && npm run build-script:release
 
@@ -60,7 +60,7 @@ The core package (`strictNullChecks: true`) provides module scheduling, event po
 
 3. **Install via NPM**:
    ```bash
-   npm install git+https://github.com/kakuulfox/fl-framework.git
+   npm install git+https://github.com/feelnorth/fl-framework.git
    ```
 
 ### Basic Usage
@@ -248,5 +248,5 @@ npm run check:unity-template
 - [Architecture & Module API Reference (zh-CN)](docs/FL-Framework-Documentation.md)
 - [Build Profiles Guide](docs/build-profiles.zh-CN.md)
 - [Hot-Update Integration Guide](docs/hot-update-integration-guide.zh-CN.md)
-- [Online TypeDoc API Reference](https://kakuulfox.github.io/fl-framework/api/) (local output: `docs/api/index.html`)
+- [Online TypeDoc API Reference](https://feelnorth.github.io/fl-framework/api/) (local output: `docs/api/index.html`)
 - [Changelog (`CHANGELOG.md`)](CHANGELOG.md) · [MIT License](LICENSE)

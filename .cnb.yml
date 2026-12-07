@@ -49,6 +49,8 @@ master:
           script: node scripts/push-github-mirror.cjs --step=check-receive-pack
         - name: clone clean bare repo from cnb
           script: node scripts/push-github-mirror.cjs --step=clone-bare
+        - name: verify commit & tag author privacy
+          script: node scripts/push-github-mirror.cjs --step=check-privacy
         - name: push all branches and tags to github
           script: node scripts/push-github-mirror.cjs --step=push --mode=branch-and-tags
 
@@ -129,5 +131,7 @@ v*:
           script: node scripts/push-github-mirror.cjs --step=check-receive-pack
         - name: clone clean bare repo from cnb
           script: node scripts/push-github-mirror.cjs --step=clone-bare
+        - name: verify commit & tag author privacy
+          script: node scripts/push-github-mirror.cjs --step=check-privacy
         - name: push tags to github
           script: node scripts/push-github-mirror.cjs --step=push --mode=tags-only
