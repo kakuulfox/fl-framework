@@ -62,4 +62,4 @@
 
 ## 5. TypeDoc API 参考
 
-- `docs/api/index.html`（执行 `npm run docs:api` 重新生成）。
+- 在线地址：https://kakuulfox.github.io/fl-framework/api/ （本地路径：`docs/api/index.html`，执行 `npm run docs:api` 重新生成）。

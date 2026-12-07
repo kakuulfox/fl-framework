@@ -9,7 +9,7 @@
 [![Godot](https://img.shields.io/badge/Godot-4.2%2B%20(GodotJS)-478cbf.svg?logo=godotengine&logoColor=white)](adapter/godot/README.md)
 [![Unity](https://img.shields.io/badge/Unity-2021.3%2B%20(PuerTS)-000000.svg?logo=unity&logoColor=white)](adapter/unity/README.md)
 
-[快速开始](#快速开始) · [多端接入](#多端接入) · [模块示例](#模块示例) · [CLI 工具](#cli-工具) · [架构概览](#架构概览) · [文档目录](docs/README.md)
+[快速开始](#快速开始) · [多端接入](#多端接入) · [模块示例](#模块示例) · [CLI 工具](#cli-工具) · [架构概览](#架构概览) · [文档目录](docs/README.md) · [在线 API](https://kakuulfox.github.io/fl-framework/api/)
 
 **简体中文** | [English](README.en.md)
 
@@ -749,7 +749,7 @@ npm run docs:api                # 生成 TypeDoc API 文档至 docs/api
 - [多 Profile 构建说明 (`docs/build-profiles.zh-CN.md`)](docs/build-profiles.zh-CN.md)
 - [热更新接入指南 (`docs/hot-update-integration-guide.zh-CN.md`)](docs/hot-update-integration-guide.zh-CN.md)
 - [移动端性能面板与诊断说明 (`docs/runtime-profiler-mobile-console.zh-CN.md`)](docs/runtime-profiler-mobile-console.zh-CN.md)
-- [API 参考文档 (`docs/api/index.html`)](docs/api/index.html)
+- [在线 API 参考文档](https://kakuulfox.github.io/fl-framework/api/)（本地路径：`docs/api/index.html`）
 - [更新日志 (`CHANGELOG.md`)](CHANGELOG.md)
 - 仓库地址：https://cnb.cool/godmud-2026/fl-framework · https://github.com/kakuulfox/fl-framework
 

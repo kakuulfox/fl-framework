@@ -1,6 +1,8 @@
 {
     "entryPoints": [
         "src/fl-framework.ts",
+        "src/entries/subpaths/fl-framework.datatable.ts",
+        "src/entries/subpaths/fl-framework.minigame.ts",
         "src/entries/subpaths/fl-framework.mvvm.ts",
         "src/entries/subpaths/fl-framework.protobuf.ts",
         "src/entries/subpaths/fl-framework.profiler.ts",

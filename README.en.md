@@ -9,7 +9,7 @@
 [![Godot](https://img.shields.io/badge/Godot-4.2%2B%20(GodotJS)-478cbf.svg?logo=godotengine&logoColor=white)](adapter/godot/README.md)
 [![Unity](https://img.shields.io/badge/Unity-2021.3%2B%20(PuerTS)-000000.svg?logo=unity&logoColor=white)](adapter/unity/README.md)
 
-[Quick Start](#quick-start) · [Engine Integration](#engine-integration) · [Usage Examples](#usage-examples) · [CLI](#cli) · [Architecture](#architecture) · [Documentation](docs/README.md)
+[Quick Start](#quick-start) · [Engine Integration](#engine-integration) · [Usage Examples](#usage-examples) · [CLI](#cli) · [Architecture](#architecture) · [Documentation](docs/README.md) · [Online API](https://kakuulfox.github.io/fl-framework/api/)
 
 [简体中文](README.md) | **English**
 
@@ -248,5 +248,5 @@ npm run check:unity-template
 - [Architecture & Module API Reference (zh-CN)](docs/FL-Framework-Documentation.md)
 - [Build Profiles Guide](docs/build-profiles.zh-CN.md)
 - [Hot-Update Integration Guide](docs/hot-update-integration-guide.zh-CN.md)
-- [Generated TypeDoc Reference (`docs/api/index.html`)](docs/api/index.html)
+- [Online TypeDoc API Reference](https://kakuulfox.github.io/fl-framework/api/) (local output: `docs/api/index.html`)
 - [Changelog (`CHANGELOG.md`)](CHANGELOG.md) · [MIT License](LICENSE)
